@@ -52,6 +52,63 @@ const BALL_GRAVITY_Z: f32 = -650.0;
 /// (`650 * dt` uu/s) alone would exceed the strict contact threshold.
 const BALL_FLOOR_SUPPORT_MAX_Z: f32 = BALL_RADIUS_Z + 5.0;
 
+/// A ball resting on an upright car's roof within this contact gap (uu), and
+/// moving with the car within this relative speed (uu/s), is being carried.
+/// A carried ball moves with the car instead of falling, so at replay rate the
+/// missing gravity drop alone would read as a contact.
+const CARRIED_BALL_MAX_GAP: f32 = 5.0;
+const CARRIED_BALL_MAX_RELATIVE_SPEED: f32 = 10.0;
+
+/// The upright car carrying the ball on its roof, if any.
+fn carrying_car(
+    ball: &boxcars::RigidBody,
+    players: &PlayerFrameState,
+) -> Option<(PlayerId, boxcars::RigidBody)> {
+    let ball_position = vec_to_glam(&ball.location);
+    let ball_velocity = vec_to_glam(&ball.linear_velocity?);
+    players.players.iter().find_map(|player| {
+        let body = player.rigid_body.as_ref()?;
+        let relative_speed = (ball_velocity - vec_to_glam(&body.linear_velocity?)).length();
+        if relative_speed > CARRIED_BALL_MAX_RELATIVE_SPEED
+            || (quat_to_glam(&body.rotation) * glam::Vec3::Z).z <= 0.7
+        {
+            return None;
+        }
+        let hitbox = player.hitbox;
+        let estimate = car_hitbox_contact_estimate(ball_position, body, hitbox)?;
+        let local = estimate.local_ball_position;
+        (local.z > hitbox.height / 2.0
+            && local.x.abs() <= hitbox.length / 2.0
+            && local.y.abs() <= hitbox.width / 2.0
+            && estimate.distance - BALL_COLLISION_RADIUS <= CARRIED_BALL_MAX_GAP)
+            .then(|| (player.player_id.clone(), *body))
+    })
+}
+
+/// The ball's motion over a sample relative to the car that carried it
+/// throughout.
+fn carried_ball_deviation(
+    previous_ball: &boxcars::RigidBody,
+    current_ball: &boxcars::RigidBody,
+    previous_car: &boxcars::RigidBody,
+    current_car: &boxcars::RigidBody,
+    seconds: f32,
+) -> Option<BallTrajectoryDeviation> {
+    let change = |previous: &boxcars::RigidBody, current: &boxcars::RigidBody| {
+        Some((
+            vec_to_glam(&current.location) - vec_to_glam(&previous.location),
+            vec_to_glam(&current.linear_velocity?) - vec_to_glam(&previous.linear_velocity?),
+        ))
+    };
+    let (ball_moved, ball_accelerated) = change(previous_ball, current_ball)?;
+    let (car_moved, car_accelerated) = change(previous_car, current_car)?;
+    Some(BallTrajectoryDeviation {
+        position_deviation: (ball_moved - car_moved).length(),
+        velocity_deviation: (ball_accelerated - car_accelerated).length(),
+        seconds,
+    })
+}
+
 /// Maximum contact gap (uu) at which a replay-reported team touch marker may be
 /// attributed to that team's closest player using current-frame geometry alone.
 ///
@@ -210,6 +267,9 @@ impl RecentTeamTouch {
 #[derive(Debug, Clone, Default)]
 pub struct TouchStateCalculator {
     previous_ball_rigid_body: Option<(boxcars::RigidBody, f32)>,
+    /// The cars carrying the ball at the previous and current samples.
+    previous_carrier: Option<(PlayerId, boxcars::RigidBody)>,
+    current_carrier: Option<(PlayerId, boxcars::RigidBody)>,
     /// No replay hit marker arrived this frame, so a resting ball's first
     /// motion must be judged against the ball at rest.
     judge_motion_from_rest: bool,
@@ -254,14 +314,28 @@ impl TouchStateCalculator {
             )
         };
         let falling = deviation(BALL_GRAVITY_Z)?;
-        if previous_ball.location.z > BALL_FLOOR_SUPPORT_MAX_Z
-            || current_ball.rigid_body.location.z > BALL_FLOOR_SUPPORT_MAX_Z
-        {
-            return Some(falling);
-        }
-        // Near the floor the ball may be falling or supported; only motion that
+        // A supported ball may be falling or supported; only motion that
         // neither explains is a contact.
-        deviation(0.0)
+        let supported = if previous_ball.location.z <= BALL_FLOOR_SUPPORT_MAX_Z
+            && current_ball.rigid_body.location.z <= BALL_FLOOR_SUPPORT_MAX_Z
+        {
+            deviation(0.0)
+        } else {
+            self.current_carrier
+                .as_ref()
+                .zip(self.previous_carrier.as_ref())
+                .filter(|((player, _), (previous_player, _))| player == previous_player)
+                .and_then(|((_, car), (_, previous_car))| {
+                    carried_ball_deviation(
+                        previous_ball,
+                        &current_ball.rigid_body,
+                        previous_car,
+                        car,
+                        falling.seconds,
+                    )
+                })
+        };
+        supported
             .filter(|supported| supported.velocity_deviation < falling.velocity_deviation)
             .or(Some(falling))
     }
@@ -928,6 +1002,9 @@ impl TouchStateCalculator {
         reports: &[(PlayerId, f32)],
     ) -> TouchState {
         let active = live_play_state.counts_toward_player_motion();
+        self.current_carrier = ball
+            .sample()
+            .and_then(|sample| carrying_car(&sample.rigid_body, players));
         self.judge_motion_from_rest = events.touch_events.is_empty();
         let candidates = if active {
             self.prune_recent_touch_candidates(frame.frame_number);
@@ -960,6 +1037,7 @@ impl TouchStateCalculator {
             self.current_last_touch = Some(last_touch.clone());
         }
         self.previous_ball_rigid_body = ball.sample().map(|sample| (sample.rigid_body, frame.time));
+        self.previous_carrier = self.current_carrier.take();
 
         TouchState {
             touch_events,
