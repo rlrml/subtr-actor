@@ -130,8 +130,11 @@ REQUIRED_PLUGIN_ABI_EXPORTS = (
     ("subtr_actor_bakkesmod_engine_reset", "engineReset"),
     ("subtr_actor_bakkesmod_engine_last_error", "engineLastError"),
     ("subtr_actor_bakkesmod_finish", "engineFinish"),
-    ("subtr_actor_bakkesmod_process_client_contact_frame", "processClientContactFrame"),
-    ("subtr_actor_bakkesmod_process_contact_frame", "processContactFrame"),
+    (
+        "subtr_actor_bakkesmod_process_client_torque_contact_frame",
+        "processClientTorqueContactFrame",
+    ),
+    ("subtr_actor_bakkesmod_process_torque_contact_frame", "processTorqueContactFrame"),
     ("subtr_actor_bakkesmod_process_frame", "processFrame"),
     ("subtr_actor_bakkesmod_rigid_body_from_unreal", "rigidBodyFromUnreal"),
     (
@@ -4397,13 +4400,30 @@ def main() -> int:
     ):
         require_contains(refresh_body, needle, label, errors)
     for needle, label in (
-        ("processContactFrame(engine, &frame)", "host sampler reports refresh contacts"),
         (
-            "processClientContactFrame(engine, &frame, localSampleIndex)",
-            "client sampler reports refresh contacts",
+            "processTorqueContactFrame(engine, &frame, torques",
+            "host sampler reports refresh contacts and dodge torques",
+        ),
+        (
+            "processClientTorqueContactFrame(engine, &frame, localSampleIndex, torques",
+            "client sampler reports refresh contacts and dodge torques",
+        ),
+        (
+            "Writer{liveCapture}.frame(frame, sampledDodgeTorques)",
+            "captures record the dodge torques the engine received",
         ),
     ):
         require_contains(plugin_source, needle, label, errors)
+    sample_start = plugin_source.find("SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper")
+    sample_body = plugin_source[sample_start : plugin_source.find("\n}\n", sample_start)]
+    simulated_start = sample_body.find("if (simulatedHere) {")
+    simulated_body = sample_body[simulated_start : sample_body.find("\n  }\n", simulated_start)]
+    for needle, label in (
+        ("dodge.GetDodgeTorque()", "dodge torque is read from the dodge component"),
+        ("std::isfinite(torque.X)", "dodge torque is sent only when finite"),
+        ("sampledDodgeTorques.push_back", "dodge torque is sampled for simulated cars"),
+    ):
+        require_contains(simulated_body, needle, label, errors)
 
     for symbol, pointer_name in REQUIRED_PLUGIN_ABI_EXPORTS:
         require_contains(

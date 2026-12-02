@@ -80,7 +80,9 @@ void timing(std::ostream &out, const SaEventTiming &t) {
   out << "\"frame\":" << t.frame_number << ",\"time\":" << t.time;
 }
 
-void writeFrame(std::ostream &out, const SaLiveFrame &f) {
+// dodgeTorques is null for captures before SAFRAME5, which recorded none.
+void writeFrame(std::ostream &out, const SaLiveFrame &f,
+                const std::vector<SaPlayerDodgeTorque> *dodgeTorques) {
   out << "{\"frame\":" << f.frame_number << ",\"time\":" << f.time << ",\"dt\":" << f.dt;
   if (f.has_seconds_remaining)
     out << ",\"seconds_remaining\":" << f.seconds_remaining;
@@ -148,7 +150,18 @@ void writeFrame(std::ostream &out, const SaLiveFrame &f) {
     timing(out, d.timing);
     out << ",\"attacker\":" << d.attacker_index << ",\"victim\":" << d.victim_index << '}';
   }
-  out << "]}\n";
+  out << ']';
+  if (dodgeTorques) {
+    out << ",\"dodge_torques\":[";
+    for (size_t i = 0; i < dodgeTorques->size(); ++i) {
+      const auto &t = (*dodgeTorques)[i];
+      out << (i ? "," : "") << "{\"player\":" << t.player_index << ",\"torque\":";
+      vec(out, t.torque);
+      out << '}';
+    }
+    out << ']';
+  }
+  out << "}\n";
 }
 
 void drainEvents(SaEngine *engine, std::ostream &out) {
@@ -223,6 +236,7 @@ void run(std::istream &in, const std::filesystem::path &outDir, const Options &o
   const auto processClient = format.refreshContacts
                                  ? subtr_actor_bakkesmod_process_client_contact_frame
                                  : subtr_actor_bakkesmod_process_client_frame;
+  std::vector<SaPlayerDodgeTorque> torques;
   std::filesystem::create_directories(outDir);
   std::ofstream frames(outDir / "frames.jsonl");
   std::ofstream drained(outDir / "drained.jsonl");
@@ -287,6 +301,12 @@ void run(std::istream &in, const std::filesystem::path &outDir, const Options &o
       goals = reader.array(frame.goals, frame.goal_count);
       stats = reader.array(frame.player_stat_events, frame.player_stat_event_count);
       demos = reader.array(frame.demolishes, frame.demolish_count);
+      if (format.dodgeTorques) {
+        const SaPlayerDodgeTorque *items = nullptr;
+        size_t count = 0;
+        // Car state, like the players: the submitted frame's own sample is used.
+        torques = reader.array(items, count);
+      }
     } catch (const std::ios_base::failure &) {
       // A capture cut off by a crash ends inside a frame.
       if (!in.eof()) {
@@ -356,10 +376,15 @@ void run(std::istream &in, const std::filesystem::path &outDir, const Options &o
                                         : nullptr;
     }
     ++outputFrames;
-    writeFrame(frames, frame);
-    const int status = client
-        ? processClient(engine.get(), &frame, localIndex)
-        : process(engine.get(), &frame);
+    writeFrame(frames, frame, format.dodgeTorques ? &torques : nullptr);
+    const int status =
+        format.dodgeTorques
+            ? client ? subtr_actor_bakkesmod_process_client_torque_contact_frame(
+                           engine.get(), &frame, localIndex, torques.data(), torques.size())
+                     : subtr_actor_bakkesmod_process_torque_contact_frame(
+                           engine.get(), &frame, torques.data(), torques.size())
+        : client ? processClient(engine.get(), &frame, localIndex)
+                 : process(engine.get(), &frame);
     if (status < 0) {
       throw std::runtime_error("frame rejected at " + std::to_string(frame.frame_number));
     }

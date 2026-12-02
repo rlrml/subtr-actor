@@ -73,6 +73,7 @@ SaLiveFrame SubtrActorPlugin::sampleFrame(ServerWrapper server) {
 
 void SubtrActorPlugin::samplePlayers(ServerWrapper server, CarWrapper localCar) {
   sampledPlayers.clear();
+  sampledDodgeTorques.clear();
   sampledPlayerNames.clear();
   carPlayerIndices.clear();
   priPlayerIndices.clear();
@@ -226,8 +227,15 @@ SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper car, uint32_t playerInde
     player.jump_active = car.GetbJumped() != 0;
     player.double_jump_active = car.GetbDoubleJumped() != 0;
     recordWheelDodgeRefresh(car, player);
-    player.dodge_active =
-        car.GetDodgeComponent().IsNull() ? 0 : car.GetDodgeComponent().GetbActive();
+    DodgeComponentWrapper dodge = car.GetDodgeComponent();
+    player.dodge_active = dodge.IsNull() ? 0 : dodge.GetbActive();
+    if (!dodge.IsNull()) {
+      // The replay DodgeTorque attribute: the most recent dodge's flip torque.
+      const Vector torque = dodge.GetDodgeTorque();
+      if (std::isfinite(torque.X) && std::isfinite(torque.Y) && std::isfinite(torque.Z)) {
+        sampledDodgeTorques.push_back({playerIndex, {torque.X, torque.Y, torque.Z}});
+      }
+    }
   }
   player.powerslide_active = car.GetbReplicatedHandbrake() != 0;
   const int loadoutBody = car.GetLoadoutBody();

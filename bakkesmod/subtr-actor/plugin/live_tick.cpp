@@ -378,7 +378,7 @@ bool SubtrActorPlugin::processLiveSample(ServerWrapper game) {
     if (clientSampling()) {
       live_capture::Writer{liveCapture}.value(localSampleIndex);
     }
-    live_capture::Writer{liveCapture}.frame(frame);
+    live_capture::Writer{liveCapture}.frame(frame, sampledDodgeTorques);
     if (!liveCapture) {
       cvarManager->log("subtr-actor: could not write live frame capture");
       liveCapture.close();
@@ -391,9 +391,12 @@ bool SubtrActorPlugin::processLiveSample(ServerWrapper game) {
 #else
   const auto processStarted = sampled;
 #endif
+  const SaPlayerDodgeTorque *torques =
+      sampledDodgeTorques.empty() ? nullptr : sampledDodgeTorques.data();
   const int32_t processResult = clientSampling()
-      ? processClientContactFrame(engine, &frame, localSampleIndex)
-      : processContactFrame(engine, &frame);
+      ? processClientTorqueContactFrame(engine, &frame, localSampleIndex, torques,
+                                        sampledDodgeTorques.size())
+      : processTorqueContactFrame(engine, &frame, torques, sampledDodgeTorques.size());
   const auto drainStarted = std::chrono::steady_clock::now();
   if (processResult < 0) {
     // Only the first failure of a match is logged; a failing engine would

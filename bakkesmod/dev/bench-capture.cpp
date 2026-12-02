@@ -165,6 +165,12 @@ void run(std::istream &in, bool paced, bool regulation, Comparison *comparison) 
     auto goals = reader.array(frame.goals, frame.goal_count);
     auto stats = reader.array(frame.player_stat_events, frame.player_stat_event_count);
     auto demos = reader.array(frame.demolishes, frame.demolish_count);
+    std::vector<SaPlayerDodgeTorque> torques;
+    if (format.dodgeTorques) {
+      const SaPlayerDodgeTorque *items = nullptr;
+      size_t torqueCount = 0;
+      torques = reader.array(items, torqueCount);
+    }
     if (!start) {
       start = frame.time;
     }
@@ -218,9 +224,15 @@ void run(std::istream &in, bool paced, bool regulation, Comparison *comparison) 
       if (frame.has_game_state && frame.game_state == 55) frame.game_state = 53;
     }
     const auto before = std::chrono::steady_clock::now();
-    const int result = format.client() || comparison
-        ? processClient(engine.get(), &frame, localIndex)
-        : process(engine.get(), &frame);
+    const bool client = format.client() || comparison;
+    const int result =
+        format.dodgeTorques
+            ? client ? subtr_actor_bakkesmod_process_client_torque_contact_frame(
+                           engine.get(), &frame, localIndex, torques.data(), torques.size())
+                     : subtr_actor_bakkesmod_process_torque_contact_frame(
+                           engine.get(), &frame, torques.data(), torques.size())
+        : client ? processClient(engine.get(), &frame, localIndex)
+                 : process(engine.get(), &frame);
     ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before)
               .count();
     if (result != 0) {

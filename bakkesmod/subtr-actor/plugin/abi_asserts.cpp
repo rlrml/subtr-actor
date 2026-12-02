@@ -99,6 +99,12 @@ static_assert(SA_OFFSETOF(SaDodgeRefreshedEvent, is_team_0) == 28);
 static_assert(SA_OFFSETOF(SaDodgeRefreshedEvent, counter_value) == 32);
 static_assert(SA_OFFSETOF(SaDodgeRefreshedEvent, wheel_contact) == 36);
 
+static_assert(std::is_standard_layout_v<SaPlayerDodgeTorque>);
+static_assert(sizeof(SaPlayerDodgeTorque) == 16);
+static_assert(alignof(SaPlayerDodgeTorque) == 4);
+static_assert(SA_OFFSETOF(SaPlayerDodgeTorque, player_index) == 0);
+static_assert(SA_OFFSETOF(SaPlayerDodgeTorque, torque) == 4);
+
 static_assert(std::is_standard_layout_v<SaBoostPadEvent>);
 static_assert(sizeof(SaBoostPadEvent) == 48);
 static_assert(alignof(SaBoostPadEvent) == 8);

@@ -87,6 +87,15 @@ typedef struct SaDodgeRefreshedEvent {
   uint8_t wheel_contact;
 } SaDodgeRefreshedEvent;
 
+/* One sampled car's most recent dodge torque, exactly as
+   DodgeComponentWrapper::GetDodgeTorque() reports it. Passed beside the frame
+   to the *_torque_contact_frame entry points; a car without an entry has no
+   torque reading. */
+typedef struct SaPlayerDodgeTorque {
+  uint32_t player_index;
+  SaVec3 torque;
+} SaPlayerDodgeTorque;
+
 typedef enum SaBoostPadEventKind {
   SaBoostPadEventKindPickedUp = 1,
   SaBoostPadEventKindAvailable = 2,
@@ -373,6 +382,22 @@ int32_t subtr_actor_bakkesmod_process_contact_frame(
 /* As process_client_frame, with wheel_contact read as in process_contact_frame. */
 int32_t subtr_actor_bakkesmod_process_client_contact_frame(
     SaEngine *engine, const SaLiveFrame *frame, uint32_t local_player_index);
+/* As process_contact_frame, with the dodge torque of each car listed in
+   dodge_torques. Returns -1 for an unknown or repeated player_index or a
+   non-finite torque. */
+int32_t subtr_actor_bakkesmod_process_torque_contact_frame(
+    SaEngine *engine,
+    const SaLiveFrame *frame,
+    const SaPlayerDodgeTorque *dodge_torques,
+    size_t dodge_torque_count);
+/* As process_client_contact_frame with dodge torques as in
+   process_torque_contact_frame. Only the local car's torque is used. */
+int32_t subtr_actor_bakkesmod_process_client_torque_contact_frame(
+    SaEngine *engine,
+    const SaLiveFrame *frame,
+    uint32_t local_player_index,
+    const SaPlayerDodgeTorque *dodge_torques,
+    size_t dodge_torque_count);
 SaRigidBody subtr_actor_bakkesmod_rigid_body_from_unreal(
     SaVec3 location,
     int32_t pitch,
