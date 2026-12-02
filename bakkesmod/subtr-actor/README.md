@@ -156,7 +156,8 @@ logs what the HUD has received.
 
 `subtr_actor_open_ui` opens the older mouse-driven windows (event playlist,
 graph inspector, stats windows that mirror the web stats player). They are
-development tools and stay closed unless asked for.
+development tools and stay closed unless asked for. `subtr_actor_close_ui`, or
+closing the BakkesMod menu, closes them again; the HUD stays.
 
 ## Structure
 

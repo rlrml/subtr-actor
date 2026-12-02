@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <deque>
 #include <filesystem>
@@ -533,8 +534,9 @@ private:
   // Set once in onLoad, so the settings UI can read it from the render thread.
   std::filesystem::path hudPresetDirectory;
   std::array<char, 64> hudPresetNameInput{};
-  bool hudMenuOpen = false;
-  bool workbenchRequested = false;
+  // Written by menu callbacks and console commands, read on both threads.
+  std::atomic<bool> hudMenuOpen = false;
+  std::atomic<bool> workbenchRequested = false;
   SaReplayAnnotations *replayAnnotations = nullptr;
   std::string replayAnnotationPath;
   bool replayAnnotationLoadFailed = false;
@@ -800,6 +802,7 @@ private:
   void focusSingletonWindow(UiWindowPlacement &placement);
   void showLauncherWindow();
   void hideLauncherWindow();
+  void closeWorkbench();
   void applyWindowPlacement(
       UiWindowPlacement &placement,
       float x,

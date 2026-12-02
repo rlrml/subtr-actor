@@ -455,6 +455,11 @@ void SubtrActorPlugin::onLoad() {
       "Toggles the subtr-actor in-game launcher window.",
       PERMISSION_ALL);
   cvarManager->registerNotifier(
+      "subtr_actor_close_ui",
+      [this](std::vector<std::string>) { closeWorkbench(); },
+      "Closes the subtr-actor workbench windows; the passive HUD stays.",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
       "subtr_actor_apply_ui_config",
       [this](std::vector<std::string> params) { applyUiConfigParams(std::move(params)); },
       "Applies a subtr-actor UI config. Usage: subtr_actor_apply_ui_config <json|cfg|url>",
@@ -603,6 +608,19 @@ void SubtrActorPlugin::OnClose() {
   std::lock_guard<std::recursive_mutex> lock(stateMutex);
   hudMenuOpen = false;
   uiWindowOpen = false;
+  // The passive HUD reopens the menu by itself; that must not bring the
+  // workbench back.
+  closeWorkbench();
+}
+
+void SubtrActorPlugin::closeWorkbench() {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
+  if (!workbenchRequested) {
+    return;
+  }
+  hideLauncherWindow();
+  workbenchRequested = false;
+  saveUiConfig();
 }
 
 void SubtrActorPlugin::hookGameEvents() {

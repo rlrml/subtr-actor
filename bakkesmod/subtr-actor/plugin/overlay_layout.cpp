@@ -5,6 +5,9 @@ void SubtrActorPlugin::Render() {
   }
 
   renderHud();
+  if (!workbenchRequested) {
+    return;
+  }
   std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!workbenchRequested) {
     return;
