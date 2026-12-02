@@ -1016,6 +1016,7 @@ private:
   void offlineJoinCommand(std::vector<std::string> params);
   void logHudStatus();
   enum class LiveMode { None, Waiting, Host, Client, SimulatedClient };
+  StatsPanelKeys statsPanelSessionKeys(LiveMode mode) const;
   struct LiveMatch {
     ServerWrapper game{0};
     LiveMode mode = LiveMode::None;

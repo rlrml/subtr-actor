@@ -115,7 +115,8 @@ scoreboard: it appears after the winners' podium, sits over the scoreboard,
 shows the final score in its title, and opens on the Scoring page with
 full-match totals. That page starts with each player's scoreboard points,
 goals, assists, saves and shots, so nothing the game's board shows is lost.
-When you leave the match or the next one starts, the panel goes back to how
+After a match you joined as a client, Page Up / Page Down or D-pad left / right
+page through these totals. When you leave the match or the next one starts, the panel goes back to how
 you had it (closed, or open on the page and scope you chose).
 `subtr_actor_stats_auto_show 0` turns this off and leaves the game's
 scoreboard as it is. Live analysis stops at the end of the match, so the bots
