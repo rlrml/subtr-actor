@@ -105,3 +105,34 @@ def test_get_stats_timeline_rejects_module_filtering():
 def test_get_stats_timeline_rejects_invalid_sampling_step():
     with pytest.raises(ValueError, match="frame_step_seconds"):
         subtr_actor.get_stats_timeline(REPLAY_PATH, frame_step_seconds=0.0)
+
+
+@pytest.mark.parametrize("fps", [0.0, -5.0, float("nan"), float("inf")])
+def test_get_ndarray_validates_fps_before_reading_file(fps):
+    missing = os.path.join(test_directory, "does_not_exist.replay")
+    with pytest.raises(ValueError, match="fps"):
+        subtr_actor.get_ndarray_with_info_from_replay_filepath(missing, fps=fps)
+
+
+def test_get_ndarray_validates_dtype_before_reading_file():
+    missing = os.path.join(test_directory, "does_not_exist.replay")
+    with pytest.raises(ValueError, match="Unsupported dtype"):
+        subtr_actor.get_ndarray_with_info_from_replay_filepath(missing, dtype="int8")
+
+
+def test_stats_functions_validate_arguments_before_reading_file():
+    missing = os.path.join(test_directory, "does_not_exist.replay")
+    with pytest.raises(ValueError, match="frame_step_seconds"):
+        subtr_actor.get_stats_events(missing, frame_step_seconds=0.0)
+    with pytest.raises(ValueError, match="frame_step_seconds"):
+        subtr_actor.get_stats_timeline(missing, frame_step_seconds=-1.0)
+    with pytest.raises(ValueError, match="Unknown builtin stats module"):
+        subtr_actor.get_summed_stats(missing, module_names=["not_a_real_module"])
+    with pytest.raises(ValueError, match="Unknown builtin stats module"):
+        subtr_actor.get_stats_snapshot_data(missing, module_names=["not_a_real_module"])
+    with pytest.raises(ValueError, match="frame_step_seconds"):
+        subtr_actor.get_stats_snapshot_data(missing, frame_step_seconds=float("nan"))
+    with pytest.raises(ValueError, match="Unknown builtin stats module"):
+        subtr_actor.get_legacy_stats_timeline(missing, module_names=["not_a_real_module"])
+    with pytest.raises(ValueError, match="frame_step_seconds"):
+        subtr_actor.get_legacy_stats_timeline(missing, frame_step_seconds=0.0)

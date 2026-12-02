@@ -256,6 +256,27 @@ function lastBefore<T extends { time: number }>(arr: T[], time: number): T | nul
   return arr[lo];
 }
 
+function resolveBallCamAt(events: CameraEventKeyframe[], time: number): boolean | null {
+  if (events.length === 0 || time < events[0].time) return null;
+  let lo = 0;
+  let hi = events.length - 1;
+  if (time >= events[hi].time) {
+    lo = hi;
+  } else {
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (events[mid].time <= time) lo = mid;
+      else hi = mid - 1;
+    }
+  }
+  for (let i = lo; i >= 0; i -= 1) {
+    if (events[i].ballCam != null) {
+      return events[i].ballCam;
+    }
+  }
+  return null;
+}
+
 /** Live mutable entity read by the renderer each frame after seek(). */
 class BallEntity {
   position: Vec3 = { x: 0, y: 0, z: 0 };
@@ -364,11 +385,16 @@ export class SubtrActorPlayer extends EventEmitter {
     meta.team_zero.forEach((p) => infoByKey.set(this._idKey(p.remote_id), { info: p, team: 0 }));
     meta.team_one.forEach((p) => infoByKey.set(this._idKey(p.remote_id), { info: p, team: 1 }));
 
-    // Ball motion timeline
+    // Ball motion + presence timeline
     fd.ball_data.frames.forEach((f, i) => {
-      if (f === "Empty" || !("Data" in f)) return;
-      const mk = this._rbToKeyframe(f.Data.rigid_body, t(metaFrames[i]?.time ?? startTime), i);
+      const time = t(metaFrames[i]?.time ?? startTime);
+      if (f === "Empty" || !("Data" in f)) {
+        this._ballFlags.push({ time, boost: 0, isBoosting: false, present: false, steer: 0 });
+        return;
+      }
+      const mk = this._rbToKeyframe(f.Data.rigid_body, time, i);
       if (mk) this._ballTimeline.push(mk);
+      this._ballFlags.push({ time, boost: 0, isBoosting: false, present: mk !== null, steer: 0 });
     });
 
     // Per-player motion + flags timelines
@@ -489,11 +515,15 @@ export class SubtrActorPlayer extends EventEmitter {
 
     this._timelineCompaction = compaction;
     this._ballTimeline = this._compactTimeline(this._ballTimeline, compaction);
+    this._ballFlags = this._compactTimeline(this._ballFlags, compaction);
     Object.entries(this._playerTimelines).forEach(([name, timeline]) => {
       this._playerTimelines[name] = this._compactTimeline(timeline, compaction);
     });
     Object.entries(this._playerFlags).forEach(([name, timeline]) => {
       this._playerFlags[name] = this._compactTimeline(timeline, compaction);
+    });
+    Object.entries(this._playerCameraEvents).forEach(([name, timeline]) => {
+      this._playerCameraEvents[name] = this._compactCameraEventTimeline(timeline, compaction);
     });
 
     this.frameTimes = this.frameTimes.map((time) => this._compactTime(time, compaction));
@@ -586,6 +616,47 @@ export class SubtrActorPlayer extends EventEmitter {
     const afterGaps = this._remapReplayGaps(timeline, compaction.gaps);
     if (compaction.prematchEndTime === null) return afterGaps;
     return this._remapPrematch(afterGaps, compaction.prematchEndTime);
+  }
+
+  private _compactCameraEventTimeline(
+    timeline: CameraEventKeyframe[],
+    compaction: TimelineCompaction,
+  ): CameraEventKeyframe[] {
+    // Sparse camera toggles only need timestamp remapping across post-goal
+    // gaps; pinning the first post-gap event to the gap boundary would flip
+    // ball-cam early to a toggle that actually occurred much later.
+    const remapped = timeline.map((entry) => ({
+      ...entry,
+      time: remapGapTime(entry.time, compaction.gaps),
+    }));
+    if (compaction.prematchEndTime === null) return remapped;
+
+    let lastPrematchEntry: CameraEventKeyframe | null = null;
+    let lastPrematchBallCam: boolean | null = null;
+    for (const entry of remapped) {
+      if (entry.time < compaction.prematchEndTime) {
+        lastPrematchEntry = entry;
+        if (entry.ballCam !== null) {
+          lastPrematchBallCam = entry.ballCam;
+        }
+      } else {
+        break;
+      }
+    }
+
+    const shifted = remapped
+      .filter((entry) => entry.time >= compaction.prematchEndTime!)
+      .map((entry) => ({ ...entry, time: entry.time - compaction.prematchEndTime! }));
+
+    if (lastPrematchEntry && (shifted.length === 0 || shifted[0]!.time > 1e-3)) {
+      shifted.unshift({
+        ...lastPrematchEntry,
+        ballCam: lastPrematchBallCam,
+        time: 0,
+      });
+    }
+
+    return shifted;
   }
 
   private _remapReplayGaps<T extends { time: number }>(timeline: T[], gaps: ReplayGap[]): T[] {
@@ -846,8 +917,10 @@ export class SubtrActorPlayer extends EventEmitter {
       this.ball.velocity = b.velocity;
       this.ball.angularVelocity = b.angularVelocity ?? { x: 0, y: 0, z: 0 };
       this.ball.sleeping = b.sleeping;
-      this.ball.visible = true;
     }
+    const bf = lastBefore(this._ballFlags, time);
+    const isEmpty = !(bf !== null && bf.time <= time && bf.present);
+    this.ball.visible = !isEmpty;
     for (const [name, entity] of this.players) {
       const m = lastBefore(this._playerTimelines[name] ?? [], time);
       if (m) {
@@ -866,12 +939,10 @@ export class SubtrActorPlayer extends EventEmitter {
         // Replay-driven wheel steering (ActorManager reads entity.steer).
         entity.steer = fl.steer;
       }
-      // Replay-driven ball cam from the coalesced event stream; keep the
-      // previous value when the replay never replicated it for this player.
-      const cameraEvent = lastBefore(this._playerCameraEvents[name] ?? [], time);
-      if (cameraEvent && cameraEvent.ballCam != null) {
-        entity.isBallCam = cameraEvent.ballCam;
-      }
+      // Replay-driven ball cam from the coalesced event stream; fall back to
+      // the default ball-cam state when no non-null event has occurred yet.
+      const ballCam = resolveBallCamAt(this._playerCameraEvents[name] ?? [], time);
+      entity.isBallCam = ballCam ?? true;
       entity.isVisible = fl !== null && fl.time <= time && fl.present;
     }
     for (const pad of this.boostPads.values()) {

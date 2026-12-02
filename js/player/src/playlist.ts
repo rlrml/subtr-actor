@@ -261,6 +261,10 @@ export class ReplayPlaylistPlayer extends EventTarget {
     if (items.length > 0) {
       const initialIndex = clamp(options.initialItemIndex ?? 0, 0, items.length - 1);
       this.pendingLoad = this.loadItem(initialIndex);
+      this.pendingLoad.catch(() => {
+        // Errors are exposed via state and waitForCurrentItem(); prevent
+        // unhandled rejections when callers subscribe instead of awaiting.
+      });
       return;
     }
 
@@ -702,16 +706,38 @@ export class ReplayPlaylistPlayer extends EventTarget {
 
     const endTime = this.currentResolvedItem.end.time;
     if (state.playing && state.currentTime >= endTime - END_TIME_EPSILON) {
+      if (this.loading) {
+        this.boundaryGuard = true;
+        this.player?.setState({ currentTime: endTime, playing: false });
+        this.boundaryGuard = false;
+        this.emitChange();
+        return;
+      }
       this.boundaryGuard = true;
       if (this.advanceMode === "auto" && this.playbackIntent) {
-        if (this.currentItemIndex < this.items.length - 1) {
-          void this.setCurrentItemIndex(this.currentItemIndex + 1);
-        } else if (this.endMode === "loop" && this.items.length > 0) {
-          void this.setCurrentItemIndex(0);
-        } else {
-          this.playbackIntent = false;
+        const nextIndex =
+          this.currentItemIndex < this.items.length - 1
+            ? this.currentItemIndex + 1
+            : this.endMode === "loop" && this.items.length > 0
+              ? 0
+              : null;
+        if (nextIndex !== null) {
+          // Pause the active player without clearing playbackIntent so
+          // subsequent ticks cannot re-trigger auto-advance while the next
+          // item loads.
           this.player?.setState({ currentTime: endTime, playing: false });
+          void this.setCurrentItemIndex(nextIndex)
+            .catch(() => {
+              // Error state is recorded and emitted by loadItem().
+            })
+            .finally(() => {
+              this.boundaryGuard = false;
+            });
+          this.emitChange();
+          return;
         }
+        this.playbackIntent = false;
+        this.player?.setState({ currentTime: endTime, playing: false });
       } else {
         this.playbackIntent = false;
         this.player?.setState({ currentTime: endTime, playing: false });

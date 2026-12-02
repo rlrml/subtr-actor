@@ -8,6 +8,14 @@ import type { WavedashEvent } from "./generated/WavedashEvent.ts";
 import type { WavedashStats } from "./generated/WavedashStats.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import {
+  addF32,
+  cloneLabeledCounts,
+  compareAscii,
+  f32,
+  incrementLabeledCounts,
+  remoteIdKey,
+} from "./derivationUtils.ts";
 
 const SPEED_FLIP_HIGH_CONFIDENCE = 0.75;
 const HALF_FLIP_HIGH_CONFIDENCE = 0.78;
@@ -15,17 +23,6 @@ const WAVEDASH_HIGH_CONFIDENCE = 0.75;
 
 type PlayerEvent = { frame: number; time: number; player: unknown; confidence: number };
 type ResolvedPlayerEvent = PlayerEvent & { resolved_frame: number; resolved_time: number };
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
 
 function sortEvents<T extends PlayerEvent>(events: readonly T[]): T[] {
   return [...events].sort((left, right) => {
@@ -35,7 +32,7 @@ function sortEvents<T extends PlayerEvent>(events: readonly T[]): T[] {
     if (left.time !== right.time) {
       return left.time - right.time;
     }
-    return remoteIdKey(left.player).localeCompare(remoteIdKey(right.player));
+    return compareAscii(remoteIdKey(left.player), remoteIdKey(right.player));
   });
 }
 
@@ -53,7 +50,7 @@ function sortResolvedEvents<T extends ResolvedPlayerEvent>(events: readonly T[])
     if (left.time !== right.time) {
       return left.time - right.time;
     }
-    return remoteIdKey(left.player).localeCompare(remoteIdKey(right.player));
+    return compareAscii(remoteIdKey(left.player), remoteIdKey(right.player));
   });
 }
 
@@ -85,14 +82,6 @@ function createQualityMechanicAccumulator(): QualityMechanicAccumulator {
   };
 }
 
-function f32(value: number): number {
-  return Math.fround(value);
-}
-
-function addF32(left: number, right: number): number {
-  return f32(f32(left) + f32(right));
-}
-
 function confidenceBandLabel(confidence: number, highConfidenceThreshold: number): StatLabel {
   return {
     key: "confidence_band",
@@ -100,37 +89,8 @@ function confidenceBandLabel(confidence: number, highConfidenceThreshold: number
   };
 }
 
-function incrementLabeledCount(counts: LabeledCounts, labels: StatLabel[]): void {
-  const sortedLabels = labels.sort((left, right) =>
-    left.key === right.key
-      ? left.value.localeCompare(right.value)
-      : left.key.localeCompare(right.key),
-  );
-  const entry = counts.entries.find(
-    (candidate) =>
-      candidate.labels.length === sortedLabels.length &&
-      candidate.labels.every(
-        (label, index) =>
-          label.key === sortedLabels[index]?.key && label.value === sortedLabels[index]?.value,
-      ),
-  );
-  if (entry) {
-    entry.count += 1;
-    return;
-  }
-  counts.entries.push({ labels: sortedLabels, count: 1 });
-  counts.entries.sort((left, right) =>
-    JSON.stringify(left.labels).localeCompare(JSON.stringify(right.labels)),
-  );
-}
-
-function cloneLabeledCounts(counts: LabeledCounts): LabeledCounts {
-  return {
-    entries: counts.entries.map((entry) => ({
-      labels: entry.labels.map((label) => ({ ...label })),
-      count: entry.count,
-    })),
-  };
+function incrementLabeledCount(counts: LabeledCounts, labels: readonly StatLabel[]): void {
+  incrementLabeledCounts(counts, labels);
 }
 
 function applyQualityMechanicEvent(

@@ -1,49 +1,33 @@
 import type { LabeledFloatSums } from "./generated/LabeledFloatSums.ts";
 import type { MovementEvent } from "./generated/MovementEvent.ts";
 import type { MovementStats } from "./generated/MovementStats.ts";
-import type { StatLabel } from "./generated/StatLabel.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import {
+  addF32,
+  addLabeledFloatSum,
+  cloneLabeledFloatSums,
+  compareStatLabels,
+  f32,
+  mulF32,
+  remoteIdKey,
+  sortStatLabels,
+} from "./derivationUtils.ts";
 
 const MOVEMENT_SPEED_BANDS = ["boost", "slow", "supersonic"] as const;
 const MOVEMENT_HEIGHT_BANDS = ["ground", "high_air", "low_air"] as const;
-
-function f32(value: number): number {
-  return Math.fround(value);
-}
-
-function addF32(left: number, right: number): number {
-  return f32(f32(left) + f32(right));
-}
-
-function mulF32(left: number, right: number): number {
-  return f32(f32(left) * f32(right));
-}
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
 
 function emptyLabeledTrackedTime(): LabeledFloatSums {
   return {
     entries: MOVEMENT_HEIGHT_BANDS.flatMap((heightBand) =>
       MOVEMENT_SPEED_BANDS.map((speedBand) => ({
-        labels: [
+        labels: sortStatLabels([
           { key: "height_band", value: heightBand },
           { key: "speed_band", value: speedBand },
-        ],
+        ]),
         value: 0,
       })),
-    ).sort((left, right) =>
-      JSON.stringify(left.labels).localeCompare(JSON.stringify(right.labels)),
-    ),
+    ).sort((left, right) => compareStatLabels(left.labels, right.labels)),
   };
 }
 
@@ -77,75 +61,69 @@ function sortMovementEvents(events: readonly MovementEvent[]): MovementEvent[] {
     .map(({ event }) => event);
 }
 
-function sortLabels(labels: StatLabel[]): StatLabel[] {
-  return labels.sort((left, right) =>
-    left.key === right.key
-      ? left.value.localeCompare(right.value)
-      : left.key.localeCompare(right.key),
-  );
+interface ActiveMovementSpan {
+  event: MovementEvent;
+  playerKey: string;
+  creditedDt: number;
 }
 
-function addLabeledTime(sums: LabeledFloatSums, labels: StatLabel[], value: number): void {
-  const sortedLabels = sortLabels(labels);
-  const entry = sums.entries.find(
-    (candidate) =>
-      candidate.labels.length === sortedLabels.length &&
-      candidate.labels.every(
-        (label, index) =>
-          label.key === sortedLabels[index]?.key && label.value === sortedLabels[index]?.value,
-      ),
-  );
-  if (entry) {
-    entry.value = addF32(entry.value, value);
-  } else {
-    sums.entries.push({ labels: sortedLabels, value: f32(value) });
-    sums.entries.sort((left, right) =>
-      JSON.stringify(left.labels).localeCompare(JSON.stringify(right.labels)),
-    );
-  }
-}
-
-function cloneLabeledTrackedTime(source: LabeledFloatSums): LabeledFloatSums {
-  return {
-    entries: source.entries.map((entry) => ({
-      labels: entry.labels.map((label) => ({ ...label })),
-      value: entry.value,
-    })),
-  };
-}
-
-function applyMovementEvent(stats: MovementStats, event: MovementEvent): void {
-  const dt = f32(event.dt);
-  stats.tracked_time = addF32(stats.tracked_time, dt);
-  stats.total_distance = addF32(stats.total_distance, event.distance);
-  stats.speed_integral = addF32(stats.speed_integral, mulF32(event.speed, dt));
+function applyMovementContribution(
+  stats: MovementStats,
+  event: MovementEvent,
+  dt: number,
+  distance: number,
+  speed: number,
+): void {
+  const sampleDt = f32(dt);
+  stats.tracked_time = addF32(stats.tracked_time, sampleDt);
+  stats.total_distance = addF32(stats.total_distance, distance);
+  stats.speed_integral = addF32(stats.speed_integral, mulF32(speed, sampleDt));
 
   if (event.speed_band === "slow") {
-    stats.time_slow_speed = addF32(stats.time_slow_speed, dt);
+    stats.time_slow_speed = addF32(stats.time_slow_speed, sampleDt);
   } else if (event.speed_band === "boost") {
-    stats.time_boost_speed = addF32(stats.time_boost_speed, dt);
+    stats.time_boost_speed = addF32(stats.time_boost_speed, sampleDt);
   } else if (event.speed_band === "supersonic") {
-    stats.time_supersonic_speed = addF32(stats.time_supersonic_speed, dt);
+    stats.time_supersonic_speed = addF32(stats.time_supersonic_speed, sampleDt);
   }
 
   if (event.height_band === "ground") {
-    stats.time_on_ground = addF32(stats.time_on_ground, dt);
+    stats.time_on_ground = addF32(stats.time_on_ground, sampleDt);
   } else if (event.height_band === "low_air") {
-    stats.time_low_air = addF32(stats.time_low_air, dt);
+    stats.time_low_air = addF32(stats.time_low_air, sampleDt);
   } else if (event.height_band === "high_air") {
-    stats.time_high_air = addF32(stats.time_high_air, dt);
+    stats.time_high_air = addF32(stats.time_high_air, sampleDt);
   }
 
   const labeledTrackedTime = stats.labeled_tracked_time ?? { entries: [] };
   stats.labeled_tracked_time = labeledTrackedTime;
-  addLabeledTime(
+  addLabeledFloatSum(
     labeledTrackedTime,
     [
       { key: "speed_band", value: event.speed_band },
       { key: "height_band", value: event.height_band },
     ],
-    dt,
+    sampleDt,
   );
+}
+
+function applyMovementEvent(stats: MovementStats, event: MovementEvent): void {
+  applyMovementContribution(stats, event, event.dt, event.distance, event.speed);
+}
+
+function cloneMovementStats(
+  source: MovementStats | undefined,
+  completeLabeled: boolean,
+): MovementStats {
+  const stats = source ?? defaultMovementStats(completeLabeled);
+  return {
+    ...stats,
+    labeled_tracked_time: stats.labeled_tracked_time
+      ? cloneLabeledFloatSums(stats.labeled_tracked_time)
+      : completeLabeled
+        ? emptyLabeledTrackedTime()
+        : { entries: [] },
+  };
 }
 
 function assignMovementStats(target: MovementStats, source: MovementStats | undefined): void {
@@ -153,7 +131,7 @@ function assignMovementStats(target: MovementStats, source: MovementStats | unde
   const labeledTrackedTime = stats.labeled_tracked_time;
   Object.assign(target, stats, {
     labeled_tracked_time: labeledTrackedTime
-      ? cloneLabeledTrackedTime(labeledTrackedTime)
+      ? cloneLabeledFloatSums(labeledTrackedTime)
       : undefined,
   });
   if (!labeledTrackedTime?.entries.length) {
@@ -179,26 +157,93 @@ export function createMovementEventDerivedStatsAccumulator(timeline: Materialize
   const events = sortMovementEvents(statsEventPayloads(timeline, "movement"));
 
   let eventIndex = 0;
+  const active: ActiveMovementSpan[] = [];
   const players = new Map<string, MovementStats>();
   const teamZero = defaultMovementStats();
   const teamOne = defaultMovementStats();
+
+  const commitEvent = (event: MovementEvent, playerKey: string): void => {
+    const playerStats = players.get(playerKey) ?? defaultMovementStats(true);
+    players.set(playerKey, playerStats);
+    applyMovementEvent(playerStats, event);
+    applyMovementEvent(event.is_team_0 ? teamZero : teamOne, event);
+  };
 
   return {
     applyFrame(frame: StatsFrame): void {
       while (eventIndex < events.length && events[eventIndex]!.frame <= frame.frame_number) {
         const event = events[eventIndex] as MovementEvent;
         const playerKey = remoteIdKey(event.player);
-        const playerStats = players.get(playerKey) ?? defaultMovementStats(true);
-        players.set(playerKey, playerStats);
-        applyMovementEvent(playerStats, event);
-        applyMovementEvent(event.is_team_0 ? teamZero : teamOne, event);
+        const endFrame = event.end_frame ?? event.frame;
+        if (frame.frame_number >= endFrame) {
+          commitEvent(event, playerKey);
+        } else {
+          active.push({ event, playerKey, creditedDt: 0 });
+        }
         eventIndex += 1;
       }
 
-      assignMovementStats(frame.team_zero.movement, teamZero);
-      assignMovementStats(frame.team_one.movement, teamOne);
+      const overlayPlayers = new Map<string, MovementStats>();
+      let overlayTeamZero: MovementStats | null = null;
+      let overlayTeamOne: MovementStats | null = null;
+
+      let writeIndex = 0;
+      for (let index = 0; index < active.length; index += 1) {
+        const entry = active[index]!;
+        const endFrame = entry.event.end_frame ?? entry.event.frame;
+        if (frame.frame_number >= endFrame) {
+          commitEvent(entry.event, entry.playerKey);
+          continue;
+        }
+        if (frame.dt > 0) {
+          entry.creditedDt = Math.min(entry.event.dt, addF32(entry.creditedDt, frame.dt));
+        }
+        const ratio = entry.event.dt > 0 ? Math.min(1, entry.creditedDt / entry.event.dt) : 0;
+        const partialDistance = f32(entry.event.distance * ratio);
+        let playerSnapshot = overlayPlayers.get(entry.playerKey);
+        if (!playerSnapshot) {
+          playerSnapshot = cloneMovementStats(players.get(entry.playerKey), true);
+          overlayPlayers.set(entry.playerKey, playerSnapshot);
+        }
+        applyMovementContribution(
+          playerSnapshot,
+          entry.event,
+          entry.creditedDt,
+          partialDistance,
+          entry.event.speed,
+        );
+        if (entry.event.is_team_0) {
+          overlayTeamZero = overlayTeamZero ?? cloneMovementStats(teamZero, false);
+          applyMovementContribution(
+            overlayTeamZero,
+            entry.event,
+            entry.creditedDt,
+            partialDistance,
+            entry.event.speed,
+          );
+        } else {
+          overlayTeamOne = overlayTeamOne ?? cloneMovementStats(teamOne, false);
+          applyMovementContribution(
+            overlayTeamOne,
+            entry.event,
+            entry.creditedDt,
+            partialDistance,
+            entry.event.speed,
+          );
+        }
+        active[writeIndex] = entry;
+        writeIndex += 1;
+      }
+      active.length = writeIndex;
+
+      assignMovementStats(frame.team_zero.movement, overlayTeamZero ?? teamZero);
+      assignMovementStats(frame.team_one.movement, overlayTeamOne ?? teamOne);
       for (const player of frame.players) {
-        assignMovementStats(player.movement, players.get(remoteIdKey(player.player_id)));
+        const playerKey = remoteIdKey(player.player_id);
+        assignMovementStats(
+          player.movement,
+          overlayPlayers.get(playerKey) ?? players.get(playerKey),
+        );
       }
     },
   };

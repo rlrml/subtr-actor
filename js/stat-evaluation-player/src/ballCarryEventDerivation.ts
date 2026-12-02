@@ -6,6 +6,7 @@ import type { LabeledCounts } from "./generated/LabeledCounts.ts";
 import type { StatLabel } from "./generated/StatLabel.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import { cloneLabeledCounts, incrementLabeledCounts } from "./derivationUtils.ts";
 
 type BallCarryStatsWithLabels = BallCarryStats & {
   labeled_event_counts?: LabeledCounts;
@@ -75,31 +76,12 @@ function sortBallCarryEvents(events: readonly BallCarryEvent[]): BallCarryEvent[
     .map(({ event }) => event);
 }
 
-function labelSortKey(label: StatLabel): string {
-  return `${label.key}\u0000${label.value}`;
-}
-
-function labelsSortKey(labels: readonly StatLabel[]): string {
-  return labels.map(labelSortKey).join("\u0001");
-}
-
 function incrementLabels(
   stats: { labeled_event_counts?: LabeledCounts },
-  labels: StatLabel[],
+  labels: readonly StatLabel[],
 ): void {
-  labels.sort((left, right) => labelSortKey(left).localeCompare(labelSortKey(right)));
   const labeledCounts = (stats.labeled_event_counts ??= { entries: [] });
-  const existing = labeledCounts.entries.find(
-    (entry) => labelsSortKey(entry.labels) === labelsSortKey(labels),
-  );
-  if (existing) {
-    existing.count += 1;
-  } else {
-    labeledCounts.entries.push({ labels: [...labels], count: 1 });
-    labeledCounts.entries.sort((left, right) =>
-      labelsSortKey(left.labels).localeCompare(labelsSortKey(right.labels)),
-    );
-  }
+  incrementLabeledCounts(labeledCounts, labels);
 }
 
 function countWithLabel(stats: AirDribbleStatsWithLabels, value: AirDribbleOrigin): number {
@@ -114,15 +96,6 @@ function countWithLabel(stats: AirDribbleStatsWithLabels, value: AirDribbleOrigi
 
 function totalLabeledCount(stats: { labeled_event_counts?: LabeledCounts }): number {
   return stats.labeled_event_counts?.entries.reduce((total, entry) => total + entry.count, 0) ?? 0;
-}
-
-function cloneLabeledCounts(counts: LabeledCounts): LabeledCounts {
-  return {
-    entries: counts.entries.map((entry) => ({
-      labels: entry.labels.map((label) => ({ ...label })),
-      count: entry.count,
-    })),
-  };
 }
 
 function applyBallCarryEvent(stats: BallCarryStatsWithLabels, event: BallCarryEvent): void {

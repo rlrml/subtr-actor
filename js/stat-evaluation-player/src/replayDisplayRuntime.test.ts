@@ -43,11 +43,15 @@ function bundle(statsTimeline: string): ReplayLoadBundle {
   } as unknown as ReplayLoadBundle;
 }
 
-function createHarness(replaceReplay: () => Promise<void>) {
+function createHarness(
+  replaceReplay: (adapter: unknown) => Promise<void>,
+  playerOptions?: Record<string, unknown>,
+) {
   const calls: string[] = [];
   const fileInput = { disabled: false };
   const display = { statsTimeline: null as unknown, transportEnabled: true };
   const player = {
+    options: playerOptions,
     pause() {},
     replaceReplay,
     subscribe: () => () => {},
@@ -123,4 +127,28 @@ test("an in-place replacement is adopted when the load superseding it fails", as
   assert.equal(display.transportEnabled, true);
   assert.ok(calls.lastIndexOf("setupActiveModules") > calls.lastIndexOf("teardownActiveModules"));
   assert.equal(fileInput.disabled, false);
+});
+
+test("replaceDisplayedReplay preserves adapter options from the existing player", async () => {
+  let receivedAdapter: { options?: Record<string, unknown> } | null = null;
+  const playerOptions = {
+    motionSmoothing: false,
+    smoothingBlendFactor: 0.42,
+    smoothingAnchorInterval: 3,
+    timelineCompaction: "none",
+    disableFrameFiltering: true,
+  };
+  const { options } = createHarness(async (adapter) => {
+    receivedAdapter = adapter as { options?: Record<string, unknown> };
+  }, playerOptions);
+
+  const loaded = await loadReplayBundleForDisplay(source, Promise.resolve(bundle("next")), options);
+  assert.equal(loaded, true);
+  assert.ok(receivedAdapter);
+  const adapterOptions = (receivedAdapter as { options?: Record<string, unknown> }).options;
+  assert.equal(adapterOptions?.motionSmoothing, false);
+  assert.equal(adapterOptions?.smoothingBlendFactor, 0.42);
+  assert.equal(adapterOptions?.smoothingAnchorInterval, 3);
+  assert.equal(adapterOptions?.timelineCompaction, "none");
+  assert.equal(adapterOptions?.disableFrameFiltering, true);
 });
