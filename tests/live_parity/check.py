@@ -156,6 +156,19 @@ def check(scores):
         raise SystemExit("\n".join(failures))
 
 
+def check_touch_spans(directory):
+    for event in json.loads((directory / "events.json").read_bytes())["events"]:
+        if event["meta"]["stream"] != "touch":
+            continue
+        timing = event["meta"]["timing"]
+        start = timing.get("start_time", timing.get("time"))
+        contact = event["payload"]["payload"]["time"]
+        if abs(start - contact) > TIME_TOLERANCE:
+            raise SystemExit(
+                f"{directory.name} touch at {contact:.3f} s presented from {start:.3f} s"
+            )
+
+
 def check_geometric_contest(dumper, tmp):
     for stride in (1, 4):
         output = tmp / f"contest-{stride}"
@@ -268,6 +281,7 @@ def run():
                 ]
                 offset = CLOCK_OFFSET
             subprocess.run(command, check=True)
+            check_touch_spans(output)
             names = roster(output)
             rosters.append(set(names.values()))
             groups.append(observations(output, offset, names))

@@ -300,6 +300,7 @@ pub struct TouchCalculator {
     events: EventStream<TouchClassificationEvent>,
     ball_movement: InFlightLedger<PendingTouchBallMovementCredit>,
     active_touch_index_by_player: HashMap<PlayerId, usize>,
+    kickoff_contact_seen: bool,
     previous_ball_velocity: Option<glam::Vec3>,
     previous_ball_position: Option<glam::Vec3>,
     pending_fifty_fifty_movement: Option<PendingFiftyFiftyMovement>,
@@ -1001,10 +1002,10 @@ impl TouchCalculator {
         ball: &BallFrameState,
         possession_state: &PossessionState,
         fifty_fifty_state: &FiftyFiftyState,
-        live_play_state: &LivePlayState,
+        is_live_play: bool,
     ) {
         let current_ball_position = ball.position();
-        if !live_play_state.is_live_play {
+        if !is_live_play {
             self.finalize_ball_movement_at_boundary(Boundary::LivePlayEnded);
             self.previous_ball_position = current_ball_position;
             self.pending_fifty_fifty_movement = None;
@@ -1081,7 +1082,13 @@ impl TouchCalculator {
         // of trajectory. Resolve it before any live-play boundary reset, since
         // the goal frame is often the frame play stops.
         self.confirm_goal_shots(events_state);
-        if !live_play_state.is_live_play {
+        // The kickoff contact itself starts live play; a sampled feed can see it
+        // before the ball-hit flag that ends the kickoff phase.
+        self.kickoff_contact_seen = live_play_state.gameplay_phase
+            == GameplayPhase::KickoffWaitingForTouch
+            && (self.kickoff_contact_seen || !touch_state.touch_events.is_empty());
+        let is_live_play = live_play_state.is_live_play || self.kickoff_contact_seen;
+        if !is_live_play {
             self.finalize_ball_movement_at_boundary(Boundary::LivePlayEnded);
             self.previous_ball_velocity = ball.velocity();
             self.previous_ball_position = ball.position();
@@ -1116,7 +1123,7 @@ impl TouchCalculator {
             ball,
             possession_state,
             fifty_fifty_state,
-            live_play_state,
+            is_live_play,
         );
         self.previous_ball_velocity = ball.velocity();
 
