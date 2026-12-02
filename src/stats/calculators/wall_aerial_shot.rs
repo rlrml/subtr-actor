@@ -1,6 +1,6 @@
 use super::wall_aerial::{
-    WALL_AERIAL_MIN_TOUCH_BALL_Z, WALL_AERIAL_MIN_TOUCH_PLAYER_Z, wall_aerial_normalize_score,
-    wall_aerial_surface_contact, wall_aerial_wall_classification,
+    WALL_AERIAL_MIN_TOUCH_BALL_Z, WALL_AERIAL_MIN_TOUCH_PLAYER_Z, wall_aerial_goal_alignment,
+    wall_aerial_normalize_score, wall_aerial_surface_contact, wall_aerial_wall_classification,
 };
 use super::*;
 
@@ -10,7 +10,8 @@ const WALL_AERIAL_SHOT_MAX_WALL_CONTACT_TO_TAKEOFF_SECONDS: f32 = 2.25;
 const WALL_AERIAL_SHOT_MAX_TAKEOFF_TO_SHOT_SECONDS: f32 = 2.75;
 const WALL_AERIAL_SHOT_GROUND_CONTACT_MAX_PLAYER_Z: f32 = 80.0;
 
-/// A shot credited to a player shortly after taking off from a wall.
+/// A shot whose shooting touch came in the air shortly after the shooter took
+/// off from a wall. `time`/`frame` and the positions are the shooting touch's.
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[ts(export)]
 pub struct WallAerialShotEvent {
@@ -44,6 +45,18 @@ struct RecentWallContact {
     position: glam::Vec3,
 }
 
+/// The airborne off-the-wall touch a later `Shot` credit may resolve to.
+#[derive(Debug, Clone, PartialEq)]
+struct WallAerialShotTouch {
+    armed: ArmedWallAerialShot,
+    time: f32,
+    frame: usize,
+    player_position: glam::Vec3,
+    ball_position: glam::Vec3,
+    ball_speed: f32,
+    goal_alignment: f32,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct ArmedWallAerialShot {
     player: PlayerId,
@@ -63,6 +76,11 @@ pub struct WallAerialShotCalculator {
     events: EventStream<WallAerialShotEvent>,
     recent_wall_contacts: HashMap<PlayerId, RecentWallContact>,
     armed_shots: HashMap<PlayerId, ArmedWallAerialShot>,
+    /// Each player's latest touch, as a wall-aerial shooting touch when it
+    /// qualified (`None` when it did not). Cleared when a teammate touches
+    /// after it, since a later `Shot` credit then belongs to that play.
+    last_touches: HashMap<PlayerId, Option<WallAerialShotTouch>>,
+    last_emitted_takeoff_frame: HashMap<PlayerId, usize>,
 }
 
 impl WallAerialShotCalculator {
@@ -156,38 +174,77 @@ impl WallAerialShotCalculator {
             .and_then(PlayerSample::position)
     }
 
-    fn shot_event(
+    fn shooting_touch(
         &self,
+        ball: &BallFrameState,
         players: &PlayerFrameState,
-        event: &PlayerStatEvent,
-    ) -> Option<WallAerialShotEvent> {
-        if event.kind != PlayerStatEventKind::Shot {
-            return None;
-        }
-        let armed = self.armed_shots.get(&event.player)?;
-        let time_since_takeoff = event.time - armed.takeoff_time;
+        touch: &TouchEvent,
+    ) -> Option<WallAerialShotTouch> {
+        let player_id = touch.player.as_ref()?;
+        let armed = self.armed_shots.get(player_id)?;
+        let time_since_takeoff = touch.time - armed.takeoff_time;
         if !(0.0..=WALL_AERIAL_SHOT_MAX_TAKEOFF_TO_SHOT_SECONDS).contains(&time_since_takeoff) {
             return None;
         }
-
-        let player_position = event
-            .shot
-            .as_ref()
-            .and_then(|shot| shot.player_position.as_ref().map(vec_to_glam))
-            .or_else(|| Self::player_position(players, &event.player))?;
+        let player_position = Self::player_position(players, player_id)?;
         if player_is_on_wall(player_position) || player_position.z < WALL_AERIAL_MIN_TOUCH_PLAYER_Z
         {
             return None;
         }
-
-        let shot = event.shot.as_ref()?;
-        let ball_position = vec_to_glam(&shot.ball_position);
+        let ball = ball.sample()?;
+        let ball_position = ball.position();
         if ball_position.z < WALL_AERIAL_MIN_TOUCH_BALL_Z {
             return None;
         }
+        Some(WallAerialShotTouch {
+            armed: armed.clone(),
+            time: touch.time,
+            frame: touch.frame,
+            player_position,
+            ball_position,
+            ball_speed: ball.velocity().length(),
+            goal_alignment: wall_aerial_goal_alignment(
+                touch.team_is_team_0,
+                ball_position,
+                ball.velocity(),
+            ),
+        })
+    }
 
-        let ball_speed = shot.ball_speed;
-        let goal_alignment = shot.ball_goal_alignment;
+    fn observe_touches(
+        &mut self,
+        ball: &BallFrameState,
+        players: &PlayerFrameState,
+        touch_state: &TouchState,
+    ) {
+        for touch in &touch_state.touch_events {
+            let Some(player_id) = touch.player.as_ref() else {
+                continue;
+            };
+            let candidate = self.shooting_touch(ball, players, touch);
+            self.last_touches.retain(|other, _| {
+                other == player_id
+                    || players
+                        .player(other)
+                        .is_none_or(|other| other.is_team_0 != touch.team_is_team_0)
+            });
+            self.last_touches.insert(player_id.clone(), candidate);
+        }
+    }
+
+    /// Resolve a `Shot` credit to the shooter's last touch (the replay's shot
+    /// counter replicates well after the touch). Opponent touches in between
+    /// (saves, blocks) do not change which touch was the shot.
+    fn shot_event(&mut self, event: &PlayerStatEvent) -> Option<WallAerialShotEvent> {
+        if event.kind != PlayerStatEventKind::Shot {
+            return None;
+        }
+        let touch = self.last_touches.get_mut(&event.player)?.take()?;
+        let armed = &touch.armed;
+        if self.last_emitted_takeoff_frame.get(&event.player) == Some(&armed.takeoff_frame) {
+            return None;
+        }
+        let time_since_takeoff = touch.time - armed.takeoff_time;
         let confidence = 0.42
             + 0.20
                 * (1.0
@@ -198,16 +255,16 @@ impl WallAerialShotCalculator {
                     ))
             + 0.16
                 * wall_aerial_normalize_score(
-                    player_position.z,
+                    touch.player_position.z,
                     WALL_AERIAL_MIN_TOUCH_PLAYER_Z,
                     850.0,
                 )
-            + 0.12 * goal_alignment.unwrap_or(0.0).clamp(0.0, 1.0)
-            + 0.10 * wall_aerial_normalize_score(ball_speed.unwrap_or(0.0), 600.0, 1800.0);
+            + 0.12 * touch.goal_alignment.clamp(0.0, 1.0)
+            + 0.10 * wall_aerial_normalize_score(touch.ball_speed, 600.0, 1800.0);
 
         Some(WallAerialShotEvent {
-            time: event.time,
-            frame: event.frame,
+            time: touch.time,
+            frame: touch.frame,
             player: event.player.clone(),
             is_team_0: event.is_team_0,
             wall: armed.wall_direction,
@@ -218,24 +275,34 @@ impl WallAerialShotCalculator {
             time_since_takeoff,
             wall_contact_position: armed.wall_contact_position.to_array(),
             takeoff_position: armed.takeoff_position.to_array(),
-            player_position: player_position.to_array(),
-            ball_position: ball_position.to_array(),
-            ball_speed,
-            goal_alignment,
+            player_position: touch.player_position.to_array(),
+            ball_position: touch.ball_position.to_array(),
+            ball_speed: Some(touch.ball_speed),
+            goal_alignment: Some(touch.goal_alignment),
             confidence: confidence.clamp(0.0, 1.0),
         })
     }
 
-    fn record_event(&mut self, _frame: &FrameInfo, event: WallAerialShotEvent) {
-        self.recent_wall_contacts.remove(&event.player);
-        self.armed_shots.remove(&event.player);
+    fn record_event(&mut self, event: WallAerialShotEvent) {
+        if self
+            .armed_shots
+            .get(&event.player)
+            .is_some_and(|armed| armed.takeoff_frame == event.takeoff_frame)
+        {
+            self.recent_wall_contacts.remove(&event.player);
+            self.armed_shots.remove(&event.player);
+        }
+        self.last_emitted_takeoff_frame
+            .insert(event.player.clone(), event.takeoff_frame);
         self.events.push(event);
     }
 
     pub fn update(
         &mut self,
         frame: &FrameInfo,
+        ball: &BallFrameState,
         players: &PlayerFrameState,
+        touch_state: &TouchState,
         frame_events: &FrameEventsState,
         live_play_state: &LivePlayState,
     ) -> SubtrActorResult<()> {
@@ -243,15 +310,17 @@ impl WallAerialShotCalculator {
         if !live_play_state.is_live_play {
             self.recent_wall_contacts.clear();
             self.armed_shots.clear();
+            self.last_touches.clear();
             return Ok(());
         }
 
         self.update_wall_contacts_and_takeoffs(frame, players);
         self.prune_armed_shots(frame.time);
+        self.observe_touches(ball, players, touch_state);
 
         for stat_event in &frame_events.player_stat_events {
-            if let Some(event) = self.shot_event(players, stat_event) {
-                self.record_event(frame, event);
+            if let Some(event) = self.shot_event(stat_event) {
+                self.record_event(event);
             }
         }
         Ok(())
