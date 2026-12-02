@@ -494,8 +494,12 @@ void SubtrActorPlugin::tick(std::string) {
     return;
   }
 
+  // A clip's boundary is checked from the tick after its seek.
+  const bool seeked = applyPendingReplaySeek();
   tickReplayAnnotations();
-  tickMechanicsReviewClipBoundary();
+  if (!seeked) {
+    tickMechanicsReviewClipBoundary();
+  }
   auto match = liveMatch();
   if (match.mode != LiveMode::Waiting) {
     tickPostGameStatsPanel(match.game);
