@@ -86,7 +86,7 @@ EVENT_FAMILIES = (
         pending_vector="pendingDodgeRefreshes",
         attach_pointer="frame.dodge_refreshes",
         attach_count="frame.dodge_refresh_count",
-        producers=("recordDodgeRefreshFromJumpState(", "samplePlayer(CarWrapper"),
+        producers=("recordWheelDodgeRefresh(", "samplePlayer(CarWrapper"),
     ),
     EventFamily(
         graph_field="player_stat_events",
@@ -129,6 +129,7 @@ REQUIRED_PLUGIN_ABI_EXPORTS = (
     ("subtr_actor_bakkesmod_engine_last_error", "engineLastError"),
     ("subtr_actor_bakkesmod_finish", "engineFinish"),
     ("subtr_actor_bakkesmod_process_frame", "processFrame"),
+    ("subtr_actor_bakkesmod_process_wheel_contact_frame", "processWheelContactFrame"),
     ("subtr_actor_bakkesmod_rigid_body_from_unreal", "rigidBodyFromUnreal"),
     (
         "subtr_actor_bakkesmod_decoded_stats_player_config_json_len",

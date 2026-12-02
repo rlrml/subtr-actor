@@ -195,6 +195,11 @@ pub struct DodgeResetCalculator {
     last_frame: Option<(f32, usize)>,
 }
 
+pub(crate) enum RefreshBallContact<'a> {
+    Estimate(&'a BallFrameState),
+    WheelVerified,
+}
+
 impl DodgeResetCalculator {
     pub fn new() -> Self {
         Self::default()
@@ -686,6 +691,25 @@ impl DodgeResetCalculator {
         touch_state: &TouchState,
         live_play_state: &LivePlayState,
     ) -> SubtrActorResult<()> {
+        self.update_with_contact_source(
+            frame,
+            RefreshBallContact::Estimate(ball),
+            players,
+            events,
+            touch_state,
+            live_play_state,
+        )
+    }
+
+    pub(crate) fn update_with_contact_source(
+        &mut self,
+        frame: &FrameInfo,
+        ball_contact: RefreshBallContact<'_>,
+        players: &PlayerFrameState,
+        events: &FrameEventsState,
+        touch_state: &TouchState,
+        live_play_state: &LivePlayState,
+    ) -> SubtrActorResult<()> {
         self.events.begin_update();
         self.confirmed_flip_reset_events.begin_update();
         self.flip_reset_outcome_events.begin_update();
@@ -705,7 +729,12 @@ impl DodgeResetCalculator {
         let ordered_touches = chronological_touch_events(&touch_state.touch_events);
         let mut consumed_touch_indices = vec![false; ordered_touches.len()];
         for event in &events.dodge_refreshed_events {
-            let on_ball = Self::on_ball_dodge_reset(ball, players, &event.player);
+            let on_ball = match ball_contact {
+                RefreshBallContact::WheelVerified => true,
+                RefreshBallContact::Estimate(ball) => {
+                    Self::on_ball_dodge_reset(ball, players, &event.player)
+                }
+            };
             let reset_event = event.clone();
             let event = DodgeResetEvent {
                 time: event.time,
@@ -720,14 +749,30 @@ impl DodgeResetCalculator {
                 time_to_use: None,
             };
             if on_ball {
-                if let Some(touch_index) = self.confirm_pending_with_same_frame_touch(
-                    players,
-                    &ordered_touches,
-                    &event.player,
-                    event.time,
-                    event.frame,
-                ) {
+                let wheel_verified = matches!(ball_contact, RefreshBallContact::WheelVerified);
+                if (!wheel_verified || self.pending_reset_dodge_onset.contains_key(&event.player))
+                    && let Some(touch_index) = self.confirm_pending_with_same_frame_touch(
+                        players,
+                        &ordered_touches,
+                        &event.player,
+                        event.time,
+                        event.frame,
+                    )
+                {
                     consumed_touch_indices[touch_index] = true;
+                }
+                if wheel_verified {
+                    // The four-wheel touch grants this dodge. Only a later touch can spend it.
+                    for (index, touch) in ordered_touches.iter().enumerate() {
+                        if Self::touch_matches_player_frame(
+                            touch,
+                            &event.player,
+                            event.time,
+                            event.frame,
+                        ) {
+                            consumed_touch_indices[index] = true;
+                        }
+                    }
                 }
                 // A still-pending earlier reset for this player is superseded
                 // by the new one and counts as unused (no latency recorded).

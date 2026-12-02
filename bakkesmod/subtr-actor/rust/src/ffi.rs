@@ -621,6 +621,28 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
     engine: *mut SaEngine,
     frame: *const SaLiveFrame,
 ) -> i32 {
+    unsafe { process_frame(engine, frame, false) }
+}
+
+#[unsafe(no_mangle)]
+/// Processes a frame from a sampler that verifies dodge refreshes against wheel contacts.
+/// An empty refresh list is authoritative for this frame.
+///
+/// # Safety
+/// The engine, frame, and all arrays must meet the requirements of
+/// [`subtr_actor_bakkesmod_process_frame`].
+pub unsafe extern "C" fn subtr_actor_bakkesmod_process_wheel_contact_frame(
+    engine: *mut SaEngine,
+    frame: *const SaLiveFrame,
+) -> i32 {
+    unsafe { process_frame(engine, frame, true) }
+}
+
+unsafe fn process_frame(
+    engine: *mut SaEngine,
+    frame: *const SaLiveFrame,
+    wheel_contacts_available: bool,
+) -> i32 {
     crate::ffi_guard(-2, || {
         let Some(engine) = (unsafe { raw_mut(engine) }) else {
             return -1;
@@ -649,12 +671,15 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
             }
             let frame_time = live_frame.time;
             let rollback = LiveEventRollbackSnapshot::capture(engine, &live_frame);
-            let frame_input = frame_input_from_live_frame(
+            let mut frame_input = frame_input_from_live_frame(
                 &mut engine.live_events,
                 &mut engine.live_event_history,
                 engine.live_replay_meta.as_ref(),
                 live_frame,
             );
+            if wheel_contacts_available {
+                frame_input.mark_wheel_verified_dodge_refreshes();
+            }
             if let Err(error) = engine.graph.evaluate_with_state(&frame_input) {
                 rollback.rollback(engine);
                 engine.timeline_frames.frame_rejected();

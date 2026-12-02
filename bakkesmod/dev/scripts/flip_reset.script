@@ -1,13 +1,11 @@
-# Flip reset: spend the dodge, then meet the ball wheels-first in the air so
-# the game refreshes it, and dodge into the ball to use it.
+# Spend the double jump and catch the falling ball on all four wheels.
 car 0 -2000 17.01  0 90 0
 ball 2500 2500 93
 0:   boost_amount=100
-5:   jump=1
-15:  jump=0
-20:  jump=1
-24:  jump=0
-40:  car 0 0 792  0 90 180  0 300 0  ball 0 0 900  0 300 0
-70:  jump=1 pitch=-1
-74:  jump=0 pitch=0
+9:   jump=1
+19:  jump=0
+24:  jump=1
+28:  jump=0
+30:  ball 0 -175 955  0 605 -44
+60:  car 0 0 799  0 90 180  0 300 0
 260: end

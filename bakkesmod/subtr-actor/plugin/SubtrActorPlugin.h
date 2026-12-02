@@ -437,6 +437,7 @@ private:
   EngineLastError engineLastError = nullptr;
   EngineFinish engineFinish = nullptr;
   ProcessFrame processFrame = nullptr;
+  ProcessFrame processWheelContactFrame = nullptr;
   RigidBodyFromUnreal rigidBodyFromUnreal = nullptr;
   EventsJsonLen eventsJsonLen = nullptr;
   WriteEventsJson writeEventsJson = nullptr;
@@ -509,8 +510,11 @@ private:
   std::unordered_map<uint32_t, std::string> playerNamesByIndex;
   std::unordered_map<uint32_t, uint8_t> playerTeamsByIndex;
   std::unordered_map<uintptr_t, PlayerStatSnapshot> lastPlayerStats;
-  std::unordered_map<uint32_t, bool> lastCanJump;
-  std::unordered_map<uint32_t, uint64_t> lastBallTouchFrames;
+  struct AirborneDodge {
+    uintptr_t car;
+    uint64_t frame;
+  };
+  std::unordered_map<uint32_t, AirborneDodge> airborneDodges;
   std::unordered_map<uint32_t, int32_t> dodgeRefreshCounters;
   std::unordered_map<uintptr_t, uint32_t> boostPadIds;
   std::unordered_map<uintptr_t, uint8_t> boostPadSequences;
@@ -1012,7 +1016,7 @@ private:
   void attachPendingFrameEvents(SaLiveFrame &frame);
   SaEventTiming currentEventTiming();
   void recordTouch(CarWrapper car);
-  void recordDodgeRefreshFromJumpState(CarWrapper car, uint32_t playerIndex, uint8_t isTeam0);
+  void recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFrame &player);
   void recordBoostPadEvent(ActorWrapper pickup, SaBoostPadEventKind kind);
   void recordGoal(ServerWrapper server, GoalWrapper goal, int scoreIndex);
   void recordDemolish(CarWrapper victim, ActorWrapper demolisher);

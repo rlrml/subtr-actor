@@ -91,7 +91,7 @@ std::wstring widenPath(std::string_view path) {
   return widePath;
 }
 
-RustAbi loadAbi(std::string_view dllPath) {
+RustAbi loadAbi(std::string_view dllPath, const char *processSymbol) {
   RustAbi abi;
   const std::wstring widePath = widenPath(dllPath);
   abi.library = LoadLibraryW(widePath.c_str());
@@ -104,7 +104,7 @@ RustAbi loadAbi(std::string_view dllPath) {
       loadSymbol<EngineDestroy>(abi.library, "subtr_actor_bakkesmod_engine_destroy");
   abi.finish = loadSymbol<EngineFinish>(abi.library, "subtr_actor_bakkesmod_finish");
   abi.processFrame =
-      loadSymbol<ProcessFrame>(abi.library, "subtr_actor_bakkesmod_process_frame");
+      loadSymbol<ProcessFrame>(abi.library, processSymbol);
   abi.graphInfoJsonLen =
       loadSymbol<JsonLen>(abi.library, "subtr_actor_bakkesmod_graph_info_json_len");
   abi.writeGraphInfoJson =
@@ -467,8 +467,8 @@ bool jsonArrayPropertyHasEntries(std::string_view json, std::string_view propert
   return offset < json.size() && json[offset] != ']';
 }
 
-int run(std::string_view dllPath) {
-  auto abi = loadAbi(dllPath);
+int run(std::string_view dllPath, const char *processSymbol) {
+  auto abi = loadAbi(dllPath, processSymbol);
   SaEngine *engine = abi.engineCreate();
   if (!engine) {
     throw std::runtime_error("engine_create returned null");
@@ -569,7 +569,8 @@ int main(int argc, char **argv) {
   int status = 0;
   for (int index = 1; index < argc; ++index) {
     try {
-      status |= run(argv[index]);
+      status |= run(argv[index], "subtr_actor_bakkesmod_process_frame");
+      status |= run(argv[index], "subtr_actor_bakkesmod_process_wheel_contact_frame");
     } catch (const std::exception &error) {
       std::cerr << "ERROR: " << argv[index] << ": " << error.what() << "\n";
       status = 1;

@@ -109,11 +109,15 @@ void run(std::istream &in, bool paced, bool regulation) {
   Reader reader{in};
   std::array<char, sizeof(live_capture::magic) - 1> header;
   in.read(header.data(), header.size());
-  if (std::string_view(header.data(), header.size()) != live_capture::magic) {
+  const std::string_view format(header.data(), header.size());
+  if (format != live_capture::magic && format != live_capture::legacyMagic) {
     throw std::runtime_error("unknown capture format");
   }
   std::unique_ptr<SaEngine, decltype(&subtr_actor_bakkesmod_engine_destroy)> engine(
       subtr_actor_bakkesmod_engine_create(), subtr_actor_bakkesmod_engine_destroy);
+  const auto process = format == live_capture::magic
+                           ? subtr_actor_bakkesmod_process_wheel_contact_frame
+                           : subtr_actor_bakkesmod_process_frame;
   Fingerprint digest;
   const auto wallStart = std::chrono::steady_clock::now();
   std::optional<float> start;
@@ -173,7 +177,7 @@ void run(std::istream &in, bool paced, bool regulation) {
       ms = 0;
     }
     const auto before = std::chrono::steady_clock::now();
-    const int result = subtr_actor_bakkesmod_process_frame(engine.get(), &frame);
+    const int result = process(engine.get(), &frame);
     ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before)
               .count();
     if (result != 0) {
