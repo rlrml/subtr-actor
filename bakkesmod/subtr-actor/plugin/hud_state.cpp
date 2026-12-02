@@ -478,6 +478,7 @@ void SubtrActorPlugin::ensureHudFonts(HudFrame &frame, float pixelScale) {
 void SubtrActorPlugin::publishHudFrame(HudFrame frame) {
   std::lock_guard lock(hudMutex);
   hudFrame = std::move(frame);
+  hudFramePublishedAt = std::chrono::steady_clock::now();
 }
 
 void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now) {
@@ -843,7 +844,7 @@ void SubtrActorPlugin::syncStatsKeyWindow(bool wanted) {
     detachStatsKeyWindow();
     return;
   }
-  if (statsKeyWindow || orphanedStatsKeySubclass != 0) {
+  if (statsKeyWindow || statsKeyWindowClosed || orphanedStatsKeySubclass != 0) {
     return;
   }
   // The game also handles keyboard bindings outside its viewport notification.

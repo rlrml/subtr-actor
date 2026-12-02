@@ -20,6 +20,9 @@ constexpr int HUD_GOLD[3] = {255, 206, 92};
 constexpr int HUD_GOLD_TEXT[3] = {255, 240, 200};
 constexpr int HUD_LIVE[3] = {112, 255, 172};
 constexpr int HUD_TEXT[3] = {246, 248, 250};
+// The game thread stops publishing during loading screens and map changes,
+// while the render thread keeps drawing.
+constexpr auto HUD_FRAME_MAX_AGE = std::chrono::milliseconds(250);
 
 ImU32 hudColor(const int rgb[3], float alpha) {
   return IM_COL32(
@@ -850,6 +853,9 @@ void SubtrActorPlugin::renderHud() {
   HudFrame frame;
   {
     std::lock_guard lock(hudMutex);
+    if (std::chrono::steady_clock::now() - hudFramePublishedAt > HUD_FRAME_MAX_AGE) {
+      return;
+    }
     frame = hudFrame;
   }
   if (!frame.visible) {
