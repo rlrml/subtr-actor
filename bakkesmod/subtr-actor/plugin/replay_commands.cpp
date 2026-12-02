@@ -9,7 +9,7 @@ void SubtrActorPlugin::playReplayCommand(std::vector<std::string> params) {
     cvarManager->log("subtr-actor: leave the live match before opening a replay");
     return;
   }
-  const std::filesystem::path replayPath = std::filesystem::u8path(params[1]);
+  const std::filesystem::path replayPath = utf8Path(params[1]);
   std::error_code error;
   if (!std::filesystem::is_regular_file(replayPath, error)) {
     cvarManager->log(std::format("subtr-actor: replay file not found: {}", params[1]));
@@ -23,7 +23,7 @@ void SubtrActorPlugin::playReplayCommand(std::vector<std::string> params) {
 
   cvarManager->log(std::format(
       "subtr-actor: playing replay {} from {:.1f}s",
-      replayPath.string(),
+      pathUtf8(replayPath),
       startSeconds));
   if (startSeconds > 0.0f) {
     gameWrapper->PlayReplayFromTime(replayPath.wstring(), startSeconds);

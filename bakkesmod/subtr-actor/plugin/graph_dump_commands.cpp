@@ -170,19 +170,19 @@ void SubtrActorPlugin::dumpGraphJson(std::vector<std::string> params) {
       "subtr-actor: wrote graph JSON snapshots{}: {} ({} bytes), {} ({} bytes), "
       "{} ({} bytes), {} ({} bytes), {} ({} bytes), {} ({} bytes), {} ({} bytes)",
       shouldFinish ? " after finish" : "",
-      eventsPath.string(),
+      pathUtf8(eventsPath),
       eventsJson.size(),
-      framePath.string(),
+      pathUtf8(framePath),
       frameJson.size(),
-      timelinePath.string(),
+      pathUtf8(timelinePath),
       timelineJson.size(),
-      statsPath.string(),
+      pathUtf8(statsPath),
       statsJson.size(),
-      analysisNodesPath.string(),
+      pathUtf8(analysisNodesPath),
       analysisNodesJson.size(),
-      eventHistoryPath.string(),
+      pathUtf8(eventHistoryPath),
       eventHistoryJson.size(),
-      graphInfoPath.string(),
+      pathUtf8(graphInfoPath),
       graphInfoJson.size()));
 }
 
@@ -247,7 +247,7 @@ void SubtrActorPlugin::dumpStatsModuleJson(std::vector<std::string> params) {
       "subtr-actor: wrote stats module '{}' JSON{}: {} ({} bytes)",
       moduleName,
       shouldFinish ? " after finish" : "",
-      modulePath.string(),
+      pathUtf8(modulePath),
       moduleJson.size()));
 }
 
@@ -317,7 +317,7 @@ void SubtrActorPlugin::dumpStatsModuleFrameJson(std::vector<std::string> params)
       "subtr-actor: wrote stats module '{}' frame JSON{}: {} ({} bytes)",
       moduleName,
       shouldFinish ? " after finish" : "",
-      modulePath.string(),
+      pathUtf8(modulePath),
       moduleJson.size()));
 }
 
@@ -387,7 +387,7 @@ void SubtrActorPlugin::dumpStatsModuleConfigJson(std::vector<std::string> params
       "subtr-actor: wrote stats module '{}' config JSON{}: {} ({} bytes)",
       moduleName,
       shouldFinish ? " after finish" : "",
-      modulePath.string(),
+      pathUtf8(modulePath),
       moduleJson.size()));
 }
 
@@ -452,7 +452,7 @@ void SubtrActorPlugin::dumpGraphOutputJson(std::vector<std::string> params) {
       "subtr-actor: wrote graph output '{}' JSON{}: {} ({} bytes)",
       outputName,
       shouldFinish ? " after finish" : "",
-      outputPath.string(),
+      pathUtf8(outputPath),
       outputJson.size()));
 }
 
@@ -522,7 +522,7 @@ void SubtrActorPlugin::dumpAnalysisNodeJson(std::vector<std::string> params) {
       "subtr-actor: wrote analysis node '{}' JSON{}: {} ({} bytes)",
       nodeName,
       shouldFinish ? " after finish" : "",
-      nodePath.string(),
+      pathUtf8(nodePath),
       nodeJson.size()));
 }
 
@@ -555,7 +555,7 @@ void SubtrActorPlugin::dumpProductsJson(std::vector<std::string> params) {
   std::ofstream file(outputPath, std::ios::binary);
   if (!file) {
     cvarManager->log(
-        std::format("subtr-actor: failed to open product dump file {}", outputPath.string()));
+        std::format("subtr-actor: failed to open product dump file {}", pathUtf8(outputPath)));
     return;
   }
 
@@ -627,5 +627,5 @@ void SubtrActorPlugin::dumpProductsJson(std::vector<std::string> params) {
   cvarManager->log(std::format(
       "subtr-actor: wrote {} product records to {}",
       writtenCount,
-      outputPath.string()));
+      pathUtf8(outputPath)));
 }
