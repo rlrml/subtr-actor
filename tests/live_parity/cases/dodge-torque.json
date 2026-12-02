@@ -1,0 +1,20 @@
+{
+  "saf": "dodge-torque.saf",
+  "replay": "dodge-torque.json",
+  "resample": "period",
+  "offset": -0.0083,
+  "window": [40, 50.5],
+  "label_fields": {
+    "dodge": ["dodge_physics.mechanic_kind"],
+    "flick": ["kind", "direction", "dodge_torque"]
+  },
+  "expect": {
+    "dodge": [
+      { "player": "Boomer", "onset": 40.91, "labels": ["front_flip"] },
+      { "player": "Sticks", "onset": 41.01, "labels": ["diagonal_flip"] }
+    ],
+    "flick": [
+      { "player": "Player", "onset": 48.07, "labels": ["forward", "center", [0, 2.24, 0]] }
+    ]
+  }
+}
