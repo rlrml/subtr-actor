@@ -130,9 +130,9 @@ REQUIRED_PLUGIN_ABI_EXPORTS = (
     ("subtr_actor_bakkesmod_engine_reset", "engineReset"),
     ("subtr_actor_bakkesmod_engine_last_error", "engineLastError"),
     ("subtr_actor_bakkesmod_finish", "engineFinish"),
-    ("subtr_actor_bakkesmod_process_client_frame", "processClientFrame"),
+    ("subtr_actor_bakkesmod_process_client_contact_frame", "processClientContactFrame"),
+    ("subtr_actor_bakkesmod_process_contact_frame", "processContactFrame"),
     ("subtr_actor_bakkesmod_process_frame", "processFrame"),
-    ("subtr_actor_bakkesmod_process_wheel_contact_frame", "processWheelContactFrame"),
     ("subtr_actor_bakkesmod_rigid_body_from_unreal", "rigidBodyFromUnreal"),
     (
         "subtr_actor_bakkesmod_decoded_stats_player_config_json_len",
@@ -4327,6 +4327,26 @@ def main() -> int:
         errors.append(f"required Rust ABI exports not loaded by C++ plugin: {missing_loaded_exports}")
     if unexpected_loaded_exports:
         errors.append(f"C++ plugin loads unexpected Rust ABI exports: {unexpected_loaded_exports}")
+    refresh_start = plugin_source.find("void SubtrActorPlugin::recordWheelDodgeRefresh(")
+    refresh_body = plugin_source[refresh_start : plugin_source.find("\n}\n", refresh_start)]
+    for needle, label in (
+        ("server.GetCars()", "wheel refresh resolves other cars from the match car list"),
+        ("actor == car.memory_address", "wheel refresh excludes the refreshing car"),
+        ("bHasContactWithWorldGeometry", "wheel refresh excludes world geometry"),
+        ("actor == ball.memory_address", "wheel refresh classifies ball contact"),
+        ("(ballWheels && carWheels)", "wheel refresh rejects mixed ball and car contact"),
+        ("SA_WHEEL_CONTACT_CAR", "wheel refresh reports car contact"),
+    ):
+        require_contains(refresh_body, needle, label, errors)
+    for needle, label in (
+        ("processContactFrame(engine, &frame)", "host sampler reports refresh contacts"),
+        (
+            "processClientContactFrame(engine, &frame, localSampleIndex)",
+            "client sampler reports refresh contacts",
+        ),
+    ):
+        require_contains(plugin_source, needle, label, errors)
+
     for symbol, pointer_name in REQUIRED_PLUGIN_ABI_EXPORTS:
         require_contains(
             abi_header,

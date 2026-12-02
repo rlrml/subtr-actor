@@ -30,12 +30,14 @@ pub(crate) fn frame_input_from_live_frame(
     live_event_history: &mut SaLiveEventHistory,
     replay_meta: Option<&ReplayMeta>,
     live_frame: LiveFrame,
+    off_ball_refreshes: &[LiveDodgeRefreshedEvent],
 ) -> FrameInput {
-    subtr_actor_live::frame_input_from_live_frame(
+    subtr_actor_live::frame_input_from_live_frame_with_off_ball_refreshes(
         live_events,
         live_event_history,
         replay_meta,
         live_frame,
+        off_ball_refreshes,
     )
     .0
 }
@@ -54,6 +56,7 @@ pub(crate) fn frame_input(
         &mut engine.live_event_history,
         engine.live_replay_meta.as_ref(),
         live_frame,
+        &[],
     )
 }
 

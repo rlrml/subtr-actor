@@ -68,6 +68,7 @@ fn rust_event_abi_layout_matches_plugin_header_expectations() {
     assert_offset!(SaDodgeRefreshedEvent, player_index, 24);
     assert_offset!(SaDodgeRefreshedEvent, is_team_0, 28);
     assert_offset!(SaDodgeRefreshedEvent, counter_value, 32);
+    assert_offset!(SaDodgeRefreshedEvent, wheel_contact, 36);
 
     assert_layout!(SaBoostPadEvent, size = 48, align = 8);
     assert_offset!(SaBoostPadEvent, timing, 0);

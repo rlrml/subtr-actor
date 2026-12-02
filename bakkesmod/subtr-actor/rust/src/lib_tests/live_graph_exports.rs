@@ -409,6 +409,7 @@ fn live_abi_exposes_every_analysis_node_after_explicit_event_families() {
         player_index: 0,
         is_team_0: 1,
         counter_value: 1,
+        ..Default::default()
     }];
     let boost_pad_events = [SaBoostPadEvent {
         timing: SaEventTiming::default(),

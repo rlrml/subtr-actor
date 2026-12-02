@@ -197,7 +197,11 @@ pub struct DodgeResetCalculator {
 
 pub(crate) enum RefreshBallContact<'a> {
     Estimate(&'a BallFrameState),
-    WheelVerified,
+    /// The sampler verified each refresh's wheel contacts. `off_ball` lists the
+    /// (player, frame) refreshes whose wheels rested on another car, not the ball.
+    WheelVerified {
+        off_ball: &'a [(PlayerId, usize)],
+    },
 }
 
 impl DodgeResetCalculator {
@@ -730,7 +734,9 @@ impl DodgeResetCalculator {
         let mut consumed_touch_indices = vec![false; ordered_touches.len()];
         for event in &events.dodge_refreshed_events {
             let on_ball = match ball_contact {
-                RefreshBallContact::WheelVerified => true,
+                RefreshBallContact::WheelVerified { off_ball } => !off_ball
+                    .iter()
+                    .any(|(player, frame)| player == &event.player && *frame == event.frame),
                 RefreshBallContact::Estimate(ball) => {
                     Self::on_ball_dodge_reset(ball, players, &event.player)
                 }
@@ -749,7 +755,8 @@ impl DodgeResetCalculator {
                 time_to_use: None,
             };
             if on_ball {
-                let wheel_verified = matches!(ball_contact, RefreshBallContact::WheelVerified);
+                let wheel_verified =
+                    matches!(ball_contact, RefreshBallContact::WheelVerified { .. });
                 if (!wheel_verified || self.pending_reset_dodge_onset.contains_key(&event.player))
                     && let Some(touch_index) = self.confirm_pending_with_same_frame_touch(
                         players,

@@ -412,11 +412,26 @@ void SubtrActorPlugin::recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFra
   const auto playerIndex = player.player_index;
   auto server = liveMatch().game;
   auto ball = server.IsNull() ? BallWrapper(0) : server.GetBall();
+  auto cars = server.IsNull() ? ArrayWrapper<CarWrapper>(0) : server.GetCars();
   auto sim = car.GetVehicleSim();
   auto wheels = sim.IsNull() ? ArrayWrapper<WheelWrapper>(0) : sim.GetWheels();
-  // Contacting wheels, those on the ball, and whether any is on something else.
+  // Another car only when the contact actor is one of the match's cars other than this one.
+  auto isOtherCar = [&](uintptr_t actor) {
+    if (actor == 0 || actor == car.memory_address || cars.IsNull()) {
+      return false;
+    }
+    for (int index = 0; index < cars.Count(); ++index) {
+      auto other = cars.Get(index);
+      if (!other.IsNull() && other.memory_address == actor) {
+        return true;
+      }
+    }
+    return false;
+  };
+  // Contacting wheels, those on the ball or another car, and whether any is on something else.
   int contactWheels = 0;
   int ballWheels = 0;
+  int carWheels = 0;
   bool otherContact = false;
   bool wheelsRead = !ball.IsNull() && !wheels.IsNull() && wheels.Count() == 4;
   for (int index = 0; wheelsRead && index < wheels.Count(); ++index) {
@@ -428,18 +443,22 @@ void SubtrActorPlugin::recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFra
     const auto contact = wheel.GetContact();
     if (contact.bHasContact) {
       ++contactWheels;
-      if (contact.bHasContactWithWorldGeometry ||
-          reinterpret_cast<uintptr_t>(contact.Actor) != ball.memory_address) {
+      const auto actor = reinterpret_cast<uintptr_t>(contact.Actor);
+      if (contact.bHasContactWithWorldGeometry) {
         otherContact = true;
-      } else {
+      } else if (actor == ball.memory_address) {
         ++ballWheels;
+      } else if (isOtherCar(actor)) {
+        ++carWheels;
+      } else {
+        otherContact = true;
       }
     }
   }
   // Arm while the dodge is spent, or once the wheels have touched nothing for
   // two samples in a row: landing on the ball again while still holding a
   // reset refreshes it, but a wheel flickering off a carried ball does not.
-  // The game also reports "on ground" when the wheels rest on the ball.
+  // The game also reports "on ground" when the wheels rest on the ball or a car.
   bool wheelsLeftEverything = false;
   if (wheelsRead && contactWheels == 0) {
     const auto previous = wheelsFreeSamples.find(playerIndex);
@@ -458,13 +477,14 @@ void SubtrActorPlugin::recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFra
     return;
   }
   // The jump flags can clear one physics tick before the last wheel reports contact.
+  // Wheels split between the ball and a car say neither surface granted the dodge.
   if (pending->second.car != car.memory_address || frameNumber - pending->second.frame > 2 ||
-      car.GetNumWheelWorldContacts() != 0 || otherContact) {
+      car.GetNumWheelWorldContacts() != 0 || otherContact || (ballWheels && carWheels)) {
     airborneDodges.erase(pending);
     return;
   }
   // The game counts a car with three wheels in contact as grounded.
-  if (!wheelsRead || ballWheels < 3) {
+  if (!wheelsRead || std::max(ballWheels, carWheels) < 3) {
     return;
   }
   airborneDodges.erase(pending);
@@ -474,6 +494,7 @@ void SubtrActorPlugin::recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFra
   event.player_index = playerIndex;
   event.is_team_0 = player.is_team_0;
   event.counter_value = ++dodgeRefreshCounters[playerIndex];
+  event.wheel_contact = carWheels ? SA_WHEEL_CONTACT_CAR : SA_WHEEL_CONTACT_BALL;
   pendingDodgeRefreshes.push_back(event);
 }
 

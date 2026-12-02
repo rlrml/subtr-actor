@@ -271,6 +271,7 @@ impl subtr_actor::Collector for LivePerfCollector {
                     player_index: self.player_index(&event.player),
                     is_team_0: event.is_team_0 as u8,
                     counter_value: event.counter_value,
+                    ..Default::default()
                 })
                 .collect(),
             boost_pad_events: events

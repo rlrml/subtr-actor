@@ -269,6 +269,14 @@ fn checked_in_header_matches_abi_constants() {
         header_define("SA_DEFAULT_FRAME_HISTORY_LIMIT").parse::<usize>(),
         Ok(SA_DEFAULT_FRAME_HISTORY_LIMIT)
     );
+    assert_eq!(
+        header_define("SA_WHEEL_CONTACT_BALL").parse::<u8>(),
+        Ok(SA_WHEEL_CONTACT_BALL)
+    );
+    assert_eq!(
+        header_define("SA_WHEEL_CONTACT_CAR").parse::<u8>(),
+        Ok(SA_WHEEL_CONTACT_CAR)
+    );
 }
 
 #[test]
@@ -762,6 +770,7 @@ fn checked_in_header_matches_event_abi_struct_field_types() {
                 ("uint32_t", "player_index"),
                 ("uint8_t", "is_team_0"),
                 ("int32_t", "counter_value"),
+                ("uint8_t", "wheel_contact"),
             ],
         ),
         (

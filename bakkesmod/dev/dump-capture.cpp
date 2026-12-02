@@ -14,6 +14,7 @@
 namespace {
 struct Reader {
   std::istream &in;
+  bool refreshContacts = false;
   template <class T> void value(T &v) {
     if constexpr (std::is_arithmetic_v<T> || std::is_enum_v<T>) {
       in.read(reinterpret_cast<char *>(&v), sizeof(v));
@@ -118,7 +119,10 @@ void writeFrame(std::ostream &out, const SaLiveFrame &f) {
     const auto &d = f.dodge_refreshes[i];
     out << (i ? "," : "") << '{';
     timing(out, d.timing);
-    out << ",\"player\":" << d.player_index << ",\"counter\":" << d.counter_value << '}';
+    out << ",\"player\":" << d.player_index << ",\"counter\":" << d.counter_value;
+    if (d.wheel_contact == SA_WHEEL_CONTACT_CAR)
+      out << ",\"contact\":\"car\"";
+    out << '}';
   }
   out << "],\"goals\":[";
   for (size_t i = 0; i < f.goal_count; ++i) {
@@ -186,13 +190,16 @@ void flush(std::vector<T> &pending, const T *&items, size_t &count, uint64_t fra
 }
 
 void run(std::istream &in, const std::filesystem::path &outDir, size_t stride) {
-  Reader reader{in};
   const auto format = live_capture::readFormat(in);
+  Reader reader{in, format.refreshContacts};
   std::unique_ptr<SaEngine, decltype(&subtr_actor_bakkesmod_engine_destroy)> engine(
       subtr_actor_bakkesmod_engine_create(), subtr_actor_bakkesmod_engine_destroy);
-  const auto process = format.wheelContacts
-                           ? subtr_actor_bakkesmod_process_wheel_contact_frame
-                           : subtr_actor_bakkesmod_process_frame;
+  const auto process = format.refreshContacts ? subtr_actor_bakkesmod_process_contact_frame
+                       : format.wheelContacts ? subtr_actor_bakkesmod_process_wheel_contact_frame
+                                              : subtr_actor_bakkesmod_process_frame;
+  const auto processClient = format.refreshContacts
+                                 ? subtr_actor_bakkesmod_process_client_contact_frame
+                                 : subtr_actor_bakkesmod_process_client_frame;
   std::filesystem::create_directories(outDir);
   std::ofstream frames(outDir / "frames.jsonl");
   std::ofstream drained(outDir / "drained.jsonl");
@@ -274,7 +281,7 @@ void run(std::istream &in, const std::filesystem::path &outDir, size_t stride) {
     ++outputFrames;
     writeFrame(frames, frame);
     const int status = format.client()
-        ? subtr_actor_bakkesmod_process_client_frame(engine.get(), &frame, localIndex)
+        ? processClient(engine.get(), &frame, localIndex)
         : process(engine.get(), &frame);
     if (status < 0) {
       throw std::runtime_error("frame rejected at " + std::to_string(frame.frame_number));

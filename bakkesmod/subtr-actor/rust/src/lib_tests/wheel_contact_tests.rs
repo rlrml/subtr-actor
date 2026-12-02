@@ -162,3 +162,143 @@ fn wheel_contact_and_subsequent_dodge_need_a_separate_conversion_touch() {
     assert!((latency - 0.321).abs() < 0.001);
     unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
 }
+
+#[test]
+fn reported_car_contact_refresh_is_an_off_ball_dodge_reset_never_a_flip_reset() {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Entry {
+        Contact,
+        ClientContact,
+        LegacyWheelContact,
+    }
+    // A refresh with the ball hanging just above the roof and a same-frame
+    // touch, then a dodge into the ball that would convert a pending reset.
+    let run = |entry: Entry, wheel_contact: u8| {
+        let engine = subtr_actor_bakkesmod_engine_create();
+        let refresh = SaDodgeRefreshedEvent {
+            is_team_0: 1,
+            counter_value: 1,
+            wheel_contact,
+            ..Default::default()
+        };
+        let touch = SaTouchEvent {
+            has_player: 1,
+            is_team_0: 1,
+            ..Default::default()
+        };
+        for (frame_number, time) in [(215, 2.364), (239, 2.564), (253, 2.685)] {
+            let mut player = player_at_index(
+                0,
+                true,
+                SaVec3 {
+                    x: 0.0,
+                    y: 32.0,
+                    z: 795.0,
+                },
+            );
+            player.dodge_active = u8::from(frame_number >= 239);
+            let ball = rigid_body(
+                SaVec3 {
+                    x: 0.0,
+                    y: 32.0,
+                    z: 900.0,
+                },
+                SaVec3::default(),
+            );
+            let players = [player];
+            let mut frame = live_frame(frame_number, ball, &players);
+            frame.time = time;
+            if frame_number == 215 {
+                frame.dodge_refreshes = &refresh;
+                frame.dodge_refresh_count = 1;
+            }
+            if frame_number != 239 {
+                frame.touches = &touch;
+                frame.touch_count = 1;
+            }
+            let status = unsafe {
+                match entry {
+                    Entry::Contact => subtr_actor_bakkesmod_process_contact_frame(engine, &frame),
+                    Entry::ClientContact => {
+                        subtr_actor_bakkesmod_process_client_contact_frame(engine, &frame, 0)
+                    }
+                    Entry::LegacyWheelContact => {
+                        subtr_actor_bakkesmod_process_wheel_contact_frame(engine, &frame)
+                    }
+                }
+            };
+            assert!(status >= 0, "frame {frame_number} rejected: {status}");
+        }
+        assert_eq!(unsafe { subtr_actor_bakkesmod_finish(engine) }, 0);
+        let resets = live_analysis_node_json_value(engine, "dodge_reset")["events"].clone();
+        let flip_resets = live_analysis_node_json_value(engine, "flip_reset")["events"].clone();
+        let mut drained = vec![
+            SaMechanicEvent {
+                kind: SaMechanicKind::SpeedFlip,
+                player_index: 0,
+                is_team_0: 0,
+                frame_number: 0,
+                time: 0.0,
+                confidence: 0.0,
+            };
+            64
+        ];
+        let count = unsafe {
+            subtr_actor_bakkesmod_drain_events(engine, drained.as_mut_ptr(), drained.len())
+        };
+        let flip_mechanics = drained[..count]
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event.kind,
+                    SaMechanicKind::FlipReset | SaMechanicKind::FlipResetUsed
+                )
+            })
+            .count();
+        unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
+        (resets, flip_resets.as_array().unwrap().len(), flip_mechanics)
+    };
+
+    for entry in [Entry::Contact, Entry::ClientContact] {
+        let (resets, flip_resets, flip_mechanics) = run(entry, SA_WHEEL_CONTACT_CAR);
+        let resets = resets.as_array().unwrap();
+        assert_eq!(resets.len(), 1);
+        assert_eq!(resets[0]["on_ball"], false);
+        assert_eq!(resets[0]["used"], false);
+        // Never armed: an on-ball reset resolves to an outcome by the end.
+        assert!(resets[0].get("outcome").is_none());
+        assert_eq!(flip_resets, 0);
+        assert_eq!(flip_mechanics, 0);
+    }
+
+    // The same frames convert a reset reported on the ball, and the legacy
+    // entry point keeps trusting every refresh as wheels on the ball.
+    for (entry, wheel_contact) in [
+        (Entry::Contact, SA_WHEEL_CONTACT_BALL),
+        (Entry::LegacyWheelContact, SA_WHEEL_CONTACT_CAR),
+    ] {
+        let (resets, flip_resets, _) = run(entry, wheel_contact);
+        assert_eq!(resets[0]["on_ball"], true);
+        assert_eq!(resets[0]["used"], true);
+        assert_eq!(flip_resets, 1);
+    }
+}
+
+#[test]
+fn contact_frame_rejects_an_unknown_wheel_contact() {
+    let engine = subtr_actor_bakkesmod_engine_create();
+    let players = [player_at_index(0, true, SaVec3::default())];
+    let mut frame = live_frame(1, rigid_body(SaVec3::default(), SaVec3::default()), &players);
+    let refresh = SaDodgeRefreshedEvent {
+        counter_value: 1,
+        wheel_contact: 2,
+        ..Default::default()
+    };
+    frame.dodge_refreshes = &refresh;
+    frame.dodge_refresh_count = 1;
+    assert_eq!(
+        unsafe { subtr_actor_bakkesmod_process_contact_frame(engine, &frame) },
+        -1
+    );
+    unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
+}

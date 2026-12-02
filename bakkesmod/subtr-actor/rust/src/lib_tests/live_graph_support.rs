@@ -70,6 +70,7 @@ impl ExplicitEventFamilyFixture {
                 player_index: 0,
                 is_team_0: 1,
                 counter_value: 1,
+                ..Default::default()
             }],
             boost_pad_events: [SaBoostPadEvent {
                 timing: SaEventTiming::default(),

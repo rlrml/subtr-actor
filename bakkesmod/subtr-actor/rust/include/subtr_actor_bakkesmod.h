@@ -73,11 +73,18 @@ typedef struct SaTouchEvent {
   uint8_t has_closest_approach_distance;
 } SaTouchEvent;
 
+/* What a dodge refresh's contacting wheels rested on. */
+#define SA_WHEEL_CONTACT_BALL 0
+#define SA_WHEEL_CONTACT_CAR 1
+
+/* wheel_contact is SA_WHEEL_CONTACT_*, read only by the *_contact_frame entry
+   points. It occupies former trailing padding; the older entry points ignore it. */
 typedef struct SaDodgeRefreshedEvent {
   SaEventTiming timing;
   uint32_t player_index;
   uint8_t is_team_0;
   int32_t counter_value;
+  uint8_t wheel_contact;
 } SaDodgeRefreshedEvent;
 
 typedef enum SaBoostPadEventKind {
@@ -358,6 +365,13 @@ int32_t subtr_actor_bakkesmod_process_wheel_contact_frame(
     SaEngine *engine, const SaLiveFrame *frame);
 /* Pass SA_NO_PLAYER_INDEX while spectating or waiting for a local car. */
 int32_t subtr_actor_bakkesmod_process_client_frame(
+    SaEngine *engine, const SaLiveFrame *frame, uint32_t local_player_index);
+/* As process_wheel_contact_frame, but each refresh's wheel_contact says what
+   its wheels rested on. A refresh from another car's roof is never a flip reset. */
+int32_t subtr_actor_bakkesmod_process_contact_frame(
+    SaEngine *engine, const SaLiveFrame *frame);
+/* As process_client_frame, with wheel_contact read as in process_contact_frame. */
+int32_t subtr_actor_bakkesmod_process_client_contact_frame(
     SaEngine *engine, const SaLiveFrame *frame, uint32_t local_player_index);
 SaRigidBody subtr_actor_bakkesmod_rigid_body_from_unreal(
     SaVec3 location,

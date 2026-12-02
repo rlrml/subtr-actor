@@ -93,7 +93,15 @@ pub struct SaDodgeRefreshedEvent {
     pub player_index: u32,
     pub is_team_0: u8,
     pub counter_value: i32,
+    /// `SA_WHEEL_CONTACT_*`, read only by the `*_contact_frame` entry points.
+    /// Occupies what was trailing padding, so the layout is unchanged.
+    pub wheel_contact: u8,
 }
+
+/// The refreshing wheels rested on the ball.
+pub const SA_WHEEL_CONTACT_BALL: u8 = 0;
+/// The refreshing wheels rested on another car.
+pub const SA_WHEEL_CONTACT_CAR: u8 = 1;
 
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -296,7 +304,9 @@ pub const SA_PROCESS_FRAME_ACCEPTED_UNPUBLISHED: i32 = 1;
 pub const SA_PROCESS_FRAME_ENGINE_UNUSABLE: i32 = -3;
 
 /// Returned by `subtr_actor_bakkesmod_abi_version`. Bump it on any change to
-/// an exported signature, a `#[repr(C)]` type, an enum value or a result code.
+/// an exported signature, a `#[repr(C)]` type, an enum value or a result code
+/// that an existing caller can observe. New exports, and fields in former
+/// padding that only new exports read, keep it.
 pub const SA_ABI_VERSION: u32 = 2;
 
 /// The initial `subtr_actor_bakkesmod_set_frame_history_limit`: about 20

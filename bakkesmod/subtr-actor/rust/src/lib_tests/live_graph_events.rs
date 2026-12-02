@@ -412,6 +412,7 @@ fn explicit_dodge_refreshed_events_suppress_inferred_duplicates() {
         player_index: 0,
         is_team_0: 1,
         counter_value: 7,
+        ..Default::default()
     }];
     let mut frame = live_frame(
         1,
@@ -467,12 +468,14 @@ fn duplicate_explicit_live_dodge_refresh_counters_are_suppressed_for_graph_input
             player_index: 0,
             is_team_0: 1,
             counter_value: 7,
+            ..Default::default()
         },
         SaDodgeRefreshedEvent {
             timing: SaEventTiming::default(),
             player_index: 0,
             is_team_0: 1,
             counter_value: 7,
+            ..Default::default()
         },
     ];
     let mut frame = live_frame(
@@ -522,6 +525,7 @@ fn explicit_live_dodge_refresh_counters_are_monotonic_for_graph_input() {
         player_index: 0,
         is_team_0: 1,
         counter_value: 7,
+        ..Default::default()
     }];
     let second_dodge_refreshes = [
         SaDodgeRefreshedEvent {
@@ -529,12 +533,14 @@ fn explicit_live_dodge_refresh_counters_are_monotonic_for_graph_input() {
             player_index: 0,
             is_team_0: 1,
             counter_value: 7,
+            ..Default::default()
         },
         SaDodgeRefreshedEvent {
             timing: SaEventTiming::default(),
             player_index: 0,
             is_team_0: 1,
             counter_value: 8,
+            ..Default::default()
         },
     ];
     let mut first = live_frame(
@@ -599,12 +605,14 @@ fn stale_explicit_live_dodge_refresh_suppresses_inferred_duplicate() {
         player_index: 0,
         is_team_0: 1,
         counter_value: 7,
+        ..Default::default()
     }];
     let stale_dodge_refreshes = [SaDodgeRefreshedEvent {
         timing: SaEventTiming::default(),
         player_index: 0,
         is_team_0: 1,
         counter_value: 7,
+        ..Default::default()
     }];
     let touches = [SaTouchEvent {
         timing: SaEventTiming::default(),
@@ -681,6 +689,7 @@ fn explicit_dodge_refreshed_events_feed_live_touch_state() {
         player_index: 0,
         is_team_0: 1,
         counter_value: 7,
+        ..Default::default()
     }];
     let mut frame = live_frame(
         1,

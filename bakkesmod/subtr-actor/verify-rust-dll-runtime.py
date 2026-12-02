@@ -99,6 +99,7 @@ class SaDodgeRefreshedEvent(ctypes.Structure):
         ("player_index", ctypes.c_uint32),
         ("is_team_0", ctypes.c_uint8),
         ("counter_value", ctypes.c_int32),
+        ("wheel_contact", ctypes.c_uint8),
     ]
 
 
@@ -237,12 +238,16 @@ class SaGoalContextEvent(ctypes.Structure):
     ]
 
 
-CLIENT_FRAME = "subtr_actor_bakkesmod_process_client_frame"
+CLIENT_FRAMES = (
+    "subtr_actor_bakkesmod_process_client_frame",
+    "subtr_actor_bakkesmod_process_client_contact_frame",
+)
 
 PROCESS_FRAME_SYMBOLS = (
     "subtr_actor_bakkesmod_process_frame",
     "subtr_actor_bakkesmod_process_wheel_contact_frame",
-    CLIENT_FRAME,
+    "subtr_actor_bakkesmod_process_contact_frame",
+    *CLIENT_FRAMES,
 )
 
 
@@ -261,7 +266,7 @@ class RustAbi:
         for symbol in PROCESS_FRAME_SYMBOLS:
             process = getattr(self.dll, symbol)
             process.argtypes = [ctypes.c_void_p, ctypes.POINTER(SaLiveFrame)]
-            if symbol == CLIENT_FRAME:
+            if symbol in CLIENT_FRAMES:
                 process.argtypes += [ctypes.c_uint32]
             process.restype = ctypes.c_int32
 
@@ -572,7 +577,7 @@ def run_smoke_test(path: Path, symbol: str) -> None:
         process = getattr(abi.dll, symbol)
         for frame in frames:
             args = (engine, ctypes.byref(frame))
-            status = process(*args, 0) if symbol == CLIENT_FRAME else process(*args)
+            status = process(*args, 0) if symbol in CLIENT_FRAMES else process(*args)
             if status != 0:
                 raise AssertionError(
                     f"{symbol} failed for frame "
@@ -615,7 +620,7 @@ def run_smoke_test(path: Path, symbol: str) -> None:
             abi.named_json_value(engine, "stats_module_frame", module_name)
             abi.named_json_value(engine, "stats_module_config", module_name)
 
-        if symbol == CLIENT_FRAME:
+        if symbol in CLIENT_FRAMES:
             history = outputs["event_history"]
             if history["goal_events"] or len(history["dodge_refreshed_events"]) != 1:
                 raise AssertionError("client must baseline the scoreboard and retain the local wheel event")

@@ -15,7 +15,8 @@
 namespace live_capture {
 constexpr char legacyMagic[] = "SAFRAME1";
 constexpr char wheelMagic[] = "SAFRAME2";
-constexpr char magic[] = "SAFRAME3";
+constexpr char modeMagic[] = "SAFRAME3";
+constexpr char magic[] = "SAFRAME4";
 static_assert(std::endian::native == std::endian::little);
 
 enum class Mode : uint8_t { Host, Client, SimulatedClient };
@@ -24,6 +25,8 @@ struct Format {
   Mode mode;
   bool wheelContacts;
   bool legacyHostBoost = false;
+  // SAFRAME4 dodge refreshes carry what their wheels rested on.
+  bool refreshContacts = false;
   bool client() const { return mode != Mode::Host; }
 };
 
@@ -34,14 +37,14 @@ inline Format readFormat(std::istream &in) {
   if (version == legacyMagic || version == wheelMagic) {
     return {Mode::Host, version == wheelMagic, true};
   }
-  if (version != magic) {
+  if (version != modeMagic && version != magic) {
     throw std::runtime_error("unknown capture version");
   }
   const int mode = in.get();
   if (mode < 0 || mode > static_cast<int>(Mode::SimulatedClient)) {
     throw std::runtime_error("unknown capture mode");
   }
-  return {static_cast<Mode>(mode), true};
+  return {static_cast<Mode>(mode), true, false, version == magic};
 }
 
 template <class Archive> void fields(Archive &archive, SaVec3 &v) { archive(v.x, v.y, v.z); }
@@ -69,8 +72,12 @@ template <class Archive> void fields(Archive &archive, SaTouchEvent &v) {
           v.has_closest_approach_distance);
 }
 
+// Archives set refreshContacts for SAFRAME4, which adds wheel_contact.
 template <class Archive> void fields(Archive &archive, SaDodgeRefreshedEvent &v) {
   archive(v.timing, v.player_index, v.is_team_0, v.counter_value);
+  if (archive.refreshContacts) {
+    archive(v.wheel_contact);
+  }
 }
 
 template <class Archive> void fields(Archive &archive, SaBoostPadEvent &v) {
@@ -103,6 +110,7 @@ template <class Archive> void fields(Archive &archive, SaLiveFrame &v) {
 
 struct Writer {
   std::ostream &out;
+  static constexpr bool refreshContacts = true;
 
   template <class T> void value(T v) {
     if constexpr (std::is_arithmetic_v<T> || std::is_enum_v<T>) {

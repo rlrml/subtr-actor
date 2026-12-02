@@ -651,7 +651,7 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
     engine: *mut SaEngine,
     frame: *const SaLiveFrame,
 ) -> i32 {
-    unsafe { process_frame(engine, frame, false, None) }
+    unsafe { process_frame(engine, frame, RefreshContacts::Unverified, None) }
 }
 
 #[unsafe(no_mangle)]
@@ -665,7 +665,7 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_wheel_contact_frame(
     engine: *mut SaEngine,
     frame: *const SaLiveFrame,
 ) -> i32 {
-    unsafe { process_frame(engine, frame, true, None) }
+    unsafe { process_frame(engine, frame, RefreshContacts::Ball, None) }
 }
 
 #[unsafe(no_mangle)]
@@ -679,13 +679,85 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_client_frame(
     frame: *const SaLiveFrame,
     local_player_index: u32,
 ) -> i32 {
-    unsafe { process_frame(engine, frame, true, Some(local_player_index)) }
+    unsafe {
+        process_frame(
+            engine,
+            frame,
+            RefreshContacts::Ball,
+            Some(local_player_index),
+        )
+    }
+}
+
+#[unsafe(no_mangle)]
+/// Like [`subtr_actor_bakkesmod_process_wheel_contact_frame`], but each dodge
+/// refresh's `wheel_contact` says what its wheels rested on. A refresh from
+/// wheels on another car is a dodge reset that is never a flip reset. Returns
+/// `-1` for a `wheel_contact` value outside `SA_WHEEL_CONTACT_*`.
+///
+/// # Safety
+/// Same pointer requirements as [`subtr_actor_bakkesmod_process_frame`].
+pub unsafe extern "C" fn subtr_actor_bakkesmod_process_contact_frame(
+    engine: *mut SaEngine,
+    frame: *const SaLiveFrame,
+) -> i32 {
+    unsafe { process_frame(engine, frame, RefreshContacts::Reported, None) }
+}
+
+#[unsafe(no_mangle)]
+/// [`subtr_actor_bakkesmod_process_client_frame`] with `wheel_contact` read as
+/// in [`subtr_actor_bakkesmod_process_contact_frame`].
+///
+/// # Safety
+/// Same pointer requirements as [`subtr_actor_bakkesmod_process_frame`].
+pub unsafe extern "C" fn subtr_actor_bakkesmod_process_client_contact_frame(
+    engine: *mut SaEngine,
+    frame: *const SaLiveFrame,
+    local_player_index: u32,
+) -> i32 {
+    unsafe {
+        process_frame(
+            engine,
+            frame,
+            RefreshContacts::Reported,
+            Some(local_player_index),
+        )
+    }
+}
+
+fn off_ball_dodge_refreshes(
+    refresh_contacts: RefreshContacts,
+    events: &SaFrameEventSlices<'_>,
+) -> Result<Vec<LiveDodgeRefreshedEvent>, ()> {
+    if refresh_contacts != RefreshContacts::Reported {
+        return Ok(Vec::new());
+    }
+    let mut off_ball = Vec::new();
+    for event in events.dodge_refreshes {
+        match event.wheel_contact {
+            SA_WHEEL_CONTACT_BALL => {}
+            SA_WHEEL_CONTACT_CAR => off_ball.push(live_dodge_refreshed_event(event)),
+            _ => return Err(()),
+        }
+    }
+    Ok(off_ball)
+}
+
+/// What the caller knows about the surface under each dodge refresh's wheels.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RefreshContacts {
+    /// Refreshes come from the game's counter; the ball's position decides.
+    Unverified,
+    /// Every refresh was verified against wheels on the ball.
+    Ball,
+    /// Each refresh's `wheel_contact` names the surface.
+    Reported,
 }
 
 unsafe fn process_frame(
     engine: *mut SaEngine,
     frame: *const SaLiveFrame,
-    wheel_contacts_available: bool,
+    refresh_contacts: RefreshContacts,
     client_local_index: Option<u32>,
 ) -> i32 {
     crate::ffi_guard(-2, || {
@@ -708,6 +780,11 @@ unsafe fn process_frame(
         let Ok(mut live_frame) = live_frame_from_abi(frame, players, &explicit_events) else {
             return engine.fail(-1, &context, "invalid explicit event kind");
         };
+        let Ok(mut off_ball_refreshes) =
+            off_ball_dodge_refreshes(refresh_contacts, &explicit_events)
+        else {
+            return engine.fail(-1, &context, "invalid explicit event kind");
+        };
         crate::engine_guard(engine, &context, |engine| {
             #[cfg(feature = "testbed")]
             assert_ne!(frame.dt, f32::NEG_INFINITY, "offline test-bed fault");
@@ -719,6 +796,7 @@ unsafe fn process_frame(
                     .events
                     .dodge_refreshes
                     .retain(|e| e.player == player_id(local));
+                off_ball_refreshes.retain(|e| e.player == player_id(local));
                 live_frame.events.touches.clear();
                 live_frame.events.goals.clear();
                 live_frame.events.player_stat_events.clear();
@@ -733,8 +811,9 @@ unsafe fn process_frame(
                 &mut engine.live_event_history,
                 engine.live_replay_meta.as_ref(),
                 live_frame,
+                &off_ball_refreshes,
             );
-            if wheel_contacts_available {
+            if refresh_contacts != RefreshContacts::Unverified {
                 frame_input.mark_wheel_verified_dodge_refreshes();
             }
             if let Err(error) = engine.graph.evaluate_with_state(&frame_input) {

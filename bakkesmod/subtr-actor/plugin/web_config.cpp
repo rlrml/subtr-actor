@@ -875,10 +875,10 @@ bool SubtrActorPlugin::bindRustLibrary(const std::filesystem::path &dllPath) {
       resolveRustSymbol("subtr_actor_bakkesmod_finish"));
   processFrame = reinterpret_cast<ProcessFrame>(
       resolveRustSymbol("subtr_actor_bakkesmod_process_frame"));
-  processClientFrame = reinterpret_cast<ProcessClientFrame>(
-      resolveRustSymbol("subtr_actor_bakkesmod_process_client_frame"));
-  processWheelContactFrame = reinterpret_cast<ProcessFrame>(
-      resolveRustSymbol("subtr_actor_bakkesmod_process_wheel_contact_frame"));
+  processClientContactFrame = reinterpret_cast<ProcessClientFrame>(
+      resolveRustSymbol("subtr_actor_bakkesmod_process_client_contact_frame"));
+  processContactFrame = reinterpret_cast<ProcessFrame>(
+      resolveRustSymbol("subtr_actor_bakkesmod_process_contact_frame"));
   rigidBodyFromUnreal = reinterpret_cast<RigidBodyFromUnreal>(
       resolveRustSymbol("subtr_actor_bakkesmod_rigid_body_from_unreal"));
   eventsJsonLen = reinterpret_cast<EventsJsonLen>(
@@ -965,7 +965,7 @@ bool SubtrActorPlugin::bindRustLibrary(const std::filesystem::path &dllPath) {
       resolveRustSymbol("subtr_actor_bakkesmod_poll_replay_annotations"));
 
   if (!engineCreate || !engineDestroy || !engineReset || !engineLastError || !engineFinish ||
-      !processClientFrame || !processFrame || !processWheelContactFrame || !rigidBodyFromUnreal ||
+      !processClientContactFrame || !processFrame || !processContactFrame || !rigidBodyFromUnreal ||
       !eventsJsonLen || !writeEventsJson || !frameJsonLen || !writeFrameJson ||
       !timelineJsonLen || !writeTimelineJson || !statsJsonLen || !writeStatsJson ||
       !statsModuleJsonLen || !writeStatsModuleJson || !statsModuleFrameJsonLen ||
@@ -1016,8 +1016,8 @@ void SubtrActorPlugin::unloadRustLibrary() {
   engineLastError = nullptr;
   engineFinish = nullptr;
   processFrame = nullptr;
-  processClientFrame = nullptr;
-  processWheelContactFrame = nullptr;
+  processClientContactFrame = nullptr;
+  processContactFrame = nullptr;
   rigidBodyFromUnreal = nullptr;
   eventsJsonLen = nullptr;
   writeEventsJson = nullptr;
