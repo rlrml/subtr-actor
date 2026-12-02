@@ -70,6 +70,10 @@ pub(crate) const DODGE_PRE_TURN_WINDOW_SECONDS: f32 = 0.25;
 /// Threshold separating replay centi-rad/s angular velocity (saturates at 550)
 /// from live rad/s angular velocity (saturates at 5.5).
 const REPLAY_ANGULAR_VELOCITY_SCALE_THRESHOLD: f32 = 20.0;
+/// Minimum angular speed in the body roll/pitch plane (`hypot(w_x, w_y)`, rad/s)
+/// before measuring the model-free spin-axis pitch angle. Excludes pre-torque
+/// yaw-only frames where `|w_z| > 1` while roll and pitch are near zero.
+const DODGE_SPIN_PLANE_MIN_ANGULAR_SPEED_RAD: f32 = 2.5;
 
 /// Canonical mutually-exclusive physics classification of a dodge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -160,14 +164,20 @@ pub struct DodgePhysics {
     /// Strongly positive when the observed nose tracks the cancelled twin much
     /// better than the uncancelled twin.
     pub twin_cancel_preference: f32,
-    /// Peak body-frame spin-axis pitch angle (`atan2(w_pitch, |w_roll|)`) in
-    /// degrees during early onset (`[0, 0.08s]`). Model-free signal that works
-    /// without `DodgeTorque`.
+    /// First settled body-frame spin-axis pitch angle (`atan2(w_pitch, |w_roll|)`)
+    /// in degrees during early onset (`[0, 0.08s]`) once roll/pitch spin builds.
+    /// Model-free signal that works without `DodgeTorque`.
     pub onset_pitch_axis_angle_degrees: f32,
     /// Time-averaged body-frame spin-axis pitch angle (`atan2(w_pitch, |w_roll|)`)
     /// over `[0.20s, 0.58s]`. Collapses toward 0 during a cancelled speed flip
     /// and stays near `onset_pitch_axis_angle_degrees` during an uncancelled flip.
     pub mid_pitch_axis_angle_degrees: f32,
+    /// Time-averaged body-frame spin-axis pitch angle (`atan2(w_pitch, |w_roll|)`)
+    /// over the late window `[0.35s, 0.58s]`. Distinguishes sustained cancels
+    /// from mid-flip collision dips or early releases that revert to uncancelled
+    /// pitch.
+    #[serde(default)]
+    pub late_pitch_axis_angle_degrees: f32,
     /// Model-free angular-axis convergence toward pure longitudinal roll
     /// (`onset_pitch_axis_angle_degrees - mid_pitch_axis_angle_degrees`). Near
     /// 0 for uncancelled diagonal flips and pure side flips; strongly positive
@@ -467,6 +477,7 @@ pub(crate) struct DodgePhysicsTracker {
     dodge_torque: Option<glam::Vec3>,
     prev_time: f32,
     prev_rotation: glam::Quat,
+    start_w_body_rad: glam::Vec3,
     prev_w_body_rad: glam::Vec3,
     latest_airborne_rotation: glam::Quat,
     latest_airborne_velocity: glam::Vec3,
@@ -490,6 +501,8 @@ pub(crate) struct DodgePhysicsTracker {
     onset_pitch_axis_angle_degrees: Option<f32>,
     sum_mid_pitch_axis_angle: f32,
     dt_mid_pitch_axis_angle: f32,
+    sum_late_pitch_axis_angle: f32,
+    dt_late_pitch_axis_angle: f32,
     sum_yaw_activity: f32,
     dt_yaw_activity: f32,
     integrated_roll_rad: f32,
@@ -524,7 +537,8 @@ impl DodgePhysicsTracker {
             0.0
         };
         let w0_body_rad = body_angular_velocity_rad(None, rotation, raw_angular_velocity, 0.0);
-        let onset_pitch_axis_angle_degrees = (w0_body_rad.length() > 1.0)
+        let w0_xy = w0_body_rad.x.hypot(w0_body_rad.y);
+        let onset_pitch_axis_angle_degrees = (w0_xy >= DODGE_SPIN_PLANE_MIN_ANGULAR_SPEED_RAD)
             .then(|| w0_body_rad.y.atan2(w0_body_rad.x.abs()).to_degrees());
 
         Self {
@@ -546,6 +560,7 @@ impl DodgePhysicsTracker {
             dodge_torque,
             prev_time: frame.time,
             prev_rotation: rotation,
+            start_w_body_rad: w0_body_rad,
             prev_w_body_rad: w0_body_rad,
             latest_airborne_rotation: rotation,
             latest_airborne_velocity: velocity,
@@ -569,6 +584,8 @@ impl DodgePhysicsTracker {
             onset_pitch_axis_angle_degrees,
             sum_mid_pitch_axis_angle: 0.0,
             dt_mid_pitch_axis_angle: 0.0,
+            sum_late_pitch_axis_angle: 0.0,
+            dt_late_pitch_axis_angle: 0.0,
             sum_yaw_activity: 0.0,
             dt_yaw_activity: 0.0,
             integrated_roll_rad: 0.0,
@@ -688,18 +705,26 @@ impl DodgePhysicsTracker {
             self.max_forward_z = self.max_forward_z.max(forward.z);
 
             let w_mag = w_body_rad.length();
-            if elapsed <= DODGE_CANCEL_EVAL_START_SECONDS && w_mag > 1.0 {
-                let ang = w_body_rad.y.atan2(w_body_rad.x.abs()).to_degrees();
-                self.onset_pitch_axis_angle_degrees = Some(
-                    self.onset_pitch_axis_angle_degrees
-                        .map_or(ang, |current| current.max(ang)),
-                );
+            let w_xy = w_body_rad.x.hypot(w_body_rad.y);
+            if elapsed <= DODGE_CANCEL_EVAL_START_SECONDS
+                && self.onset_pitch_axis_angle_degrees.is_none()
+            {
+                // Subtract onset body spin so pre-dodge jump pitch does not
+                // bias a side-flip's onset axis toward a diagonal angle.
+                let dw = w_body_rad - self.start_w_body_rad;
+                if dw.x.hypot(dw.y) >= DODGE_SPIN_PLANE_MIN_ANGULAR_SPEED_RAD {
+                    self.onset_pitch_axis_angle_degrees = Some(dw.y.atan2(dw.x.abs()).to_degrees());
+                }
             }
             if (DODGE_AXIS_MID_START_SECONDS..=DODGE_AXIS_MID_END_SECONDS).contains(&elapsed) {
-                if w_mag > 1.0 {
+                if w_xy >= DODGE_SPIN_PLANE_MIN_ANGULAR_SPEED_RAD {
                     let ang = w_body_rad.y.atan2(w_body_rad.x.abs()).to_degrees();
                     self.sum_mid_pitch_axis_angle += ang * step_dt;
                     self.dt_mid_pitch_axis_angle += step_dt;
+                    if elapsed >= DODGE_CANCEL_LATE_START_SECONDS {
+                        self.sum_late_pitch_axis_angle += ang * step_dt;
+                        self.dt_late_pitch_axis_angle += step_dt;
+                    }
                 }
                 self.sum_yaw_activity += w_body_rad.z.abs() * step_dt;
                 self.dt_yaw_activity += step_dt;
@@ -867,6 +892,11 @@ impl DodgePhysicsTracker {
         } else {
             0.0
         };
+        let late_pitch_axis_angle_degrees = if self.dt_late_pitch_axis_angle > 0.0 {
+            self.sum_late_pitch_axis_angle / self.dt_late_pitch_axis_angle
+        } else {
+            mid_pitch_axis_angle_degrees
+        };
         let roll_axis_convergence_degrees = if self.onset_pitch_axis_angle_degrees.is_some()
             && self.dt_mid_pitch_axis_angle > 0.0
         {
@@ -944,6 +974,7 @@ impl DodgePhysicsTracker {
             twin_cancel_preference,
             onset_pitch_axis_angle_degrees,
             mid_pitch_axis_angle_degrees,
+            late_pitch_axis_angle_degrees,
             roll_axis_convergence_degrees,
             air_control_yaw_activity_rad_per_sec,
             integrated_roll_degrees,

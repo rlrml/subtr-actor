@@ -64,9 +64,10 @@ const SPEED_FLIP_MAX_FORWARD_Z: f32 = 0.30;
 
 // Model-free angular-axis convergence thresholds when `DodgeTorque` is
 // unavailable (e.g. the BakkesMod live path).
-const SPEED_FLIP_FALLBACK_MIN_ONSET_PITCH_ANGLE_DEGREES: f32 = 12.0;
-const SPEED_FLIP_FALLBACK_MAX_ONSET_PITCH_ANGLE_DEGREES: f32 = 80.0;
-const SPEED_FLIP_FALLBACK_MAX_MID_PITCH_ANGLE_DEGREES: f32 = 18.0;
+const SPEED_FLIP_FALLBACK_MIN_ONSET_PITCH_ANGLE_DEGREES: f32 = 16.0;
+const SPEED_FLIP_FALLBACK_MAX_ONSET_PITCH_ANGLE_DEGREES: f32 = 78.0;
+const SPEED_FLIP_FALLBACK_MAX_MID_PITCH_ANGLE_DEGREES: f32 = 14.0;
+const SPEED_FLIP_FALLBACK_MAX_LATE_PITCH_ANGLE_DEGREES: f32 = 12.0;
 const SPEED_FLIP_FALLBACK_MIN_ROLL_AXIS_CONVERGENCE_DEGREES: f32 = 14.0;
 const SPEED_FLIP_FALLBACK_MIN_ROLL_AXIS_DOMINANCE: f32 = 0.78;
 const SPEED_FLIP_FALLBACK_MAX_FORWARD_DEVIATION_DEGREES: f32 = 65.0;
@@ -599,11 +600,21 @@ pub(crate) fn score_speed_flip_from_dodge_physics(
         {
             return None;
         }
-        if physics.mid_pitch_axis_angle_degrees > SPEED_FLIP_FALLBACK_MAX_MID_PITCH_ANGLE_DEGREES {
+        if physics.mid_pitch_axis_angle_degrees.abs()
+            > SPEED_FLIP_FALLBACK_MAX_MID_PITCH_ANGLE_DEGREES
+        {
             return None;
         }
+        if physics.late_pitch_axis_angle_degrees.abs()
+            > SPEED_FLIP_FALLBACK_MAX_LATE_PITCH_ANGLE_DEGREES
+        {
+            return None;
+        }
+        let late_convergence =
+            physics.onset_pitch_axis_angle_degrees - physics.late_pitch_axis_angle_degrees;
         if physics.roll_axis_convergence_degrees
             < SPEED_FLIP_FALLBACK_MIN_ROLL_AXIS_CONVERGENCE_DEGREES
+            || late_convergence < SPEED_FLIP_FALLBACK_MIN_ROLL_AXIS_CONVERGENCE_DEGREES
         {
             return None;
         }
@@ -627,7 +638,7 @@ pub(crate) fn score_speed_flip_from_dodge_physics(
         );
         let mid_axis_term = 1.0
             - normalize_speed_flip_score(
-                physics.mid_pitch_axis_angle_degrees,
+                physics.mid_pitch_axis_angle_degrees.abs(),
                 0.0,
                 SPEED_FLIP_FALLBACK_MAX_MID_PITCH_ANGLE_DEGREES,
             );

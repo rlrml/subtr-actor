@@ -107,9 +107,9 @@ cancelled_twin_forward_error_degrees: number,
  */
 twin_cancel_preference: number,
 /**
- * Peak body-frame spin-axis pitch angle (`atan2(w_pitch, |w_roll|)`) in
- * degrees during early onset (`[0, 0.08s]`). Model-free signal that works
- * without `DodgeTorque`.
+ * First settled body-frame spin-axis pitch angle (`atan2(w_pitch, |w_roll|)`)
+ * in degrees during early onset (`[0, 0.08s]`) once roll/pitch spin builds.
+ * Model-free signal that works without `DodgeTorque`.
  */
 onset_pitch_axis_angle_degrees: number,
 /**
@@ -118,6 +118,13 @@ onset_pitch_axis_angle_degrees: number,
  * and stays near `onset_pitch_axis_angle_degrees` during an uncancelled flip.
  */
 mid_pitch_axis_angle_degrees: number,
+/**
+ * Time-averaged body-frame spin-axis pitch angle (`atan2(w_pitch, |w_roll|)`)
+ * over the late window `[0.35s, 0.58s]`. Distinguishes sustained cancels
+ * from mid-flip collision dips or early releases that revert to uncancelled
+ * pitch.
+ */
+late_pitch_axis_angle_degrees: number,
 /**
  * Model-free angular-axis convergence toward pure longitudinal roll
  * (`onset_pitch_axis_angle_degrees - mid_pitch_axis_angle_degrees`). Near
