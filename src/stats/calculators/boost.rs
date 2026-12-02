@@ -1092,6 +1092,39 @@ impl BoostCalculator {
             .map(|(index, _)| index)
     }
 
+    fn has_pending_inferred_pickup(&self, reported: &PendingBoostPickupEvent) -> bool {
+        self.pending_inferred_pickups.iter().any(|pending| {
+            pending.player_id == reported.player_id
+                && pending.frame.abs_diff(reported.frame) <= Self::PICKUP_MATCH_FRAME_WINDOW
+        })
+    }
+
+    /// A boost-amount jump that lands a few frames after an already emitted reported pickup is
+    /// that pickup's gain arriving late, not another pickup.
+    fn absorb_late_inferred_pickup(&mut self, event: &PendingBoostPickupEvent) -> bool {
+        let window = Self::PICKUP_MATCH_FRAME_WINDOW;
+        let Some(index) = self
+            .pickup_events
+            .iter()
+            .enumerate()
+            .rev()
+            .take_while(|(_, pickup)| pickup.frame + 2 * window >= event.frame)
+            .find(|(_, pickup)| {
+                pickup.player_id == event.player_id
+                    && pickup.detection != BoostPickupDetection::InferredOnly
+                    && pickup.frame <= event.frame
+                    && event.frame - pickup.frame <= window
+            })
+            .map(|(index, _)| index)
+        else {
+            return false;
+        };
+        if self.pickup_events[index].detection != BoostPickupDetection::Both {
+            self.pickup_events[index].detection = BoostPickupDetection::Both;
+        }
+        true
+    }
+
     fn record_inferred_pickup(&mut self, event: PendingBoostPickupEvent) {
         self.pending_inferred_pickups.push_back(event);
     }
@@ -1125,6 +1158,8 @@ impl BoostCalculator {
             if gain_is_visible {
                 deferred.pending_pickup.frame = frame.frame_number;
                 deferred.pending_pickup.time = frame.time;
+                deferred.reported_event.frame = frame.frame_number;
+                deferred.reported_event.time = frame.time;
                 deferred.pending_pickup.boost_after = observed_boost_amount;
                 if let Some(position) = player.and_then(|player| player.position()) {
                     deferred.pending_pickup.player_position = position;
@@ -1237,6 +1272,9 @@ impl BoostCalculator {
             .is_some_and(|event| event.frame + Self::PICKUP_MATCH_FRAME_WINDOW < frame.frame_number)
         {
             if let Some(event) = self.pending_inferred_pickups.pop_front() {
+                if self.absorb_late_inferred_pickup(&event) {
+                    continue;
+                }
                 self.resolve_inferred_pickup(event, frame);
             }
         }
@@ -1661,7 +1699,8 @@ impl BoostCalculator {
                         let pickup_gain_is_visible = pre_applied_collected_amount > 1.0
                             || player.boost_amount.is_some_and(|boost_amount| {
                                 boost_amount > previous_boost_amount + 1.0
-                            });
+                            })
+                            || self.has_pending_inferred_pickup(&reported_event);
                         if !pickup_gain_is_visible {
                             self.pending_reported_pickups
                                 .push_back(DeferredReportedBoostPickup {
