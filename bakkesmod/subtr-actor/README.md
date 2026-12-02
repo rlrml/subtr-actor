@@ -185,8 +185,8 @@ record and one nearby supersonic opponent can establish a demolition. A HUD
 ticker notification can confirm it. A replicated pickup notification, a change
 in a standard pad's picked-up bit or a nearby car's boost gain identifies a
 pickup. Where none of these sources is visible, the client estimates pickups from cars entering standard pad
-locations, with separate cooldowns for large and small pads. Remote boost
-stays unknown until the component supplies a nonzero replicated value. Remote
+locations, with separate cooldowns for large and small pads. Remote boost uses the component's current amount on the same 0–255 scale as replay.
+A missing component or unreadable meter yields an unknown amount. Remote
 flip resets and dodge-dependent mechanics are unavailable. While spectating, the plugin
 continues sampling the other cars and their scoreboard records.
 

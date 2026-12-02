@@ -251,23 +251,14 @@ SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper car, uint32_t playerInde
     return player;
   }
   const auto previous = lastBoostAmounts.find(playerIndex);
-  if (simulatedHere) {
-    player.boost_active = boost.GetbActive() != 0;
-    const float amount = boost.GetCurrentBoostAmount();
-    const float maximum = boost.GetMaxBoostAmount();
-    if (!std::isfinite(amount) || !std::isfinite(maximum) || maximum <= 0.0f) {
-      lastBoostAmounts.erase(playerIndex);
-      return player;
-    }
-    player.boost_amount = 255.0f * std::clamp(amount / maximum, 0.0f, 1.0f);
-  } else {
-    player.boost_active = (boost.GetReplicatedActive() & 1u) != 0;
-    const auto amount = boost.GetReplicatedBoostAmount();
-    if (amount == 0 && previous == lastBoostAmounts.end()) {
-      return player; // No evidence that this car's boost is replicated yet.
-    }
-    player.boost_amount = static_cast<float>(amount);
+  player.boost_active = simulatedHere ? boost.GetbActive() != 0 : (boost.GetReplicatedActive() & 1u) != 0;
+  const float amount = boost.GetCurrentBoostAmount();
+  const float maximum = boost.GetMaxBoostAmount();
+  if (!std::isfinite(amount) || !std::isfinite(maximum) || maximum <= 0.0f) {
+    lastBoostAmounts.erase(playerIndex);
+    return player;
   }
+  player.boost_amount = 255.0f * std::clamp(amount / maximum, 0.0f, 1.0f);
   player.last_boost_amount = previous == lastBoostAmounts.end() ? player.boost_amount : previous->second;
   if (!simulatedHere) {
     player.boost_active |= player.boost_amount < player.last_boost_amount;
