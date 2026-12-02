@@ -123,6 +123,11 @@ void SubtrActorPlugin::samplePlayers(ServerWrapper server, CarWrapper localCar) 
     sampledPlayers.push_back(samplePlayer(localCar, 0));
   }
   if (clientSampling()) {
+    std::erase_if(lastBoostAmounts, [this](const auto &entry) {
+      return std::ranges::none_of(sampledPlayers, [&](const auto &p) {
+        return p.player_index == entry.first && p.has_rigid_body;
+      });
+    });
     std::erase_if(clientRoster, [this](const auto &entry) {
       return !priPlayerIndices.contains(entry.first);
     });
@@ -155,6 +160,7 @@ SaPlayerFrame SubtrActorPlugin::samplePlayer(PriWrapper pri, uint32_t playerInde
   SaPlayerFrame player{};
   player.player_index = playerIndex;
   player.is_team_0 = 1;
+  player.boost_amount = player.last_boost_amount = -1.0f;
   populatePlayerFromPri(player, pri, playerIndex);
   return player;
 }
@@ -208,8 +214,8 @@ SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper car, uint32_t playerInde
   }
   carPlayerIndices[car.memory_address] = playerIndex;
 
-  if (clientSampling() && !clientMechanics) {
-    player.boost_amount = -1.0f;
+  if (clientSampling() && (!clientMechanics || car.GetbDeleteMe())) {
+    player.boost_amount = player.last_boost_amount = -1.0f;
     return player;
   }
   player.has_rigid_body = 1;
@@ -230,32 +236,35 @@ SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper car, uint32_t playerInde
     player.has_car_body_id = 1;
   }
 
-  if (clientSampling()) {
-    player.boost_amount = -1.0f;
-    player.last_boost_amount = -1.0f;
-    if (!simulatedHere) {
+  player.boost_amount = player.last_boost_amount = -1.0f;
+  auto boost = car.GetBoostComponent();
+  if (boost.IsNull()) {
+    lastBoostAmounts.erase(playerIndex);
+    return player;
+  }
+  const auto previous = lastBoostAmounts.find(playerIndex);
+  if (simulatedHere) {
+    player.boost_active = boost.GetbActive() != 0;
+    const float amount = boost.GetCurrentBoostAmount();
+    const float maximum = boost.GetMaxBoostAmount();
+    if (!std::isfinite(amount) || !std::isfinite(maximum) || maximum <= 0.0f) {
+      lastBoostAmounts.erase(playerIndex);
       return player;
     }
-  }
-  BoostWrapper boost = car.GetBoostComponent();
-  if (!boost.IsNull()) {
-    const auto previousBoost = lastBoostAmounts.find(playerIndex);
-    if (clientSampling()) {
-      const float current = boost.GetCurrentBoostAmount();
-      const float maximum = boost.GetMaxBoostAmount();
-      if (!std::isfinite(current) || !std::isfinite(maximum) || maximum <= 0.0f) {
-        return player;
-      }
-      player.boost_amount = 255.0f * std::clamp(current / maximum, 0.0f, 1.0f);
-    } else {
-      player.boost_amount = static_cast<float>(boost.GetReplicatedBoostAmount());
+    player.boost_amount = 255.0f * std::clamp(amount / maximum, 0.0f, 1.0f);
+  } else {
+    player.boost_active = (boost.GetReplicatedActive() & 1u) != 0;
+    const auto amount = boost.GetReplicatedBoostAmount();
+    if (amount == 0 && previous == lastBoostAmounts.end()) {
+      return player; // No evidence that this car's boost is replicated yet.
     }
-    player.last_boost_amount =
-        previousBoost == lastBoostAmounts.end() ? player.boost_amount : previousBoost->second;
-    player.boost_active = player.boost_amount < player.last_boost_amount ? 1 : 0;
-    lastBoostAmounts[playerIndex] = player.boost_amount;
+    player.boost_amount = static_cast<float>(amount);
   }
-
+  player.last_boost_amount = previous == lastBoostAmounts.end() ? player.boost_amount : previous->second;
+  if (!simulatedHere) {
+    player.boost_active |= player.boost_amount < player.last_boost_amount;
+  }
+  lastBoostAmounts[playerIndex] = player.boost_amount;
   return player;
 }
 
