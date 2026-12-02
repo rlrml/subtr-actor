@@ -224,23 +224,41 @@ void SubtrActorPlugin::onLoad() {
       true,
       1);
   cvarManager->registerCvar(
-      "subtr_actor_overlay_x",
-      "64",
-      "Subtr-actor overlay panel X position.",
+      "subtr_actor_hud_x",
+      "0.985",
+      "Horizontal HUD anchor as a fraction of the screen. Values below 0.5 left-align the feed.",
       true,
       true,
       0,
       true,
-      10000);
+      1);
   cvarManager->registerCvar(
-      "subtr_actor_overlay_y",
-      "240",
-      "Subtr-actor overlay panel Y position.",
+      "subtr_actor_hud_y",
+      "0.15",
+      "Vertical HUD anchor (top of the event feed) as a fraction of the screen.",
       true,
       true,
       0,
       true,
-      10000);
+      1);
+  cvarManager->registerCvar(
+      "subtr_actor_hud_world_tags",
+      "1",
+      "Float a mechanic label over the car that performed it.",
+      true,
+      true,
+      0,
+      true,
+      1);
+  cvarManager->registerCvar(
+      "subtr_actor_hud_minor_events",
+      "0",
+      "Also show low-signal events (boost pickups, 50/50s, whiffs, centers, shots).",
+      true,
+      true,
+      0,
+      true,
+      1);
   cvarManager->registerCvar(
       "subtr_actor_overlay_scale",
       "1",
@@ -337,9 +355,7 @@ void SubtrActorPlugin::onLoad() {
     return;
   }
 
-  liveTickCancelled = std::make_shared<bool>(false);
   gameWrapper->RegisterDrawable([this](CanvasWrapper canvas) { render(canvas); });
-  scheduleLiveTick();
   cvarManager->registerNotifier(
       "subtr_actor_dump_graph",
       [this](std::vector<std::string> params) { dumpGraphJson(params); },
@@ -410,20 +426,24 @@ void SubtrActorPlugin::onLoad() {
   cvarManager->registerNotifier(
       "subtr_actor_open_ui",
       [this](std::vector<std::string>) {
+        workbenchRequested = true;
         uiWindowOpen = true;
         showLauncherWindow();
+        cvarManager->executeCommand("openmenu " + GetMenuName(), false);
       },
       "Opens the subtr-actor in-game launcher window.",
       PERMISSION_ALL);
   cvarManager->registerNotifier(
       "subtr_actor_toggle_ui",
       [this](std::vector<std::string>) {
+        workbenchRequested = true;
         uiWindowOpen = true;
         if (uiLauncherOpen) {
           hideLauncherWindow();
         } else {
           showLauncherWindow();
         }
+        cvarManager->executeCommand("openmenu " + GetMenuName(), false);
       },
       "Toggles the subtr-actor in-game launcher window.",
       PERMISSION_ALL);
@@ -432,6 +452,41 @@ void SubtrActorPlugin::onLoad() {
       [this](std::vector<std::string> params) { applyUiConfigParams(std::move(params)); },
       "Applies a subtr-actor UI config. Usage: subtr_actor_apply_ui_config <json|cfg|url>",
       PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_stats_toggle",
+      [this](std::vector<std::string>) { statsPanelOpen = !statsPanelOpen; },
+      "Shows or hides the advanced stats panel. Bind it to a key or controller button.",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_stats_next",
+      [this](std::vector<std::string>) { stepStatsPanelPage(1); },
+      "Advanced stats panel: next page (also PageDown / D-pad right while open).",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_stats_prev",
+      [this](std::vector<std::string>) { stepStatsPanelPage(-1); },
+      "Advanced stats panel: previous page (also PageUp / D-pad left while open).",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_stats_scope",
+      [this](std::vector<std::string>) { statsPanelFullMatch = !statsPanelFullMatch; },
+      "Advanced stats panel: switch between totals so far and full-match totals.",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_play_replay",
+      [this](std::vector<std::string> params) { playReplayCommand(std::move(params)); },
+      "Plays a replay file. Usage: subtr_actor_play_replay <replay_path> [start_seconds]",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_replay_seek",
+      [this](std::vector<std::string> params) { replaySeekCommand(std::move(params)); },
+      "Moves replay playback. Usage: subtr_actor_replay_seek <seconds>",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_replay_status",
+      [this](std::vector<std::string> params) { replayStatusCommand(std::move(params)); },
+      "Logs replay playback time and replay annotation state.",
+      PERMISSION_ALL);
   hookGameEvents();
 
   cvarManager->log("subtr-actor: mechanic overlay loaded");
@@ -439,9 +494,11 @@ void SubtrActorPlugin::onLoad() {
 
 void SubtrActorPlugin::onUnload() {
   saveUiConfig();
-  if (liveTickCancelled) {
-    *liveTickCancelled = true;
-  }
+  // The analysis threads run code from the Rust DLL, so they must finish
+  // before it is unloaded.
+  resetReplayAnnotations();
+  reapAbandonedReplayAnnotationJobs(true);
+  publishHudFrame(HudFrame{});
   gameWrapper->UnregisterDrawables();
   unhookGameEvents();
   unloadRustLibrary();
@@ -465,7 +522,12 @@ std::string SubtrActorPlugin::GetPluginName() {
 }
 
 bool SubtrActorPlugin::ShouldBlockInput() {
-  return true;
+  // The HUD is passive; only the opt-in workbench windows take input.
+  if (!workbenchRequested) {
+    return false;
+  }
+  const ImGuiIO &io = ImGui::GetIO();
+  return io.WantCaptureMouse || io.WantCaptureKeyboard;
 }
 
 bool SubtrActorPlugin::IsActiveOverlay() {
@@ -473,15 +535,23 @@ bool SubtrActorPlugin::IsActiveOverlay() {
 }
 
 void SubtrActorPlugin::OnOpen() {
+  hudMenuOpen = true;
   uiWindowOpen = true;
-  showLauncherWindow();
+  if (workbenchRequested) {
+    showLauncherWindow();
+  }
 }
 
 void SubtrActorPlugin::OnClose() {
+  hudMenuOpen = false;
   uiWindowOpen = false;
 }
 
 void SubtrActorPlugin::hookGameEvents() {
+  // A frame hook rather than a SetTimeout loop: a pending timeout would call
+  // into this DLL after `plugin unload` has unmapped it.
+  gameWrapper->HookEvent(VIEWPORT_TICK_EVENT, [this](std::string) { frameTick(); });
+
   gameWrapper->HookEventWithCallerPost<BallWrapper>(
       BALL_TOUCH_EVENT,
       [this](BallWrapper, void *params, std::string) {
@@ -545,6 +615,7 @@ void SubtrActorPlugin::hookGameEvents() {
 }
 
 void SubtrActorPlugin::unhookGameEvents() {
+  gameWrapper->UnhookEvent(VIEWPORT_TICK_EVENT);
   gameWrapper->UnhookEventPost(BALL_TOUCH_EVENT);
   gameWrapper->UnhookEventPost(BOOST_PICKED_UP_EVENT);
   gameWrapper->UnhookEventPost(BOOST_SPAWNED_EVENT);
@@ -640,6 +711,8 @@ bool SubtrActorPlugin::loadRustLibrary() {
       GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_replay_annotations_destroy"));
   replayAnnotationCount = reinterpret_cast<ReplayAnnotationCount>(
       GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_replay_annotation_count"));
+  writeReplayAnnotations = reinterpret_cast<WriteReplayAnnotations>(
+      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_replay_annotations"));
   replayAnnotationPlayerCount = reinterpret_cast<ReplayAnnotationPlayerCount>(
       GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_replay_annotation_player_count"));
   writeReplayAnnotationPlayers = reinterpret_cast<WriteReplayAnnotationPlayers>(
@@ -667,7 +740,8 @@ bool SubtrActorPlugin::loadRustLibrary() {
       !encodedStatsPlayerConfigLen || !writeEncodedStatsPlayerConfig ||
       !drainEvents || !drainTeamEvents || !drainGoalContextEvents ||
       !replayAnnotationsCreate || !replayAnnotationsDestroy || !replayAnnotationCount ||
-      !replayAnnotationPlayerCount || !writeReplayAnnotationPlayers ||
+      !writeReplayAnnotations || !replayAnnotationPlayerCount ||
+      !writeReplayAnnotationPlayers ||
       !writeReplayAnnotationFramePlayers || !replayAnnotationFrameJsonLen ||
       !writeReplayAnnotationFrameJson || !replayAnnotationScoreAtTime || !pollReplayAnnotations) {
     unloadRustLibrary();
@@ -729,6 +803,7 @@ void SubtrActorPlugin::unloadRustLibrary() {
   replayAnnotationsCreate = nullptr;
   replayAnnotationsDestroy = nullptr;
   replayAnnotationCount = nullptr;
+  writeReplayAnnotations = nullptr;
   replayAnnotationPlayerCount = nullptr;
   writeReplayAnnotationPlayers = nullptr;
   writeReplayAnnotationFramePlayers = nullptr;
@@ -738,21 +813,18 @@ void SubtrActorPlugin::unloadRustLibrary() {
   pollReplayAnnotations = nullptr;
 }
 
-void SubtrActorPlugin::scheduleLiveTick(float delaySeconds) {
-  auto cancelled = liveTickCancelled;
-  gameWrapper->SetTimeout(
-      [this, cancelled](GameWrapper *) {
-        if (!cancelled || *cancelled) {
-          return;
-        }
-
-        tick("");
-        const bool replayPolling = replayAnnotationsEnabled() && gameWrapper->IsInReplay();
-        const float nextDelay =
-            liveProcessingEnabled() ? sampleIntervalSeconds() : replayPolling ? 0.05f : 0.25f;
-        scheduleLiveTick(nextDelay);
-      },
-      delaySeconds);
+void SubtrActorPlugin::frameTick() {
+  const auto now = std::chrono::steady_clock::now();
+  if (now < nextFrameTickAt) {
+    return;
+  }
+  ensureHudMenuOpen();
+  tick("");
+  const bool replayPolling = replayAnnotationsEnabled() && gameWrapper->IsInReplay();
+  const float nextDelay =
+      liveProcessingEnabled() ? sampleIntervalSeconds() : replayPolling ? 0.05f : 0.25f;
+  nextFrameTickAt = now + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                              std::chrono::duration<float>(nextDelay));
 }
 
 bool SubtrActorPlugin::liveProcessingEnabled() {

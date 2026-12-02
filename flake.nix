@@ -143,18 +143,23 @@
           pname = "xwin-msvc-sysroot";
           version = "x86_64-desktop";
           dontUnpack = true;
-          nativeBuildInputs = [ pkgs.xwin ];
+          nativeBuildInputs = [
+            pkgs.xwin
+            pkgs.cacert
+          ];
           outputHashAlgo = "sha256";
           outputHashMode = "recursive";
-          outputHash = "sha256-PMJqIj13w/ssarSzm0yKzqh4uUfBrOVFe+CmzZPv3xM=";
+          outputHash = "sha256-bNJGO0F1u0jaVfaZFngTb5VqWWi2Vf9Mqk6fYhIgyY4=";
           installPhase = ''
             runHook preInstall
             export HOME="$TMPDIR"
+            export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
             xwin \
               --accept-license \
               --cache-dir "$TMPDIR/xwin-cache" \
               --arch x86_64 \
               --variant desktop \
+              --sdk-version 10.0.22621 \
               splat \
               --output "$out" \
               --use-winsysroot-style \

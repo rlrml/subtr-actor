@@ -572,6 +572,34 @@ fn replay_annotations_parse_real_replay_and_poll_by_time() {
         .windows(2)
         .all(|pair| pair[0].time <= pair[1].time));
 
+    let mut spans = vec![
+        SaReplayAnnotation {
+            kind: SaMechanicKind::SpeedFlip,
+            player_index: 0,
+            is_team_0: 0,
+            start_frame: 0,
+            end_frame: 0,
+            start_time: 0.0,
+            end_time: 0.0,
+            confidence: 0.0,
+        };
+        annotation_count
+    ];
+    let span_count = unsafe {
+        subtr_actor_bakkesmod_write_replay_annotations(
+            annotations,
+            spans.as_mut_ptr(),
+            spans.len(),
+        )
+    };
+    assert_eq!(span_count, annotation_count);
+    for (span, event) in spans.iter().zip(&events) {
+        assert_eq!(span.kind as u32, event.kind as u32);
+        assert_eq!(span.start_time, event.time);
+        assert!(span.end_time >= span.start_time);
+        assert!(span.end_frame >= span.start_frame);
+    }
+
     unsafe { subtr_actor_bakkesmod_replay_annotations_destroy(annotations) };
 }
 
@@ -597,6 +625,7 @@ fn checked_in_header_matches_event_abi_struct_fields() {
         "SaDemolishEvent",
         "SaLiveFrame",
         "SaMechanicEvent",
+        "SaReplayAnnotation",
         "SaReplayPlayerInfo",
         "SaTeamEvent",
         "SaGoalContextEvent",
@@ -790,6 +819,19 @@ fn checked_in_header_matches_event_abi_struct_field_types() {
                 ("uint8_t", "has_team_zero_score"),
                 ("int32_t", "team_one_score"),
                 ("uint8_t", "has_team_one_score"),
+            ],
+        ),
+        (
+            "SaReplayAnnotation",
+            vec![
+                ("SaMechanicKind", "kind"),
+                ("uint32_t", "player_index"),
+                ("uint8_t", "is_team_0"),
+                ("uint64_t", "start_frame"),
+                ("uint64_t", "end_frame"),
+                ("float", "start_time"),
+                ("float", "end_time"),
+                ("float", "confidence"),
             ],
         ),
         (

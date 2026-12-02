@@ -271,6 +271,21 @@ pub struct SaMechanicEvent {
     pub confidence: f32,
 }
 
+/// A replay annotation with its full extent. Moment events have equal start
+/// and end; span events (ball carries, air dribbles) cover their duration.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct SaReplayAnnotation {
+    pub kind: SaMechanicKind,
+    pub player_index: u32,
+    pub is_team_0: u8,
+    pub start_frame: u64,
+    pub end_frame: u64,
+    pub start_time: f32,
+    pub end_time: f32,
+    pub confidence: f32,
+}
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct SaReplayPlayerInfo {

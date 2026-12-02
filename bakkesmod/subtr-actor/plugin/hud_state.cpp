@@ -1,0 +1,731 @@
+// Included by SubtrActorPlugin.cpp; shares the plugin translation unit.
+//
+// Game-thread half of the passive HUD. It turns time-indexed events into a
+// HudFrame each rendered frame; hud_render.cpp draws that frame on the render
+// thread. The frame is a pure function of the event list and the current
+// playback time, so pausing, slow motion, and seeking need no bookkeeping.
+namespace {
+constexpr float HUD_ENTER_SECONDS = 0.22f;
+constexpr float HUD_EXIT_SECONDS = 0.45f;
+constexpr float HUD_GOAL_TAG_WINDOW_SECONDS = 0.15f;
+constexpr float HUD_SPAN_MIN_SECONDS = 0.05f;
+constexpr float HUD_WORLD_TAG_HOLD_SECONDS = 1.6f;
+constexpr float HUD_WORLD_TAG_HEIGHT = 135.0f;
+constexpr float HUD_EVENT_LOOKBACK_SECONDS = 90.0f;
+
+bool hudGoalTagKind(SaMechanicKind kind) {
+  switch (kind) {
+  case SaMechanicKindAerialGoal:
+  case SaMechanicKindHighAerialGoal:
+  case SaMechanicKindLongDistanceGoal:
+  case SaMechanicKindOwnHalfGoal:
+  case SaMechanicKindEmptyNetGoal:
+  case SaMechanicKindCounterAttackGoal:
+  case SaMechanicKindFlickGoal:
+  case SaMechanicKindDoubleTapGoal:
+  case SaMechanicKindOneTimerGoal:
+  case SaMechanicKindAirDribbleGoal:
+  case SaMechanicKindFlipResetGoal:
+  case SaMechanicKindHalfVolleyGoal:
+  case SaMechanicKindPassingGoal:
+  case SaMechanicKindBumpGoal:
+  case SaMechanicKindDemoGoal:
+  case SaMechanicKindCeilingShotGoal:
+  case SaMechanicKindSustainedPressureGoal:
+  case SaMechanicKindKickoffGoal:
+  case SaMechanicKindFlipIntoBallGoal:
+    return true;
+  default:
+    return false;
+  }
+}
+
+SubtrActorPlugin::HudTier hudTierForKind(SaMechanicKind kind) {
+  switch (kind) {
+  case SaMechanicKindFlipReset:
+  case SaMechanicKindCeilingShot:
+  case SaMechanicKindDoubleTap:
+  case SaMechanicKindAirDribble:
+  case SaMechanicKindFlick:
+  case SaMechanicKindWallAerialShot:
+  case SaMechanicKindGoal:
+    return SubtrActorPlugin::HudTier::Highlight;
+  case SaMechanicKindBoostPickup:
+  case SaMechanicKindFiftyFifty:
+  case SaMechanicKindWhiff:
+  case SaMechanicKindCenter:
+  case SaMechanicKindShot:
+  case SaMechanicKindDeath:
+    return SubtrActorPlugin::HudTier::Minor;
+  default:
+    return SubtrActorPlugin::HudTier::Standard;
+  }
+}
+
+// Events that describe a scoreboard outcome rather than something a car is
+// doing, so a label floating over the car adds nothing.
+bool hudKindHasWorldTag(SaMechanicKind kind) {
+  switch (kind) {
+  case SaMechanicKindGoal:
+  case SaMechanicKindAssist:
+  case SaMechanicKindShot:
+  case SaMechanicKindDeath:
+    return false;
+  default:
+    return !hudGoalTagKind(kind);
+  }
+}
+
+std::string hudUpper(std::string text) {
+  std::transform(text.begin(), text.end(), text.begin(), [](unsigned char character) {
+    return static_cast<char>(std::toupper(character));
+  });
+  return text;
+}
+
+std::string hudLabel(SaMechanicKind kind) {
+  return hudUpper(mechanicLabel(kind));
+}
+
+std::string hudGoalTagLabel(SaMechanicKind kind) {
+  std::string label = hudLabel(kind);
+  constexpr std::string_view suffix = " GOAL";
+  if (label.size() > suffix.size() && label.ends_with(suffix)) {
+    label.resize(label.size() - suffix.size());
+  }
+  return label;
+}
+
+// Spans whose length is the interesting part: they are shown from their
+// start with a running clock. A flip reset's span runs from the reset to the
+// touch that uses it.
+bool hudKindHasTimer(SaMechanicKind kind) {
+  switch (kind) {
+  case SaMechanicKindBallCarry:
+  case SaMechanicKindAirDribble:
+  case SaMechanicKindFlipReset:
+    return true;
+  default:
+    return false;
+  }
+}
+
+bool hudIsSpan(const SaReplayAnnotation &event) {
+  return event.end_time - event.start_time > HUD_SPAN_MIN_SECONDS;
+}
+
+// Every other span stream (flick, double tap, pass, ceiling shot, ...) covers
+// the setup and ends at the moment the mechanic is actually achieved, so it
+// is announced at its end.
+void hudNormalizeEvents(std::vector<SaReplayAnnotation> &events) {
+  for (SaReplayAnnotation &event : events) {
+    if (!hudKindHasTimer(event.kind)) {
+      event.start_time = event.end_time;
+      event.start_frame = event.end_frame;
+    }
+  }
+  std::stable_sort(
+      events.begin(),
+      events.end(),
+      [](const SaReplayAnnotation &left, const SaReplayAnnotation &right) {
+        return left.start_time < right.start_time;
+      });
+}
+
+float hudEaseOut(float value) {
+  const float inverse = 1.0f - std::clamp(value, 0.0f, 1.0f);
+  return 1.0f - inverse * inverse * inverse;
+}
+
+float hudEaseIn(float value) {
+  const float clamped = std::clamp(value, 0.0f, 1.0f);
+  return clamped * clamped * clamped;
+}
+
+std::string hudDurationText(float seconds) {
+  return std::format("{:.1f}s", std::max(0.0f, seconds));
+}
+
+enum class HudStatMetric {
+  // Events of the kind that have started.
+  Count,
+  // Only events with a real extent, e.g. flip resets that were used.
+  SpanCount,
+  TotalSeconds,
+  LongestSeconds,
+};
+
+struct HudStatRowSpec {
+  const char *label;
+  SaMechanicKind kind;
+  HudStatMetric metric = HudStatMetric::Count;
+  // Rows for rare outcomes are dropped while nobody has one.
+  bool hideWhenEmpty = false;
+};
+
+struct HudStatPageSpec {
+  const char *title;
+  std::vector<HudStatRowSpec> rows;
+};
+
+const std::vector<HudStatPageSpec> &hudStatPages() {
+  static const std::vector<HudStatPageSpec> pages{
+      {"MECHANICS",
+       {
+           {"Flip resets", SaMechanicKindFlipReset},
+           {"Flip resets used", SaMechanicKindFlipReset, HudStatMetric::SpanCount},
+           {"Flicks", SaMechanicKindFlick},
+           {"Double taps", SaMechanicKindDoubleTap},
+           {"Ceiling shots", SaMechanicKindCeilingShot},
+           {"Wall aerials", SaMechanicKindWallAerial},
+           {"Wall aerial shots", SaMechanicKindWallAerialShot},
+           {"Speed flips", SaMechanicKindSpeedFlip},
+           {"Half flips", SaMechanicKindHalfFlip},
+           {"Wavedashes", SaMechanicKindWavedash},
+       }},
+      {"BALL CONTROL",
+       {
+           {"Ball carries", SaMechanicKindBallCarry},
+           {"Carry time", SaMechanicKindBallCarry, HudStatMetric::TotalSeconds},
+           {"Longest carry", SaMechanicKindBallCarry, HudStatMetric::LongestSeconds},
+           {"Air dribbles", SaMechanicKindAirDribble},
+           {"Air dribble time", SaMechanicKindAirDribble, HudStatMetric::TotalSeconds},
+           {"Longest air dribble", SaMechanicKindAirDribble, HudStatMetric::LongestSeconds},
+       }},
+      {"PLAYMAKING",
+       {
+           {"Passes", SaMechanicKindPass},
+           {"Centers", SaMechanicKindCenter},
+           {"One-timers", SaMechanicKindOneTimer},
+           {"Half volleys", SaMechanicKindHalfVolley},
+           {"Backboard reads", SaMechanicKindBackboard},
+           {"50/50s won", SaMechanicKindFiftyFifty},
+           {"Whiffs", SaMechanicKindWhiff},
+       }},
+      {"PHYSICAL",
+       {
+           {"Bumps", SaMechanicKindBump},
+           {"Demos", SaMechanicKindDemo},
+           {"Demolished", SaMechanicKindDeath},
+           {"Boost pickups", SaMechanicKindBoostPickup},
+       }},
+      {"SCORING",
+       {
+           {"Goals", SaMechanicKindGoal},
+           {"Assists", SaMechanicKindAssist},
+           {"Saves", SaMechanicKindSave},
+           {"Shots", SaMechanicKindShot},
+           {"Aerial goals", SaMechanicKindAerialGoal, HudStatMetric::Count, true},
+           {"High aerial goals", SaMechanicKindHighAerialGoal, HudStatMetric::Count, true},
+           {"Long distance goals", SaMechanicKindLongDistanceGoal, HudStatMetric::Count, true},
+           {"Own half goals", SaMechanicKindOwnHalfGoal, HudStatMetric::Count, true},
+           {"Empty net goals", SaMechanicKindEmptyNetGoal, HudStatMetric::Count, true},
+           {"Counter attack goals", SaMechanicKindCounterAttackGoal, HudStatMetric::Count, true},
+           {"Sustained pressure goals",
+            SaMechanicKindSustainedPressureGoal,
+            HudStatMetric::Count,
+            true},
+           {"Kickoff goals", SaMechanicKindKickoffGoal, HudStatMetric::Count, true},
+           {"Passing goals", SaMechanicKindPassingGoal, HudStatMetric::Count, true},
+           {"One-timer goals", SaMechanicKindOneTimerGoal, HudStatMetric::Count, true},
+           {"Half volley goals", SaMechanicKindHalfVolleyGoal, HudStatMetric::Count, true},
+           {"Flick goals", SaMechanicKindFlickGoal, HudStatMetric::Count, true},
+           {"Double tap goals", SaMechanicKindDoubleTapGoal, HudStatMetric::Count, true},
+           {"Air dribble goals", SaMechanicKindAirDribbleGoal, HudStatMetric::Count, true},
+           {"Flip reset goals", SaMechanicKindFlipResetGoal, HudStatMetric::Count, true},
+           {"Ceiling shot goals", SaMechanicKindCeilingShotGoal, HudStatMetric::Count, true},
+           {"Flip into ball goals", SaMechanicKindFlipIntoBallGoal, HudStatMetric::Count, true},
+           {"Bump goals", SaMechanicKindBumpGoal, HudStatMetric::Count, true},
+           {"Demo goals", SaMechanicKindDemoGoal, HudStatMetric::Count, true},
+       }},
+  };
+  return pages;
+}
+} // namespace
+
+float SubtrActorPlugin::hudLiveSeconds() const {
+  return std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClockOrigin).count();
+}
+
+std::optional<float> SubtrActorPlugin::hudNowSeconds() {
+  if (hudEventsAreReplay) {
+    if (!gameWrapper->IsInReplay()) {
+      return std::nullopt;
+    }
+    ReplayServerWrapper replayServer = gameWrapper->GetGameEventAsReplay();
+    if (replayServer.IsNull()) {
+      return std::nullopt;
+    }
+    return replayServer.GetReplayTimeElapsed();
+  }
+  return hudLiveSeconds();
+}
+
+bool SubtrActorPlugin::hudKindEnabled(SaMechanicKind kind) {
+  if (hudTierForKind(kind) == HudTier::Minor && !cvarBool("subtr_actor_hud_minor_events", false)) {
+    return false;
+  }
+  if (corePlayerStatMechanicKind(kind) || kind == SaMechanicKindGoal || hudGoalTagKind(kind)) {
+    return eventFilterAllows(
+        cvarString("subtr_actor_overlay_event_types", "all"),
+        "core",
+        mechanicToken(kind));
+  }
+  return overlayMechanicEnabled(kind);
+}
+
+void SubtrActorPlugin::setHudStatus(std::string text, bool busy, float holdSeconds) {
+  hudStatusText = std::move(text);
+  hudStatusBusy = busy;
+  hudStatusHoldSeconds = holdSeconds;
+  hudStatusSince = std::chrono::steady_clock::now();
+}
+
+void SubtrActorPlugin::appendLiveHudEvent(const SaMechanicEvent &event) {
+  if (hudEventsAreReplay) {
+    return;
+  }
+  const float now = hudLiveSeconds();
+  SaReplayAnnotation annotation{};
+  annotation.kind = event.kind;
+  annotation.player_index = event.player_index;
+  annotation.is_team_0 = event.is_team_0;
+  annotation.start_frame = event.frame_number;
+  annotation.end_frame = event.frame_number;
+  annotation.start_time = now;
+  annotation.end_time = now;
+  annotation.confidence = event.confidence;
+  hudEvents.push_back(annotation);
+
+}
+
+void SubtrActorPlugin::startReplayAnnotationJob(const std::string &replayPath) {
+  // Replay analysis takes seconds; run it off the game thread so playback
+  // never freezes while it works.
+  const ReplayAnnotationsCreate create = replayAnnotationsCreate;
+  replayAnnotationJob = ReplayAnnotationJob{
+      replayPath,
+      std::async(std::launch::async, [create, replayPath]() { return create(replayPath.c_str()); }),
+  };
+  setHudStatus("ANALYZING REPLAY", true, 0.0f);
+}
+
+void SubtrActorPlugin::finishReplayAnnotationJob() {
+  if (!replayAnnotationJob ||
+      replayAnnotationJob->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    return;
+  }
+  SaReplayAnnotations *result = replayAnnotationJob->result.get();
+  const std::string jobPath = std::move(replayAnnotationJob->path);
+  replayAnnotationJob.reset();
+
+  if (!result) {
+    replayAnnotationLoadFailed = true;
+    setHudStatus("REPLAY ANALYSIS FAILED", false, 6.0f);
+    cvarManager->log(
+        std::format("subtr-actor: failed to process replay annotations for {}", jobPath));
+    return;
+  }
+
+  replayAnnotations = result;
+  replayAnnotationLoadFailed = false;
+  const size_t annotationCount = replayAnnotationCount(replayAnnotations);
+  hudEvents.assign(annotationCount, SaReplayAnnotation{});
+  hudEvents.resize(
+      writeReplayAnnotations(replayAnnotations, hudEvents.data(), hudEvents.size()));
+  hudNormalizeEvents(hudEvents);
+  hudEventsAreReplay = true;
+
+  const size_t shownCount = static_cast<size_t>(std::count_if(
+      hudEvents.begin(),
+      hudEvents.end(),
+      [this](const SaReplayAnnotation &event) {
+        return !hudGoalTagKind(event.kind) && hudKindEnabled(event.kind);
+      }));
+  setHudStatus(std::format("{} EVENTS", shownCount), false, 4.0f);
+  cvarManager->log(std::format(
+      "subtr-actor: loaded {} replay annotations from normal replay processor for {}",
+      annotationCount,
+      jobPath));
+}
+
+void SubtrActorPlugin::reapAbandonedReplayAnnotationJobs(bool wait) {
+  std::erase_if(abandonedReplayAnnotationJobs, [this, wait](ReplayAnnotationJob &job) {
+    if (!wait &&
+        job.result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+      return false;
+    }
+    if (SaReplayAnnotations *result = job.result.get(); result && replayAnnotationsDestroy) {
+      replayAnnotationsDestroy(result);
+    }
+    return true;
+  });
+}
+
+void SubtrActorPlugin::ensureHudMenuOpen() {
+  // ImGui only renders plugin windows that are "open"; the HUD is a passive
+  // (non-blocking) window, so keep it open while the overlay is enabled.
+  if (hudMenuOpen || !cvarBool("subtr_actor_overlay_enabled", true)) {
+    return;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  if (now < nextHudMenuOpenAttempt) {
+    return;
+  }
+  nextHudMenuOpenAttempt = now + std::chrono::seconds(2);
+  cvarManager->executeCommand("openmenu " + GetMenuName(), false);
+}
+
+void SubtrActorPlugin::ensureHudFonts(HudFrame &frame, float pixelScale) {
+  const int labelPixels = std::clamp(static_cast<int>(std::lround(23.0f * pixelScale)), 12, 80);
+  frame.labelFont = std::format("subtr-actor-label-{}", labelPixels);
+  frame.nameFont = std::format("subtr-actor-name-{}", labelPixels);
+  frame.smallFont = std::format("subtr-actor-small-{}", labelPixels);
+  frame.valueFont = std::format("subtr-actor-value-{}", labelPixels);
+  if (hudFontPixelHeight == labelPixels) {
+    return;
+  }
+  hudFontPixelHeight = labelPixels;
+  GuiManagerWrapper gui = gameWrapper->GetGUIManager();
+  gui.LoadFont(frame.labelFont, "subtr-actor/BarlowCondensed-SemiBoldItalic.ttf", labelPixels);
+  gui.LoadFont(
+      frame.nameFont,
+      "subtr-actor/BarlowCondensed-Medium.ttf",
+      static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.78f)));
+  gui.LoadFont(frame.valueFont, "subtr-actor/BarlowCondensed-SemiBold.ttf", labelPixels);
+  gui.LoadFont(
+      frame.smallFont,
+      "subtr-actor/BarlowCondensed-SemiBold.ttf",
+      static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.65f)));
+}
+
+void SubtrActorPlugin::publishHudFrame(HudFrame frame) {
+  std::lock_guard lock(hudMutex);
+  hudFrame = std::move(frame);
+}
+
+void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now) {
+  const float standardHold = overlayMessageSeconds();
+  auto holdSeconds = [standardHold](HudTier tier) {
+    switch (tier) {
+    case HudTier::Highlight:
+      return standardHold + 1.5f;
+    case HudTier::Minor:
+      return std::max(1.0f, standardHold - 1.0f);
+    default:
+      return standardHold;
+    }
+  };
+
+  const auto windowBegin = std::lower_bound(
+      hudEvents.begin(),
+      hudEvents.end(),
+      now - HUD_EVENT_LOOKBACK_SECONDS,
+      [](const SaReplayAnnotation &event, float time) { return event.start_time < time; });
+  const auto windowEnd = std::upper_bound(
+      windowBegin,
+      hudEvents.end(),
+      now,
+      [](float time, const SaReplayAnnotation &event) { return time < event.start_time; });
+
+  for (auto event = windowBegin; event != windowEnd; ++event) {
+    if (hudGoalTagKind(event->kind) || !hudKindEnabled(event->kind)) {
+      continue;
+    }
+    const HudTier tier = hudTierForKind(event->kind);
+    const float visibleUntil = event->end_time + holdSeconds(tier);
+    if (now >= visibleUntil) {
+      continue;
+    }
+
+    HudToast toast;
+    toast.label = hudLabel(event->kind);
+    toast.player = playerLabel(event->player_index, event->is_team_0);
+    toast.isTeam0 = event->is_team_0 != 0;
+    toast.tier = tier;
+    toast.enter = hudEaseOut((now - event->start_time) / HUD_ENTER_SECONDS);
+    toast.presence =
+        toast.enter * (1.0f - hudEaseIn(1.0f - (visibleUntil - now) / HUD_EXIT_SECONDS));
+
+    if (hudIsSpan(*event)) {
+      toast.span = true;
+      toast.live = now < event->end_time;
+      toast.detail = hudDurationText(std::min(now, event->end_time) - event->start_time);
+      if (event->kind == SaMechanicKindFlipReset && !toast.live) {
+        toast.detail = "USED " + toast.detail;
+      }
+    } else if (event->kind == SaMechanicKindGoal) {
+      for (auto tag = windowBegin; tag != windowEnd; ++tag) {
+        if (hudGoalTagKind(tag->kind) && tag->player_index == event->player_index &&
+            std::abs(tag->start_time - event->start_time) <= HUD_GOAL_TAG_WINDOW_SECONDS) {
+          if (!toast.detail.empty()) {
+            toast.detail += "  \xC2\xB7  ";
+          }
+          toast.detail += hudGoalTagLabel(tag->kind);
+        }
+      }
+    }
+    frame.toasts.push_back(std::move(toast));
+  }
+
+  const size_t maxToasts = static_cast<size_t>(overlayMaxMessages());
+  if (frame.toasts.size() > maxToasts) {
+    frame.toasts.erase(frame.toasts.begin(), frame.toasts.end() - maxToasts);
+  }
+}
+
+void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapper canvas) {
+  if (!cvarBool("subtr_actor_hud_world_tags", true)) {
+    return;
+  }
+
+  ServerWrapper server = gameWrapper->IsInReplay()
+                             ? static_cast<ServerWrapper>(gameWrapper->GetGameEventAsReplay())
+                             : gameWrapper->GetCurrentGameState();
+  if (server.IsNull()) {
+    return;
+  }
+
+  std::unordered_map<std::string, Vector> carLocations;
+  ArrayWrapper<CarWrapper> cars = server.GetCars();
+  for (int index = 0; index < cars.Count(); index += 1) {
+    CarWrapper car = cars.Get(index);
+    if (car.IsNull()) {
+      continue;
+    }
+    PriWrapper pri = car.GetPRI();
+    if (pri.IsNull()) {
+      continue;
+    }
+    carLocations[pri.GetPlayerName().ToString()] = car.GetLocation();
+  }
+  if (carLocations.empty()) {
+    return;
+  }
+
+  CameraWrapper camera = gameWrapper->GetCamera();
+  const bool hasCamera = !camera.IsNull();
+  Vector cameraLocation{};
+  Vector cameraForward{1.0f, 0.0f, 0.0f};
+  if (hasCamera) {
+    cameraLocation = camera.GetLocation();
+    const Rotator rotation = camera.GetRotation();
+    constexpr float unrealToRadians = 3.14159265358979f / 32768.0f;
+    const float pitch = static_cast<float>(rotation.Pitch) * unrealToRadians;
+    const float yaw = static_cast<float>(rotation.Yaw) * unrealToRadians;
+    cameraForward = Vector{
+        std::cos(pitch) * std::cos(yaw),
+        std::cos(pitch) * std::sin(yaw),
+        std::sin(pitch),
+    };
+  }
+
+  const Vector2 canvasSize = canvas.GetSize();
+  std::unordered_map<std::string, int> tagsPerCar;
+
+  const auto windowBegin = std::lower_bound(
+      hudEvents.begin(),
+      hudEvents.end(),
+      now - HUD_EVENT_LOOKBACK_SECONDS,
+      [](const SaReplayAnnotation &event, float time) { return event.start_time < time; });
+  for (auto event = windowBegin; event != hudEvents.end() && event->start_time <= now; ++event) {
+    if (!hudKindHasWorldTag(event->kind) || !hudKindEnabled(event->kind)) {
+      continue;
+    }
+    const float visibleUntil = event->end_time + HUD_WORLD_TAG_HOLD_SECONDS;
+    if (now >= visibleUntil) {
+      continue;
+    }
+    const std::string player = playerLabel(event->player_index, event->is_team_0);
+    const auto location = carLocations.find(player);
+    if (location == carLocations.end()) {
+      continue;
+    }
+    Vector anchor = location->second;
+    if (hasCamera) {
+      const Vector toCar = anchor - cameraLocation;
+      if (toCar.X * cameraForward.X + toCar.Y * cameraForward.Y + toCar.Z * cameraForward.Z <
+          50.0f) {
+        continue;
+      }
+    }
+    anchor.Z += HUD_WORLD_TAG_HEIGHT;
+    const Vector2F projected = canvas.ProjectF(anchor);
+    if (projected.X < 0.0f || projected.Y < 0.0f ||
+        projected.X > static_cast<float>(canvasSize.X) ||
+        projected.Y > static_cast<float>(canvasSize.Y)) {
+      continue;
+    }
+
+    HudWorldTag tag;
+    tag.label = hudLabel(event->kind);
+    tag.isTeam0 = event->is_team_0 != 0;
+    tag.tier = hudTierForKind(event->kind);
+    const float enter = hudEaseOut((now - event->start_time) / HUD_ENTER_SECONDS);
+    tag.alpha = enter * (1.0f - hudEaseIn(1.0f - (visibleUntil - now) / HUD_EXIT_SECONDS));
+    if (hudIsSpan(*event)) {
+      tag.span = true;
+      tag.live = now < event->end_time;
+      tag.detail = hudDurationText(std::min(now, event->end_time) - event->start_time);
+      if (event->kind == SaMechanicKindFlipReset && !tag.live) {
+        tag.detail = "USED " + tag.detail;
+      }
+    }
+    tag.stack = tagsPerCar[player]++;
+    tag.x = projected.X / static_cast<float>(canvasSize.X);
+    tag.y = projected.Y / static_cast<float>(canvasSize.Y);
+    tag.alpha = std::clamp(tag.alpha, 0.0f, 1.0f);
+    frame.tags.push_back(std::move(tag));
+  }
+}
+
+void SubtrActorPlugin::stepStatsPanelPage(int direction) {
+  const int pageCount = static_cast<int>(hudStatPages().size());
+  statsPanelPage = static_cast<size_t>(
+      (static_cast<int>(statsPanelPage) + direction % pageCount + pageCount) % pageCount);
+}
+
+void SubtrActorPlugin::pollStatsPanelKeys() {
+  // The panel is browsed without the mouse. Page keys are polled only while
+  // it is open, so they keep their normal meaning the rest of the time.
+  constexpr std::array<std::pair<const char *, int>, 4> keys{{
+      {"PageDown", 1},
+      {"PageUp", -1},
+      {"XboxTypeS_DPad_Right", 1},
+      {"XboxTypeS_DPad_Left", -1},
+  }};
+  for (size_t index = 0; index < keys.size(); index += 1) {
+    const bool down =
+        statsPanelOpen &&
+        gameWrapper->IsKeyPressed(gameWrapper->GetFNameIndexByString(keys[index].first));
+    if (down && !statsPanelKeysDown[index]) {
+      stepStatsPanelPage(keys[index].second);
+    }
+    statsPanelKeysDown[index] = down;
+  }
+}
+
+void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
+  if (!statsPanelOpen) {
+    return;
+  }
+  const std::vector<HudStatPageSpec> &pages = hudStatPages();
+  statsPanelPage = std::min(statsPanelPage, pages.size() - 1);
+
+  HudStatsPanel &panel = frame.stats;
+  panel.open = true;
+  panel.page = statsPanelPage;
+  panel.scope = statsPanelFullMatch ? "FULL MATCH" : "SO FAR";
+  for (const HudStatPageSpec &page : pages) {
+    panel.pages.emplace_back(page.title);
+  }
+
+  // Blue players first, then orange, each in scoreboard order.
+  std::vector<uint32_t> playerIndices;
+  for (const auto &[playerIndex, isTeam0] : playerTeamsByIndex) {
+    playerIndices.push_back(playerIndex);
+  }
+  std::sort(playerIndices.begin(), playerIndices.end(), [this](uint32_t left, uint32_t right) {
+    const uint8_t leftTeam = playerTeamsByIndex.at(left);
+    const uint8_t rightTeam = playerTeamsByIndex.at(right);
+    return leftTeam != rightTeam ? leftTeam > rightTeam : left < right;
+  });
+  std::unordered_map<uint32_t, size_t> columnForPlayer;
+  for (const uint32_t playerIndex : playerIndices) {
+    columnForPlayer[playerIndex] = panel.columns.size();
+    const uint8_t isTeam0 = playerTeamsByIndex.at(playerIndex);
+    panel.columns.push_back(HudStatsColumn{playerLabel(playerIndex, isTeam0), isTeam0 != 0});
+  }
+  if (panel.columns.empty()) {
+    return;
+  }
+
+  const float horizon = statsPanelFullMatch ? std::numeric_limits<float>::max() : now;
+  for (const HudStatRowSpec &spec : pages[statsPanelPage].rows) {
+    std::vector<float> totals(panel.columns.size(), 0.0f);
+    for (const SaReplayAnnotation &event : hudEvents) {
+      if (event.start_time > horizon) {
+        break;
+      }
+      if (event.kind != spec.kind) {
+        continue;
+      }
+      const auto column = columnForPlayer.find(event.player_index);
+      if (column == columnForPlayer.end()) {
+        continue;
+      }
+      const float seconds = std::min(horizon, event.end_time) - event.start_time;
+      float &total = totals[column->second];
+      switch (spec.metric) {
+      case HudStatMetric::Count:
+        total += 1.0f;
+        break;
+      case HudStatMetric::SpanCount:
+        total += hudIsSpan(event) ? 1.0f : 0.0f;
+        break;
+      case HudStatMetric::TotalSeconds:
+        total += seconds;
+        break;
+      case HudStatMetric::LongestSeconds:
+        total = std::max(total, seconds);
+        break;
+      }
+    }
+
+    const float best = *std::max_element(totals.begin(), totals.end());
+    if (spec.hideWhenEmpty && best <= 0.0f) {
+      continue;
+    }
+    HudStatsRow row;
+    row.label = spec.label;
+    const bool seconds = spec.metric == HudStatMetric::TotalSeconds ||
+                         spec.metric == HudStatMetric::LongestSeconds;
+    for (const float total : totals) {
+      row.values.push_back(
+          total <= 0.0f ? "-"
+                        : seconds ? hudDurationText(total)
+                                  : std::format("{}", static_cast<int>(std::lround(total))));
+      row.best.push_back(best > 0.0f && total >= best);
+    }
+    panel.rows.push_back(std::move(row));
+  }
+}
+
+void SubtrActorPlugin::render(CanvasWrapper canvas) {
+  HudFrame frame;
+  const Vector2 canvasSize = canvas.GetSize();
+  const bool overlayEnabled = cvarBool("subtr_actor_overlay_enabled", true);
+  const bool inSession = gameWrapper->IsInReplay() || gameWrapper->IsInGame();
+  if (!overlayEnabled || !inSession || canvasSize.Y <= 0) {
+    publishHudFrame(std::move(frame));
+    return;
+  }
+
+  frame.visible = true;
+  frame.scale = overlayScale();
+  auto xCvar = cvarManager->getCvar("subtr_actor_hud_x");
+  auto yCvar = cvarManager->getCvar("subtr_actor_hud_y");
+  frame.anchorX =
+      std::clamp(static_cast<bool>(xCvar) ? xCvar.getFloatValue() : 0.985f, 0.0f, 1.0f);
+  frame.anchorY =
+      std::clamp(static_cast<bool>(yCvar) ? yCvar.getFloatValue() : 0.15f, 0.0f, 1.0f);
+  ensureHudFonts(frame, frame.scale * static_cast<float>(canvasSize.Y) / 1080.0f);
+
+  pollStatsPanelKeys();
+  if (const std::optional<float> now = hudNowSeconds()) {
+    buildHudToasts(frame, *now);
+    buildHudWorldTags(frame, *now, canvas);
+    buildHudStatsPanel(frame, *now);
+  }
+
+  if (cvarBool("subtr_actor_status_overlay_enabled", true) && !hudStatusText.empty()) {
+    const float statusAge =
+        std::chrono::duration<float>(std::chrono::steady_clock::now() - hudStatusSince).count();
+    frame.status = hudStatusText;
+    frame.statusBusy = hudStatusBusy;
+    frame.statusAlpha =
+        hudStatusBusy ? 1.0f : std::clamp((hudStatusHoldSeconds - statusAge) / 0.6f, 0.0f, 1.0f);
+  }
+
+  publishHudFrame(std::move(frame));
+}

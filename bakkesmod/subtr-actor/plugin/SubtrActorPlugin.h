@@ -4,9 +4,11 @@
 #include <chrono>
 #include <deque>
 #include <filesystem>
+#include <future>
 #include <initializer_list>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -53,6 +55,34 @@ public:
   void RenderSettings() override;
   std::string GetPluginName() override;
 
+  enum class HudTier : uint8_t {
+    Minor,
+    Standard,
+    Highlight,
+  };
+
+  struct HudStatsColumn {
+    std::string name;
+    bool isTeam0 = true;
+  };
+
+  struct HudStatsRow {
+    std::string label;
+    std::vector<std::string> values;
+    // Per column: whether this is the row's leading (non-zero) value.
+    std::vector<bool> best;
+  };
+
+  // The browsable advanced-stats table, shown on demand.
+  struct HudStatsPanel {
+    bool open = false;
+    std::vector<std::string> pages;
+    size_t page = 0;
+    std::string scope;
+    std::vector<HudStatsColumn> columns;
+    std::vector<HudStatsRow> rows;
+  };
+
 private:
   using JsonLen = size_t (*)(const SaEngine *);
   using WriteJson = size_t (*)(const SaEngine *, uint8_t *, size_t);
@@ -98,6 +128,8 @@ private:
   using ReplayAnnotationsCreate = SaReplayAnnotations *(*)(const char *);
   using ReplayAnnotationsDestroy = void (*)(SaReplayAnnotations *);
   using ReplayAnnotationCount = size_t (*)(const SaReplayAnnotations *);
+  using WriteReplayAnnotations =
+      size_t (*)(const SaReplayAnnotations *, SaReplayAnnotation *, size_t);
   using ReplayAnnotationPlayerCount = size_t (*)(const SaReplayAnnotations *);
   using WriteReplayAnnotationPlayers =
       size_t (*)(const SaReplayAnnotations *, SaReplayPlayerInfo *, size_t);
@@ -108,10 +140,59 @@ private:
   using PollReplayAnnotations =
       size_t (*)(SaReplayAnnotations *, float, SaMechanicEvent *, size_t);
 
-  struct OverlayMessage {
-    std::string text;
-    LinearColor color;
-    std::chrono::steady_clock::time_point expires_at;
+  struct HudToast {
+    std::string label;
+    std::string detail;
+    std::string player;
+    bool isTeam0 = true;
+    HudTier tier = HudTier::Standard;
+    // Spans (ball carry, air dribble) carry their duration in `detail`;
+    // `live` is set while the span is still in progress.
+    bool span = false;
+    bool live = false;
+    // Layout weight and opacity, 0 while entering/leaving and 1 at rest.
+    float presence = 1.0f;
+    float enter = 1.0f;
+  };
+
+  struct HudWorldTag {
+    // Anchor above the car as a fraction of the screen.
+    float x = 0.0f;
+    float y = 0.0f;
+    // Position among simultaneous tags on the same car.
+    int stack = 0;
+    std::string label;
+    std::string detail;
+    bool isTeam0 = true;
+    HudTier tier = HudTier::Standard;
+    bool span = false;
+    bool live = false;
+    float alpha = 1.0f;
+  };
+
+  // Everything the render thread needs to draw one HUD frame. Built on the
+  // game thread and handed over under hudMutex, so drawing never touches
+  // game objects or plugin state.
+  struct HudFrame {
+    bool visible = false;
+    float scale = 1.0f;
+    float anchorX = 0.985f;
+    float anchorY = 0.15f;
+    std::vector<HudToast> toasts;
+    std::vector<HudWorldTag> tags;
+    std::string status;
+    float statusAlpha = 0.0f;
+    bool statusBusy = false;
+    std::string labelFont;
+    std::string nameFont;
+    std::string smallFont;
+    std::string valueFont;
+    HudStatsPanel stats;
+  };
+
+  struct ReplayAnnotationJob {
+    std::string path;
+    std::future<SaReplayAnnotations *> result;
   };
 
   struct UiEventRecord {
@@ -181,6 +262,7 @@ private:
     int z_index = 0;
   };
 
+  static constexpr size_t SINGLETON_WINDOW_COUNT = 13;
   static constexpr uint8_t UI_STAT_SCOPE_PLAYER = static_cast<uint8_t>(1u << 0);
   static constexpr uint8_t UI_STAT_SCOPE_TEAM = static_cast<uint8_t>(1u << 1);
   static constexpr uint8_t UI_STAT_SCOPE_EVENT = static_cast<uint8_t>(1u << 2);
@@ -263,6 +345,7 @@ private:
   ReplayAnnotationsCreate replayAnnotationsCreate = nullptr;
   ReplayAnnotationsDestroy replayAnnotationsDestroy = nullptr;
   ReplayAnnotationCount replayAnnotationCount = nullptr;
+  WriteReplayAnnotations writeReplayAnnotations = nullptr;
   ReplayAnnotationPlayerCount replayAnnotationPlayerCount = nullptr;
   WriteReplayAnnotationPlayers writeReplayAnnotationPlayers = nullptr;
   WriteReplayAnnotationFramePlayers writeReplayAnnotationFramePlayers = nullptr;
@@ -279,7 +362,7 @@ private:
   double profileSamplingMs = 0.0;
   double profileProcessingMs = 0.0;
   double profileDrainMs = 0.0;
-  std::shared_ptr<bool> liveTickCancelled = std::make_shared<bool>(false);
+  std::chrono::steady_clock::time_point nextFrameTickAt = std::chrono::steady_clock::time_point{};
   bool loaded = false;
   bool wasInGame = false;
   std::vector<SaPlayerFrame> sampledPlayers;
@@ -311,7 +394,28 @@ private:
   std::optional<TouchAttribution> lastTouch;
   uint32_t nextPlayerIndex = 0;
   uint32_t nextBoostPadId = 1;
-  std::deque<OverlayMessage> messages;
+  std::mutex hudMutex;
+  HudFrame hudFrame;
+  // Ordered by start time. Replay playback loads the whole replay's
+  // annotations; live play appends events as they are detected.
+  std::vector<SaReplayAnnotation> hudEvents;
+  bool hudEventsAreReplay = false;
+  std::optional<ReplayAnnotationJob> replayAnnotationJob;
+  std::vector<ReplayAnnotationJob> abandonedReplayAnnotationJobs;
+  std::string hudStatusText;
+  bool hudStatusBusy = false;
+  float hudStatusHoldSeconds = 0.0f;
+  std::chrono::steady_clock::time_point hudStatusSince = std::chrono::steady_clock::time_point{};
+  std::chrono::steady_clock::time_point hudClockOrigin = std::chrono::steady_clock::now();
+  std::chrono::steady_clock::time_point nextHudMenuOpenAttempt =
+      std::chrono::steady_clock::time_point{};
+  bool statsPanelOpen = false;
+  bool statsPanelFullMatch = false;
+  size_t statsPanelPage = 0;
+  std::array<bool, 4> statsPanelKeysDown{};
+  int hudFontPixelHeight = 0;
+  bool hudMenuOpen = false;
+  bool workbenchRequested = false;
   SaReplayAnnotations *replayAnnotations = nullptr;
   std::string replayAnnotationPath;
   bool replayAnnotationLoadFailed = false;
@@ -428,12 +532,10 @@ private:
   bool loadRustLibrary();
   void unloadRustLibrary();
   void tick(std::string eventName);
-  void scheduleLiveTick(float delaySeconds = 0.25f);
+  void frameTick();
   bool liveProcessingEnabled();
   bool replayAnnotationsEnabled();
   float sampleIntervalSeconds();
-  int overlayX();
-  int overlayY();
   float overlayScale();
   float overlayMessageSeconds();
   int overlayMaxMessages();
@@ -442,6 +544,23 @@ private:
   void recordProfileTiming(double samplingMs, double processingMs, double drainMs);
   void resetProfileTiming();
   void render(CanvasWrapper canvas);
+  void renderHud();
+  void publishHudFrame(HudFrame frame);
+  void buildHudToasts(HudFrame &frame, float now);
+  void buildHudWorldTags(HudFrame &frame, float now, CanvasWrapper canvas);
+  void ensureHudFonts(HudFrame &frame, float pixelScale);
+  void ensureHudMenuOpen();
+  void buildHudStatsPanel(HudFrame &frame, float now);
+  void pollStatsPanelKeys();
+  void stepStatsPanelPage(int direction);
+  void setHudStatus(std::string text, bool busy, float holdSeconds);
+  void appendLiveHudEvent(const SaMechanicEvent &event);
+  bool hudKindEnabled(SaMechanicKind kind);
+  float hudLiveSeconds() const;
+  std::optional<float> hudNowSeconds();
+  void startReplayAnnotationJob(const std::string &replayPath);
+  void finishReplayAnnotationJob();
+  void reapAbandonedReplayAnnotationJobs(bool wait);
   void renderLauncherToggleChrome();
   void applyLauncherMenuPlacement();
   void renderLauncherWindow();
@@ -506,7 +625,7 @@ private:
       bool includeOpenButtons,
       bool webCardHeaders = false,
       bool onlyWebActivePanels = false);
-  std::array<SingletonWindowControl, 14> singletonWindowControls();
+  std::array<SingletonWindowControl, SINGLETON_WINDOW_COUNT> singletonWindowControls();
   std::vector<SingletonWindowControl> webSingletonWindowControls();
   std::array<StatsWindowKindControl, 8> statsWindowKindControls() const;
   void renderSingletonWindowManager();
@@ -667,6 +786,9 @@ private:
   void dumpProductsJson(std::vector<std::string> params);
   void verifyGraphRuntime(std::vector<std::string> params);
   void selfTestGraphRuntime(std::vector<std::string> params);
+  void playReplayCommand(std::vector<std::string> params);
+  void replaySeekCommand(std::vector<std::string> params);
+  void replayStatusCommand(std::vector<std::string> params);
   void pushGoalEventMessage(const SaGoalEvent &event);
   void pushEventMessage(const SaMechanicEvent &event);
   void pushTeamEventMessage(const SaTeamEvent &event);

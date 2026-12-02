@@ -230,7 +230,9 @@ void SubtrActorPlugin::resetLiveState() {
   lastTouch.reset();
   nextPlayerIndex = 0;
   nextBoostPadId = 1;
-  messages.clear();
+  if (!hudEventsAreReplay) {
+    hudEvents.clear();
+  }
   recentUiEvents.clear();
   eventPlaylistLastActiveKey.clear();
   mechanicsReviewDecisions.clear();

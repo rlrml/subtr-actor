@@ -173,6 +173,7 @@ REQUIRED_PLUGIN_ABI_EXPORTS = (
     ("subtr_actor_bakkesmod_replay_annotations_create", "replayAnnotationsCreate"),
     ("subtr_actor_bakkesmod_replay_annotations_destroy", "replayAnnotationsDestroy"),
     ("subtr_actor_bakkesmod_replay_annotation_count", "replayAnnotationCount"),
+    ("subtr_actor_bakkesmod_write_replay_annotations", "writeReplayAnnotations"),
     ("subtr_actor_bakkesmod_replay_annotation_player_count", "replayAnnotationPlayerCount"),
     ("subtr_actor_bakkesmod_write_replay_annotation_players", "writeReplayAnnotationPlayers"),
     (
@@ -247,7 +248,7 @@ def rust_array(source: str, name: str) -> list[str]:
 
 def cpp_array(source: str, name: str) -> list[str]:
     match = re.search(
-        rf"constexpr\s+std::array<[^>]+>\s+{re.escape(name)}\s*\{{(.*?)\}};",
+        rf"constexpr\s+auto\s+{re.escape(name)}\s*=\s*std::to_array<[^>]+>\(\{{(.*?)\}}\);",
         source,
         re.DOTALL,
     )
@@ -601,6 +602,20 @@ def main() -> int:
             "stats evaluation player WindowPlacementConfig fields changed: "
             f"expected={expected_web_window_placement_fields!r} "
             f"actual={web_window_placement_fields!r}"
+        )
+
+    # A count larger than the initializer list leaves trailing entries
+    # zero-initialized, and their null `open` pointers crash every render.
+    singleton_window_count = re.search(
+        r"SINGLETON_WINDOW_COUNT\s*=\s*(\d+);", plugin_header
+    )
+    singleton_window_entries = len(singleton_window_controls(plugin_source))
+    if not singleton_window_count:
+        errors.append("missing SINGLETON_WINDOW_COUNT in plugin header")
+    elif int(singleton_window_count.group(1)) != singleton_window_entries:
+        errors.append(
+            "SINGLETON_WINDOW_COUNT does not match singletonWindowControls entries: "
+            f"declared={singleton_window_count.group(1)} actual={singleton_window_entries}"
         )
 
     plugin_web_window_controls = tuple(
@@ -2461,8 +2476,8 @@ def main() -> int:
     )
     require_contains(
         plugin_source,
-        'if (isCorePlayerStat) {\n    return;\n  }\n  if (!overlayMechanicEnabled(event.kind))',
-        "plugin core replay annotations do not route through mechanic overlay filters",
+        'cvarString("subtr_actor_overlay_event_types", "all"),\n        "core",\n        mechanicToken(kind));\n  }\n  return overlayMechanicEnabled(kind);',
+        "plugin HUD routes core events through the core filter and mechanics through the mechanic filter",
         errors,
     )
     require_contains(

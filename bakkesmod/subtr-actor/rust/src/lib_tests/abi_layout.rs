@@ -151,6 +151,16 @@ fn rust_event_abi_layout_matches_plugin_header_expectations() {
     assert_offset!(SaReplayScore, team_one_score, 8);
     assert_offset!(SaReplayScore, has_team_one_score, 12);
 
+    assert_layout!(SaReplayAnnotation, size = 48, align = 8);
+    assert_offset!(SaReplayAnnotation, kind, 0);
+    assert_offset!(SaReplayAnnotation, player_index, 4);
+    assert_offset!(SaReplayAnnotation, is_team_0, 8);
+    assert_offset!(SaReplayAnnotation, start_frame, 16);
+    assert_offset!(SaReplayAnnotation, end_frame, 24);
+    assert_offset!(SaReplayAnnotation, start_time, 32);
+    assert_offset!(SaReplayAnnotation, end_time, 36);
+    assert_offset!(SaReplayAnnotation, confidence, 40);
+
     assert_layout!(SaMechanicEvent, size = 32, align = 8);
     assert_offset!(SaMechanicEvent, kind, 0);
     assert_offset!(SaMechanicEvent, player_index, 4);

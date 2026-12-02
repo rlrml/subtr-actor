@@ -4,6 +4,11 @@ void SubtrActorPlugin::Render() {
     ImGui::SetCurrentContext(reinterpret_cast<ImGuiContext *>(imguiContext));
   }
 
+  renderHud();
+  if (!workbenchRequested) {
+    return;
+  }
+
   if (!uiEnabled()) {
     renderLauncherToggleChrome();
     renderLauncherWindow();
@@ -121,12 +126,57 @@ void SubtrActorPlugin::renderSharedSettingsControls() {
       setCvarBool(name, value);
     }
   };
+  auto sliderFloatCvar = [this](
+                             const char *label,
+                             const char *name,
+                             float defaultValue,
+                             float minimum,
+                             float maximum,
+                             const char *format) {
+    auto cvar = cvarManager->getCvar(name);
+    float value = static_cast<bool>(cvar) ? cvar.getFloatValue() : defaultValue;
+    if (ImGui::SliderFloat(label, &value, minimum, maximum, format) && static_cast<bool>(cvar)) {
+      cvar.setValue(value);
+    }
+  };
 
-  checkboxCvar("Interactive in-game UI", "subtr_actor_ui_enabled", true);
-  checkboxCvar("Live analysis graph", "subtr_actor_enabled", false);
-  checkboxCvar("Canvas HUD overlay", "subtr_actor_overlay_enabled", true);
-  checkboxCvar("Canvas status line", "subtr_actor_status_overlay_enabled", true);
+  ImGui::Text("Mechanics HUD");
+  checkboxCvar("Show HUD", "subtr_actor_overlay_enabled", true);
+  checkboxCvar("Labels over cars", "subtr_actor_hud_world_tags", true);
+  checkboxCvar("Status chip", "subtr_actor_status_overlay_enabled", true);
+  checkboxCvar(
+      "Minor events (boost pickups, 50/50s, whiffs, centers, shots)",
+      "subtr_actor_hud_minor_events",
+      false);
+  sliderFloatCvar("HUD scale", "subtr_actor_overlay_scale", 1.0f, 0.5f, 3.0f, "%.2f");
+  sliderFloatCvar("HUD horizontal position", "subtr_actor_hud_x", 0.985f, 0.0f, 1.0f, "%.3f");
+  sliderFloatCvar("HUD vertical position", "subtr_actor_hud_y", 0.15f, 0.0f, 1.0f, "%.3f");
+  sliderFloatCvar(
+      "Seconds on screen",
+      "subtr_actor_overlay_message_seconds",
+      3.0f,
+      0.5f,
+      30.0f,
+      "%.1f");
+
+  auto maxMessagesCvar = cvarManager->getCvar("subtr_actor_overlay_max_messages");
+  int maxMessages = static_cast<bool>(maxMessagesCvar) ? maxMessagesCvar.getIntValue() : 8;
+  if (ImGui::SliderInt("HUD message count", &maxMessages, 1, 30) &&
+      static_cast<bool>(maxMessagesCvar)) {
+    maxMessagesCvar.setValue(maxMessages);
+  }
+
+  ImGui::Separator();
+  ImGui::Text("Analysis");
   checkboxCvar("Replay annotations", "subtr_actor_replay_annotations_enabled", true);
+  checkboxCvar("Live analysis graph", "subtr_actor_enabled", false);
+
+  auto intervalCvar = cvarManager->getCvar("subtr_actor_sample_interval_ms");
+  int intervalMs = static_cast<bool>(intervalCvar) ? intervalCvar.getIntValue() : 8;
+  if (ImGui::SliderInt("Sample interval ms", &intervalMs, 1, 1000) &&
+      static_cast<bool>(intervalCvar)) {
+    intervalCvar.setValue(intervalMs);
+  }
 
   ImGui::Separator();
   ImGui::Text("Event visibility");
@@ -136,18 +186,11 @@ void SubtrActorPlugin::renderSharedSettingsControls() {
 
   renderEventFilterCombo("Event filter");
 
-  auto intervalCvar = cvarManager->getCvar("subtr_actor_sample_interval_ms");
-  int intervalMs = static_cast<bool>(intervalCvar) ? intervalCvar.getIntValue() : 8;
-  if (ImGui::SliderInt("Sample interval ms", &intervalMs, 1, 1000) &&
-      static_cast<bool>(intervalCvar)) {
-    intervalCvar.setValue(intervalMs);
-  }
-
-  auto maxMessagesCvar = cvarManager->getCvar("subtr_actor_overlay_max_messages");
-  int maxMessages = static_cast<bool>(maxMessagesCvar) ? maxMessagesCvar.getIntValue() : 8;
-  if (ImGui::SliderInt("HUD message count", &maxMessages, 1, 30) &&
-      static_cast<bool>(maxMessagesCvar)) {
-    maxMessagesCvar.setValue(maxMessages);
+  ImGui::Separator();
+  ImGui::Text("Workbench");
+  checkboxCvar("Interactive in-game UI", "subtr_actor_ui_enabled", true);
+  if (ImGui::Button("Open workbench")) {
+    cvarManager->executeCommand("subtr_actor_open_ui", false);
   }
 
   ImGui::Separator();

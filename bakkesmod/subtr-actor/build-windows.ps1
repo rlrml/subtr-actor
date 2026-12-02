@@ -69,6 +69,11 @@ try {
         -Path (Join-Path $PluginOutDir "subtr_actor_bakkesmod.dll") `
         -Destination (Join-Path $InstallLayoutDataDir "subtr_actor_bakkesmod.dll")
 
+    $FontSourceDir = Join-Path $PSScriptRoot "assets\fonts"
+    $InstallLayoutFontsDir = Join-Path $InstallLayoutDir "data\fonts\subtr-actor"
+    New-Item -ItemType Directory -Force -Path $InstallLayoutFontsDir | Out-Null
+    Copy-Item -Force -Path (Join-Path $FontSourceDir "*") -Destination $InstallLayoutFontsDir
+
     Write-Host "Built plugin artifacts in $PluginOutDir"
     Write-Host "Prepared install layout in $InstallLayoutDir"
 
@@ -89,6 +94,10 @@ try {
             -Force `
             -Path (Join-Path $PluginOutDir "subtr_actor_bakkesmod.dll") `
             -Destination (Join-Path $BakkesModDataDir "subtr_actor_bakkesmod.dll")
+
+        $BakkesModFontsDir = Join-Path $BakkesModRoot "data\fonts\subtr-actor"
+        New-Item -ItemType Directory -Force -Path $BakkesModFontsDir | Out-Null
+        Copy-Item -Force -Path (Join-Path $FontSourceDir "*") -Destination $BakkesModFontsDir
 
         Write-Host "Installed SubtrActorPlugin.dll to $BakkesModPluginsDir"
         Write-Host "Installed subtr_actor_bakkesmod.dll to $BakkesModDataDir"

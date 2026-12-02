@@ -1,14 +1,77 @@
-# subtr-actor BakkesMod plugin spike
+# subtr-actor BakkesMod plugin
 
-This is an early BakkesMod integration spike. It is intentionally split into:
+Shows the mechanics `subtr-actor` detects while Rocket League plays, and an
+advanced stats table for the match.
+
+## Mechanics HUD
+
+The HUD is passive: it never takes mouse or keyboard input.
+
+- **Event feed** (top right by default): one line per detected mechanic with
+  the player's name and team colour. Ball carries and air dribbles show a
+  running duration; a flip reset shows how long the player held it before
+  using it. A goal lists how it was scored (aerial, counter attack, double
+  tap, ...).
+- **Labels over cars**: the same label floats above the car that performed
+  the mechanic.
+- Low-signal events (boost pickups, 50/50s, whiffs, centers, shots) are hidden
+  unless `subtr_actor_hud_minor_events` is `1`.
+
+While a replay plays, the plugin analyses the replay file in the background and
+shows the full offline detections, so they stay correct when you pause, seek,
+or change speed. Live play (`subtr_actor_enabled 1`) feeds sampled frames to
+the same detectors instead.
+
+Settings are in BakkesMod's plugin settings (F2 > Plugins > subtr-actor) or as
+cvars:
+
+| cvar | default | meaning |
+| --- | --- | --- |
+| `subtr_actor_overlay_enabled` | `1` | Show the HUD |
+| `subtr_actor_hud_world_tags` | `1` | Labels over cars |
+| `subtr_actor_hud_minor_events` | `0` | Include low-signal events |
+| `subtr_actor_hud_x`, `subtr_actor_hud_y` | `0.985`, `0.15` | Feed anchor as a screen fraction; `x` below `0.5` left-aligns it |
+| `subtr_actor_overlay_scale` | `1` | HUD scale |
+| `subtr_actor_overlay_message_seconds` | `3` | How long an event stays in the feed |
+| `subtr_actor_overlay_max_messages` | `8` | Most feed lines at once |
+| `subtr_actor_overlay_event_types` | `all` | Comma-separated filter (see `subtr_actor_overlay_options`) |
+
+## Advanced stats panel
+
+`subtr_actor_stats_toggle` opens a table of per-player totals built from the
+same detections, one column per player. Bind it to a key or controller button,
+for example `bind F7 subtr_actor_stats_toggle`. While it is open, Page Up /
+Page Down or D-pad left / right change the page (Mechanics, Ball control,
+Playmaking, Physical, Scoring); `subtr_actor_stats_next` and
+`subtr_actor_stats_prev` do the same. In a replay the totals cover the match up
+to the current playback time; `subtr_actor_stats_scope` switches to full-match
+totals.
+
+## Replay commands
+
+- `subtr_actor_play_replay <replay_path> [start_seconds]`
+- `subtr_actor_replay_seek <seconds>`
+- `subtr_actor_replay_status`
+
+## Workbench
+
+`subtr_actor_open_ui` opens the older mouse-driven windows (event playlist,
+graph inspector, stats windows that mirror the web stats player). They are
+development tools and stay closed unless asked for.
+
+## Structure
+
+The plugin is split into:
 
 - `bakkesmod/subtr-actor/rust`: Rust C ABI that accepts sampled live frames,
   adapts them through a `ProcessorView`, evaluates the shared `subtr-actor`
   analysis graph, drains normalized player and team events for overlay use, and
   exposes the live graph metadata, timeline, event bundle, graph-backed stats
   modules, and current frame stats snapshot as JSON.
-- `bakkesmod/subtr-actor/SubtrActorPlugin.*`: C++ BakkesMod plugin shell that samples active
-  cars and the ball, calls the Rust ABI, and renders short on-screen labels.
+- `bakkesmod/subtr-actor/plugin`: C++ BakkesMod plugin shell that samples active
+  cars and the ball, calls the Rust ABI, and draws the HUD (`hud_state.cpp`
+  builds each frame on the game thread, `hud_render.cpp` draws it on the render
+  thread).
   The `subtr_actor_dump_graph` console command writes the current graph
   metadata, full timeline payload, event bundle, graph-backed stats modules, all
   analysis-node outputs, and current frame stats snapshot to BakkesMod's
@@ -117,7 +180,9 @@ To also add the plugin to BakkesMod's `cfg\plugins.cfg` autoload list:
 
 The install step copies `SubtrActorPlugin.dll` into BakkesMod's `plugins`
 directory and `subtr_actor_bakkesmod.dll` into `data\subtr-actor`, which is
-also where the plugin looks for the Rust ABI at runtime.
+also where the plugin looks for the Rust ABI at runtime. The HUD fonts go to
+`data\fonts\subtr-actor`; without them the HUD falls back to BakkesMod's
+default font.
 
 ## In-game verification
 
@@ -273,8 +338,8 @@ The script produces the C++ plugin DLL and copies the Rust ABI DLL into the same
 configuration directory. It also prepares a `bakkesmod-install` directory with
 the same install layout as the Windows build: copy its contents into a BakkesMod
 root to place `SubtrActorPlugin.dll` under `plugins` and
-`subtr_actor_bakkesmod.dll` under `data/subtr-actor`. Runtime validation still
-needs Windows, BakkesMod, and Rocket League.
+`subtr_actor_bakkesmod.dll` under `data/subtr-actor`. To run the result in the
+real game on Linux, see [`bakkesmod/dev`](../dev/README.md).
 
 The `.#bakkesmod` shell also includes Wine and MinGW so the Rust ABI DLL can be
 smoke-tested as a Windows DLL from Linux after the MSVC-ABI build:

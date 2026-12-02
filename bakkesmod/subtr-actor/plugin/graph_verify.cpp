@@ -686,7 +686,7 @@ void SubtrActorPlugin::selfTestGraphRuntime(std::vector<std::string> params) {
   frames[0].demolish_count = demolishes.size();
 
   SaEngine *liveEngine = engine;
-  const auto liveMessages = messages;
+  const auto liveHudEvents = hudEvents;
   engine = selfTestEngine;
   bool processed = true;
   for (const SaLiveFrame &frame : frames) {
@@ -726,7 +726,7 @@ void SubtrActorPlugin::selfTestGraphRuntime(std::vector<std::string> params) {
       dumpGraphJson({"subtr_actor_dump_graph", "finish"});
     }
   }
-  messages = liveMessages;
+  hudEvents = liveHudEvents;
   engine = liveEngine;
   engineDestroy(selfTestEngine);
 }

@@ -33,6 +33,7 @@ if [[ ! -d "$xwin_sysroot/VC/Tools/MSVC" || ! -d "$xwin_sysroot/Windows Kits/10"
     --cache-dir "$xwin_cache_dir" \
     --arch x86_64 \
     --variant desktop \
+    --sdk-version "${XWIN_SDK_VERSION:-10.0.22621}" \
     splat \
     --output "$xwin_sysroot" \
     --use-winsysroot-style \
@@ -192,6 +193,10 @@ cp -f \
 cp -f \
   "$plugin_out_dir/subtr_actor_bakkesmod.dll" \
   "$install_layout_dir/data/subtr-actor/subtr_actor_bakkesmod.dll"
+
+mkdir -p "$install_layout_dir/data/fonts/subtr-actor"
+cp -f "$script_dir"/assets/fonts/*.ttf "$script_dir/assets/fonts/OFL.txt" \
+  "$install_layout_dir/data/fonts/subtr-actor/"
 
 echo "Built Linux MSVC-ABI plugin artifacts in $plugin_out_dir"
 echo "Prepared install layout in $install_layout_dir"

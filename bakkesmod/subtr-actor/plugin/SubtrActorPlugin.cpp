@@ -18,6 +18,9 @@
 
 #include "imgui/imgui.h"
 
+// Needs the ImGui types above; the SDK header does not include them itself.
+#include "bakkesmod/wrappers/GuiManagerWrapper.h"
+
 BAKKESMOD_PLUGIN(
     SubtrActorPlugin,
     "subtr-actor mechanic overlay",
@@ -37,7 +40,10 @@ BAKKESMOD_PLUGIN(
 #include "live_sampling.cpp"
 #include "graph_dump_commands.cpp"
 #include "graph_verify.cpp"
+#include "replay_commands.cpp"
 #include "event_messages.cpp"
+#include "hud_state.cpp"
+#include "hud_render.cpp"
 #include "overlay_layout.cpp"
 #include "launcher_windows.cpp"
 #include "review_windows.cpp"

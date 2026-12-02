@@ -781,6 +781,38 @@ fn maps_normalized_timeline_mechanic_kinds_to_abi_kinds() {
     assert_eq!(mechanic_kind("unmapped"), None);
 }
 
+fn dodge_reset_envelope(on_ball: bool) -> Event {
+    event_envelope(
+        "dodge_reset:1:0",
+        "dodge_reset",
+        1,
+        1.0,
+        Some(RemoteId::SplitScreen(0)),
+        Some(true),
+        EventPayload::DodgeReset(DodgeResetEvent {
+            time: 1.0,
+            frame: 1,
+            player: RemoteId::SplitScreen(0),
+            player_position: None,
+            is_team_0: true,
+            counter_value: 1,
+            on_ball,
+            used: false,
+            outcome: None,
+            time_to_use: None,
+        }),
+    )
+}
+
+#[test]
+fn only_on_ball_dodge_resets_are_announced_as_flip_resets() {
+    assert_eq!(event_mechanic_kind(&dodge_reset_envelope(false)), None);
+    assert_eq!(
+        event_mechanic_kind(&dodge_reset_envelope(true)),
+        Some(SaMechanicKind::FlipReset)
+    );
+}
+
 #[test]
 fn maps_timeline_event_kinds_to_abi_kinds() {
     assert_eq!(

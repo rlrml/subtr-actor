@@ -42,9 +42,9 @@ use subtr_actor::{
 #[cfg(test)]
 use subtr_actor::{
     BoostPadEvent, BoostPadEventKind, DemoEventSample, DemolishInfo, DodgeRefreshedEvent,
-    FrameEventsState, FrameInfo, GameplayPhase, GameplayState, GoalEvent, GoalTag, GoalTagMetadata,
-    LivePlayState, PlayerFrameState, PlayerStatEvent, PlayerStatEventKind, ProcessorView,
-    TouchEvent, boost_amount_to_percent, car_hitbox_for_body_id,
+    DodgeResetEvent, FrameEventsState, FrameInfo, GameplayPhase, GameplayState, GoalEvent, GoalTag,
+    GoalTagMetadata, LivePlayState, PlayerFrameState, PlayerStatEvent, PlayerStatEventKind,
+    ProcessorView, TouchEvent, boost_amount_to_percent, car_hitbox_for_body_id,
 };
 #[cfg(test)]
 use subtr_actor_live::LiveProcessorView;
@@ -97,7 +97,12 @@ pub struct SaEngine {
 
 pub struct SaReplayAnnotations {
     events: Vec<SaMechanicEvent>,
-    frames: Vec<ReplayStatsFrame>,
+    annotations: Vec<SaReplayAnnotation>,
+    replay_bytes: Vec<u8>,
+    // The per-frame stats timeline costs several times more than the event
+    // scaffold and only the workbench windows read it, so it is built on
+    // first use instead of delaying every replay's annotations.
+    frames: std::sync::OnceLock<Vec<ReplayStatsFrame>>,
     players: Vec<SaReplayPlayerInfo>,
     _player_names: Vec<CString>,
     cursor: usize,
@@ -105,16 +110,23 @@ pub struct SaReplayAnnotations {
     initialized: bool,
 }
 
+impl SaReplayAnnotations {
+    fn frames(&self) -> &[ReplayStatsFrame] {
+        self.frames
+            .get_or_init(|| replay_stats_frames(&self.replay_bytes).unwrap_or_default())
+    }
+}
+
 fn replay_annotation_frame_at_time(
     annotations: &SaReplayAnnotations,
     replay_time: f32,
 ) -> Option<&ReplayStatsFrame> {
-    annotations
-        .frames
+    let frames = annotations.frames();
+    frames
         .iter()
         .take_while(|frame| frame.time <= replay_time + f32::EPSILON)
         .last()
-        .or_else(|| annotations.frames.first())
+        .or_else(|| frames.first())
 }
 
 const LIVE_GRAPH_OUTPUT_NAMES: &[&str] = &[
