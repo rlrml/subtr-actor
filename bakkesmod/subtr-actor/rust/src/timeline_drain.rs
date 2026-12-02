@@ -212,11 +212,13 @@ pub(crate) fn push_mechanic_events_from_timeline(
 
 pub(crate) fn push_whiff_events_from_timeline(
     sink: &mut MechanicSink<'_>,
-    first_index: usize,
-    whiffs: impl IntoIterator<Item = impl std::borrow::Borrow<WhiffEvent>>,
+    events: impl IntoIterator<Item = impl std::borrow::Borrow<Event>>,
 ) {
-    for (event, index) in whiffs.into_iter().zip(first_index..) {
-        let event = event.borrow();
+    for envelope in events {
+        let envelope = envelope.borrow();
+        let EventPayload::Whiff(event) = &envelope.payload else {
+            continue;
+        };
         // The Whiff mechanic is a clean miss; disrupted attempts are not.
         if event.kind != WhiffEventKind::Whiff {
             continue;
@@ -224,11 +226,7 @@ pub(crate) fn push_whiff_events_from_timeline(
         push_pending_graph_event(
             sink,
             PendingGraphEvent {
-                id: format!(
-                    "whiff:{}:{}:{index}",
-                    event.frame,
-                    sink.player_index(&event.player)
-                ),
+                id: envelope.meta.id.clone(),
                 kind: SaMechanicKind::Whiff,
                 player_id: Some(event.player.clone()),
                 is_team_0: event.is_team_0,
@@ -243,20 +241,17 @@ pub(crate) fn push_whiff_events_from_timeline(
 
 pub(crate) fn push_bump_events_from_timeline(
     sink: &mut MechanicSink<'_>,
-    first_index: usize,
-    bumps: impl IntoIterator<Item = impl std::borrow::Borrow<BumpEvent>>,
+    events: impl IntoIterator<Item = impl std::borrow::Borrow<Event>>,
 ) {
-    for (event, index) in bumps.into_iter().zip(first_index..) {
-        let event = event.borrow();
+    for envelope in events {
+        let envelope = envelope.borrow();
+        let EventPayload::Bump(event) = &envelope.payload else {
+            continue;
+        };
         push_pending_graph_event(
             sink,
             PendingGraphEvent {
-                id: format!(
-                    "bump:{}:{}:{}:{index}",
-                    event.frame,
-                    sink.player_index(&event.initiator),
-                    sink.player_index(&event.victim)
-                ),
+                id: envelope.meta.id.clone(),
                 kind: SaMechanicKind::Bump,
                 player_id: Some(event.initiator.clone()),
                 is_team_0: event.initiator_is_team_0,
@@ -318,19 +313,17 @@ pub(crate) fn push_demolition_events_from_timeline(
 
 pub(crate) fn push_backboard_events_from_timeline(
     sink: &mut MechanicSink<'_>,
-    first_index: usize,
-    backboard: impl IntoIterator<Item = impl std::borrow::Borrow<BackboardBounceEvent>>,
+    events: impl IntoIterator<Item = impl std::borrow::Borrow<Event>>,
 ) {
-    for (event, index) in backboard.into_iter().zip(first_index..) {
-        let event = event.borrow();
+    for envelope in events {
+        let envelope = envelope.borrow();
+        let EventPayload::Backboard(event) = &envelope.payload else {
+            continue;
+        };
         push_pending_graph_event(
             sink,
             PendingGraphEvent {
-                id: format!(
-                    "backboard:{}:{}:{index}",
-                    event.frame,
-                    sink.player_index(&event.player)
-                ),
+                id: envelope.meta.id.clone(),
                 kind: SaMechanicKind::Backboard,
                 player_id: Some(event.player.clone()),
                 is_team_0: event.is_team_0,
@@ -345,20 +338,17 @@ pub(crate) fn push_backboard_events_from_timeline(
 
 pub(crate) fn push_boost_pickup_events_from_timeline(
     sink: &mut MechanicSink<'_>,
-    first_index: usize,
-    boost_pickups: impl IntoIterator<Item = impl std::borrow::Borrow<BoostPickupEvent>>,
+    events: impl IntoIterator<Item = impl std::borrow::Borrow<Event>>,
 ) {
-    for (event, index) in boost_pickups.into_iter().zip(first_index..) {
-        let event = event.borrow();
+    for envelope in events {
+        let envelope = envelope.borrow();
+        let EventPayload::BoostPickup(event) = &envelope.payload else {
+            continue;
+        };
         push_pending_graph_event(
             sink,
             PendingGraphEvent {
-                id: format!(
-                    "boost_pickup:{}:{}:{:?}:{index}",
-                    event.frame,
-                    sink.player_index(&event.player_id),
-                    event.detection
-                ),
+                id: envelope.meta.id.clone(),
                 kind: SaMechanicKind::BoostPickup,
                 player_id: Some(event.player_id.clone()),
                 is_team_0: event.is_team_0,
@@ -383,37 +373,27 @@ pub(crate) fn timeline_event_kind(kind: TimelineEventKind) -> SaMechanicKind {
 /// A goal without a known scorer is still pushed, credited to the team only.
 pub(crate) fn push_timeline_events_from_timeline(
     sink: &mut MechanicSink<'_>,
-    timeline: impl IntoIterator<Item = impl std::borrow::Borrow<TimelineEvent>>,
+    events: impl IntoIterator<Item = impl std::borrow::Borrow<Event>>,
 ) {
-    let mut occurrence_by_key = HashMap::new();
-    for event in timeline {
-        let event = event.borrow();
+    for envelope in events {
+        let envelope = envelope.borrow();
+        let EventPayload::Timeline(event) = &envelope.payload else {
+            continue;
+        };
         let Some(is_team_0) = event.is_team_0 else {
             continue;
         };
         if event.player_id.is_none() && event.kind != TimelineEventKind::Goal {
             continue;
         }
-        let frame_number = event.frame.unwrap_or(0);
-        let event_key = format!(
-            "{:?}:{}:{}:{}:{}",
-            event.kind,
-            event.time.to_bits(),
-            frame_number,
-            sink.optional_player_index(event.player_id.as_ref()),
-            is_team_0 as u8
-        );
-        let occurrence = occurrence_by_key.entry(event_key.clone()).or_insert(0);
-        let id = format!("timeline:{event_key}:{occurrence}");
-        *occurrence += 1;
         push_pending_graph_event(
             sink,
             PendingGraphEvent {
-                id,
+                id: envelope.meta.id.clone(),
                 kind: timeline_event_kind(event.kind),
                 player_id: event.player_id.clone(),
                 is_team_0,
-                frame_number,
+                frame_number: event.frame.unwrap_or(0),
                 time: event.time,
                 end: None,
                 confidence: 1.0,
@@ -424,11 +404,13 @@ pub(crate) fn push_timeline_events_from_timeline(
 
 pub(crate) fn push_fifty_fifty_events_from_timeline(
     sink: &mut MechanicSink<'_>,
-    first_index: usize,
-    fifty_fifty: impl IntoIterator<Item = impl std::borrow::Borrow<FiftyFiftyEvent>>,
+    events: impl IntoIterator<Item = impl std::borrow::Borrow<Event>>,
 ) {
-    for (event, index) in fifty_fifty.into_iter().zip(first_index..) {
-        let event = event.borrow();
+    for envelope in events {
+        let envelope = envelope.borrow();
+        let EventPayload::FiftyFifty(event) = &envelope.payload else {
+            continue;
+        };
         let Some(winning_team_is_team_0) = event.winning_team_is_team_0 else {
             continue;
         };
@@ -443,12 +425,7 @@ pub(crate) fn push_fifty_fifty_events_from_timeline(
         push_pending_graph_event(
             sink,
             PendingGraphEvent {
-                id: format!(
-                    "fifty_fifty:{}:{}:{}:{index}",
-                    event.start_frame,
-                    event.resolve_frame,
-                    sink.player_index(player_id)
-                ),
+                id: envelope.meta.id.clone(),
                 kind: SaMechanicKind::FiftyFifty,
                 player_id: Some(player_id.clone()),
                 is_team_0: winning_team_is_team_0,
@@ -489,22 +466,18 @@ pub(crate) fn goal_tag_kind(kind: GoalTagKind) -> SaMechanicKind {
 /// scorer, which is how the HUD joins them to it.
 pub(crate) fn push_goal_tag_events_from_timeline(
     sink: &mut MechanicSink<'_>,
-    goal_context: impl IntoIterator<Item = impl std::borrow::Borrow<GoalContextEvent>>,
+    events: impl IntoIterator<Item = impl std::borrow::Borrow<Event>>,
 ) {
-    for (goal_index, event) in goal_context.into_iter().enumerate() {
-        let event = event.borrow();
-        let scorer_index = sink.optional_player_index(event.scorer.as_ref());
+    for envelope in events {
+        let envelope = envelope.borrow();
+        let EventPayload::GoalContext(event) = &envelope.payload else {
+            continue;
+        };
         for tag in &event.tags {
             push_pending_graph_event(
                 sink,
                 PendingGraphEvent {
-                    id: format!(
-                        "goal_tag:{}:{}:{:?}:{}",
-                        goal_index,
-                        event.frame,
-                        tag.kind(),
-                        scorer_index
-                    ),
+                    id: format!("{}:{:?}", envelope.meta.id, tag.kind()),
                     kind: goal_tag_kind(tag.kind()),
                     player_id: event.scorer.clone(),
                     is_team_0: event.scoring_team_is_team_0,
@@ -568,17 +541,20 @@ pub(crate) fn goal_context_position(position: Option<subtr_actor::GoalContextPos
 pub(crate) fn push_goal_context_events_from_timeline(
     pending_goal_context_events: &mut Vec<SaGoalContextEvent>,
     emitted_goal_context_ids: &mut HashSet<String>,
-    goal_context: impl IntoIterator<Item = impl std::borrow::Borrow<GoalContextEvent>>,
+    events: impl IntoIterator<Item = impl std::borrow::Borrow<Event>>,
 ) {
-    for (index, event) in goal_context.into_iter().enumerate() {
-        let event = event.borrow();
+    for envelope in events {
+        let envelope = envelope.borrow();
+        let EventPayload::GoalContext(event) = &envelope.payload else {
+            continue;
+        };
         let scorer = event.scorer.as_ref();
         let scoring_team_most_back_player = event.scoring_team_most_back_player.as_ref();
         let defending_team_most_back_player = event.defending_team_most_back_player.as_ref();
         push_pending_goal_context_event(
             pending_goal_context_events,
             emitted_goal_context_ids,
-            format!("goal_context:{}:{}:{index}", event.frame, event.time),
+            envelope.meta.id.clone(),
             SaGoalContextEvent {
                 frame_number: event.frame as u64,
                 time: event.time,
@@ -682,115 +658,40 @@ pub(crate) fn replay_annotations_from_timeline(
 /// Pushes every drainable event of a full event view, as `DrainIndex` does
 /// incrementally.
 pub(crate) fn push_drainable_events_from_timeline(
-    mut queues: DrainQueues<'_>,
+    queues: DrainQueues<'_>,
     events: &ReplayStatsTimelineEvents,
 ) {
+    push_drainable_events(queues, &events.events.iter().collect::<Vec<_>>());
+}
+
+pub(crate) fn push_drainable_events(mut queues: DrainQueues<'_>, events: &[&Event]) {
     let first_annotation = queues.mechanics.annotations.len();
     let sink = &mut queues.mechanics;
+    let events = || events.iter().copied();
     push_mechanic_events_from_timeline(
         sink,
-        events
-            .events
-            .iter()
-            .filter(|event| event_mechanic_kind(event).is_some()),
+        events().filter(|event| event_mechanic_kind(event).is_some()),
     );
-    push_backboard_events_from_timeline(
-        sink,
-        0,
-        events
-            .events
-            .iter()
-            .filter_map(|event| match &event.payload {
-                EventPayload::Backboard(payload) => Some(payload),
-                _ => None,
-            }),
-    );
-    push_whiff_events_from_timeline(
-        sink,
-        0,
-        events
-            .events
-            .iter()
-            .filter_map(|event| match &event.payload {
-                EventPayload::Whiff(payload) => Some(payload),
-                _ => None,
-            }),
-    );
-    push_boost_pickup_events_from_timeline(
-        sink,
-        0,
-        events
-            .events
-            .iter()
-            .filter_map(|event| match &event.payload {
-                EventPayload::BoostPickup(payload) => Some(payload),
-                _ => None,
-            }),
-    );
-    push_bump_events_from_timeline(
-        sink,
-        0,
-        events
-            .events
-            .iter()
-            .filter_map(|event| match &event.payload {
-                EventPayload::Bump(payload) => Some(payload),
-                _ => None,
-            }),
-    );
-    push_demolition_events_from_timeline(sink, &events.events);
-    push_timeline_events_from_timeline(
-        sink,
-        events
-            .events
-            .iter()
-            .filter_map(|event| match &event.payload {
-                EventPayload::Timeline(payload) => Some(payload),
-                _ => None,
-            }),
-    );
-    push_fifty_fifty_events_from_timeline(
-        sink,
-        0,
-        events
-            .events
-            .iter()
-            .filter_map(|event| match &event.payload {
-                EventPayload::FiftyFifty(payload) => Some(payload),
-                _ => None,
-            }),
-    );
-    push_goal_tag_events_from_timeline(
-        sink,
-        events
-            .events
-            .iter()
-            .filter_map(|event| match &event.payload {
-                EventPayload::GoalContext(payload) => Some(payload),
-                _ => None,
-            }),
-    );
+    push_backboard_events_from_timeline(sink, events());
+    push_whiff_events_from_timeline(sink, events());
+    push_boost_pickup_events_from_timeline(sink, events());
+    push_bump_events_from_timeline(sink, events());
+    push_demolition_events_from_timeline(sink, events());
+    push_timeline_events_from_timeline(sink, events());
+    push_fifty_fifty_events_from_timeline(sink, events());
+    push_goal_tag_events_from_timeline(sink, events());
     push_rush_events_from_timeline(
         queues.team_events,
         queues.emitted_team_event_ids,
-        events
-            .events
-            .iter()
-            .filter_map(|event| match &event.payload {
-                EventPayload::Rush(payload) => Some(payload),
-                _ => None,
-            }),
+        events().filter_map(|event| match &event.payload {
+            EventPayload::Rush(payload) => Some(payload),
+            _ => None,
+        }),
     );
     push_goal_context_events_from_timeline(
         queues.goal_context_events,
         queues.emitted_goal_context_ids,
-        events
-            .events
-            .iter()
-            .filter_map(|event| match &event.payload {
-                EventPayload::GoalContext(payload) => Some(payload),
-                _ => None,
-            }),
+        events(),
     );
     queues.finish_batch(first_annotation);
 }
