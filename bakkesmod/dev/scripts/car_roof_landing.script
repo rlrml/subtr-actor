@@ -1,0 +1,14 @@
+# Spend the double jump, then land wheels-down on a bot held in the air.
+# The dodge comes back from the roof: a dodge reset, not a flip reset.
+car 0 -2000 17.01  0 90 0
+ball 2500 2500 93
+0:   clear_bots=1 boost_amount=100
+9:   jump=1
+19:  jump=0
+24:  jump=1
+28:  jump=0
+40:  bot 0 0 600  0 90 0
+40:  hold_bot=1
+60:  car 0 0 720  0 90 0  0 0 -300
+240: hold_bot=0
+360: end
