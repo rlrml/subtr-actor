@@ -874,6 +874,21 @@ impl KickoffCalculator {
         frame: &FrameInfo,
         players: &PlayerFrameState,
     ) {
+        // Cars can spawn after the kickoff is armed (the first sampled frame of
+        // a match often precedes them), so a player first seen before the
+        // first touch still starts this kickoff from their spawn.
+        if active.first_touch_time.is_none() {
+            for player in &players.players {
+                if active
+                    .players
+                    .iter()
+                    .all(|snapshot| snapshot.player != player.player_id)
+                    && let Some(snapshot) = Self::kickoff_player_snapshot(player)
+                {
+                    active.players.push(snapshot);
+                }
+            }
+        }
         for snapshot in &mut active.players {
             if snapshot.first_touch_time.is_some() {
                 continue;
@@ -959,28 +974,43 @@ impl KickoffCalculator {
         })
     }
 
-    fn apply_touches(
-        active: &mut ActiveKickoff,
-        touch_state: &TouchState,
-        ball: &BallFrameState,
-        players: &PlayerFrameState,
-    ) {
-        for touch in chronological_touch_events(&touch_state.touch_events) {
+    fn apply_touches(active: &mut ActiveKickoff, ctx: &KickoffUpdateContext<'_>) {
+        let mut touches = chronological_touch_events(&ctx.touch_state.touch_events);
+        // Keep the inferred primary when only a secondary touch has a timestamp.
+        let use_reports = active.first_touch_time.is_none()
+            && touches.len() > 1
+            && ctx.events.reported_touch_time(ctx.frame, touches[0]) < touches[0].time;
+        let contact_time = |touch: &TouchEvent| {
+            if use_reports {
+                ctx.events.reported_touch_time(ctx.frame, touch)
+            } else {
+                touch.time
+            }
+        };
+        if use_reports {
+            touches.sort_by(|a, b| {
+                a.frame
+                    .cmp(&b.frame)
+                    .then_with(|| contact_time(a).total_cmp(&contact_time(b)))
+            });
+        }
+        for touch in touches {
+            let time = contact_time(touch);
             active.touches.push(KickoffTouchSnapshot {
-                time: touch.time,
+                time,
                 frame: touch.frame,
                 team_is_team_0: touch.team_is_team_0,
                 player: touch.player.clone(),
             });
             if active.first_touch_time.is_none() {
-                active.first_touch_time = Some(touch.time);
+                active.first_touch_time = Some(time);
                 active.first_touch_frame = Some(touch.frame);
                 active.first_touch_team_is_team_0 = Some(touch.team_is_team_0);
                 active.first_touch_id = touch.touch_id;
                 active.first_touch_ball_position =
-                    ball.position().map(|position| position.to_array());
+                    ctx.ball.position().map(|position| position.to_array());
                 active.first_touch_ball_velocity =
-                    ball.velocity().map(|velocity| velocity.to_array());
+                    ctx.ball.velocity().map(|velocity| velocity.to_array());
             }
             let Some(player_id) = touch.player.as_ref() else {
                 continue;
@@ -995,10 +1025,10 @@ impl KickoffCalculator {
             if player.first_touch_time.is_none() {
                 player.first_touch_boost =
                     player.approach_trace.previous_boost.or(player.start_boost);
-                player.first_touch_time = Some(touch.time);
+                player.first_touch_time = Some(time);
                 player.first_touch_frame = Some(touch.frame);
                 player.first_touch_contact =
-                    Self::kickoff_contact_snapshot(players.player(player_id), touch, ball);
+                    Self::kickoff_contact_snapshot(ctx.players.player(player_id), touch, ctx.ball);
             }
         }
     }
@@ -2015,7 +2045,7 @@ impl KickoffCalculator {
                 Self::observe_live_action_start(active, ctx.frame);
             }
             Self::apply_player_samples(active, ctx.frame, ctx.players);
-            Self::apply_touches(active, ctx.touch_state, ctx.ball, ctx.players);
+            Self::apply_touches(active, &ctx);
             Self::apply_boost_pickups(active, ctx.boost_pickups);
             Self::apply_speed_flip_events(active, ctx.frame, ctx.speed_flip_events);
             if Self::should_capture_resolution(active, ctx.frame) {
@@ -2027,7 +2057,7 @@ impl KickoffCalculator {
             // The frozen event no longer changes, but the kickoff-goal gates
             // still need the touch chain and ball-position history through the
             // attribution window.
-            Self::apply_touches(active, ctx.touch_state, ctx.ball, ctx.players);
+            Self::apply_touches(active, &ctx);
         }
         Self::observe_ball_extent(active, ctx.ball);
         if let Some(goal) = Self::earliest_goal(ctx.events)

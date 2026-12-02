@@ -618,6 +618,12 @@ impl LiveEventGenerator {
             &live_play,
         );
         let mut touch_events = touch_state.touch_events;
+        if touch_events.len() > 1 {
+            for touch in &mut touch_events {
+                touch.time = touch_tracker_events.reported_touch_time(&frame_info, touch);
+            }
+            touch_events.sort_by(TouchEvent::timestamp_ordering);
+        }
         if touch_events.is_empty() && has_explicit_touch_events {
             touch_events = touch_tracker_events.touch_events.clone();
         }

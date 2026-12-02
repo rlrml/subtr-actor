@@ -55,6 +55,20 @@ def roster(directory):
     return names
 
 
+def kickoff_participants(payload, player):
+    teams = []
+    for team in ("team_zero", "team_one"):
+        taker = payload[team + "_taker"]
+        support = payload[team + "_non_takers"]
+        teams.append(
+            (
+                taker and player(taker["player"]),
+                tuple(sorted(player(p["player"]) for p in support)),
+            )
+        )
+    return tuple(teams)
+
+
 def observations(directory, offset, names):
 
     def player(remote_id):
@@ -81,6 +95,10 @@ def observations(directory, offset, names):
         )
         observation = (start - offset, end - offset, identity)
         streams[stream].append(observation)
+        if stream == "kickoff":
+            streams["kickoff/participants"].append(
+                (start - offset, start - offset, kickoff_participants(payload, player))
+            )
         if stream == "goal_context":
             for tag in payload.get("tags", ()):
                 streams["goal_tag/" + tag["kind"]].append(observation)

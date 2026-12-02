@@ -25,7 +25,9 @@ number of unmatched events, counting both sides. An event can match only once.
 Moment times must agree within 0.5 s. Both endpoints of a span must agree
 within 0.5 s. The check compares player names, teams, state labels and the
 listed participant roles. Each goal tag is also compared as a separate
-observation. Streams absent from the fixture have no positive coverage.
+observation. Each kickoff is also compared as a `kickoff/participants`
+moment at its start: both teams' takers and sorted remaining players.
+Streams absent from the fixture have no positive coverage.
 Previously unseen streams must agree across all three pipelines.
 
 ## Reproduce the fixture

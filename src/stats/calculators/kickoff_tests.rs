@@ -956,6 +956,45 @@ fn kickoff_support_go_for_boost_requires_immediate_own_back_big() {
 }
 
 #[test]
+fn kickoff_hit_time_requires_a_matching_report_within_the_sample() {
+    let frame = FrameInfo {
+        dt: 0.033335,
+        ..frame(102, 4.375942)
+    };
+    let hound = touch(
+        PlayerId::SplitScreen(1),
+        false,
+        frame.frame_number,
+        frame.time,
+    );
+    let report = |time| TouchEvent {
+        time,
+        ..hound.clone()
+    };
+    let mut events = FrameEventsState {
+        touch_events: vec![
+            report(4.33),
+            TouchEvent {
+                player: Some(PlayerId::SplitScreen(2)),
+                ..report(4.345)
+            },
+            TouchEvent {
+                team_is_team_0: true,
+                ..report(4.346)
+            },
+            TouchEvent {
+                frame: 101,
+                ..report(4.347)
+            },
+        ],
+        ..FrameEventsState::default()
+    };
+    assert_eq!(events.reported_touch_time(&frame, &hound), frame.time);
+    events.touch_events.push(report(4.35094));
+    assert_eq!(events.reported_touch_time(&frame, &hound), 4.35094);
+}
+
+#[test]
 fn kickoff_tracks_first_touch_taker_delay_exit_velocity_and_follow_up() {
     let blue_taker = PlayerId::Steam(20);
     let orange_taker = PlayerId::Steam(21);
@@ -3810,4 +3849,481 @@ fn kickoff_team_stats_preserve_serialization_and_default_legacy_fields() {
         assert_eq!(team.win_strength_sample_count, 0);
         assert_eq!(team.cumulative_win_strength, 0.0);
     }
+}
+
+/// Pair 1 offline 3v3 capture: the first sampled frames, while cars spawn
+/// after the opening kickoff is armed (index, blue, location).
+type RecordedSpawnFrame = (usize, f32, &'static [(u32, bool, [f32; 3])]);
+
+#[allow(clippy::excessive_precision)]
+const LIVE_OPENING_KICKOFF_SPAWNS: &[RecordedSpawnFrame] = &[
+    (0, 0.4, &[]),
+    (1, 0.4164797, &[(0, true, [256.00, -3840.00, 36.00])]),
+    (
+        2,
+        0.5546111,
+        &[
+            (0, true, [256.00, -3840.00, 35.43]),
+            (1, false, [2304.00, 4608.00, 36.00]),
+        ],
+    ),
+    (
+        3,
+        0.5845204,
+        &[
+            (0, true, [256.00, -3840.00, 34.32]),
+            (1, false, [2304.00, 4607.98, 38.53]),
+        ],
+    ),
+    (
+        4,
+        0.5992578,
+        &[
+            (0, true, [256.00, -3840.00, 33.56]),
+            (1, false, [2304.00, 4607.94, 38.17]),
+        ],
+    ),
+    (
+        5,
+        0.6077166,
+        &[
+            (0, true, [256.00, -3840.00, 33.06]),
+            (1, false, [2304.00, 4607.92, 37.90]),
+        ],
+    ),
+    (
+        6,
+        0.6160503,
+        &[
+            (0, true, [256.00, -3840.00, 32.52]),
+            (1, false, [2304.00, 4607.90, 37.58]),
+        ],
+    ),
+    (
+        7,
+        0.6243845,
+        &[
+            (0, true, [256.00, -3840.00, 31.93]),
+            (1, false, [2304.00, 4607.88, 37.23]),
+        ],
+    ),
+    (
+        8,
+        0.6327183,
+        &[
+            (0, true, [256.00, -3840.00, 31.31]),
+            (1, false, [2304.00, 4607.86, 36.82]),
+        ],
+    ),
+    (
+        9,
+        0.6413158,
+        &[
+            (0, true, [256.00, -3840.00, 30.61]),
+            (1, false, [2304.00, 4607.84, 36.36]),
+        ],
+    ),
+    (
+        10,
+        0.6538168,
+        &[
+            (0, true, [256.00, -3840.00, 29.47]),
+            (1, false, [2304.00, 4607.81, 35.59]),
+        ],
+    ),
+    (
+        11,
+        0.6621556,
+        &[
+            (0, true, [256.00, -3840.00, 28.63]),
+            (1, false, [2304.00, 4607.79, 35.03]),
+            (2, true, [2688.00, -4608.00, 42.19]),
+        ],
+    ),
+    (
+        12,
+        0.6704892,
+        &[
+            (0, true, [256.00, -3840.00, 27.71]),
+            (1, false, [2304.00, 4607.77, 34.42]),
+            (2, true, [2688.00, -4608.00, 42.12]),
+        ],
+    ),
+    (
+        13,
+        0.6838758,
+        &[
+            (0, true, [256.00, -3840.00, 26.12]),
+            (1, false, [2304.00, 4607.74, 33.35]),
+            (2, true, [2688.00, -4608.00, 41.92]),
+        ],
+    ),
+    (
+        14,
+        0.700513,
+        &[
+            (0, true, [256.00, -3840.00, 23.90]),
+            (1, false, [2304.00, 4607.71, 31.86]),
+            (2, true, [2688.00, -4608.00, 41.50]),
+        ],
+    ),
+    (
+        15,
+        0.7135946,
+        &[
+            (0, true, [256.00, -3839.98, 22.14]),
+            (1, false, [2304.00, 4607.71, 30.51]),
+            (2, true, [2688.00, -4608.00, 41.05]),
+        ],
+    ),
+    (
+        16,
+        0.7262951,
+        &[
+            (0, true, [256.00, -3839.95, 20.54]),
+            (1, false, [2304.00, 4607.71, 29.05]),
+            (2, true, [2688.00, -4608.00, 40.51]),
+        ],
+    ),
+    (
+        17,
+        0.7390455,
+        &[
+            (0, true, [256.00, -3839.92, 19.16]),
+            (1, false, [2304.00, 4607.71, 27.42]),
+            (2, true, [2688.00, -4608.00, 39.85]),
+        ],
+    ),
+    (
+        18,
+        0.7517182,
+        &[
+            (0, true, [256.00, -3839.89, 18.04]),
+            (1, false, [2304.00, 4607.71, 25.67]),
+            (2, true, [2688.00, -4608.00, 39.10]),
+        ],
+    ),
+    (
+        19,
+        0.7639655,
+        &[
+            (0, true, [256.00, -3839.86, 17.21]),
+            (1, false, [2304.00, 4607.69, 23.97]),
+            (2, true, [2688.00, -4608.00, 38.27]),
+            (3, false, [2688.00, 4608.00, 36.00]),
+        ],
+    ),
+    (
+        20,
+        0.7764661,
+        &[
+            (0, true, [256.00, -3839.84, 16.59]),
+            (1, false, [2304.00, 4607.68, 22.36]),
+            (2, true, [2688.00, -4608.00, 37.33]),
+            (3, false, [2688.00, 4608.00, 38.77]),
+        ],
+    ),
+    (
+        21,
+        0.7847999,
+        &[
+            (0, true, [256.00, -3839.83, 16.31]),
+            (1, false, [2304.00, 4607.67, 21.40]),
+            (2, true, [2688.00, -4608.00, 36.64]),
+            (3, false, [2688.00, 4608.00, 38.68]),
+        ],
+    ),
+    (
+        22,
+        0.7931339,
+        &[
+            (0, true, [256.00, -3839.82, 16.21]),
+            (1, false, [2304.00, 4607.65, 20.54]),
+            (2, true, [2688.00, -4608.00, 35.91]),
+            (3, false, [2688.00, 4608.00, 38.53]),
+        ],
+    ),
+    (
+        23,
+        0.8014674,
+        &[
+            (0, true, [256.00, -3839.82, 16.20]),
+            (1, false, [2303.99, 4607.57, 19.80]),
+            (2, true, [2688.00, -4608.00, 35.14]),
+            (3, false, [2688.00, 4608.00, 38.34]),
+        ],
+    ),
+    (
+        24,
+        0.8139679,
+        &[
+            (0, true, [256.00, -3839.82, 16.25]),
+            (1, false, [2303.93, 4607.28, 18.90]),
+            (2, true, [2688.00, -4608.00, 33.89]),
+            (3, false, [2688.00, 4608.00, 37.97]),
+        ],
+    ),
+    (
+        25,
+        0.8223016,
+        &[
+            (0, true, [256.00, -3839.82, 16.31]),
+            (1, false, [2303.86, 4606.96, 18.45]),
+            (2, true, [2688.00, -4608.00, 33.00]),
+            (3, false, [2688.00, 4608.00, 37.66]),
+        ],
+    ),
+    (
+        26,
+        0.8306352,
+        &[
+            (0, true, [256.00, -3839.82, 16.37]),
+            (1, false, [2303.76, 4606.55, 18.09]),
+            (2, true, [2688.00, -4608.00, 32.07]),
+            (3, false, [2688.00, 4608.00, 37.32]),
+        ],
+    ),
+    (
+        27,
+        0.8389691,
+        &[
+            (0, true, [256.00, -3839.82, 16.43]),
+            (1, false, [2303.62, 4606.03, 17.91]),
+            (2, true, [2688.00, -4608.00, 31.09]),
+            (3, false, [2688.00, 4608.00, 36.92]),
+        ],
+    ),
+    (
+        28,
+        0.8473032,
+        &[
+            (0, true, [256.00, -3839.82, 16.49]),
+            (1, false, [2303.47, 4605.41, 17.86]),
+            (2, true, [2688.00, -4608.00, 30.07]),
+            (3, false, [2688.00, 4608.00, 36.49]),
+        ],
+    ),
+    (
+        29,
+        0.8598043,
+        &[
+            (0, true, [256.00, -3839.82, 16.58]),
+            (1, false, [2303.19, 4604.30, 17.89]),
+            (2, true, [2688.00, -4608.00, 28.42]),
+            (3, false, [2688.00, 4608.00, 35.74]),
+            (4, false, [-2304.00, 4608.00, 36.00]),
+        ],
+    ),
+    (
+        30,
+        0.8723051,
+        &[
+            (0, true, [256.00, -3839.82, 16.66]),
+            (1, false, [2302.86, 4602.97, 17.97]),
+            (2, true, [2688.00, -4607.97, 26.62]),
+            (3, false, [2688.00, 4608.00, 34.90]),
+            (4, false, [-2304.00, 4608.00, 42.18]),
+        ],
+    ),
+    (
+        31,
+        0.8806389,
+        &[
+            (0, true, [256.00, -3839.82, 16.71]),
+            (1, false, [2302.60, 4601.97, 18.03]),
+            (2, true, [2687.99, -4607.86, 25.35]),
+            (3, false, [2688.00, 4608.00, 34.28]),
+            (4, false, [-2304.00, 4608.00, 42.10]),
+        ],
+    ),
+    (
+        32,
+        0.8889727,
+        &[
+            (0, true, [256.00, -3839.82, 16.76]),
+            (1, false, [2302.31, 4600.86, 18.09]),
+            (2, true, [2687.95, -4607.66, 24.06]),
+            (3, false, [2688.00, 4608.00, 33.62]),
+            (4, false, [-2304.00, 4608.00, 41.98]),
+        ],
+    ),
+    (
+        33,
+        0.8973062,
+        &[
+            (0, true, [256.00, -3839.82, 16.80]),
+            (1, false, [2301.99, 4599.67, 18.15]),
+            (2, true, [2687.88, -4607.35, 22.79]),
+            (3, false, [2688.00, 4608.00, 32.91]),
+            (4, false, [-2304.00, 4608.00, 41.81]),
+        ],
+    ),
+    (
+        34,
+        0.9098077,
+        &[
+            (0, true, [256.00, -3839.82, 16.85]),
+            (1, false, [2301.47, 4597.70, 18.24]),
+            (2, true, [2687.73, -4606.70, 21.02]),
+            (3, false, [2688.00, 4608.00, 31.76]),
+            (4, false, [-2304.00, 4608.00, 41.47]),
+        ],
+    ),
+    (
+        35,
+        0.9223086,
+        &[
+            (0, true, [256.00, -3839.82, 16.88]),
+            (1, false, [2300.88, 4595.52, 18.31]),
+            (2, true, [2687.51, -4605.83, 19.49]),
+            (3, false, [2688.00, 4608.00, 30.47]),
+            (4, false, [-2304.00, 4608.00, 41.03]),
+        ],
+    ),
+    (
+        36,
+        0.9306425,
+        &[
+            (0, true, [256.00, -3839.82, 16.90]),
+            (1, false, [2300.45, 4593.96, 18.36]),
+            (2, true, [2687.34, -4605.12, 18.62]),
+            (3, false, [2688.00, 4608.00, 29.52]),
+            (4, false, [-2304.00, 4608.00, 40.69]),
+        ],
+    ),
+    (
+        37,
+        0.9389765,
+        &[
+            (0, true, [256.00, -3839.82, 16.92]),
+            (1, false, [2299.99, 4592.31, 18.41]),
+            (2, true, [2687.14, -4604.31, 17.88]),
+            (3, false, [2688.00, 4608.00, 28.51]),
+            (4, false, [-2304.00, 4608.00, 40.29]),
+        ],
+    ),
+    (
+        38,
+        0.9514782,
+        &[
+            (0, true, [256.00, -3839.82, 16.95]),
+            (1, false, [2299.22, 4589.67, 18.47]),
+            (2, true, [2686.79, -4602.93, 16.99]),
+            (3, false, [2688.00, 4608.00, 26.86]),
+            (4, false, [-2304.00, 4608.00, 39.62]),
+        ],
+    ),
+    (
+        39,
+        0.9598118,
+        &[
+            (0, true, [256.00, -3839.82, 16.96]),
+            (1, false, [2298.66, 4587.80, 18.50]),
+            (2, true, [2686.53, -4601.88, 16.56]),
+            (3, false, [2688.00, 4608.00, 25.70]),
+            (4, false, [-2304.00, 4608.00, 39.11]),
+            (5, true, [-2304.00, -4608.00, 36.00]),
+        ],
+    ),
+];
+
+fn live_opening_kickoff(stride: usize) -> KickoffEvent {
+    let id = |index: u32| PlayerId::SplitScreen(index);
+    let mut calculator = KickoffCalculator::new();
+    let mut previous_time = None;
+    // Replays the submission pattern of `dump-capture --stride`.
+    for &(frame_number, time, cars) in LIVE_OPENING_KICKOFF_SPAWNS
+        .iter()
+        .filter(|(frame_number, ..)| (frame_number + 1) % stride == 0)
+    {
+        let players = cars
+            .iter()
+            .map(|&(index, is_team_0, location)| {
+                player(id(index), is_team_0, glam::Vec3::from_array(location), 0.0)
+            })
+            .collect();
+        calculator
+            .update(
+                &FrameInfo {
+                    frame_number,
+                    time,
+                    dt: previous_time.map_or(0.0, |previous| time - previous),
+                    seconds_remaining: Some(300),
+                },
+                &GameplayState {
+                    ball_has_been_hit: Some(false),
+                    ..GameplayState::default()
+                },
+                &ball(0.0),
+                &PlayerFrameState { players },
+                &TouchState::default(),
+                &FrameEventsState::default(),
+            )
+            .unwrap();
+        previous_time = Some(time);
+    }
+    let hit = GameplayState {
+        ball_has_been_hit: Some(true),
+        ..GameplayState::default()
+    };
+    calculator
+        .update(
+            &frame(428, 4.384667),
+            &hit,
+            &ball(0.0),
+            &PlayerFrameState::default(),
+            &TouchState {
+                touch_events: vec![touch(id(2), true, 428, 4.384667)],
+                ..TouchState::default()
+            },
+            &FrameEventsState::default(),
+        )
+        .unwrap();
+    calculator
+        .update(
+            &frame(669, 6.39),
+            &hit,
+            &ball(0.0),
+            &PlayerFrameState::default(),
+            &TouchState::default(),
+            &FrameEventsState::default(),
+        )
+        .unwrap();
+    calculator.finish();
+    calculator.events().last().unwrap().clone()
+}
+
+#[test]
+fn kickoff_includes_players_spawning_after_it_is_armed_at_any_sample_rate() {
+    let participants = |event: &KickoffEvent| {
+        let mut players: Vec<_> = event
+            .team_zero_taker
+            .iter()
+            .chain(&event.team_one_taker)
+            .map(|taker| (taker.player.clone(), taker.spawn_position))
+            .chain(
+                event
+                    .team_zero_non_takers
+                    .iter()
+                    .chain(&event.team_one_non_takers)
+                    .map(|support| (support.player.clone(), support.spawn_position)),
+            )
+            .collect();
+        players.sort_by_key(|(player, _)| format!("{player:?}"));
+        players
+    };
+    let full_rate = live_opening_kickoff(1);
+    let quarter_rate = live_opening_kickoff(4);
+    assert_eq!(participants(&full_rate).len(), 6);
+    assert_eq!(participants(&full_rate), participants(&quarter_rate));
+    let blue_taker = full_rate.team_zero_taker.as_ref().unwrap();
+    assert_eq!(blue_taker.player, PlayerId::SplitScreen(0));
+    assert_eq!(
+        blue_taker.spawn_position,
+        KickoffSpawnPosition::OffCenterRight
+    );
+    assert_eq!(
+        quarter_rate.team_zero_taker.as_ref().unwrap().player,
+        PlayerId::SplitScreen(0)
+    );
 }

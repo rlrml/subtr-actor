@@ -155,6 +155,26 @@ pub struct FrameEventsState {
     pub goal_events: Vec<GoalEvent>,
 }
 
+impl FrameEventsState {
+    /// Use a named hit's sub-frame timestamp for its sampled contact.
+    pub fn reported_touch_time(&self, frame: &FrameInfo, touch: &TouchEvent) -> f32 {
+        if touch.player.is_none() || touch.frame != frame.frame_number || touch.time != frame.time {
+            return touch.time;
+        }
+        self.touch_events
+            .iter()
+            .filter(|report| {
+                report.player == touch.player
+                    && report.team_is_team_0 == touch.team_is_team_0
+                    && report.frame == touch.frame
+                    && report.time >= frame.time - frame.dt
+                    && report.time < touch.time
+            })
+            .map(|report| report.time)
+            .fold(touch.time, f32::min)
+    }
+}
+
 pub const GAME_STATE_KICKOFF_COUNTDOWN: i32 = 53;
 pub const GAME_STATE_GOAL_SCORED_REPLAY: i32 = 67;
 
