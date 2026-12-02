@@ -1,0 +1,16 @@
+{
+  "saf": "real-client-remote-touch.saf",
+  "replay": "real-client-remote-touch.json",
+  "resample": "period",
+  "offset": -0.4113,
+  "window": [123.0, 125.6],
+  "expect": {
+    "touch": [
+      { "player": "Buzz", "onset": 123.348 },
+      { "player": "Rex", "onset": 125.058 }
+    ],
+    "pass": [
+      { "participants": ["Buzz", "Rex"], "onset": 123.315 }
+    ]
+  }
+}

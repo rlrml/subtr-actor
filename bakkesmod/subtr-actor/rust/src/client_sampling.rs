@@ -3,6 +3,14 @@ use subtr_actor::boost_pad_locations::standard_soccar_boost_pad_layout;
 use subtr_actor::vec_to_glam;
 
 const PAD_COUNT: usize = 34;
+const MAX_CAR_PREDICTION_SECONDS: f32 = 0.1;
+
+struct SampledCar {
+    is_team_0: bool,
+    body: RigidBody,
+    boost_amount: f32,
+    received_at: f32,
+}
 
 #[derive(Clone, Copy, Default)]
 struct PadSample {
@@ -15,7 +23,7 @@ struct PadSample {
 pub(crate) struct ClientSample {
     scores: Option<(i32, i32)>,
     stats: HashMap<u32, LiveMatchStats>,
-    cars: HashMap<u32, (bool, RigidBody, f32)>,
+    cars: HashMap<u32, SampledCar>,
     recent_pads: HashMap<String, f32>,
     pad_samples: Option<[PadSample; PAD_COUNT]>,
     pending_demos: Vec<LiveDemolishEvent>,
@@ -27,14 +35,36 @@ pub(crate) struct ClientSample {
 }
 
 impl ClientSample {
+    /// Remote rigid bodies are held between network updates while the ball keeps moving.
+    pub(crate) fn advance_remote_cars(&self, frame: &mut LiveFrame, local: u32) {
+        for player in &mut frame.players {
+            let Some(car) = self.cars.get(&player.player_index) else {
+                continue;
+            };
+            let elapsed = (frame.time - car.received_at).min(MAX_CAR_PREDICTION_SECONDS);
+            if player.player_index == local || car.body.sleeping || elapsed <= 0.0 {
+                continue;
+            }
+            if let (Some(body), Some(velocity)) = (
+                &mut player.rigid_body,
+                car.body.linear_velocity.map(|v| vec_to_glam(&v)),
+            ) && velocity.is_finite()
+            {
+                body.location = subtr_actor::glam_to_vec(
+                    &(vec_to_glam(&car.body.location) + velocity * elapsed),
+                );
+            }
+        }
+    }
+
     fn demolisher(&self, victim: &LivePlayerFrame, frame: &LiveFrame) -> Option<LiveDemolishEvent> {
-        let (team, target, _) = self.cars.get(&victim.player_index)?;
-        let target_velocity = target.linear_velocity?;
+        let target = self.cars.get(&victim.player_index)?;
+        let target_velocity = target.body.linear_velocity?;
         let mut candidates = self
             .cars
             .iter()
-            .filter_map(|(&index, (other_team, body, _))| {
-                if other_team == team
+            .filter_map(|(&index, car)| {
+                if car.is_team_0 == target.is_team_0
                     || !frame
                         .players
                         .iter()
@@ -42,9 +72,9 @@ impl ClientSample {
                 {
                     return None;
                 }
-                let velocity = body.linear_velocity?;
+                let velocity = car.body.linear_velocity?;
                 let v = vec_to_glam(&velocity);
-                let offset = vec_to_glam(&target.location) - vec_to_glam(&body.location);
+                let offset = vec_to_glam(&target.body.location) - vec_to_glam(&car.body.location);
                 let direction = offset.try_normalize()?;
                 let closing = (v - vec_to_glam(&target_velocity)).dot(direction);
                 let distance = offset.length();
@@ -69,7 +99,7 @@ impl ClientSample {
             victim: victim.canonical_player_id(),
             attacker_velocity,
             victim_velocity: target_velocity,
-            victim_location: target.location,
+            victim_location: target.body.location,
             active_duration_seconds: 3.0,
         })
     }
@@ -123,13 +153,13 @@ impl ClientSample {
     }
 
     fn boost_pad(&self, player: &LivePlayerFrame, dt: f32) -> Option<String> {
-        let (_, prev, amount) = self.cars.get(&player.player_index)?;
+        let prev = self.cars.get(&player.player_index)?;
         let body = player.rigid_body?;
         let pos = vec_to_glam(&body.location);
-        if *amount < 0.0
-            || player.boost_amount <= *amount + 0.5
+        if prev.boost_amount < 0.0
+            || player.boost_amount <= prev.boost_amount + 0.5
             || !(0.0..0.15).contains(&dt)
-            || pos.distance(vec_to_glam(&prev.location)) > 2500.0 * dt + 50.0
+            || pos.distance(vec_to_glam(&prev.body.location)) > 2500.0 * dt + 50.0
         {
             return None;
         }
@@ -180,12 +210,9 @@ impl ClientSample {
                 && !baseline
                 && let Some((_, player, position)) = nearest
                 && player.boost_amount < 0.0
-                && self
-                    .cars
-                    .get(&player.player_index)
-                    .is_some_and(|(_, body, _)| {
-                        vec_to_glam(&body.location).distance(position) < 2500.0 * frame.dt + 50.0
-                    })
+                && self.cars.get(&player.player_index).is_some_and(|car| {
+                    vec_to_glam(&car.body.location).distance(position) < 2500.0 * frame.dt + 50.0
+                })
             {
                 let id = (index + 1).to_string();
                 if !events.iter().any(|event| event.pad_id == id) {
@@ -321,9 +348,23 @@ impl ClientSample {
                 player.dodge_torque = None;
             }
             if let Some(body) = player.rigid_body {
+                let received_at = self
+                    .cars
+                    .get(&player.player_index)
+                    .filter(|previous| {
+                        previous.body == body
+                            && previous.is_team_0 == player.is_team_0
+                            && frame.time >= previous.received_at
+                    })
+                    .map_or(frame.time, |previous| previous.received_at);
                 next.cars.insert(
                     player.player_index,
-                    (player.is_team_0, body, player.boost_amount),
+                    SampledCar {
+                        is_team_0: player.is_team_0,
+                        body,
+                        boost_amount: player.boost_amount,
+                        received_at,
+                    },
                 );
             }
             if frame.game_state != Some(subtr_actor::GAME_STATE_KICKOFF_COUNTDOWN)

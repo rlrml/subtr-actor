@@ -224,3 +224,47 @@ fn a_team_change_needs_a_ball_impulse_and_a_car_in_contact() {
     frame.players[0].rigid_body.as_mut().unwrap().location.x = -500.0;
     assert!(last.contest_touch(&frame).is_none());
 }
+
+#[test]
+fn remote_position_advances_from_the_last_packet_until_the_next_update() {
+    let mut raw = LiveFrame {
+        players: vec![
+            moving_car(0, true, 100.0, 1000.0),
+            moving_car(1, false, 300.0, 2000.0),
+            moving_car(2, false, 400.0, 500.0),
+        ],
+        ..Default::default()
+    };
+    raw.players[2].rigid_body.as_mut().unwrap().sleeping = true;
+    let mut previous = ClientSample::default();
+    let mut sample = |raw: &LiveFrame| {
+        let mut frame = raw.clone();
+        previous = previous.derive(&mut frame, None);
+        previous.advance_remote_cars(&mut frame, 0);
+        frame
+            .players
+            .iter()
+            .filter_map(|p| p.rigid_body.map(|b| b.location.x))
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(sample(&raw), [100.0, 300.0, 400.0]);
+    raw.time = 0.025;
+    assert_eq!(sample(&raw), [100.0, 350.0, 400.0]);
+    raw.time = 0.05;
+    assert_eq!(sample(&raw), [100.0, 400.0, 400.0]);
+    raw.time = 0.25;
+    assert_eq!(sample(&raw), [100.0, 500.0, 400.0]);
+
+    let remote = raw.players[1].rigid_body.as_mut().unwrap();
+    remote.location.x = 440.0;
+    remote.linear_velocity.as_mut().unwrap().x = -500.0;
+    raw.time = 0.26;
+    assert_eq!(sample(&raw), [100.0, 440.0, 400.0]);
+    let packet = raw.players[1].rigid_body.take();
+    raw.time = 0.27;
+    assert_eq!(sample(&raw), [100.0, 400.0]);
+    raw.players[1].rigid_body = packet;
+    raw.time = 0.28;
+    assert_eq!(sample(&raw), [100.0, 440.0, 400.0]);
+}
