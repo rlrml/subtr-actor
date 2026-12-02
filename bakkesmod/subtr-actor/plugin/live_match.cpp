@@ -30,8 +30,10 @@ SubtrActorPlugin::LiveMatch SubtrActorPlugin::liveMatch() {
 }
 
 ReplayServerWrapper SubtrActorPlugin::replayForPlayback() {
-  return gameWrapper->IsInReplay() && !gameWrapper->IsInOnlineGame()
-             ? gameWrapper->GetGameEventAsReplay() : ReplayServerWrapper(0, 0, 0);
+  // The replay viewer also reports an online game; goal replays in a match,
+  // host or client, do not report a replay.
+  return gameWrapper->IsInReplay() ? gameWrapper->GetGameEventAsReplay()
+                                   : ReplayServerWrapper(0, 0, 0);
 }
 
 bool SubtrActorPlugin::inputScriptAllowed() {
