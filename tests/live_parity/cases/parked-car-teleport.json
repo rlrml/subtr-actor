@@ -1,0 +1,10 @@
+{
+  "saf": "parked-car-teleport.saf",
+  "replay": "parked-car-teleport.json",
+  "resample": "period",
+  "offset": -0.0084,
+  "window": [62.6, 63.0],
+  "expect": {
+    "kickoff": [{ "player": "Buzz", "onset": 62.70 }]
+  }
+}

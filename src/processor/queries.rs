@@ -290,6 +290,19 @@ impl<'a> ReplayProcessor<'a> {
         let start_body = self.normalize_rigid_body(start_body);
         let end_body = self.normalize_rigid_body(end_body);
 
+        // A teleport from rest can otherwise put the car across the field before it moves.
+        if (start_time..end_time).contains(&time)
+            && self.car_to_player.contains_key(actor_id)
+            && start_body
+                .linear_velocity
+                .is_none_or(|v| v.x.hypot(v.y) <= 1.0)
+            && (end_body.location.x - start_body.location.x)
+                .hypot(end_body.location.y - start_body.location.y)
+                > crate::stats::common::CAR_MAX_SPEED * (end_time - start_time)
+        {
+            return Ok(start_body);
+        }
+
         get_interpolated_rigid_body(&start_body, start_time, &end_body, end_time, time)
     }
 
