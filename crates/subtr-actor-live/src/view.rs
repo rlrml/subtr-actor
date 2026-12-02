@@ -526,6 +526,25 @@ impl ProcessorView for LiveProcessorView<'_> {
         &self.events.boost_pad_events
     }
 
+    fn kickoff_touch_credit(&self, _since: f32) -> Option<subtr_actor::KickoffTouchCredit> {
+        // Equal-time callbacks retain server order. Client geometry has no callback timestamp.
+        let (time, hit) = self
+            .frame
+            .events
+            .touches
+            .iter()
+            .filter_map(|hit| {
+                let (_, time) = hit.timing.frame_and_time?;
+                Some((time, hit))
+            })
+            .min_by(|(a, _), (b, _)| a.total_cmp(b))?;
+        Some(subtr_actor::KickoffTouchCredit {
+            player: hit.player.clone()?,
+            is_team_0: hit.is_team_0,
+            time,
+        })
+    }
+
     fn current_frame_touch_events(&self) -> &[TouchEvent] {
         &self.events.touch_events
     }

@@ -721,6 +721,7 @@ fn kickoff_classifies_support_players_as_cheating_or_going_for_boost() {
 
     calculator
         .update_with_speed_flips(KickoffUpdateContext {
+            first_touch_credit: None,
             frame: &frame(5, 0.5),
             gameplay: &GameplayState {
                 ball_has_been_hit: Some(false),
@@ -1223,6 +1224,7 @@ fn kickoff_taker_tracks_time_to_ball_and_approach_boost_totals() {
     // balance start(33) + collected(15) - first_touch(45) = 3.
     calculator
         .update_with_speed_flips(KickoffUpdateContext {
+            first_touch_credit: None,
             frame: &frame(35, 3.5),
             gameplay: &GameplayState {
                 ball_has_been_hit: Some(true),
@@ -2004,6 +2006,7 @@ fn kickoff_uses_speed_flip_events_as_approach_source_of_truth() {
 
     calculator
         .update_with_speed_flips(KickoffUpdateContext {
+            first_touch_credit: None,
             frame: &frame(0, 0.0),
             gameplay: &GameplayState {
                 ball_has_been_hit: Some(false),
@@ -2035,6 +2038,7 @@ fn kickoff_uses_speed_flip_events_as_approach_source_of_truth() {
 
     calculator
         .update_with_speed_flips(KickoffUpdateContext {
+            first_touch_credit: None,
             frame: &frame(10, 1.0),
             gameplay: &GameplayState {
                 ball_has_been_hit: Some(true),
@@ -2054,6 +2058,7 @@ fn kickoff_uses_speed_flip_events_as_approach_source_of_truth() {
 
     calculator
         .update_with_speed_flips(KickoffUpdateContext {
+            first_touch_credit: None,
             frame: &frame(35, 3.1),
             gameplay: &GameplayState {
                 ball_has_been_hit: Some(true),

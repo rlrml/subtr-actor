@@ -169,6 +169,23 @@ def check_geometric_contest(dumper, tmp):
             raise SystemExit(f"geometric contest at stride {stride}: {players}")
 
 
+def check_contested_kickoff(dumper, audit, tmp):
+    for mode, command in (
+        ("120", [dumper, tmp / "contested-kickoff.saf"]),
+        ("30", [dumper, tmp / "contested-kickoff.saf"]),
+        ("replay", [audit, tmp / "contested-kickoff.json"]),
+    ):
+        output = tmp / f"kickoff-{mode}"
+        command.append(output)
+        if mode == "30":
+            command.extend(["--stride", "4"])
+        subprocess.run(command, check=True)
+        kickoffs = observations(output, 0.0, roster(output))["kickoff"]
+        players = [identity[0] for _, _, identity in kickoffs]
+        if players != ["Storm"]:
+            raise SystemExit(f"contested kickoff first touch in {mode}: {players}")
+
+
 def run():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -216,7 +233,10 @@ def run():
             cwd=ROOT,
             check=True,
         )
-        for name in ("match-start.saf", "match.replay", "geometric-contest.saf"):
+        for name in (
+            "match-start.saf", "match.replay", "geometric-contest.saf",
+            "contested-kickoff.saf", "contested-kickoff.json",
+        ):
             with (
                 lzma.open(FIXTURE / (name + ".xz")) as source,
                 (tmp / name).open("wb") as dest,
@@ -255,6 +275,7 @@ def run():
             raise SystemExit(f"3v3 roster mismatch (120 Hz, 30 Hz, replay): {rosters}")
         check(measure(*groups))
         check_geometric_contest(dumper, tmp)
+        check_contested_kickoff(dumper, release / "examples/audit_dump", tmp)
 
 
 if __name__ == "__main__":

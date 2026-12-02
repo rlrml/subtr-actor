@@ -35,6 +35,7 @@ impl AnalysisNode for KickoffNode {
 
     fn dependencies(&self) -> NodeDependencies {
         vec![
+            AnalysisDependency::required::<FrameInput>(),
             frame_info_dependency(),
             gameplay_state_dependency(),
             ball_frame_state_dependency(),
@@ -51,6 +52,7 @@ impl AnalysisNode for KickoffNode {
         let boost = ctx.get::<BoostCalculator>()?;
         self.calculator
             .update_with_speed_flips(KickoffUpdateContext {
+                first_touch_credit: ctx.get::<FrameInput>()?.kickoff_touch_credit.as_ref(),
                 frame: ctx.get::<FrameInfo>()?,
                 gameplay: ctx.get::<GameplayState>()?,
                 ball: ctx.get::<BallFrameState>()?,

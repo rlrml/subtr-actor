@@ -12,7 +12,34 @@ impl<'a> ReplayProcessor<'a> {
         let match_saves_key = self.get_object_id_for_key(MATCH_SAVES_KEY).ok().copied();
         let match_assists_key = self.get_object_id_for_key(MATCH_ASSISTS_KEY).ok().copied();
 
+        let first_touches = self
+            .get_object_id_for_key(MATCH_FIRST_TOUCHES_KEY)
+            .ok()
+            .copied();
+
         for update in &frame.updated_actors {
+            if Some(update.object_id) == first_touches {
+                if let boxcars::Attribute::Int(value) = update.attribute
+                    && let Ok(player) = self.get_player_id_from_actor_id(&update.actor_id)
+                {
+                    let previous = self.first_touch_counters.insert(player.clone(), value);
+                    // Spawn keyframes carry the existing total, including in trimmed replays.
+                    if value.checked_sub(previous.unwrap_or(0)) == Some(1)
+                        && !frame
+                            .new_actors
+                            .iter()
+                            .any(|actor| actor.actor_id == update.actor_id)
+                        && let Ok(is_team_0) = self.get_player_is_team_0(&player)
+                    {
+                        self.last_first_touch_award = Some(KickoffTouchCredit {
+                            player,
+                            is_team_0,
+                            time: frame.time,
+                        });
+                    }
+                }
+                continue;
+            }
             let (kind, new_value) = match update.attribute {
                 boxcars::Attribute::Int(value) if Some(update.object_id) == match_shots_key => {
                     (PlayerStatEventKind::Shot, value)

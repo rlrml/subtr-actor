@@ -94,6 +94,7 @@ struct KickoffApproachTrace {
 
 #[derive(Debug, Clone, PartialEq)]
 struct KickoffTouchSnapshot {
+    touch_id: Option<u64>,
     time: f32,
     frame: usize,
     team_is_team_0: bool,
@@ -287,8 +288,7 @@ struct ActiveKickoff {
     players: Vec<KickoffPlayerSnapshot>,
     first_touch_time: Option<f32>,
     first_touch_frame: Option<usize>,
-    first_touch_team_is_team_0: Option<bool>,
-    first_touch_id: Option<u64>,
+    first_touch_credit: Option<KickoffTouchCredit>,
     first_touch_ball_position: Option<[f32; 3]>,
     first_touch_ball_velocity: Option<[f32; 3]>,
     touches: Vec<KickoffTouchSnapshot>,
@@ -344,6 +344,7 @@ pub struct KickoffCalculator {
 }
 
 pub(crate) struct KickoffUpdateContext<'a> {
+    pub first_touch_credit: Option<&'a KickoffTouchCredit>,
     pub frame: &'a FrameInfo,
     pub gameplay: &'a GameplayState,
     pub ball: &'a BallFrameState,
@@ -670,8 +671,7 @@ impl KickoffCalculator {
                 .collect(),
             first_touch_time: None,
             first_touch_frame: None,
-            first_touch_team_is_team_0: None,
-            first_touch_id: None,
+            first_touch_credit: None,
             first_touch_ball_position: None,
             first_touch_ball_velocity: None,
             touches: Vec::new(),
@@ -975,6 +975,13 @@ impl KickoffCalculator {
     }
 
     fn apply_touches(active: &mut ActiveKickoff, ctx: &KickoffUpdateContext<'_>) {
+        if active.first_touch_credit.is_none()
+            && let Some(credit) = ctx.first_touch_credit
+            && credit.time >= active.start_time
+            && credit.time <= ctx.frame.time
+        {
+            active.first_touch_credit = Some(credit.clone());
+        }
         let mut touches = chronological_touch_events(&ctx.touch_state.touch_events);
         // Keep the inferred primary when only a secondary touch has a timestamp.
         let use_reports = active.first_touch_time.is_none()
@@ -997,6 +1004,7 @@ impl KickoffCalculator {
         for touch in touches {
             let time = contact_time(touch);
             active.touches.push(KickoffTouchSnapshot {
+                touch_id: touch.touch_id,
                 time,
                 frame: touch.frame,
                 team_is_team_0: touch.team_is_team_0,
@@ -1005,8 +1013,6 @@ impl KickoffCalculator {
             if active.first_touch_time.is_none() {
                 active.first_touch_time = Some(time);
                 active.first_touch_frame = Some(touch.frame);
-                active.first_touch_team_is_team_0 = Some(touch.team_is_team_0);
-                active.first_touch_id = touch.touch_id;
                 active.first_touch_ball_position =
                     ctx.ball.position().map(|position| position.to_array());
                 active.first_touch_ball_velocity =
@@ -1774,7 +1780,25 @@ impl KickoffCalculator {
             team_one_taker.map(|index| active.players[index].spawn_position),
         );
         let first_touch = active.touches.first();
-        let first_touch_player = first_touch.and_then(|touch| touch.player.clone());
+        let credit = active.first_touch_credit.as_ref().filter(|credit| {
+            active.first_touch_time.is_some_and(|first| {
+                (credit.time - first).abs() <= KICKOFF_TOUCH_CLUSTER_MAX_GAP_SECONDS
+            })
+        });
+        let first_touch_player = credit
+            .map(|credit| credit.player.clone())
+            .or_else(|| first_touch.and_then(|touch| touch.player.clone()));
+        let first_touch_team_is_team_0 = credit
+            .map(|credit| credit.is_team_0)
+            .or_else(|| first_touch.map(|touch| touch.team_is_team_0));
+        let first_touch_id = match credit {
+            Some(credit) => active.touches.iter().find(|touch| {
+                touch.player.as_ref() == Some(&credit.player)
+                    && Some(touch.frame) == active.first_touch_frame
+            }),
+            None => first_touch,
+        }
+        .and_then(|touch| touch.touch_id);
         let team_zero_taker_touch_time =
             team_zero_taker.and_then(|index| active.players[index].first_touch_time);
         let team_zero_taker_touch_frame =
@@ -1946,9 +1970,9 @@ impl KickoffCalculator {
             kickoff_direction,
             first_touch_time: active.first_touch_time,
             first_touch_frame: active.first_touch_frame,
-            first_touch_team_is_team_0: active.first_touch_team_is_team_0,
+            first_touch_team_is_team_0,
             first_touch_player,
-            first_touch_id: active.first_touch_id,
+            first_touch_id,
             first_touch_ball_position,
             first_touch_ball_abs_x,
             first_touch_ball_height,
@@ -2001,6 +2025,7 @@ impl KickoffCalculator {
         events: &FrameEventsState,
     ) -> SubtrActorResult<()> {
         self.update_with_speed_flips(KickoffUpdateContext {
+            first_touch_credit: None,
             frame,
             gameplay,
             ball,

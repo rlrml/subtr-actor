@@ -1,5 +1,5 @@
 //! Dumps a replay's stats-timeline events and per-frame ball and car state.
-//! Usage: audit_dump <replay> <out-dir> [--until SECONDS]
+//! Usage: audit_dump <replay-or-clip.json> <out-dir> [--until SECONDS]
 //!
 //! Writes `events.json`, `players.jsonl` and `frames.jsonl` in the layout of
 //! `bakkesmod/dev/dump-capture.cpp`, with player indices into `players.jsonl`.
@@ -36,10 +36,14 @@ fn main() -> anyhow::Result<()> {
     anyhow::ensure!(args.next().is_none(), "unexpected trailing argument");
     std::fs::create_dir_all(&out_dir)?;
     let bytes = std::fs::read(&path)?;
-    let mut replay = boxcars::ParserBuilder::new(&bytes)
-        .must_parse_network_data()
-        .on_error_check_crc()
-        .parse()?;
+    let mut replay = if path.ends_with(".json") {
+        subtr_actor::ReplayClip::from_json(std::str::from_utf8(&bytes)?)?.to_replay()
+    } else {
+        boxcars::ParserBuilder::new(&bytes)
+            .must_parse_network_data()
+            .on_error_check_crc()
+            .parse()?
+    };
     if let Some(time) = until {
         let frames = &mut replay
             .network_frames
