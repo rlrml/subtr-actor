@@ -607,3 +607,310 @@ fn reads_strike_speed_after_the_touch_frame() {
     assert!(event.ball_speed > 2000.0, "{event:?}");
     assert!(event.goal_alignment > 0.5, "{event:?}");
 }
+
+fn run_recorded_frames(
+    frames: &[RecordedHalfVolleyFrame],
+    touch: Option<(usize, f32)>,
+) -> HalfVolleyCalculator {
+    let player_id = boxcars::RemoteId::Steam(4);
+    let mut calculator = HalfVolleyCalculator::new();
+    let mut previous_time = None;
+    for &(frame_number, time, ball_position, ball_velocity, car_z, dodge_active) in frames {
+        let touch_events = match touch {
+            Some((touch_frame, touch_time)) if touch_frame == frame_number => {
+                vec![TouchEvent {
+                    time: touch_time,
+                    team_is_team_0: false,
+                    ..self::touch(frame_number, player_id.clone())
+                }]
+            }
+            _ => Vec::new(),
+        };
+        calculator
+            .update(
+                &FrameInfo {
+                    frame_number,
+                    time,
+                    dt: previous_time.map_or(0.0, |previous| time - previous),
+                    seconds_remaining: None,
+                },
+                &BallFrameState::Present(BallSample {
+                    rigid_body: rigid_body(
+                        glam::Vec3::from_array(ball_position),
+                        glam::Vec3::from_array(ball_velocity),
+                    ),
+                }),
+                &players(player_id.clone(), car_z, dodge_active),
+                &TouchState {
+                    touch_events,
+                    ..TouchState::default()
+                },
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+        previous_time = Some(time);
+    }
+    calculator.finish();
+    calculator
+}
+
+// Pair 4's live capture submitted every fourth frame (30 Hz). Frame 10513 lands
+// mid-contact (vz -167), so the fall is only on 10512 (-236 at z 103), and the
+// first rising sample 10514 (+139 at z 98) has shed rebound to gravity. At 120
+// Hz the same bounce reads -257 -> +155. Frames 10519-10521 are elided.
+#[allow(clippy::excessive_precision)]
+const STRIDED_LIVE_MID_CONTACT_FLOOR_BOUNCE: &[RecordedHalfVolleyFrame] = &[
+    (
+        10512,
+        380.4195,
+        [2482.972, -3024.113, 102.881],
+        [893.199, 109.824, -235.593],
+        17.0,
+        false,
+    ),
+    (
+        10513,
+        380.4613,
+        [2519.967, -3019.568, 93.185],
+        [868.562, 106.792, -167.072],
+        17.0,
+        false,
+    ),
+    (
+        10514,
+        380.4948,
+        [2546.208, -3016.327, 98.092],
+        [786.916, 96.754, 139.030],
+        17.0,
+        false,
+    ),
+    (
+        10515,
+        380.5282,
+        [2572.418, -3013.087, 102.272],
+        [786.116, 96.634, 117.221],
+        17.0,
+        false,
+    ),
+    (
+        10516,
+        380.5617,
+        [2598.608, -3009.869, 105.732],
+        [785.316, 96.514, 95.419],
+        17.0,
+        false,
+    ),
+    (
+        10517,
+        380.5993,
+        [2628.043, -3006.269, 108.742],
+        [784.416, 96.379, 70.927],
+        18.8,
+        false,
+    ),
+    (
+        10518,
+        380.6328,
+        [2654.168, -3003.068, 110.651],
+        [783.615, 96.259, 49.173],
+        29.0,
+        false,
+    ),
+    (
+        10522,
+        380.7751,
+        [2765.091, -2989.447, 110.711],
+        [780.210, 95.748, -43.073],
+        69.0,
+        false,
+    ),
+    (
+        10523,
+        380.8169,
+        [2797.577, -2985.446, 108.227],
+        [779.210, 95.598, -70.075],
+        78.3,
+        true,
+    ),
+    (
+        10524,
+        380.8545,
+        [2826.782, -2981.846, 105.051],
+        [778.310, 95.463, -94.335],
+        85.8,
+        true,
+    ),
+    (
+        10525,
+        380.8922,
+        [2813.915, -2934.858, 105.346],
+        [-674.065, 1622.094, 32.850],
+        91.7,
+        true,
+    ),
+    (
+        10526,
+        380.9256,
+        [2791.460, -2880.818, 105.990],
+        [-673.352, 1620.414, 11.135],
+        96.2,
+        true,
+    ),
+];
+
+#[test]
+fn detects_a_floor_bounce_whose_30hz_sample_lands_mid_contact() {
+    let calculator = run_recorded_frames(
+        STRIDED_LIVE_MID_CONTACT_FLOOR_BOUNCE,
+        Some((10525, 380.8629)),
+    );
+    let event = calculator.events().first().expect("half-volley event");
+    assert_eq!(event.frame, 10525);
+    assert_eq!(event.bounce_frame, 10514);
+}
+
+// Replay DemosEpic 8A648F24 at 30 Hz: the ball falls at -243 uu/s and stops at
+// z 117.5 without reaching the floor, then drifts up at 15 uu/s. Carrying that
+// to floor height under gravity alone would read a 185 uu/s rebound.
+#[allow(clippy::excessive_precision)]
+const REPLAY_BALL_STOPPED_ABOVE_FLOOR: &[RecordedHalfVolleyFrame] = &[
+    (
+        8239,
+        295.2861,
+        [-3812.050, -2975.100, 126.810],
+        [503.930, 897.290, -243.140],
+        46.0,
+        false,
+    ),
+    (
+        8240,
+        295.3195,
+        [-3798.400, -2951.065, 122.155],
+        [503.930, 897.290, -243.140],
+        35.0,
+        false,
+    ),
+    (
+        8241,
+        295.3530,
+        [-3784.750, -2927.030, 117.500],
+        [695.260, 1158.610, -9.680],
+        23.0,
+        false,
+    ),
+    (
+        8242,
+        295.3864,
+        [-3739.210, -2853.930, 118.780],
+        [794.410, 1268.110, 14.810],
+        16.0,
+        false,
+    ),
+    (
+        8243,
+        295.4199,
+        [-3715.156, -2815.532, 117.916],
+        [794.410, 1268.110, 14.810],
+        16.0,
+        false,
+    ),
+];
+
+#[test]
+fn ignores_a_ball_that_stops_above_the_floor() {
+    let calculator = run_recorded_frames(REPLAY_BALL_STOPPED_ABOVE_FLOOR, None);
+    assert_eq!(calculator.last_floor_bounce, None);
+}
+
+// Pair 2's live capture at stride four, during a capture hitch that spaces
+// samples 0.054-0.068 s apart. Car 1 strikes the ball on 1126, which still
+// holds the incoming 411 uu/s; the strike (1601 uu/s) first shows on 1127,
+// 0.054 s later. The bounce's first rising sample, 1124, reads +126 uu/s
+// (+163 at the floor).
+#[allow(clippy::excessive_precision)]
+const STRIDED_LIVE_STRIKE_SAMPLE_AFTER_WINDOW: &[RecordedHalfVolleyFrame] = &[
+    (
+        1120,
+        53.2225,
+        [-2563.330, -3965.956, 131.190],
+        [13.175, 444.225, -141.609],
+        17.0,
+        false,
+    ),
+    (
+        1121,
+        53.2908,
+        [-2562.427, -3935.620, 119.825],
+        [13.093, 443.241, -185.676],
+        23.9,
+        false,
+    ),
+    (
+        1122,
+        53.3504,
+        [-2561.641, -3909.267, 107.476],
+        [13.022, 442.384, -223.969],
+        42.7,
+        false,
+    ),
+    (
+        1123,
+        53.4087,
+        [-2560.872, -3883.503, 93.173],
+        [12.952, 441.544, -261.419],
+        59.9,
+        false,
+    ),
+    (
+        1124,
+        53.4658,
+        [-2560.117, -3858.106, 100.890],
+        [13.164, 444.121, 125.776],
+        74.6,
+        false,
+    ),
+    (
+        1125,
+        53.5217,
+        [-2559.379, -3833.281, 106.752],
+        [13.096, 443.316, 89.206],
+        87.0,
+        false,
+    ),
+    (
+        1126,
+        53.5765,
+        [-2558.829, -3809.361, 110.504],
+        [-5.296, 411.028, 53.328],
+        97.1,
+        true,
+    ),
+    (
+        1127,
+        53.6302,
+        [-2601.285, -3879.321, 113.291],
+        [-813.821, -1377.524, 47.938],
+        105.2,
+        true,
+    ),
+    (
+        1128,
+        53.6828,
+        [-2644.055, -3951.712, 114.769],
+        [-812.495, -1375.315, 13.662],
+        111.0,
+        true,
+    ),
+];
+
+#[test]
+fn reads_the_first_sample_after_the_touch_even_past_the_impulse_window() {
+    let calculator = run_recorded_frames(
+        STRIDED_LIVE_STRIKE_SAMPLE_AFTER_WINDOW,
+        Some((1126, 53.5765)),
+    );
+    let event = calculator.events().first().expect("half-volley event");
+    assert_eq!(event.frame, 1126);
+    assert_eq!(event.bounce_frame, 1124);
+    assert!(event.ball_speed > 1500.0, "{event:?}");
+}

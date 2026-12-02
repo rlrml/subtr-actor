@@ -5,15 +5,19 @@ const DEFAULT_HALF_VOLLEY_MIN_BALL_SPEED: f32 = 1000.0;
 const HALF_VOLLEY_FLOOR_BOUNCE_MAX_BALL_Z: f32 = BALL_RADIUS_Z + 45.0;
 const HALF_VOLLEY_FLOOR_BOUNCE_MIN_APPROACH_SPEED_Z: f32 = 250.0;
 const HALF_VOLLEY_FLOOR_BOUNCE_MIN_REBOUND_SPEED_Z: f32 = 150.0;
-/// At high sample rates the floor contact spans several samples: the approach
-/// speed is already shed on the last falling sample, or the first rising one
-/// carries only part of the rebound. The approach is read from the previous
-/// sample and from any sample this recent since the last touch or bounce.
+/// The floor contact can span several samples: the approach speed is already
+/// shed on the last falling sample, or the first rising one carries only part
+/// of the rebound. The approach is read from the previous sample and from any
+/// sample since the last touch or bounce that is at most this much older than
+/// the previous sample, so a 30 Hz sample landing mid-contact still sees the
+/// fall before it.
 const HALF_VOLLEY_FLOOR_CONTACT_WINDOW_SECONDS: f32 = 0.05;
 /// A touch's impulse can reach the ball a physics tick or two after the frame
 /// the touch is reported on, so at 120 Hz the touch frame may still hold the
 /// ball's incoming velocity. The strike's speed and direction are read from the
 /// fastest ball sample within this long after the touch, until the next touch.
+/// The first sample after the touch frame is always read, since a sparser or
+/// hitching capture may not deliver one inside the window.
 const HALF_VOLLEY_IMPULSE_WINDOW_SECONDS: f32 = 0.05;
 const HALF_VOLLEY_MAX_DODGE_TO_TOUCH_SECONDS: f32 = 0.35;
 const HALF_VOLLEY_MAX_GROUND_TO_DODGE_SECONDS: f32 = 0.45;
@@ -76,6 +80,44 @@ struct DodgeStart {
     ground_contact: GroundContact,
 }
 
+/// The ball's vertical velocity carried to floor height under gravity, so a
+/// sample taken a tick or a 30 Hz frame away from the contact reads the same
+/// approach and rebound speed. The ball cannot have flown freely for longer
+/// than the gap to the neighbouring sample, which bounds the correction for a
+/// ball that never reached the floor.
+fn floor_velocity_z(sample: &BallVerticalSample, max_flight_seconds: f32) -> f32 {
+    let speed = sample.velocity_z.abs();
+    let height = (sample.z - BALL_RADIUS_Z).max(0.0);
+    let gravity = -STANDARD_BALL_GRAVITY_Z;
+    (speed * speed + 2.0 * gravity * height)
+        .sqrt()
+        .min(speed + gravity * max_flight_seconds.max(0.0))
+        .copysign(sample.velocity_z)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct BallVerticalSample {
+    time: f32,
+    z: f32,
+    velocity_z: f32,
+}
+
+impl BallVerticalSample {
+    fn new(time: f32, ball: &BallSample) -> Self {
+        Self {
+            time,
+            z: ball.position().z,
+            velocity_z: ball.velocity().z,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct PendingStrike {
+    event: HalfVolleyEvent,
+    sampled_after_touch: bool,
+}
+
 /// Detects half-volleys from ball/player state and touches.
 #[derive(Debug, Clone, Default)]
 pub struct HalfVolleyCalculator {
@@ -85,12 +127,12 @@ pub struct HalfVolleyCalculator {
     last_ground_contacts: HashMap<PlayerId, GroundContact>,
     recent_dodge_starts: HashMap<PlayerId, DodgeStart>,
     previous_dodge_active: HashMap<PlayerId, bool>,
-    /// `(time, vertical velocity)` ball samples since the last touch or bounce,
-    /// within [`HALF_VOLLEY_FLOOR_CONTACT_WINDOW_SECONDS`].
-    recent_ball_velocities_z: VecDeque<(f32, f32)>,
+    /// Ball samples since the last touch or bounce, within
+    /// [`HALF_VOLLEY_FLOOR_CONTACT_WINDOW_SECONDS`] of the latest one.
+    recent_ball_samples: VecDeque<BallVerticalSample>,
     previous_ball_velocity: Option<glam::Vec3>,
     /// Half-volley touches whose ball speed is still being measured.
-    pending_strikes: Vec<HalfVolleyEvent>,
+    pending_strikes: Vec<PendingStrike>,
 }
 
 impl HalfVolleyCalculator {
@@ -130,16 +172,28 @@ impl HalfVolleyCalculator {
         if ball.position().z > HALF_VOLLEY_FLOOR_BOUNCE_MAX_BALL_Z {
             return None;
         }
-        let approach_velocity_z = self
-            .recent_ball_velocities_z
+        self.previous_ball_velocity?;
+        let previous = self.recent_ball_samples.back()?;
+        let next_times = self
+            .recent_ball_samples
             .iter()
-            .filter(|(time, _)| frame.time - time <= HALF_VOLLEY_FLOOR_CONTACT_WINDOW_SECONDS)
-            .map(|(_, velocity_z)| *velocity_z)
-            .fold(self.previous_ball_velocity?.z, f32::min);
+            .skip(1)
+            .map(|sample| sample.time)
+            .chain(std::iter::once(frame.time));
+        let approach_velocity_z = self
+            .recent_ball_samples
+            .iter()
+            .zip(next_times)
+            .map(|(sample, next_time)| floor_velocity_z(sample, next_time - sample.time))
+            .fold(f32::INFINITY, f32::min);
         if approach_velocity_z > -HALF_VOLLEY_FLOOR_BOUNCE_MIN_APPROACH_SPEED_Z {
             return None;
         }
-        if ball.velocity().z < HALF_VOLLEY_FLOOR_BOUNCE_MIN_REBOUND_SPEED_Z {
+        let rebound_velocity_z = floor_velocity_z(
+            &BallVerticalSample::new(frame.time, ball),
+            frame.time - previous.time,
+        );
+        if rebound_velocity_z < HALF_VOLLEY_FLOOR_BOUNCE_MIN_REBOUND_SPEED_Z {
             return None;
         }
 
@@ -153,18 +207,16 @@ impl HalfVolleyCalculator {
     fn record_ball_velocity(&mut self, frame: &FrameInfo, ball: &BallFrameState, cleared: bool) {
         self.previous_ball_velocity = ball.velocity();
         if cleared {
-            self.recent_ball_velocities_z.clear();
+            self.recent_ball_samples.clear();
         }
-        if let Some(velocity) = ball.velocity() {
-            self.recent_ball_velocities_z
-                .push_back((frame.time, velocity.z));
+        if let Some(sample) = ball.sample() {
+            self.recent_ball_samples
+                .push_back(BallVerticalSample::new(frame.time, sample));
         }
-        while self
-            .recent_ball_velocities_z
-            .front()
-            .is_some_and(|(time, _)| frame.time - time > HALF_VOLLEY_FLOOR_CONTACT_WINDOW_SECONDS)
-        {
-            self.recent_ball_velocities_z.pop_front();
+        while self.recent_ball_samples.front().is_some_and(|sample| {
+            frame.time - sample.time > HALF_VOLLEY_FLOOR_CONTACT_WINDOW_SECONDS
+        }) {
+            self.recent_ball_samples.pop_front();
         }
     }
 
@@ -243,20 +295,24 @@ impl HalfVolleyCalculator {
         let mut settled = Vec::new();
         let mut still_pending = Vec::new();
         for mut strike in std::mem::take(&mut self.pending_strikes) {
-            let elapsed = frame.time - strike.time;
-            if touched_this_frame || elapsed > HALF_VOLLEY_IMPULSE_WINDOW_SECONDS {
-                settled.push(strike);
+            let elapsed = frame.time - strike.event.time;
+            if touched_this_frame
+                || (strike.sampled_after_touch && elapsed > HALF_VOLLEY_IMPULSE_WINDOW_SECONDS)
+            {
+                settled.push(strike.event);
                 continue;
             }
             if let Some(ball) = ball.sample() {
-                let (ball_speed, goal_alignment) = Self::strike_measurement(ball, strike.is_team_0);
-                if ball_speed > strike.ball_speed {
-                    strike.ball_speed = ball_speed;
-                    strike.goal_alignment = goal_alignment;
+                let event = &mut strike.event;
+                let (ball_speed, goal_alignment) = Self::strike_measurement(ball, event.is_team_0);
+                if ball_speed > event.ball_speed {
+                    event.ball_speed = ball_speed;
+                    event.goal_alignment = goal_alignment;
                 }
+                strike.sampled_after_touch = true;
             }
             if elapsed >= HALF_VOLLEY_IMPULSE_WINDOW_SECONDS {
-                settled.push(strike);
+                settled.push(strike.event);
             } else {
                 still_pending.push(strike);
             }
@@ -278,7 +334,7 @@ impl HalfVolleyCalculator {
 
     fn settle_all_pending_strikes(&mut self, frame: &FrameInfo) {
         for strike in std::mem::take(&mut self.pending_strikes) {
-            self.settle_strike(frame, strike);
+            self.settle_strike(frame, strike.event);
         }
     }
 
@@ -287,8 +343,8 @@ impl HalfVolleyCalculator {
             return;
         };
         let frame = FrameInfo {
-            frame_number: last.frame,
-            time: last.time,
+            frame_number: last.event.frame,
+            time: last.event.time,
             ..FrameInfo::default()
         };
         self.settle_all_pending_strikes(&frame);
@@ -362,7 +418,10 @@ impl HalfVolleyCalculator {
         self.advance_pending_strikes(frame, ball, !touch_state.touch_events.is_empty());
         for touch in chronological_touch_events(&touch_state.touch_events) {
             if let Some(event) = self.event_for_touch(ball, touch) {
-                self.pending_strikes.push(event);
+                self.pending_strikes.push(PendingStrike {
+                    event,
+                    sampled_after_touch: false,
+                });
             }
             if let Some(bounce) = self.last_floor_bounce.as_mut() {
                 let (first_frame, first_players) = bounce
