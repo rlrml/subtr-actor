@@ -330,39 +330,52 @@ fn all_server_messages() -> Vec<ServerMessage> {
             protocol_major: PROTOCOL_MAJOR,
             protocol_minor: PROTOCOL_MINOR,
             server: "test-server".to_owned(),
+            server_session_id: 0x1234_5678_9abc_def0,
+            match_id: 3,
+            frame_rate_capped: true,
             seq: 1,
         },
         ServerMessage::MatchStart {
             seq: 2,
+            match_id: 3,
             meta: full_meta.clone(),
         },
         ServerMessage::MatchStart {
             seq: 3,
+            match_id: 4,
             meta: sparse_meta,
         },
         ServerMessage::RosterChange {
             seq: 4,
+            match_id: 3,
             meta: full_meta,
         },
         ServerMessage::EventHistorySnapshot {
             seq: 5,
+            match_id: 3,
             history: full_history(),
             latest_frame: Some(Box::new(full_frame_payload())),
         },
         ServerMessage::EventHistorySnapshot {
             seq: 6,
+            match_id: 0,
             history: WireEventHistory::default(),
             latest_frame: None,
         },
         ServerMessage::Frame {
             seq: 7,
+            match_id: 3,
             payload: Box::new(full_frame_payload()),
         },
         ServerMessage::Frame {
             seq: 8,
+            match_id: 4,
             payload: Box::new(sparse_frame_payload()),
         },
-        ServerMessage::MatchEnd { seq: 9 },
+        ServerMessage::MatchEnd {
+            seq: 9,
+            match_id: 3,
+        },
         ServerMessage::Heartbeat {
             seq: 10,
             time: 1_752_000_000.25,
@@ -422,6 +435,7 @@ fn seq_accessor_matches_every_variant() {
 fn six_player_postcard_frame_stays_small() {
     let message = ServerMessage::Frame {
         seq: 1,
+        match_id: 1,
         payload: Box::new(full_frame_payload()),
     };
     let bytes = message.encode(Encoding::Postcard).unwrap();
@@ -429,6 +443,73 @@ fn six_player_postcard_frame_stays_small() {
         bytes.len() < 4096,
         "fully-populated 6-player postcard frame grew to {} bytes",
         bytes.len()
+    );
+}
+
+#[test]
+fn session_and_match_id_accessors_map_zero_to_none() {
+    let info = ServerMessage::ServerInfo {
+        protocol_major: PROTOCOL_MAJOR,
+        protocol_minor: PROTOCOL_MINOR,
+        server: "s".to_owned(),
+        server_session_id: 42,
+        match_id: 7,
+        frame_rate_capped: false,
+        seq: 1,
+    };
+    assert_eq!(info.server_session_id(), Some(42));
+    assert_eq!(info.match_id(), Some(7));
+
+    let idle_info = ServerMessage::ServerInfo {
+        protocol_major: PROTOCOL_MAJOR,
+        protocol_minor: PROTOCOL_MINOR,
+        server: "s".to_owned(),
+        server_session_id: 0,
+        match_id: 0,
+        frame_rate_capped: false,
+        seq: 2,
+    };
+    assert_eq!(idle_info.server_session_id(), None);
+    assert_eq!(idle_info.match_id(), None);
+
+    let match_end = ServerMessage::MatchEnd {
+        seq: 3,
+        match_id: 7,
+    };
+    assert_eq!(match_end.server_session_id(), None);
+    assert_eq!(match_end.match_id(), Some(7));
+
+    let heartbeat = ServerMessage::Heartbeat { seq: 4, time: 1.0 };
+    assert_eq!(heartbeat.server_session_id(), None);
+    assert_eq!(heartbeat.match_id(), None);
+}
+
+#[test]
+fn legacy_v1_0_json_messages_deserialize_with_defaulted_session_fields() {
+    let legacy_info =
+        r#"{"ServerInfo":{"protocol_major":1,"protocol_minor":0,"server":"legacy","seq":1}}"#;
+    let decoded = ServerMessage::decode(Encoding::Json, legacy_info.as_bytes()).unwrap();
+    assert_eq!(
+        decoded,
+        ServerMessage::ServerInfo {
+            protocol_major: 1,
+            protocol_minor: 0,
+            server: "legacy".to_owned(),
+            server_session_id: 0,
+            match_id: 0,
+            frame_rate_capped: false,
+            seq: 1,
+        }
+    );
+
+    let legacy_match_end = r#"{"MatchEnd":{"seq":9}}"#;
+    let decoded = ServerMessage::decode(Encoding::Json, legacy_match_end.as_bytes()).unwrap();
+    assert_eq!(
+        decoded,
+        ServerMessage::MatchEnd {
+            seq: 9,
+            match_id: 0,
+        }
     );
 }
 

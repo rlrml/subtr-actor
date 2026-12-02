@@ -250,15 +250,7 @@ void SubtrActorPlugin::onLoad() {
       0,
       true,
       1);
-  cvarManager->registerCvar(
-      "subtr_actor_hud_minor_events",
-      "0",
-      "Also show low-signal events (boost pickups, 50/50s, whiffs, centers, shots).",
-      true,
-      true,
-      0,
-      true,
-      1);
+  registerHudRouting();
   cvarManager->registerCvar(
       "subtr_actor_overlay_scale",
       "1",

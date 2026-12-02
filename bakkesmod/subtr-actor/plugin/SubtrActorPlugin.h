@@ -66,6 +66,13 @@ public:
     Bars,
   };
 
+  // Where an event kind is shown.
+  enum class HudRoute : uint8_t {
+    Off,
+    Feed,
+    Callout,
+  };
+
   struct HudStatsColumn {
     std::string name;
     bool isTeam0 = true;
@@ -121,6 +128,20 @@ public:
     std::vector<HudStatsColumn> columns;
     std::vector<HudStatsRow> rows;
     HudStatsTimeline timeline;
+  };
+
+  // The single large announcement under the scoreboard.
+  struct HudCallout {
+    bool visible = false;
+    std::string label;
+    std::string player;
+    std::string detail;
+    bool isTeam0 = true;
+    bool live = false;
+    // Fill of the rule under the label, 0..1.
+    float rule = 0.0f;
+    float presence = 0.0f;
+    float enter = 0.0f;
   };
 
 private:
@@ -223,6 +244,10 @@ private:
     float anchorY = 0.15f;
     std::vector<HudToast> toasts;
     std::vector<HudWorldTag> tags;
+    HudCallout callout;
+    float calloutY = 0.104f;
+    std::string calloutFont;
+    std::string calloutSubFont;
     std::string status;
     float statusAlpha = 0.0f;
     bool statusBusy = false;
@@ -483,6 +508,12 @@ private:
   size_t statsPanelPage = 0;
   std::array<bool, 4> statsPanelKeysDown{};
   int hudFontPixelHeight = 0;
+  // Game-thread cache of subtr_actor_hud_routes, indexed by SaMechanicKind.
+  std::optional<std::string> hudRoutesSource;
+  std::array<HudRoute, 64> hudRoutes{};
+  // Set once in onLoad, so the settings UI can read it from the render thread.
+  std::filesystem::path hudPresetDirectory;
+  std::array<char, 64> hudPresetNameInput{};
   bool hudMenuOpen = false;
   bool workbenchRequested = false;
   SaReplayAnnotations *replayAnnotations = nullptr;
@@ -625,6 +656,18 @@ private:
   void setHudStatus(std::string text, bool busy, float holdSeconds);
   void appendLiveHudEvent(const SaReplayAnnotation &event);
   bool hudKindEnabled(SaMechanicKind kind);
+  void buildHudCallout(HudFrame &frame, float now);
+  void registerHudRouting();
+  void refreshHudRoutes();
+  HudRoute hudRouteFor(SaMechanicKind kind) const;
+  void setHudRoutes(const std::string &routes, const std::string &presetName);
+  void setHudRouteCommand(std::vector<std::string> params);
+  void logHudRoutes();
+  bool applyHudPreset(std::string_view name);
+  bool saveHudPreset(std::string_view name);
+  void deleteHudPreset(std::string_view name);
+  std::vector<std::string> hudCustomPresetNames() const;
+  void renderHudRouteSettings();
   float hudLiveSeconds() const;
   std::optional<float> hudNowSeconds();
   void startReplayAnnotationJob(const std::string &replayPath);

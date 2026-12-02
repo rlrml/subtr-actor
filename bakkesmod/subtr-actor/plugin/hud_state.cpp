@@ -14,6 +14,7 @@ constexpr float HUD_WORLD_TAG_HEIGHT = 135.0f;
 constexpr float HUD_OWN_CAR_TAG_HEIGHT = 55.0f;
 constexpr float HUD_EVENT_LOOKBACK_SECONDS = 90.0f;
 constexpr size_t HUD_TIMELINE_MAX_MARKS_PER_LANE = 400;
+constexpr float HUD_CALLOUT_HOLD_SECONDS = 2.6f;
 
 bool hudGoalTagKind(SaMechanicKind kind) {
   switch (kind) {
@@ -148,6 +149,28 @@ std::string hudDurationText(float seconds) {
   return std::format("{:.1f}s", std::max(0.0f, seconds));
 }
 
+std::string hudSpanDetail(const SaReplayAnnotation &event, float now) {
+  const std::string duration =
+      hudDurationText(std::min(now, event.end_time) - event.start_time);
+  return event.kind == SaMechanicKindFlipReset && now >= event.end_time ? "USED " + duration
+                                                                       : duration;
+}
+
+template <typename Iterator>
+std::string hudGoalDetail(const SaReplayAnnotation &goal, Iterator begin, Iterator end) {
+  std::string detail;
+  for (auto tag = begin; tag != end; ++tag) {
+    if (hudGoalTagKind(tag->kind) && tag->player_index == goal.player_index &&
+        std::abs(tag->start_time - goal.start_time) <= HUD_GOAL_TAG_WINDOW_SECONDS) {
+      if (!detail.empty()) {
+        detail += "  \xC2\xB7  ";
+      }
+      detail += hudGoalTagLabel(tag->kind);
+    }
+  }
+  return detail;
+}
+
 enum class HudStatMetric {
   // Events of the kind that have started.
   Count,
@@ -268,7 +291,7 @@ std::optional<float> SubtrActorPlugin::hudNowSeconds() {
 }
 
 bool SubtrActorPlugin::hudKindEnabled(SaMechanicKind kind) {
-  if (hudTierForKind(kind) == HudTier::Minor && !cvarBool("subtr_actor_hud_minor_events", false)) {
+  if (!hudGoalTagKind(kind) && hudRouteFor(kind) == HudRoute::Off) {
     return false;
   }
   if (corePlayerStatMechanicKind(kind) || kind == SaMechanicKindGoal || hudGoalTagKind(kind)) {
@@ -391,6 +414,8 @@ void SubtrActorPlugin::ensureHudFonts(HudFrame &frame, float pixelScale) {
   frame.smallFont = std::format("subtr-actor-small-{}", labelPixels);
   frame.valueFont = std::format("subtr-actor-value-{}", labelPixels);
   frame.monoFont = std::format("subtr-actor-mono-{}", labelPixels);
+  frame.calloutFont = std::format("subtr-actor-callout-{}", labelPixels);
+  frame.calloutSubFont = std::format("subtr-actor-callout-sub-{}", labelPixels);
   if (hudFontPixelHeight == labelPixels) {
     return;
   }
@@ -410,6 +435,14 @@ void SubtrActorPlugin::ensureHudFonts(HudFrame &frame, float pixelScale) {
       frame.monoFont,
       "subtr-actor/JetBrainsMono-Medium.ttf",
       static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.60f)));
+  gui.LoadFont(
+      frame.calloutFont,
+      "subtr-actor/BarlowCondensed-SemiBoldItalic.ttf",
+      static_cast<int>(std::lround(static_cast<float>(labelPixels) * 60.0f / 23.0f)));
+  gui.LoadFont(
+      frame.calloutSubFont,
+      "subtr-actor/BarlowCondensed-Medium.ttf",
+      static_cast<int>(std::lround(static_cast<float>(labelPixels) * 21.0f / 23.0f)));
 }
 
 void SubtrActorPlugin::publishHudFrame(HudFrame frame) {
@@ -442,7 +475,8 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now) {
       [](float time, const SaReplayAnnotation &event) { return time < event.start_time; });
 
   for (auto event = windowBegin; event != windowEnd; ++event) {
-    if (hudGoalTagKind(event->kind) || !hudKindEnabled(event->kind)) {
+    if (hudGoalTagKind(event->kind) || !hudKindEnabled(event->kind) ||
+        hudRouteFor(event->kind) == HudRoute::Callout) {
       continue;
     }
     const HudTier tier = hudTierForKind(event->kind);
@@ -463,20 +497,9 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now) {
     if (hudIsSpan(*event)) {
       toast.span = true;
       toast.live = now < event->end_time;
-      toast.detail = hudDurationText(std::min(now, event->end_time) - event->start_time);
-      if (event->kind == SaMechanicKindFlipReset && !toast.live) {
-        toast.detail = "USED " + toast.detail;
-      }
+      toast.detail = hudSpanDetail(*event, now);
     } else if (event->kind == SaMechanicKindGoal) {
-      for (auto tag = windowBegin; tag != windowEnd; ++tag) {
-        if (hudGoalTagKind(tag->kind) && tag->player_index == event->player_index &&
-            std::abs(tag->start_time - event->start_time) <= HUD_GOAL_TAG_WINDOW_SECONDS) {
-          if (!toast.detail.empty()) {
-            toast.detail += "  \xC2\xB7  ";
-          }
-          toast.detail += hudGoalTagLabel(tag->kind);
-        }
-      }
+      toast.detail = hudGoalDetail(*event, windowBegin, windowEnd);
     }
     frame.toasts.push_back(std::move(toast));
   }
@@ -484,6 +507,53 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now) {
   const size_t maxToasts = static_cast<size_t>(overlayMaxMessages());
   if (frame.toasts.size() > maxToasts) {
     frame.toasts.erase(frame.toasts.begin(), frame.toasts.end() - maxToasts);
+  }
+}
+
+void SubtrActorPlugin::buildHudCallout(HudFrame &frame, float now) {
+  const auto windowBegin = std::lower_bound(
+      hudEvents.begin(),
+      hudEvents.end(),
+      now - HUD_EVENT_LOOKBACK_SECONDS,
+      [](const SaReplayAnnotation &event, float time) { return event.start_time < time; });
+  const auto windowEnd = std::upper_bound(
+      windowBegin,
+      hudEvents.end(),
+      now,
+      [](float time, const SaReplayAnnotation &event) { return time < event.start_time; });
+
+  for (auto event = windowEnd; event != windowBegin;) {
+    --event;
+    if (hudGoalTagKind(event->kind) || hudRouteFor(event->kind) != HudRoute::Callout ||
+        !hudKindEnabled(event->kind)) {
+      continue;
+    }
+    const float visibleUntil = event->end_time + HUD_CALLOUT_HOLD_SECONDS;
+    if (now >= visibleUntil) {
+      continue;
+    }
+
+    HudCallout &callout = frame.callout;
+    callout.visible = true;
+    callout.label = hudLabel(event->kind);
+    callout.player = playerLabel(event->player_index, event->is_team_0);
+    callout.isTeam0 = event->is_team_0 != 0;
+    callout.enter = hudEaseOut((now - event->start_time) / HUD_ENTER_SECONDS);
+    callout.presence =
+        callout.enter * (1.0f - hudEaseIn(1.0f - (visibleUntil - now) / HUD_EXIT_SECONDS));
+    callout.live = hudKindHasTimer(event->kind) && now < event->end_time;
+    // While a timed span runs the rule fills with it; afterwards it drains
+    // over the hold.
+    callout.rule = callout.live ? (now - event->start_time) /
+                                      std::max(event->end_time - event->start_time, 0.001f)
+                                : (visibleUntil - now) / HUD_CALLOUT_HOLD_SECONDS;
+    callout.rule = std::clamp(callout.rule, 0.0f, 1.0f);
+    if (hudIsSpan(*event)) {
+      callout.detail = hudSpanDetail(*event, now);
+    } else if (event->kind == SaMechanicKindGoal) {
+      callout.detail = hudGoalDetail(*event, windowBegin, windowEnd);
+    }
+    return;
   }
 }
 
@@ -593,10 +663,7 @@ void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapp
     if (hudIsSpan(*event)) {
       tag.span = true;
       tag.live = now < event->end_time;
-      tag.detail = hudDurationText(std::min(now, event->end_time) - event->start_time);
-      if (event->kind == SaMechanicKindFlipReset && !tag.live) {
-        tag.detail = "USED " + tag.detail;
-      }
+      tag.detail = hudSpanDetail(*event, now);
     }
     tag.stack = tagsPerCar[player]++;
     tag.x = projected.X / static_cast<float>(canvasSize.X);
@@ -814,11 +881,16 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
       std::clamp(static_cast<bool>(xCvar) ? xCvar.getFloatValue() : 0.985f, 0.0f, 1.0f);
   frame.anchorY =
       std::clamp(static_cast<bool>(yCvar) ? yCvar.getFloatValue() : 0.15f, 0.0f, 1.0f);
+  auto calloutYCvar = cvarManager->getCvar("subtr_actor_hud_callout_y");
+  frame.calloutY = std::clamp(
+      static_cast<bool>(calloutYCvar) ? calloutYCvar.getFloatValue() : 0.104f, 0.0f, 1.0f);
   ensureHudFonts(frame, frame.scale * static_cast<float>(canvasSize.Y) / 1080.0f);
+  refreshHudRoutes();
 
   pollStatsPanelKeys();
   if (const std::optional<float> now = hudNowSeconds()) {
     buildHudToasts(frame, *now);
+    buildHudCallout(frame, *now);
     buildHudWorldTags(frame, *now, canvas);
     buildHudStatsPanel(frame, *now);
   }

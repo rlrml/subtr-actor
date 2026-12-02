@@ -602,6 +602,64 @@ void hudDrawStatsPanel(
 float hudLivePulse() {
   return 0.55f + 0.45f * std::sin(static_cast<float>(ImGui::GetTime()) * 7.0f);
 }
+
+// `anchor` is the top centre of the callout.
+void hudDrawCallout(
+    ImDrawList *drawList,
+    const SubtrActorPlugin::HudCallout &callout,
+    ImVec2 anchor,
+    float scale,
+    const HudFont &wordFont,
+    const HudFont &subFont) {
+  const float alpha = std::clamp(callout.presence, 0.0f, 1.0f);
+  const float top = std::round(anchor.y - (1.0f - callout.enter) * 14.0f * scale);
+  const float wordWidth = hudTextWidth(wordFont, callout.label);
+  hudDrawText(
+      drawList,
+      wordFont,
+      ImVec2{std::round(anchor.x - wordWidth * 0.5f), top},
+      HUD_GOLD_TEXT,
+      alpha,
+      callout.label);
+
+  const float ruleWidth = std::round(300.0f * scale);
+  const float ruleHeight = std::max(2.0f, std::round(3.0f * scale));
+  const float ruleTop = std::round(top + wordFont.pixels + 7.0f * scale);
+  const float ruleLeft = std::round(anchor.x - ruleWidth * 0.5f);
+  drawList->AddRectFilled(
+      ImVec2{ruleLeft, ruleTop},
+      ImVec2{ruleLeft + ruleWidth, ruleTop + ruleHeight},
+      IM_COL32(255, 255, 255, static_cast<int>(alpha * 51.0f)));
+  if (callout.rule > 0.0f) {
+    drawList->AddRectFilled(
+        ImVec2{ruleLeft, ruleTop},
+        ImVec2{ruleLeft + std::round(ruleWidth * callout.rule), ruleTop + ruleHeight},
+        hudColor(HUD_GOLD, alpha));
+  }
+
+  const HudTeamColors &team = hudTeamColors(callout.isTeam0);
+  const float square = std::round(9.0f * scale);
+  const float gap = 10.0f * scale;
+  const float playerWidth = hudTextWidth(subFont, callout.player);
+  const float detailWidth = hudTextWidth(subFont, callout.detail);
+  const float subWidth =
+      square + gap + playerWidth + (callout.detail.empty() ? 0.0f : gap + detailWidth);
+  const float subTop = ruleTop + ruleHeight + 8.0f * scale;
+  float x = std::round(anchor.x - subWidth * 0.5f);
+  const float squareTop = std::round(subTop + (subFont.pixels - square) * 0.5f);
+  drawList->AddRectFilled(
+      ImVec2{x, squareTop}, ImVec2{x + square, squareTop + square}, hudColor(team.accent, alpha));
+  x += square + gap;
+  hudDrawText(drawList, subFont, ImVec2{x, subTop - scale}, team.name, alpha, callout.player);
+  x += playerWidth + gap;
+  hudDrawText(
+      drawList,
+      subFont,
+      ImVec2{x, subTop - scale},
+      callout.live ? HUD_LIVE : HUD_TEXT,
+      alpha,
+      callout.detail);
+}
 } // namespace
 
 void SubtrActorPlugin::renderHud() {
@@ -678,6 +736,16 @@ void SubtrActorPlugin::renderHud() {
           tag.alpha * (tag.live ? 1.0f : 0.85f),
           tag.detail);
     }
+  }
+
+  if (frame.callout.visible && frame.callout.presence > 0.01f) {
+    hudDrawCallout(
+        drawList,
+        frame.callout,
+        ImVec2{std::round(display.x * 0.5f), std::round(frame.calloutY * display.y)},
+        scale,
+        resolveFont(frame.calloutFont, 60.0f * scale),
+        resolveFont(frame.calloutSubFont, 21.0f * scale));
   }
 
   const bool alignRight = frame.anchorX >= 0.5f;

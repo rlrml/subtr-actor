@@ -12,10 +12,50 @@ The HUD is passive: it never takes mouse or keyboard input.
   running duration; a flip reset shows how long the player held it before
   using it. A goal lists how it was scored (aerial, counter attack, double
   tap, ...).
+- **Callout** (top centre, under the scoreboard): one large announcement at a
+  time, for the most recent event routed to it, with the player and the
+  detail (a goal's tags, a span's duration). The bar under it is a clock: it
+  fills while a ball carry, air dribble, or held flip reset is in progress,
+  then drains while the callout is held.
 - **Labels over cars**: the same label floats above the car that performed
-  the mechanic.
-- Low-signal events (boost pickups, 50/50s, whiffs, centers, shots) are hidden
-  unless `subtr_actor_hud_minor_events` is `1`.
+  the mechanic, for events shown in either the feed or the callout.
+
+### Routing events
+
+Every event kind is shown in the `feed`, as a `callout`, or `off`. By default
+highlights (goal, flip reset, ceiling shot, double tap, air dribble, flick,
+wall shot) are callouts, low-signal events (boost pickups, 50/50s, whiffs,
+centers, shots, demolished) are off, and everything else goes to the feed.
+
+The routing is the `subtr_actor_hud_routes` cvar, a comma-separated list like
+`flip_reset=callout,boost_pickup=feed`; kinds it does not list use the default.
+Change it from the settings page (one row per event) or the console:
+
+- `subtr_actor_hud_route <event> <feed|callout|off>` changes one event.
+- `subtr_actor_hud_routes_list` logs where every event is shown.
+- `subtr_actor_hud_preset <name>` applies a preset.
+- `subtr_actor_hud_preset_save <name>` saves the current routing as a preset.
+- `subtr_actor_hud_preset_delete <name>` deletes a saved preset.
+- `subtr_actor_hud_presets` lists the built-in and saved presets.
+
+Built-in presets:
+
+| preset | highlights | standard events | low-signal events |
+| --- | --- | --- | --- |
+| `standard` | callout | feed | off |
+| `feed` | feed | feed | off |
+| `callouts` | callout | off | off |
+| `everything` | callout | feed | feed |
+| `off` | off | off | off |
+
+Saved presets are plain files, one `event=route` per line, in BakkesMod's data
+folder: `bakkesmod/data/subtr-actor/presets/<name>.cfg`. Names may use letters,
+digits, `_`, and `-`. Applying a preset writes every event's route into
+`subtr_actor_hud_routes`; `subtr_actor_hud_preset_name` remembers which preset
+that was, and becomes `custom` once a single route is changed.
+
+`subtr_actor_overlay_event_types` and the per-category switches still apply
+on top of the routing: an event they exclude is not shown anywhere.
 
 While a replay plays, the plugin analyses the replay file in the background and
 shows the full offline detections, so they stay correct when you pause, seek,
@@ -34,7 +74,9 @@ cvars:
 | --- | --- | --- |
 | `subtr_actor_overlay_enabled` | `1` | Show the HUD |
 | `subtr_actor_hud_world_tags` | `1` | Labels over cars |
-| `subtr_actor_hud_minor_events` | `0` | Include low-signal events |
+| `subtr_actor_hud_routes` | (empty) | Per-event routing, see above |
+| `subtr_actor_hud_preset_name` | `standard` | Last applied preset, or `custom` |
+| `subtr_actor_hud_callout_y` | `0.104` | Top of the callout as a screen fraction |
 | `subtr_actor_hud_x`, `subtr_actor_hud_y` | `0.985`, `0.15` | Feed anchor as a screen fraction; `x` below `0.5` left-aligns it |
 | `subtr_actor_overlay_scale` | `1` | HUD scale |
 | `subtr_actor_overlay_message_seconds` | `3` | How long an event stays in the feed |
