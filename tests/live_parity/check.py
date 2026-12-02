@@ -182,21 +182,23 @@ def check_geometric_contest(dumper, tmp):
             raise SystemExit(f"geometric contest at stride {stride}: {players}")
 
 
-def check_contested_kickoff(dumper, audit, tmp):
+def expect_players(command, output, stream, players, expected, extra=()):
+    subprocess.run([*command, output, *extra], check=True)
+    events = observations(output, 0.0, roster(output))[stream]
+    observed = [players(identity) for _, _, identity in events]
+    if observed != expected:
+        raise SystemExit(f"{output.name} {stream} players: {observed}, expected {expected}")
+
+
+def check_contested_players(dumper, audit, tmp, name, stream, players, expected):
     for mode, command in (
-        ("120", [dumper, tmp / "contested-kickoff.saf"]),
-        ("30", [dumper, tmp / "contested-kickoff.saf"]),
-        ("replay", [audit, tmp / "contested-kickoff.json"]),
+        ("120", [dumper, tmp / (name + ".saf")]),
+        ("30", [dumper, tmp / (name + ".saf")]),
+        ("replay", [audit, tmp / (name + ".json")]),
     ):
-        output = tmp / f"kickoff-{mode}"
-        command.append(output)
-        if mode == "30":
-            command.extend(["--stride", "4"])
-        subprocess.run(command, check=True)
-        kickoffs = observations(output, 0.0, roster(output))["kickoff"]
-        players = [identity[0] for _, _, identity in kickoffs]
-        if players != ["Storm"]:
-            raise SystemExit(f"contested kickoff first touch in {mode}: {players}")
+        output = tmp / f"{name}-{mode}"
+        extra = ["--stride", "4"] if mode == "30" else []
+        expect_players(command, output, stream, players, expected, extra)
 
 
 def run():
@@ -249,6 +251,7 @@ def run():
         for name in (
             "match-start.saf", "match.replay", "geometric-contest.saf",
             "contested-kickoff.saf", "contested-kickoff.json",
+            "contested-players.saf", "contested-players.json", "contested-counter.json",
         ):
             with (
                 lzma.open(FIXTURE / (name + ".xz")) as source,
@@ -289,7 +292,14 @@ def run():
             raise SystemExit(f"3v3 roster mismatch (120 Hz, 30 Hz, replay): {rosters}")
         check(measure(*groups))
         check_geometric_contest(dumper, tmp)
-        check_contested_kickoff(dumper, release / "examples/audit_dump", tmp)
+        audit = release / "examples/audit_dump"
+        check_contested_players(dumper, audit, tmp, "contested-kickoff", "kickoff",
+                                lambda identity: identity[0], ["Storm"])
+        check_contested_players(dumper, audit, tmp, "contested-players", "fifty_fifty",
+                                lambda identity: identity[4], [("Imp", "Sundown")])
+        expect_players([audit, tmp / "contested-counter.json"], tmp / "counter-replay",
+                       "fifty_fifty", lambda identity: identity[4],
+                       [("Storm", "Samara"), ("Iceman", "Samara")])
 
 
 if __name__ == "__main__":

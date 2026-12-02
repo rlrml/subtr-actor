@@ -74,3 +74,27 @@ cargo run --release -p subtr-actor-tools --bin extract_clip -- "$pair/match-1.re
   --start-time 41.016 --end-time 46.033 --lead-in 0 --tail 0 --compact -o /tmp/contested-kickoff.json
 xz -6c /tmp/contested-kickoff.json > tests/live_parity/contested-kickoff.json.xz
 ```
+
+At 137.62 s in match 4, two orange cars approach Imp's 50/50. The live
+contact callbacks and the replay's per-player `BallTouches` increments identify
+Sundown. The three-second clip requires Imp and Sundown at both sample rates and
+in the replay. At stride four the geometric tie previously credited Dude.
+
+```sh
+pair="$HOME/.cache/subtr-actor/demo/followups/flip-false-positives/pairs/4"
+{ head -c 8 "$pair/match-4.saf"; dd if="$pair/match-4.saf" bs=1 skip=12052241 count=272148 status=none; } | xz -6 > tests/live_parity/contested-players.saf.xz
+cargo run --release -p subtr-actor-tools --bin extract_clip -- "$pair/match-4.replay" \
+  --start-time 136 --end-time 139 --lead-in 0 --tail 0 --compact -o /tmp/contested-players.json
+xz -6c /tmp/contested-players.json > tests/live_parity/contested-players.json.xz
+```
+
+In match 1 the replay counters identify Iceman and Samara in a second contest
+at 105.39 s. Removing the counter from the input leaves only the earlier Storm
+and Samara contest. Regenerate the replay window with:
+
+```sh
+pair="$HOME/.cache/subtr-actor/demo/followups/flip-false-positives/pairs/1"
+cargo run --release -p subtr-actor-tools --bin extract_clip -- "$pair/match-1.replay" \
+  --start-time 104.6 --end-time 106.9 --lead-in 0 --tail 0 --compact -o /tmp/contested-counter.json
+xz -6c /tmp/contested-counter.json > tests/live_parity/contested-counter.json.xz
+```

@@ -279,6 +279,16 @@ impl FiftyFiftyCalculator {
     ) -> Option<ActiveFiftyFifty> {
         let team_zero_touch = Self::latest_touch_for_team(touch_events, true)?;
         let team_one_touch = Self::latest_touch_for_team(touch_events, false)?;
+        Self::from_touch_pair(frame, players, team_zero_touch, team_one_touch, is_kickoff)
+    }
+
+    pub(crate) fn from_touch_pair(
+        frame: &FrameInfo,
+        players: &PlayerFrameState,
+        team_zero_touch: &TouchEvent,
+        team_one_touch: &TouchEvent,
+        is_kickoff: bool,
+    ) -> Option<ActiveFiftyFifty> {
         let team_zero_position = team_zero_touch.player.as_ref().and_then(|player_id| {
             players
                 .players

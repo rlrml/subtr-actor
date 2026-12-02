@@ -22,6 +22,33 @@ impl<'a> ReplayProcessor<'a> {
         }
     }
 
+    fn record_player_ball_contacts(&mut self, frame: &boxcars::Frame) {
+        let Some(key) = self.cached_object_ids.ball_touches else {
+            return;
+        };
+        for actor in &frame.deleted_actors {
+            self.ball_touch_counters.remove(actor);
+        }
+        for update in frame.updated_actors.iter().filter(|u| u.object_id == key) {
+            let boxcars::Attribute::Int(count) = update.attribute else {
+                continue;
+            };
+            let previous = self
+                .ball_touch_counters
+                .insert(update.actor_id, count)
+                .unwrap_or(0);
+            if count > previous
+                && !frame
+                    .new_actors
+                    .iter()
+                    .any(|a| a.actor_id == update.actor_id)
+                && let Ok(player) = self.get_player_id_from_actor_id(&update.actor_id)
+            {
+                self.reported_ball_contacts.push((player, frame.time));
+            }
+        }
+    }
+
     /// Records replay-replicated ball touch events.
     pub(crate) fn update_touch_events(
         &mut self,
@@ -29,6 +56,7 @@ impl<'a> ReplayProcessor<'a> {
         frame_index: usize,
     ) -> SubtrActorResult<()> {
         self.current_frame_touch_events.clear();
+        self.record_player_ball_contacts(frame);
         let hit_team_num_key = self.cached_object_ids.ball_hit_team_num;
 
         for update in frame

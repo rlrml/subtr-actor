@@ -22,6 +22,7 @@ impl_analysis_node! {
     state = FiftyFiftyState,
     name = "fifty_fifty_state",
     dependencies = [
+        AnalysisDependency::required::<FrameInput>() => FrameInput,
         frame_info_dependency() => FrameInfo,
         gameplay_state_dependency() => GameplayState,
         ball_frame_state_dependency() => BallFrameState,
@@ -30,5 +31,5 @@ impl_analysis_node! {
         possession_state_dependency() => PossessionState,
         live_play_dependency() => LivePlayState,
     ],
-    update_state = calculator.update,
+    update_state = calculator.update_from_input,
 }
