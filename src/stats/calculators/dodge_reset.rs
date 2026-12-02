@@ -749,14 +749,30 @@ impl DodgeResetCalculator {
                 time_to_use: None,
             };
             if on_ball {
-                if let Some(touch_index) = self.confirm_pending_with_same_frame_touch(
-                    players,
-                    &ordered_touches,
-                    &event.player,
-                    event.time,
-                    event.frame,
-                ) {
+                let wheel_verified = matches!(ball_contact, RefreshBallContact::WheelVerified);
+                if (!wheel_verified || self.pending_reset_dodge_onset.contains_key(&event.player))
+                    && let Some(touch_index) = self.confirm_pending_with_same_frame_touch(
+                        players,
+                        &ordered_touches,
+                        &event.player,
+                        event.time,
+                        event.frame,
+                    )
+                {
                     consumed_touch_indices[touch_index] = true;
+                }
+                if wheel_verified {
+                    // The four-wheel touch grants this dodge. Only a later touch can spend it.
+                    for (index, touch) in ordered_touches.iter().enumerate() {
+                        if Self::touch_matches_player_frame(
+                            touch,
+                            &event.player,
+                            event.time,
+                            event.frame,
+                        ) {
+                            consumed_touch_indices[index] = true;
+                        }
+                    }
                 }
                 // A still-pending earlier reset for this player is superseded
                 // by the new one and counts as unused (no latency recorded).

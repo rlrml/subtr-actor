@@ -106,3 +106,59 @@ fn verified_wheels_credit_a_reset_below_the_estimated_height_cutoff() {
     assert_eq!(result["events"][0]["on_ball"], true);
     unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
 }
+
+#[test]
+fn wheel_contact_and_subsequent_dodge_need_a_separate_conversion_touch() {
+    let engine = subtr_actor_bakkesmod_engine_create();
+    let mut player = player_at_index(
+        0,
+        true,
+        SaVec3 {
+            x: 0.0,
+            y: 32.0,
+            z: 795.0,
+        },
+    );
+    let mut ball = rigid_body(
+        SaVec3 {
+            x: 0.0,
+            y: 32.0,
+            z: 900.0,
+        },
+        SaVec3::default(),
+    );
+    let refresh = SaDodgeRefreshedEvent {
+        is_team_0: 1,
+        counter_value: 1,
+        ..Default::default()
+    };
+    let touch = SaTouchEvent {
+        has_player: 1,
+        is_team_0: 1,
+        ..Default::default()
+    };
+    for (frame_number, time) in [(215, 2.364), (239, 2.564), (253, 2.685)] {
+        player.dodge_active = u8::from(frame_number >= 239);
+        ball.location.y = if frame_number == 239 { 600.0 } else { 32.0 };
+        let players = [player];
+        let mut frame = live_frame(frame_number, ball, &players);
+        frame.time = time;
+        if frame_number == 215 {
+            frame.dodge_refreshes = &refresh;
+            frame.dodge_refresh_count = 1;
+        } else if frame_number == 253 {
+            frame.touches = &touch;
+            frame.touch_count = 1;
+        }
+        assert_eq!(
+            unsafe { subtr_actor_bakkesmod_process_wheel_contact_frame(engine, &frame) },
+            0
+        );
+        let result = live_analysis_node_json_value(engine, "dodge_reset");
+        assert_eq!(result["events"][0]["used"], frame_number == 253);
+    }
+    let result = live_analysis_node_json_value(engine, "dodge_reset");
+    let latency = result["events"][0]["time_to_use"].as_f64().unwrap();
+    assert!((latency - 0.321).abs() < 0.001);
+    unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
+}
