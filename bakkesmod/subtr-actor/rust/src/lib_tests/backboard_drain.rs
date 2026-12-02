@@ -130,14 +130,12 @@ fn one_backboard_bounce_drains_once_across_interim_projections() {
 
 /// The double-tap follow-up pinches the ball between the car and the
 /// backboard: it reverses off the board, off the car and off the board again
-/// within a few samples. `BackboardBounceCalculator` reports every sampled
-/// reversal as a new bounce, since it keeps no memory of the bounce it already
-/// attributed to the same touch, so one follow-up drains as three.
+/// within a few samples. That is one more bounce, not one per reversal.
 #[test]
-#[ignore = "BackboardBounceCalculator reports each reversal of a pinch; the fix belongs in backboard_bounce.rs"]
 fn pinched_follow_up_is_one_more_backboard_bounce() {
     let mut steps = backboard_shot_and_rebound();
-    steps.truncate(steps.len() - 118);
+    // The car meets the rebound a third of a second after the first bounce.
+    steps.truncate(steps.len() - 80);
     let mut y = steps.last().unwrap().ball_y;
     for (velocity, touch) in [
         (1200.0, true),

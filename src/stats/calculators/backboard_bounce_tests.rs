@@ -349,3 +349,52 @@ fn rebound_spanning_a_mid_contact_tick_counts_once() {
 
     assert_eq!(bounce_frames, vec![3]);
 }
+
+#[test]
+fn ball_pinched_against_the_board_counts_once() {
+    let shooter = boxcars::RemoteId::Steam(1);
+    let tick = |frame_number: usize| FrameInfo {
+        frame_number,
+        time: frame_number as f32 / 120.0,
+        dt: 1.0 / 120.0,
+        seconds_remaining: None,
+    };
+    // (y, goalward speed, shooter touches the ball on this tick)
+    let samples = [
+        (5010.0, 1200.0, true),
+        (5020.0, 1200.0, false),
+        (5015.0, -600.0, false),
+        (5021.7, 800.0, true),
+        (5017.5, -500.0, false),
+        (5023.3, 700.0, true),
+        (5020.0, -400.0, false),
+    ];
+    let no_touch = TouchState::default();
+    let mut calculator = BackboardBounceCalculator::new();
+    let mut bounce_frames = Vec::new();
+    for (index, (y, velocity_y, touched)) in samples.into_iter().enumerate() {
+        let frame = tick(index + 1);
+        let mut event = touch(shooter.clone(), true, 0.0);
+        event.frame = frame.frame_number;
+        event.time = frame.time;
+        let touch_state = TouchState {
+            touch_events: vec![event],
+            last_touch: None,
+            last_touch_player: None,
+            last_touch_team_is_team_0: None,
+        };
+        let state = calculator.update(
+            &frame,
+            &ball(
+                glam::Vec3::new(0.0, y, 730.0),
+                glam::Vec3::new(0.0, velocity_y, 0.0),
+            ),
+            &PlayerFrameState::default(),
+            if touched { &touch_state } else { &no_touch },
+            &LivePlayState::active_play(),
+        );
+        bounce_frames.extend(state.bounce_events.iter().map(|event| event.frame));
+    }
+
+    assert_eq!(bounce_frames, vec![3]);
+}
