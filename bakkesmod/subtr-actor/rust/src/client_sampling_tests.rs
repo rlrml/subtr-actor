@@ -1,6 +1,28 @@
 use super::*;
 
 #[test]
+fn round_reset_discards_only_default_remote_poses() {
+    let empty = rigid_body(SaRigidBody::default());
+    let mut frame = LiveFrame {
+        ball: Some(empty),
+        players: (0..3)
+            .map(|player_index| LivePlayerFrame {
+                player_index,
+                rigid_body: Some(empty),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
+    frame.players[2].rigid_body.as_mut().unwrap().location.z = 17.0;
+    discard_uninitialized_replicas(&mut frame, 1);
+    assert!(frame.ball.is_none());
+    assert!(frame.players[0].rigid_body.is_none());
+    assert_eq!(frame.players[1].rigid_body, Some(empty));
+    assert_eq!(frame.players[2].rigid_body.unwrap().location.z, 17.0);
+}
+
+#[test]
 fn joining_mid_match_baselines_scores_and_attributes_only_observed_changes() {
     let mut frame = LiveFrame {
         team_zero_score: Some(3),

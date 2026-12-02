@@ -1,0 +1,10 @@
+{
+  "saf": "real-client-overtime-reset.saf",
+  "replay": "real-client-overtime-reset.json",
+  "resample": "period",
+  "offset": -0.0157,
+  "window": [135.4, 139.0],
+  "expect": {
+    "touch": [{ "player": "Marley", "onset": 135.731 }]
+  }
+}
