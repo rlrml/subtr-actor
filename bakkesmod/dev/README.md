@@ -1,0 +1,65 @@
+# Rocket League test bed (Linux)
+
+`rl-testbed` runs the real game with BakkesMod and this repository's plugins
+from a Heroic Games Launcher install, so plugin changes can be built, loaded,
+driven, and looked at without Windows. By default everything runs on a headless
+`sway` compositor with audio routed to a null sink: nothing appears on the
+desktop.
+
+It reads the wine prefix, Proton build, and install path from Heroic's config
+(`~/.config/heroic`, app `Sugar`), launches the game offline with `-noeac`, and
+controls it through BakkesMod's RCON plugin.
+
+## Requirements
+
+- Rocket League installed through Heroic, and BakkesMod installed in the same
+  prefix (`plugin load rconplugin` in its `cfg/plugins.cfg`).
+- `nix`, `steam-run`, `legendary`, `jq`, `grim`, `wtype`, `pactl`, and Python
+  with `websockets`. `sway`, `libxcomposite`, and `wf-recorder` are fetched
+  from nixpkgs on first use.
+
+## Typical loop
+
+```sh
+bakkesmod/dev/rl-testbed up            # start game, inject BakkesMod, wait for RCON
+bakkesmod/dev/rl-testbed allow-rcon    # allowlist this repo's console commands
+bakkesmod/dev/rl-testbed reload        # build the plugin, install it, (re)load it
+bakkesmod/dev/rl-testbed replay 8768CFB811F17902E993BE8CE1517F09.replay 110
+bakkesmod/dev/rl-testbed seek 115
+bakkesmod/dev/rl-testbed shot /tmp/hud.png
+bakkesmod/dev/rl-testbed record 20 /tmp/hud.mp4
+bakkesmod/dev/rl-testbed rcon subtr_actor_stats_toggle
+bakkesmod/dev/rl-testbed stop --all    # game, compositor, null sink
+```
+
+`reload` takes about half a minute and does not restart the game. `replay`
+takes a file name from the prefix's `DemosEpic` folder or an absolute path.
+`start --visible` runs the game on the current desktop instead of the headless
+compositor. `crash` prints the last crash stack from the game's log; the frames
+inside the plugin are addresses, which a linker map (`lld-link /MAP`) resolves.
+
+## Why it is built this way
+
+These are the non-obvious failures the script works around:
+
+- **Launch arguments.** Without the Epic launcher arguments the game exits a
+  few seconds after starting. `legendary launch --offline --dry-run` supplies
+  them without an auth token.
+- **One sandbox per Wine session.** `steam-run` gives every invocation a
+  private `/tmp`, which is where the wineserver socket lives. A second
+  `steam-run` therefore cannot see the game's processes, so the injector is
+  started by the same session over a FIFO.
+- **`Could not hook DirectX!`** BakkesMod creates a second swap chain on the
+  game window. Wine needs `libXcomposite` for a second surface on one window,
+  and `steam-run`'s environment does not ship it; it is added to
+  `LD_LIBRARY_PATH`.
+- **Display.** On Xvfb the game crashes enumerating displays (no RandR
+  outputs). A headless wlroots compositor with Xwayland behaves like a real
+  desktop.
+- **Injection.** BakkesMod's own injector window never gets past "Checking for
+  updates" here, so `inject.c` performs the same `LoadLibrary` injection. The
+  BakkesMod version must match the game build; when the game updates, extract
+  the current `bakkesmod.zip` release over the BakkesMod folder (keep
+  `cfg/config.cfg`, `cfg/binds.cfg`, `cfg/plugins.cfg`).
+- **Unloading.** Windows locks a loaded DLL, so `reload` unloads the plugin
+  before copying the new build.

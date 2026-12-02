@@ -61,6 +61,28 @@ public:
     Highlight,
   };
 
+  struct HudStatsColumn {
+    std::string name;
+    bool isTeam0 = true;
+  };
+
+  struct HudStatsRow {
+    std::string label;
+    std::vector<std::string> values;
+    // Per column: whether this is the row's leading (non-zero) value.
+    std::vector<bool> best;
+  };
+
+  // The browsable advanced-stats table, shown on demand.
+  struct HudStatsPanel {
+    bool open = false;
+    std::vector<std::string> pages;
+    size_t page = 0;
+    std::string scope;
+    std::vector<HudStatsColumn> columns;
+    std::vector<HudStatsRow> rows;
+  };
+
 private:
   using JsonLen = size_t (*)(const SaEngine *);
   using WriteJson = size_t (*)(const SaEngine *, uint8_t *, size_t);
@@ -164,6 +186,8 @@ private:
     std::string labelFont;
     std::string nameFont;
     std::string smallFont;
+    std::string valueFont;
+    HudStatsPanel stats;
   };
 
   struct ReplayAnnotationJob {
@@ -385,6 +409,10 @@ private:
   std::chrono::steady_clock::time_point hudClockOrigin = std::chrono::steady_clock::now();
   std::chrono::steady_clock::time_point nextHudMenuOpenAttempt =
       std::chrono::steady_clock::time_point{};
+  bool statsPanelOpen = false;
+  bool statsPanelFullMatch = false;
+  size_t statsPanelPage = 0;
+  std::array<bool, 4> statsPanelKeysDown{};
   int hudFontPixelHeight = 0;
   bool hudMenuOpen = false;
   bool workbenchRequested = false;
@@ -522,6 +550,9 @@ private:
   void buildHudWorldTags(HudFrame &frame, float now, CanvasWrapper canvas);
   void ensureHudFonts(HudFrame &frame, float pixelScale);
   void ensureHudMenuOpen();
+  void buildHudStatsPanel(HudFrame &frame, float now);
+  void pollStatsPanelKeys();
+  void stepStatsPanelPage(int direction);
   void setHudStatus(std::string text, bool busy, float holdSeconds);
   void appendLiveHudEvent(const SaMechanicEvent &event);
   bool hudKindEnabled(SaMechanicKind kind);

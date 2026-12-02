@@ -65,6 +65,188 @@ void hudDrawText(
   drawList->AddText(font.font, font.pixels, position, hudColor(rgb, alpha), begin, end);
 }
 
+std::string hudFitText(const HudFont &font, std::string text, float maxWidth) {
+  if (hudTextWidth(font, text) <= maxWidth) {
+    return text;
+  }
+  while (text.size() > 1 && hudTextWidth(font, text + "..") > maxWidth) {
+    text.pop_back();
+  }
+  return text + "..";
+}
+
+void hudDrawStatsPanel(
+    ImDrawList *drawList,
+    const SubtrActorPlugin::HudStatsPanel &panel,
+    ImVec2 display,
+    float scale,
+    const HudFont &labelFont,
+    const HudFont &nameFont,
+    const HudFont &smallFont,
+    const HudFont &valueFont) {
+  const size_t columnCount = panel.columns.size();
+  const float padding = 22.0f * scale;
+  const float labelColumnWidth = 270.0f * scale;
+  const float maxWidth = display.x * 0.86f;
+  const float columnWidth = columnCount == 0
+                                ? 0.0f
+                                : std::clamp(
+                                      (maxWidth - padding * 2.0f - labelColumnWidth) /
+                                          static_cast<float>(columnCount),
+                                      96.0f * scale,
+                                      176.0f * scale);
+  const float width = std::max(
+      padding * 2.0f + labelColumnWidth + columnWidth * static_cast<float>(columnCount),
+      660.0f * scale);
+  const float titleHeight = 50.0f * scale;
+  const float tabsHeight = 40.0f * scale;
+  const float columnHeaderHeight = 44.0f * scale;
+  const float rowHeight = 34.0f * scale;
+  const float footerHeight = 36.0f * scale;
+  const size_t rowCount = std::max<size_t>(panel.rows.size(), 1);
+  const float height = titleHeight + tabsHeight + columnHeaderHeight +
+                       rowHeight * static_cast<float>(rowCount) + footerHeight;
+  const ImVec2 min{
+      std::round((display.x - width) * 0.5f),
+      std::round(std::max(display.y * 0.10f, (display.y - height) * 0.42f)),
+  };
+  const ImVec2 max{min.x + width, min.y + height};
+  const float rounding = 6.0f * scale;
+
+  drawList->AddRectFilled(min, max, hudColor(HUD_PANEL, 0.92f), rounding);
+  constexpr int titleBand[3] = {16, 21, 30};
+  drawList->AddRectFilled(
+      min,
+      ImVec2{max.x, min.y + titleHeight},
+      hudColor(titleBand, 0.98f),
+      rounding,
+      ImDrawCornerFlags_Top);
+  drawList->AddRectFilled(
+      ImVec2{min.x, min.y + titleHeight - std::max(1.0f, 2.0f * scale)},
+      ImVec2{max.x, min.y + titleHeight},
+      hudColor(HUD_GOLD, 0.9f));
+  hudDrawText(
+      drawList,
+      labelFont,
+      ImVec2{min.x + padding, min.y + (titleHeight - labelFont.pixels) * 0.5f - scale},
+      HUD_TEXT,
+      1.0f,
+      "ADVANCED STATS");
+  hudDrawText(
+      drawList,
+      smallFont,
+      ImVec2{
+          max.x - padding - hudTextWidth(smallFont, panel.scope),
+          min.y + (titleHeight - smallFont.pixels) * 0.5f,
+      },
+      HUD_GOLD,
+      0.95f,
+      panel.scope);
+
+  float tabX = min.x + padding;
+  const float tabsTop = min.y + titleHeight;
+  for (size_t index = 0; index < panel.pages.size(); index += 1) {
+    const bool active = index == panel.page;
+    const float tabWidth = hudTextWidth(nameFont, panel.pages[index]);
+    const float textY = tabsTop + (tabsHeight - nameFont.pixels) * 0.5f;
+    hudDrawText(
+        drawList,
+        nameFont,
+        ImVec2{tabX, textY},
+        active ? HUD_GOLD_TEXT : HUD_TEXT,
+        active ? 1.0f : 0.5f,
+        panel.pages[index]);
+    if (active) {
+      drawList->AddRectFilled(
+          ImVec2{tabX, tabsTop + tabsHeight - 5.0f * scale},
+          ImVec2{tabX + tabWidth, tabsTop + tabsHeight - 2.0f * scale},
+          hudColor(HUD_GOLD, 1.0f));
+    }
+    tabX += tabWidth + 26.0f * scale;
+  }
+
+  const float columnsLeft = min.x + padding + labelColumnWidth;
+  const float headerTop = tabsTop + tabsHeight;
+  const float rowsTop = headerTop + columnHeaderHeight;
+  const float rowsBottom = rowsTop + rowHeight * static_cast<float>(rowCount);
+  for (size_t column = 0; column < columnCount; column += 1) {
+    const HudTeamColors &team = hudTeamColors(panel.columns[column].isTeam0);
+    const float left = columnsLeft + columnWidth * static_cast<float>(column);
+    drawList->AddRectFilled(
+        ImVec2{left, headerTop},
+        ImVec2{left + columnWidth, rowsBottom},
+        hudColor(team.accent, 0.07f));
+    drawList->AddRectFilled(
+        ImVec2{left + 3.0f * scale, rowsTop - 4.0f * scale},
+        ImVec2{left + columnWidth - 3.0f * scale, rowsTop - 1.0f * scale},
+        hudColor(team.accent, 1.0f));
+    const std::string name =
+        hudFitText(valueFont, panel.columns[column].name, columnWidth - 12.0f * scale);
+    hudDrawText(
+        drawList,
+        valueFont,
+        ImVec2{
+            left + (columnWidth - hudTextWidth(valueFont, name)) * 0.5f,
+            headerTop + (columnHeaderHeight - valueFont.pixels) * 0.5f - 3.0f * scale,
+        },
+        team.name,
+        1.0f,
+        name);
+  }
+
+  if (panel.rows.empty()) {
+    const std::string empty =
+        columnCount == 0 ? "Waiting for players" : "Nothing recorded on this page yet";
+    hudDrawText(
+        drawList,
+        nameFont,
+        ImVec2{min.x + padding, rowsTop + (rowHeight - nameFont.pixels) * 0.5f},
+        HUD_TEXT,
+        0.6f,
+        empty);
+  }
+  for (size_t rowIndex = 0; rowIndex < panel.rows.size(); rowIndex += 1) {
+    const SubtrActorPlugin::HudStatsRow &row = panel.rows[rowIndex];
+    const float top = rowsTop + rowHeight * static_cast<float>(rowIndex);
+    if (rowIndex % 2 == 1) {
+      drawList->AddRectFilled(
+          ImVec2{min.x, top},
+          ImVec2{max.x, top + rowHeight},
+          IM_COL32(255, 255, 255, 9));
+    }
+    const float textY = top + (rowHeight - nameFont.pixels) * 0.5f - scale * 0.5f;
+    hudDrawText(drawList, nameFont, ImVec2{min.x + padding, textY}, HUD_TEXT, 0.9f, row.label);
+    for (size_t column = 0; column < columnCount && column < row.values.size(); column += 1) {
+      const std::string &value = row.values[column];
+      const bool best = column < row.best.size() && row.best[column];
+      const bool empty = value == "-";
+      const float left = columnsLeft + columnWidth * static_cast<float>(column);
+      hudDrawText(
+          drawList,
+          valueFont,
+          ImVec2{
+              left + (columnWidth - hudTextWidth(valueFont, value)) * 0.5f,
+              top + (rowHeight - valueFont.pixels) * 0.5f - scale,
+          },
+          best ? HUD_GOLD : HUD_TEXT,
+          empty ? 0.28f : best ? 1.0f : 0.86f,
+          value);
+    }
+  }
+
+  const std::string hint = "PAGE UP / PAGE DOWN  \xC2\xB7  D-PAD LEFT / RIGHT";
+  hudDrawText(
+      drawList,
+      smallFont,
+      ImVec2{
+          max.x - padding - hudTextWidth(smallFont, hint),
+          rowsBottom + (footerHeight - smallFont.pixels) * 0.5f,
+      },
+      HUD_TEXT,
+      0.5f,
+      hint);
+}
+
 float hudLivePulse() {
   return 0.55f + 0.45f * std::sin(static_cast<float>(ImGui::GetTime()) * 7.0f);
 }
@@ -290,5 +472,17 @@ void SubtrActorPlugin::renderHud() {
           toast.player);
     }
     cursorY += (height + rowGap) * std::clamp(toast.presence, 0.0f, 1.0f);
+  }
+
+  if (frame.stats.open) {
+    hudDrawStatsPanel(
+        drawList,
+        frame.stats,
+        display,
+        scale,
+        labelFont,
+        nameFont,
+        smallFont,
+        resolveFont(frame.valueFont, 23.0f * scale));
   }
 }

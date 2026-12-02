@@ -33,6 +33,7 @@ if [[ ! -d "$xwin_sysroot/VC/Tools/MSVC" || ! -d "$xwin_sysroot/Windows Kits/10"
     --cache-dir "$xwin_cache_dir" \
     --arch x86_64 \
     --variant desktop \
+    --sdk-version "${XWIN_SDK_VERSION:-10.0.22621}" \
     splat \
     --output "$xwin_sysroot" \
     --use-winsysroot-style \

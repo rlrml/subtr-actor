@@ -1,0 +1,282 @@
+#!/usr/bin/env bash
+# Runs Rocket League + BakkesMod from a Heroic install on Linux so the plugins
+# in this repository can be exercised in the real game, by default on a
+# headless compositor (nothing appears on the desktop, audio is muted).
+# See bakkesmod/dev/README.md.
+set -uo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd -- "$script_dir/../.." && pwd)"
+
+heroic_config_dir="${HEROIC_CONFIG_DIR:-$HOME/.config/heroic}"
+app_name="${HEROIC_ROCKET_LEAGUE_APP_NAME:-Sugar}"
+game_config="$heroic_config_dir/GamesConfig/$app_name.json"
+legendary_config="$heroic_config_dir/legendaryConfig/legendary"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/subtr-actor/rl-testbed"
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/subtr-actor"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+mkdir -p "$state_dir" "$cache_dir"
+
+die() {
+  echo "rl-testbed: $*" >&2
+  exit 1
+}
+
+prefix="${ROCKET_LEAGUE_PREFIX:-$(jq -er ".$app_name.winePrefix" "$game_config" 2>/dev/null)}" ||
+  die "could not read the wine prefix from $game_config"
+proton="${ROCKET_LEAGUE_PROTON:-$(jq -er ".$app_name.wineVersion.bin" "$game_config" 2>/dev/null)}" ||
+  die "could not read the Proton path from $game_config"
+game_dir="${ROCKET_LEAGUE_DIR:-$(jq -er ".$app_name.install_path" "$legendary_config/installed.json" 2>/dev/null)}" ||
+  die "could not read the install path from $legendary_config/installed.json"
+bakkesmod_dir="$prefix/pfx/drive_c/users/steamuser/AppData/Roaming/bakkesmod/bakkesmod"
+replay_dir="$prefix/pfx/drive_c/users/steamuser/Documents/My Games/Rocket League/TAGame/DemosEpic"
+fifo="$state_dir/cmd.fifo"
+
+# Cached nix store path for a nixpkgs attribute.
+nix_path() {
+  local cache="$cache_dir/nix-path-$1"
+  if [[ ! -e "$(cat "$cache" 2>/dev/null)" ]]; then
+    nix build --no-link --print-out-paths "nixpkgs#$1" 2>/dev/null | head -1 >"$cache"
+  fi
+  cat "$cache"
+}
+
+sway_pid() { pgrep -f "bin/swa[y] -c $state_dir/sway.conf" | head -1; }
+sway_wayland() {
+  local pid lock name
+  pid="$(sway_pid)"
+  [[ -n "$pid" ]] || return 1
+  for lock in "$XDG_RUNTIME_DIR"/wayland-*.lock; do
+    name="$(basename "${lock%.lock}")"
+    if ls -l "/proc/$pid/fd" 2>/dev/null | grep -q "$name.lock"; then
+      echo "$name"
+      return 0
+    fi
+  done
+  return 1
+}
+sway_msg() {
+  SWAYSOCK="$XDG_RUNTIME_DIR/sway-ipc.$(id -u).$(sway_pid).sock" "$(nix_path sway)/bin/swaymsg" "$@"
+}
+game_running() { pgrep -f 'RocketLeague[.]exe -AUTH' >/dev/null; }
+rcon_listening() { ss -ltn 2>/dev/null | grep -q ':9002'; }
+rcon() { python3 "$script_dir/rcon.py" "$bakkesmod_dir" "$@"; }
+
+start_sway() {
+  [[ -n "$(sway_pid)" ]] && return 0
+  cat >"$state_dir/sway.conf" <<EOF
+output HEADLESS-1 resolution ${RL_TESTBED_RESOLUTION:-1920x1080} position 0 0 bg #101418 solid_color
+default_border none
+default_floating_border none
+focus_follows_mouse no
+xwayland enable
+EOF
+  (
+    unset WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE
+    export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1
+    export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway
+    setsid nohup "$(nix_path sway)/bin/sway" -c "$state_dir/sway.conf" >"$state_dir/sway.log" 2>&1 </dev/null &
+  )
+  sleep 3
+  [[ -n "$(sway_pid)" ]] || die "sway failed to start; see $state_dir/sway.log"
+}
+
+# Offline launch arguments, as legendary would pass them (no auth token).
+epic_launch_args() {
+  LEGENDARY_CONFIG_PATH="$legendary_config" legendary launch "$app_name" --offline --dry-run \
+    --skip-version-check 2>&1 |
+    sed -n 's/^.*Launch parameters: //p' |
+    grep -o ' -[A-Za-z_]*=[^ ]*\| -EpicPortal' | tr -d '\n'
+}
+
+# Runs inside ONE steam-run sandbox: steam-run gives every invocation a
+# private /tmp, which is where the wineserver socket lives, so anything that
+# must talk to the game's Wine session (the injector) has to be started from
+# here. Commands arrive over a FIFO.
+session() {
+  export STEAM_COMPAT_DATA_PATH="$prefix"
+  export STEAM_COMPAT_CLIENT_INSTALL_PATH="${STEAM_COMPAT_CLIENT_INSTALL_PATH:-$HOME/.steam/root}"
+  export WINEPREFIX="$prefix/pfx"
+  export WINEESYNC=1 WINEFSYNC=1
+  export WINEDEBUG="${RL_TESTBED_WINEDEBUG:--all}"
+  export WINE="$(dirname "$proton")/files/bin/wine64"
+  # Wine needs libXcomposite to give BakkesMod a second render surface on the
+  # game window ("Could not hook DirectX!" without it); steam-run lacks it.
+  export LD_LIBRARY_PATH="$RL_TESTBED_XCOMPOSITE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  [[ -n "${RL_TESTBED_MUTE:-}" ]] && export PULSE_SINK=rl_testbed_null
+  [[ -n "${RL_TESTBED_HEADLESS:-}" ]] && unset WAYLAND_DISPLAY
+
+  rm -f "$fifo"
+  mkfifo "$fifo"
+  cd "$game_dir/Binaries/Win64" || exit 1
+  # shellcheck disable=SC2086
+  "$proton" run "$PWD/RocketLeague.exe" $RL_TESTBED_EPIC_ARGS -noeac ${RL_TESTBED_GAME_ARGS:-} \
+    >"$state_dir/game.log" 2>&1 &
+  exec 3<>"$fifo"
+  while read -r line <&3; do
+    [[ "$line" == quit ]] && break
+    echo "\$ $line" >>"$state_dir/cmd.log"
+    bash -c "$line" >>"$state_dir/cmd.log" 2>&1
+    echo "[rc=$?]" >>"$state_dir/cmd.log"
+  done
+}
+
+session_command() {
+  : >"$state_dir/cmd.log"
+  printf '%s\n' "$1" >"$fifo"
+  for _ in $(seq 1 "${2:-30}"); do
+    sleep 1
+    grep -q '^\[rc=' "$state_dir/cmd.log" && break
+  done
+  grep -v -i 'freetype\|^use TrueType\|^or equal\|^http' "$state_dir/cmd.log"
+}
+
+build_injector() {
+  local exe="$cache_dir/inject.exe"
+  if [[ ! -e "$exe" || "$script_dir/inject.c" -nt "$exe" ]]; then
+    (cd "$repo_root" && nix develop .#bakkesmod -c x86_64-w64-mingw32-gcc -O2 -municode -static \
+      -o "$exe" "$script_dir/inject.c") >"$state_dir/inject-build.log" 2>&1 ||
+      die "injector build failed; see $state_dir/inject-build.log"
+  fi
+}
+
+cmd="${1:-status}"
+shift || true
+case "$cmd" in
+  __session)
+    session
+    ;;
+  start)
+    game_running && die "the game is already running"
+    visible=""
+    [[ "${1:-}" == "--visible" ]] && visible=1
+    export RL_TESTBED_XCOMPOSITE RL_TESTBED_EPIC_ARGS
+    RL_TESTBED_XCOMPOSITE="$(nix_path libxcomposite)"
+    RL_TESTBED_EPIC_ARGS="$(epic_launch_args)"
+    [[ -n "$RL_TESTBED_EPIC_ARGS" ]] || die "could not get launch arguments from legendary"
+    if [[ -n "$visible" ]]; then
+      setsid nohup steam-run "$0" __session >"$state_dir/session.log" 2>&1 </dev/null &
+    else
+      start_sway
+      pactl list short sinks | grep -q rl_testbed_null ||
+        pactl load-module module-null-sink sink_name=rl_testbed_null \
+          sink_properties=device.description=rl_testbed_null >/dev/null
+      sway_msg exec "RL_TESTBED_HEADLESS=1 RL_TESTBED_MUTE=1 RL_TESTBED_XCOMPOSITE='$RL_TESTBED_XCOMPOSITE' RL_TESTBED_EPIC_ARGS='$RL_TESTBED_EPIC_ARGS' RL_TESTBED_GAME_ARGS='${RL_TESTBED_GAME_ARGS:-}' RL_TESTBED_WINEDEBUG='${RL_TESTBED_WINEDEBUG:-}' steam-run $0 __session > $state_dir/session.log 2>&1" >/dev/null
+    fi
+    for _ in $(seq 1 60); do
+      sleep 2
+      game_running && break
+    done
+    game_running || die "the game failed to start; see $state_dir/game.log"
+    echo "game started"
+    ;;
+  inject)
+    game_running || die "the game is not running"
+    build_injector
+    session_command "\$WINE '$cache_dir/inject.exe' RocketLeague.exe 'C:\\users\\steamuser\\AppData\\Roaming\\bakkesmod\\bakkesmod\\dll\\bakkesmod.dll'"
+    ;;
+  up)
+    # Start the game, inject BakkesMod once the title screen is up, wait for RCON.
+    if ! game_running; then
+      "$0" start "$@" || exit 1
+      sleep "${RL_TESTBED_BOOT_SECONDS:-45}"
+    fi
+    rcon_listening || "$0" inject
+    for _ in $(seq 1 40); do
+      rcon_listening && break
+      sleep 1
+    done
+    "$0" status
+    ;;
+  stop)
+    for pattern in 'RocketLeague[.]exe -AUTH' 'files/bin/wineserve[r]' 'rl-testbed __sessio[n]'; do
+      pgrep -f "$pattern" | xargs -r kill 2>/dev/null
+      sleep 1
+    done
+    sleep 2
+    pgrep -f 'files/bin/wineserve[r]' | xargs -r kill -9 2>/dev/null
+    rm -f "$fifo"
+    if [[ "${1:-}" == "--all" ]]; then
+      pid="$(sway_pid)"
+      [[ -n "$pid" ]] && kill "$pid"
+      pactl unload-module module-null-sink 2>/dev/null
+    fi
+    ;;
+  rcon)
+    rcon "$@"
+    ;;
+  allow-rcon)
+    # BakkesMod's RCON plugin only runs allowlisted commands.
+    allowlist="$bakkesmod_dir/data/rcon_commands.cfg"
+    for name in rcon_refresh_allowed plugin exec "$@" $(grep -oh '"subtr_actor_[a-z_]*"' \
+      "$repo_root"/bakkesmod/subtr-actor/plugin/*.cpp | tr -d '"' | sort -u); do
+      grep -qx "$name" "$allowlist" 2>/dev/null || echo "$name" >>"$allowlist"
+    done
+    rcon_listening && rcon rcon_refresh_allowed >/dev/null
+    ;;
+  build)
+    # Build the subtr-actor plugin and copy it into the BakkesMod tree.
+    (cd "$repo_root" && XWIN_SYSROOT="${XWIN_SYSROOT:-$cache_dir/xwin-msvc}" \
+      nix develop .#bakkesmod -c bash bakkesmod/subtr-actor/build-linux-msvc.sh) \
+      >"$state_dir/build.log" 2>&1 || {
+      grep -nE '\berror\b' "$state_dir/build.log" | head -30
+      die "build failed; see $state_dir/build.log"
+    }
+    cp -rf "$repo_root/bakkesmod/subtr-actor/build-linux-msvc/Release/bakkesmod-install/." "$bakkesmod_dir/"
+    echo "built and installed"
+    ;;
+  reload)
+    # Windows locks a loaded DLL, so unload before replacing it.
+    rcon "plugin unload SubtrActorPlugin" >/dev/null 2>&1
+    sleep 1
+    "$0" build || exit 1
+    rcon "plugin load SubtrActorPlugin" >/dev/null
+    ;;
+  replay)
+    # rl-testbed replay <file name in DemosEpic | absolute unix path> [start_seconds]
+    replay="${1:?usage: rl-testbed replay <replay> [start_seconds]}"
+    [[ "$replay" == /* ]] || replay="$replay_dir/$replay"
+    [[ -f "$replay" ]] || die "replay not found: $replay"
+    rcon "subtr_actor_play_replay \"Z:${replay//\//\\}\" ${2:-}"
+    ;;
+  seek)
+    rcon "subtr_actor_replay_seek ${1:?usage: rl-testbed seek <seconds>}" >/dev/null
+    ;;
+  shot)
+    out="${1:?usage: rl-testbed shot <file.png>}"
+    WAYLAND_DISPLAY="$(sway_wayland)" grim "$out" && echo "$out"
+    ;;
+  record)
+    # rl-testbed record <seconds> <file.mp4>
+    seconds="${1:?usage: rl-testbed record <seconds> <file.mp4>}"
+    out="${2:?usage: rl-testbed record <seconds> <file.mp4>}"
+    WAYLAND_DISPLAY="$(sway_wayland)" timeout --signal=INT "$seconds" \
+      "$(nix_path wf-recorder)/bin/wf-recorder" -o HEADLESS-1 -r 30 -f "$out" \
+      >"$state_dir/record.log" 2>&1
+    echo "$out"
+    ;;
+  key)
+    # rl-testbed key <wtype args...>, e.g. `rl-testbed key -k Return`
+    WAYLAND_DISPLAY="$(sway_wayland)" wtype "$@"
+    ;;
+  log)
+    tail -n "${1:-40}" "$bakkesmod_dir/bakkesmod.log"
+    ;;
+  crash)
+    # Last crash stack the game logged.
+    grep -n 'Critical error' -A 14 \
+      "$prefix/pfx/drive_c/users/steamuser/Documents/My Games/Rocket League/TAGame/Logs/Launch.log" |
+      cut -c1-200
+    ;;
+  status)
+    echo "sway: $(sway_pid) $(sway_wayland)"
+    game_running && echo "game: running" || echo "game: stopped"
+    rcon_listening && echo "rcon: listening" || echo "rcon: down"
+    ;;
+  *)
+    names="$(sed -n '/^case "\$cmd" in$/,/^esac$/p' "$0" | grep -E '^  [a-z|-]+\)$' |
+      tr -d ' )' | paste -sd'|')"
+    echo "usage: rl-testbed {$names}" >&2
+    exit 2
+    ;;
+esac

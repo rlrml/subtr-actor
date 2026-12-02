@@ -453,6 +453,26 @@ void SubtrActorPlugin::onLoad() {
       "Applies a subtr-actor UI config. Usage: subtr_actor_apply_ui_config <json|cfg|url>",
       PERMISSION_ALL);
   cvarManager->registerNotifier(
+      "subtr_actor_stats_toggle",
+      [this](std::vector<std::string>) { statsPanelOpen = !statsPanelOpen; },
+      "Shows or hides the advanced stats panel. Bind it to a key or controller button.",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_stats_next",
+      [this](std::vector<std::string>) { stepStatsPanelPage(1); },
+      "Advanced stats panel: next page (also PageDown / D-pad right while open).",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_stats_prev",
+      [this](std::vector<std::string>) { stepStatsPanelPage(-1); },
+      "Advanced stats panel: previous page (also PageUp / D-pad left while open).",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_stats_scope",
+      [this](std::vector<std::string>) { statsPanelFullMatch = !statsPanelFullMatch; },
+      "Advanced stats panel: switch between totals so far and full-match totals.",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
       "subtr_actor_play_replay",
       [this](std::vector<std::string> params) { playReplayCommand(std::move(params)); },
       "Plays a replay file. Usage: subtr_actor_play_replay <replay_path> [start_seconds]",
