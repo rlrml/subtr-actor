@@ -39,7 +39,41 @@ pub struct LiveEventHistory {
     pub goal_events: Vec<GoalEvent>,
 }
 
+/// The length of every [`LiveEventHistory`] stream at one point in time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LiveEventHistoryMark([usize; 6]);
+
 impl LiveEventHistory {
+    pub fn mark(&self) -> LiveEventHistoryMark {
+        LiveEventHistoryMark([
+            self.demo_events.len(),
+            self.boost_pad_events.len(),
+            self.touch_events.len(),
+            self.dodge_refreshed_events.len(),
+            self.player_stat_events.len(),
+            self.goal_events.len(),
+        ])
+    }
+
+    /// Drops everything appended since `mark`. The history is append-only, so
+    /// this undoes the frames recorded after it.
+    pub fn rollback(&mut self, mark: LiveEventHistoryMark) {
+        let [
+            demos,
+            boost_pads,
+            touches,
+            dodge_refreshes,
+            player_stats,
+            goals,
+        ] = mark.0;
+        self.demo_events.truncate(demos);
+        self.boost_pad_events.truncate(boost_pads);
+        self.touch_events.truncate(touches);
+        self.dodge_refreshed_events.truncate(dodge_refreshes);
+        self.player_stat_events.truncate(player_stats);
+        self.goal_events.truncate(goals);
+    }
+
     pub fn append_frame_events(&mut self, events: &FrameEventsState) {
         self.demo_events.extend(events.demo_events.iter().cloned());
         self.boost_pad_events

@@ -26,6 +26,12 @@ impl_analysis_node! {
         backboard_bounce_state_dependency() => BackboardBounceState,
     ],
     project_events = |node| { projected_timeline_events(&node.calculator) },
+    project_new_events = |node, cursor| {
+        let events = node.calculator.events();
+        cursor.project_appended(&[events.len()], |assembler, from| {
+            push_timeline_events(assembler, &events[from[0]..])
+        })
+    },
     call = calculator.update,
 }
 
@@ -34,10 +40,15 @@ impl_analysis_node! {
 /// interim lifecycle rule.
 fn projected_timeline_events(calculator: &BackboardCalculator) -> Vec<Event> {
     let mut assembler = EventAssembler::new();
+    push_timeline_events(&mut assembler, calculator.events());
+    assembler.into_events()
+}
+
+fn push_timeline_events(assembler: &mut EventAssembler, events: &[BackboardBounceEvent]) {
     // Detection moments below (backboard, dodge, mechanics, ...) are pushed
     // once, fully formed, when their detector resolves, and are never mutated
     // afterwards — Finalized as soon as they are visible.
-    for event in calculator.events() {
+    for event in events {
         assembler.push(
             "backboard",
             event.frame,
@@ -52,5 +63,4 @@ fn projected_timeline_events(calculator: &BackboardCalculator) -> Vec<Event> {
             None,
         );
     }
-    assembler.into_events()
 }

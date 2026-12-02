@@ -451,8 +451,16 @@ fn direct_full_graph_analysis_nodes_json_value(frames: &[SaLiveFrame]) -> serde_
     }
 
     graph.finish().expect("direct graph should finish");
-    let value = callable_analysis_nodes_json(&graph)
-        .expect("direct graph should serialize all callable analysis nodes");
+    let value = serde_json::Value::Object(
+        callable_analysis_node_names_for_graph(&graph)
+            .into_iter()
+            .map(|name| {
+                let value = builtin_analysis_node_json(&name, &graph)
+                    .expect("direct graph should serialize all callable analysis nodes");
+                (name, value)
+            })
+            .collect(),
+    );
     let bytes = serde_json::to_vec(&value).expect("direct graph analysis nodes should serialize");
     serde_json::from_slice(&bytes).expect("direct graph analysis nodes json should be valid")
 }

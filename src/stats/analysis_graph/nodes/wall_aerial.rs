@@ -57,6 +57,17 @@ impl AnalysisNode for WallAerialNode {
         Ok(projected_timeline_events(&self.calculator))
     }
 
+    fn project_new_events(
+        &self,
+        _ctx: &AnalysisStateContext<'_>,
+        cursor: &mut ProjectionCursor,
+    ) -> SubtrActorResult<Option<Vec<Event>>> {
+        let events = self.calculator.events();
+        Ok(cursor.project_appended(&[events.len()], |assembler, from| {
+            push_timeline_events(assembler, &events[from[0]..])
+        }))
+    }
+
     fn state(&self) -> &Self::State {
         &self.calculator
     }
@@ -67,7 +78,12 @@ impl AnalysisNode for WallAerialNode {
 /// interim lifecycle rule.
 fn projected_timeline_events(calculator: &WallAerialCalculator) -> Vec<Event> {
     let mut assembler = EventAssembler::new();
-    for event in calculator.events() {
+    push_timeline_events(&mut assembler, calculator.events());
+    assembler.into_events()
+}
+
+fn push_timeline_events(assembler: &mut EventAssembler, events: &[WallAerialEvent]) {
+    for event in events {
         assembler.push(
             "wall_aerial",
             event.wall_contact_frame,
@@ -87,7 +103,6 @@ fn projected_timeline_events(calculator: &WallAerialCalculator) -> Vec<Event> {
             Some(event.confidence),
         );
     }
-    assembler.into_events()
 }
 
 pub(crate) fn boxed_default() -> Box<dyn AnalysisNodeDyn> {

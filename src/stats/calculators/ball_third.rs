@@ -119,6 +119,12 @@ impl BallThirdCalculator {
         events
     }
 
+    /// The in-progress span that `projected_events` appends after the
+    /// committed events.
+    pub fn pending_event(&self) -> Option<&BallThirdEvent> {
+        self.pending_event.as_ref().map(|pending| &pending.event)
+    }
+
     pub fn flush_pending_event(&mut self) {
         let Some(pending) = self.pending_event.take() else {
             return;

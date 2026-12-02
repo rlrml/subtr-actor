@@ -826,3 +826,73 @@ fn unresolved_required_dependency_still_reports_missing_state() {
     assert!(message.contains("traversal_consumer"));
     assert!(message.contains("BaseState"));
 }
+
+/// Interim projections restricted to a few streams, with nodes reporting only
+/// their appended events where they can, must leave the log holding exactly
+/// what a full projection holds for those nodes' streams.
+#[test]
+fn stream_scoped_projection_matches_full_projection_on_its_streams() {
+    use crate::stats::analysis_graph::graph_with_all_analysis_nodes;
+    use crate::stats::analysis_graph::replay_test_support::{drive_graphs, parse_test_replay};
+
+    const STREAMS: &[&str] = &[
+        "boost_pickups",
+        "bump",
+        "center",
+        "dodge_reset",
+        "fifty_fifty",
+        "goal_context",
+        "pass",
+        "rush",
+        "speed_flip",
+        "timeline",
+        "wavedash",
+        "whiff",
+    ];
+    let replay = parse_test_replay("assets/rlcs-2025-worlds-grand-final-flcn-nrg-g5.replay");
+    let mut graphs = [
+        graph_with_all_analysis_nodes(),
+        graph_with_all_analysis_nodes(),
+    ];
+    let mut frame = 0;
+    let mut compared_events = 0;
+    drive_graphs(&replay, &mut graphs, 2400, |graphs, _| {
+        frame += 1;
+        if frame % 8 != 0 {
+            return;
+        }
+        let [scoped, full] = graphs else {
+            unreachable!()
+        };
+        scoped.project_events_now_for_streams(STREAMS).unwrap();
+        full.project_events_now().unwrap();
+        let scope: BTreeSet<&str> = scoped
+            .nodes
+            .iter()
+            .map(|node| {
+                node.emitted_events()
+                    .iter()
+                    .filter_map(|emitted| emitted.projected.map(|projected| projected.stream))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|streams| streams.iter().any(|stream| STREAMS.contains(stream)))
+            .flatten()
+            .collect();
+        let expected: Vec<&Event> = full
+            .event_transaction_log()
+            .current_events()
+            .into_iter()
+            .filter(|event| scope.contains(event.meta.stream.as_str()))
+            .collect();
+        assert_eq!(scoped.event_transaction_log().current_events(), expected);
+        compared_events += expected.len();
+    });
+    assert!(compared_events > 0);
+    assert!(
+        graphs[0]
+            .projection_cursors
+            .values()
+            .any(|cursor| !cursor.projected_lens.is_empty()),
+        "no node took the appended-events path"
+    );
+}

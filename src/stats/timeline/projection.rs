@@ -52,10 +52,22 @@ pub(crate) struct EventAssembler {
 
 impl EventAssembler {
     pub(crate) fn new() -> Self {
+        Self::resume(HashMap::new())
+    }
+
+    /// Continues a projection whose earlier events minted `next_disambiguator`.
+    pub(crate) fn resume(next_disambiguator: HashMap<(&'static str, usize), usize>) -> Self {
         Self {
-            next_disambiguator: HashMap::new(),
+            next_disambiguator,
             events: Vec::new(),
         }
+    }
+
+    /// The events pushed since construction, and the disambiguator state to
+    /// [`resume`](Self::resume) from.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn into_parts(self) -> (Vec<Event>, HashMap<(&'static str, usize), usize>) {
+        (self.events, self.next_disambiguator)
     }
 
     /// Appends one event. `lifecycle` is the projection site's rule for how

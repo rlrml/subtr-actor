@@ -124,15 +124,21 @@ impl TerritorialPressureCalculator {
 
     pub fn projected_events(&self) -> Vec<TerritorialPressureEvent> {
         let mut events = self.events.all().to_vec();
-        if let (Some(active), Some(frame)) = (&self.active, self.last_frame) {
-            events.push(Self::event_from_active_session(
-                active,
-                frame.frame_number,
-                frame.time,
-                TerritorialPressureEndReason::ReplayEnd,
-            ));
-        }
+        events.extend(self.active_projected_event());
         events
+    }
+
+    /// The still-active session as `projected_events` appends it.
+    pub fn active_projected_event(&self) -> Option<TerritorialPressureEvent> {
+        let (Some(active), Some(frame)) = (&self.active, self.last_frame) else {
+            return None;
+        };
+        Some(Self::event_from_active_session(
+            active,
+            frame.frame_number,
+            frame.time,
+            TerritorialPressureEndReason::ReplayEnd,
+        ))
     }
 
     pub fn config(&self) -> &TerritorialPressureCalculatorConfig {

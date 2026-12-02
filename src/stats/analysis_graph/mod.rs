@@ -72,7 +72,7 @@ use crate::{SubtrActorError, SubtrActorErrorVariant, SubtrActorResult};
 pub mod graph;
 pub use graph::{
     AnalysisDependency, AnalysisGraph, AnalysisNode, AnalysisNodeDyn, AnalysisStateContext,
-    AnalysisStateRef,
+    AnalysisStateRef, ProjectionCursor,
 };
 
 #[macro_use]
@@ -278,6 +278,9 @@ pub fn graph_with_all_analysis_nodes() -> AnalysisGraph {
 #[cfg(test)]
 #[path = "module_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod replay_test_support;
 
 #[cfg(test)]
 #[path = "possession_invariant_tests.rs"]

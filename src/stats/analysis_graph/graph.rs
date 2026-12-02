@@ -197,7 +197,84 @@ pub trait AnalysisNode: 'static {
         Ok(Vec::new())
     }
 
+    /// Optional incremental form of [`project_events`](AnalysisNode::project_events)
+    /// for nodes whose projected streams only ever append events that are
+    /// finalized when committed: the events added since the projection
+    /// `cursor` remembers, or `None` when the node cannot tell (the caller
+    /// then projects it in full). Used by
+    /// [`AnalysisGraph::project_events_now_for_streams`].
+    fn project_new_events(
+        &self,
+        _ctx: &AnalysisStateContext<'_>,
+        _cursor: &mut ProjectionCursor,
+    ) -> SubtrActorResult<Option<Vec<Event>>> {
+        Ok(None)
+    }
+
     fn state(&self) -> &Self::State;
+}
+
+/// What a node's [`AnalysisNode::project_new_events`] has projected so far:
+/// how much of each source list, and the id disambiguators minted, so the
+/// next call can project just the appended events with the ids a full
+/// projection would give them.
+#[derive(Debug, Clone, Default)]
+pub struct ProjectionCursor {
+    projected_lens: Vec<usize>,
+    next_disambiguator: HashMap<(&'static str, usize), usize>,
+}
+
+impl ProjectionCursor {
+    /// Projects the unprojected tail of each append-only source list.
+    /// `lens` are the lists' current lengths and `push` receives where each
+    /// tail starts, visiting the lists in the same order as the node's full
+    /// projection. A list that shrank resets the cursor and yields `None`.
+    pub(crate) fn project_appended(
+        &mut self,
+        lens: &[usize],
+        push: impl FnOnce(&mut crate::stats::timeline::projection::EventAssembler, &[usize]),
+    ) -> Option<Vec<Event>> {
+        let shrank = self.projected_lens.len() == lens.len()
+            && lens
+                .iter()
+                .zip(&self.projected_lens)
+                .any(|(len, projected)| len < projected);
+        if shrank || self.projected_lens.len() != lens.len() {
+            self.reset(lens.len());
+        }
+        if shrank {
+            return None;
+        }
+        let mut assembler = crate::stats::timeline::projection::EventAssembler::resume(
+            std::mem::take(&mut self.next_disambiguator),
+        );
+        push(&mut assembler, &self.projected_lens);
+        self.projected_lens.copy_from_slice(lens);
+        let (events, next_disambiguator) = assembler.into_parts();
+        self.next_disambiguator = next_disambiguator;
+        Some(events)
+    }
+
+    /// How much of source list `source` has been projected.
+    pub(crate) fn projected_len(&self, source: usize) -> Option<usize> {
+        self.projected_lens.get(source).copied()
+    }
+
+    /// Projects source list `source`, the only list on `stream`, from its
+    /// start again on the next call.
+    pub(crate) fn restart_source(&mut self, source: usize, stream: &'static str) {
+        if let Some(projected) = self.projected_lens.get_mut(source) {
+            *projected = 0;
+        }
+        self.next_disambiguator
+            .retain(|(disambiguated_stream, _), _| *disambiguated_stream != stream);
+    }
+
+    /// Forgets everything projected, so the next projection starts over.
+    pub(crate) fn reset(&mut self, sources: usize) {
+        self.projected_lens = vec![0; sources];
+        self.next_disambiguator.clear();
+    }
 }
 
 pub trait AnalysisNodeDyn: 'static {
@@ -218,6 +295,12 @@ pub trait AnalysisNodeDyn: 'static {
     fn finish(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()>;
 
     fn project_events(&self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<Vec<Event>>;
+
+    fn project_new_events(
+        &self,
+        ctx: &AnalysisStateContext<'_>,
+        cursor: &mut ProjectionCursor,
+    ) -> SubtrActorResult<Option<Vec<Event>>>;
 
     fn state_any(&self) -> &dyn Any;
 }
@@ -262,6 +345,14 @@ where
         AnalysisNode::project_events(self, ctx)
     }
 
+    fn project_new_events(
+        &self,
+        ctx: &AnalysisStateContext<'_>,
+        cursor: &mut ProjectionCursor,
+    ) -> SubtrActorResult<Option<Vec<Event>>> {
+        AnalysisNode::project_new_events(self, ctx, cursor)
+    }
+
     fn state_any(&self) -> &dyn Any {
         self.state()
     }
@@ -282,6 +373,8 @@ pub struct AnalysisGraph {
     declared_input_states: HashMap<TypeId, &'static str>,
     root_states: HashMap<TypeId, Box<dyn Any>>,
     resolved: bool,
+    /// Per-node state for [`project_events_now_for_streams`](AnalysisGraph::project_events_now_for_streams).
+    projection_cursors: HashMap<&'static str, ProjectionCursor>,
     /// Central differential store over the nodes' event projections: each
     /// [`project_events_now`](AnalysisGraph::project_events_now) (and the
     /// final projection inside [`finish`](AnalysisGraph::finish)) diffs the
@@ -560,6 +653,58 @@ impl AnalysisGraph {
         self.resolve()?;
         let projection = self.collect_projected_events()?;
         self.event_log.apply_projection(&projection)
+    }
+
+    /// [`project_events_now`](AnalysisGraph::project_events_now) restricted to
+    /// the nodes that project at least one of `streams`.
+    ///
+    /// Nodes implementing [`AnalysisNode::project_new_events`] contribute only
+    /// the events appended since their previous call here; the others are
+    /// projected in full and diffed over the streams they declare. Events on
+    /// other streams are neither updated nor treated as vanished. A live
+    /// consumer that only needs a few streams promptly can project them on a
+    /// short cadence, at a cost that does not grow with the match, and leave
+    /// the rest to [`projected_events`](AnalysisGraph::projected_events) or
+    /// [`finish`](AnalysisGraph::finish).
+    pub fn project_events_now_for_streams(&mut self, streams: &[&str]) -> SubtrActorResult<()> {
+        self.resolve()?;
+        let mut projection = Vec::new();
+        // Streams of fully projected nodes; nodes that report only appended
+        // events have nothing that could have vanished.
+        let mut scope: HashSet<&'static str> = HashSet::new();
+        let mut ctx = AnalysisStateContext::from_parts(&self.root_states, &[], self.nodes.len());
+        for node in &self.nodes {
+            let declared_streams = || {
+                node.emitted_events()
+                    .iter()
+                    .filter_map(|emitted| emitted.projected.map(|projected| projected.stream))
+            };
+            if declared_streams().any(|stream| streams.contains(&stream)) {
+                let cursor = self.projection_cursors.entry(node.name()).or_default();
+                let events = match node.project_new_events(&ctx, cursor)? {
+                    Some(events) => events,
+                    None => {
+                        scope.extend(declared_streams());
+                        node.project_events(&ctx)?
+                    }
+                };
+                verify_projected_streams_are_declared(node.as_ref(), &events)?;
+                projection.extend(events);
+            }
+            ctx.insert_node(node.as_ref());
+        }
+        self.event_log
+            .apply_projection_for_streams(&projection, |stream| scope.contains(stream))
+    }
+
+    /// Every node's current projection in the log's chronological order: the
+    /// view [`event_transaction_log`](AnalysisGraph::event_transaction_log)
+    /// would hold right after a [`project_events_now`](AnalysisGraph::project_events_now),
+    /// without recording anything.
+    pub fn projected_events(&self) -> SubtrActorResult<Vec<Event>> {
+        let mut events = self.collect_projected_events()?;
+        events.sort_by(chronological_event_order);
+        Ok(events)
     }
 
     /// The central event transaction log fed by

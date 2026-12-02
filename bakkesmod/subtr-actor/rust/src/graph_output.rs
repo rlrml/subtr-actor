@@ -6,6 +6,44 @@ pub(crate) fn current_timeline_frame(graph: &AnalysisGraph) -> Option<ReplayStat
         .and_then(|state| state.frame.clone())
 }
 
+const TIMELINE_FRAME_CHUNK_LEN: usize = 1024;
+
+/// Every recorded timeline frame, in fixed-size chunks so that recording one
+/// never moves the earlier ones (reallocating a whole match's frames stalls a
+/// live frame for milliseconds).
+#[derive(Default)]
+pub(crate) struct TimelineFrames {
+    chunks: Vec<Vec<ReplayStatsFrame>>,
+}
+
+impl TimelineFrames {
+    pub(crate) fn record(&mut self, frame: ReplayStatsFrame) {
+        if self
+            .chunks
+            .last()
+            .is_none_or(|chunk| chunk.len() == TIMELINE_FRAME_CHUNK_LEN)
+            && !self.ends_with_frame(frame.frame_number)
+        {
+            self.chunks
+                .push(Vec::with_capacity(TIMELINE_FRAME_CHUNK_LEN));
+        }
+        if let Some(chunk) = self.chunks.last_mut() {
+            record_timeline_frame(chunk, frame);
+        }
+    }
+
+    fn ends_with_frame(&self, frame_number: usize) -> bool {
+        self.chunks
+            .last()
+            .and_then(|chunk| chunk.last())
+            .is_some_and(|last| last.frame_number == frame_number)
+    }
+
+    pub(crate) fn to_vec(&self) -> Vec<ReplayStatsFrame> {
+        self.chunks.iter().flatten().cloned().collect()
+    }
+}
+
 pub(crate) fn record_timeline_frame(frames: &mut Vec<ReplayStatsFrame>, frame: ReplayStatsFrame) {
     if let Some(last_frame) = frames.last_mut()
         && last_frame.frame_number == frame.frame_number
@@ -41,23 +79,42 @@ pub(crate) fn serialize_stats_graph_snapshot(engine: &SaEngine) -> Vec<u8> {
 }
 
 pub(crate) fn serialize_analysis_nodes_snapshot(engine: &SaEngine) -> Vec<u8> {
-    match callable_analysis_nodes_json(&engine.graph) {
+    match callable_analysis_nodes_json(engine) {
         Ok(value) => serde_json::to_vec(&value).unwrap_or_default(),
         Err(_) => Vec::new(),
     }
 }
 
 pub(crate) fn callable_analysis_nodes_json(
-    graph: &AnalysisGraph,
+    engine: &SaEngine,
 ) -> SubtrActorResult<serde_json::Value> {
     let mut values = serde_json::Map::new();
-    for node_name in callable_analysis_node_names_for_graph(graph) {
+    for node_name in callable_analysis_node_names(engine) {
         values.insert(
             node_name.clone(),
-            builtin_analysis_node_json(&node_name, graph)?,
+            live_analysis_node_json(engine, &node_name)?,
         );
     }
     Ok(serde_json::Value::Object(values))
+}
+
+/// `builtin_analysis_node_json`, except that the timeline-events node reports
+/// the engine's full event view rather than the drained streams the log holds
+/// between interim projections.
+fn live_analysis_node_json(
+    engine: &SaEngine,
+    node_name: &str,
+) -> SubtrActorResult<serde_json::Value> {
+    if node_name == "stats_timeline_events"
+        && let Some(events) = live_timeline_events(engine)
+    {
+        return serde_json::to_value(&events).map_err(|error| {
+            SubtrActorError::new(SubtrActorErrorVariant::StatsSerializationError(
+                error.to_string(),
+            ))
+        });
+    }
+    builtin_analysis_node_json(node_name, &engine.graph)
 }
 
 pub(crate) unsafe fn serialize_named_analysis_node(
@@ -70,7 +127,7 @@ pub(crate) unsafe fn serialize_named_analysis_node(
     let Some(node_name) = (unsafe { c_string_arg(node_name) }) else {
         return Vec::new();
     };
-    match builtin_analysis_node_json(&node_name, &engine.graph) {
+    match live_analysis_node_json(engine, &node_name) {
         Ok(value) => serde_json::to_vec(&value).unwrap_or_default(),
         Err(_) => Vec::new(),
     }
@@ -177,11 +234,22 @@ pub(crate) fn serialize_live_event_history(engine: &SaEngine) -> Vec<u8> {
     .unwrap_or_default()
 }
 
+/// The engine's full event view. Interim projections only cover
+/// `LIVE_DRAINED_STREAMS`, so until the graph is finished the view is
+/// projected when it is asked for.
+pub(crate) fn live_timeline_events(engine: &SaEngine) -> Option<ReplayStatsTimelineEvents> {
+    engine.graph.state::<StatsTimelineEventsState>()?;
+    if engine.live_graph_finished || !engine.live_replay_meta_initialized {
+        return current_timeline_events(&engine.graph);
+    }
+    let events = engine.graph.projected_events().ok()?;
+    Some(ReplayStatsTimelineEvents { events })
+}
+
+/// The event view held by the graph's transaction log.
 pub(crate) fn current_timeline_events(graph: &AnalysisGraph) -> Option<ReplayStatsTimelineEvents> {
-    // The reduced event view lives in the graph's transaction log (populated
-    // by `AnalysisGraph::finish`'s single projection; this engine performs no
-    // interim projections). The marker state gates on the timeline root node
-    // being part of the graph, preserving the previous None behavior.
+    // The marker state gates on the timeline root node being part of the
+    // graph, preserving the previous None behavior.
     graph
         .state::<StatsTimelineEventsState>()
         .map(|_| ReplayStatsTimelineEvents {
@@ -196,15 +264,15 @@ pub(crate) fn current_timeline_events(graph: &AnalysisGraph) -> Option<ReplaySta
 
 pub(crate) fn serialize_live_graph_output(engine: &SaEngine, output_name: &str) -> Option<Vec<u8>> {
     match output_name {
-        "events" => current_timeline_events(&engine.graph)
+        "events" => live_timeline_events(engine)
             .map(|events| serde_json::to_vec(&events).unwrap_or_default()),
         "frame" => current_timeline_frame(&engine.graph)
             .map(|frame| serde_json::to_vec(&frame).unwrap_or_default()),
-        "timeline" => current_timeline_events(&engine.graph).map(|events| {
+        "timeline" => live_timeline_events(engine).map(|events| {
             serialize_live_timeline(
                 engine.live_replay_meta.as_ref(),
                 events,
-                engine.timeline_frames.clone(),
+                engine.timeline_frames.to_vec(),
             )
         }),
         "stats" => Some(serialize_stats_graph_snapshot(engine)),

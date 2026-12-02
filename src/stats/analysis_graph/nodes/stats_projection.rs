@@ -153,6 +153,200 @@ impl IncrementalMovementProjection {
     }
 }
 
+/// Positioning stats over the committed span streams plus the open spans.
+///
+/// Committed spans are folded into `base` once; the open spans and the
+/// distance signal are overlaid on a clone each frame. Every facet writes its
+/// own fields, so this equals a full rebuild applied in projection order.
+#[derive(Debug, Clone, Default)]
+struct IncrementalPositioningProjection {
+    base: PositioningStatsAccumulator,
+    cursors: [usize; 7],
+}
+
+impl IncrementalPositioningProjection {
+    fn project(&mut self, positioning: &PositioningCalculator) -> PositioningStatsAccumulator {
+        let base = &mut self.base;
+        let [
+            activity,
+            field_third,
+            field_half,
+            ball_depth,
+            depth_role,
+            proximity,
+            shadow,
+        ] = &mut self.cursors;
+        for event in events_since(activity, positioning.activity_spans().events()) {
+            base.apply_activity_event(event);
+        }
+        for event in events_since(field_third, positioning.field_third_spans().events()) {
+            base.apply_field_third_event(event);
+        }
+        for event in events_since(field_half, positioning.field_half_spans().events()) {
+            base.apply_field_half_event(event);
+        }
+        for event in events_since(ball_depth, positioning.ball_depth_spans().events()) {
+            base.apply_ball_depth_event(event);
+        }
+        for event in events_since(depth_role, positioning.depth_role_spans().events()) {
+            base.apply_depth_role_event(event);
+        }
+        for event in events_since(proximity, positioning.ball_proximity_spans().events()) {
+            base.apply_ball_proximity_event(event);
+        }
+        for event in events_since(shadow, positioning.shadow_defense_spans().events()) {
+            base.apply_shadow_defense_event(event);
+        }
+
+        let mut snapshot = self.base.clone();
+        for event in positioning.activity_spans().open_events() {
+            snapshot.apply_activity_event(event);
+        }
+        for event in positioning.field_third_spans().open_events() {
+            snapshot.apply_field_third_event(event);
+        }
+        for event in positioning.field_half_spans().open_events() {
+            snapshot.apply_field_half_event(event);
+        }
+        for event in positioning.ball_depth_spans().open_events() {
+            snapshot.apply_ball_depth_event(event);
+        }
+        for event in positioning.depth_role_spans().open_events() {
+            snapshot.apply_depth_role_event(event);
+        }
+        for event in positioning.ball_proximity_spans().open_events() {
+            snapshot.apply_ball_proximity_event(event);
+        }
+        for event in positioning.shadow_defense_spans().open_events() {
+            snapshot.apply_shadow_defense_event(event);
+        }
+        for (player, signal) in positioning.signals() {
+            snapshot.apply_signal(player, signal);
+        }
+        snapshot
+    }
+}
+
+/// Rotation stats over committed role spans and first-man changes plus the
+/// open role spans. Role spans and first-man changes write disjoint fields, so
+/// folding them interleaved equals the full rebuild.
+#[derive(Debug, Clone, Default)]
+struct IncrementalRotationProjection {
+    base: Option<RotationStatsAccumulator>,
+    role_cursor: usize,
+    first_man_change_cursor: usize,
+}
+
+impl IncrementalRotationProjection {
+    fn project(&mut self, rotation: &RotationCalculator) -> RotationStatsAccumulator {
+        let base = self.base.get_or_insert_with(|| {
+            RotationStatsAccumulator::with_first_man_stint_end_grace_seconds(
+                rotation.config().first_man_stint_end_grace_seconds,
+            )
+        });
+        for event in events_since(&mut self.role_cursor, rotation.role_spans().events()) {
+            base.apply_role_event(event);
+        }
+        for event in events_since(
+            &mut self.first_man_change_cursor,
+            rotation.first_man_change_events(),
+        ) {
+            base.apply_first_man_change_event(event);
+        }
+        let mut snapshot = base.clone();
+        for event in rotation.role_spans().open_events() {
+            snapshot.apply_role_event(event);
+        }
+        snapshot
+    }
+}
+
+/// How many of the newest touches stay outside the touch checkpoint. Touch
+/// classification is revised in place for recent touches (ball travel, shot
+/// and possession resolution), so these are re-folded every frame; a revision
+/// older than the checkpoint just forces a full rebuild.
+const TOUCH_CHECKPOINT_LAG: usize = 8;
+
+/// Touch stats equal to rebuilding from every touch event at the current
+/// frame. The only frame-dependent fields are the time/frames since each
+/// player's last touch, which `begin_sample` recomputes from the last touch.
+#[derive(Debug, Clone, Default)]
+struct IncrementalTouchProjection {
+    checkpoint: TouchStatsAccumulator,
+    checkpoint_len: usize,
+    lowest_revised_index: Option<usize>,
+}
+
+impl IncrementalTouchProjection {
+    fn note_revisions(&mut self, touch: &TouchCalculator) {
+        if let Some(index) = touch.lowest_revised_index() {
+            self.lowest_revised_index = Some(
+                self.lowest_revised_index
+                    .map_or(index, |lowest| lowest.min(index)),
+            );
+        }
+    }
+
+    fn project(&mut self, touch: &TouchCalculator, frame: &FrameInfo) -> TouchStatsAccumulator {
+        let events = touch.events();
+        if events.len() < self.checkpoint_len
+            || self
+                .lowest_revised_index
+                .is_some_and(|index| index < self.checkpoint_len)
+        {
+            self.checkpoint = TouchStatsAccumulator::default();
+            self.checkpoint_len = 0;
+        }
+        self.lowest_revised_index = None;
+        let checkpoint_target = events.len().saturating_sub(TOUCH_CHECKPOINT_LAG);
+        if checkpoint_target > self.checkpoint_len {
+            for event in &events[self.checkpoint_len..checkpoint_target] {
+                self.checkpoint.apply_touch_event(event, frame);
+            }
+            self.checkpoint_len = checkpoint_target;
+        }
+
+        let mut snapshot = self.checkpoint.clone();
+        for event in &events[self.checkpoint_len..] {
+            snapshot.apply_touch_event(event, frame);
+        }
+        snapshot.begin_sample(frame);
+        snapshot.set_current_last_touch_player(events.last().map(|event| event.player.clone()));
+        snapshot
+    }
+}
+
+/// Committed span events folded once, with the in-progress span overlaid.
+#[derive(Debug, Clone, Default)]
+struct IncrementalSpanStats<A> {
+    base: A,
+    cursor: usize,
+}
+
+impl<A: Clone> IncrementalSpanStats<A> {
+    fn project<'a, E: 'a>(
+        &mut self,
+        committed: &[E],
+        pending: impl IntoIterator<Item = &'a E>,
+        apply: impl Fn(&mut A, &E),
+    ) -> A {
+        for event in events_since(&mut self.cursor, committed) {
+            apply(&mut self.base, event);
+        }
+        let mut snapshot = self.base.clone();
+        for event in pending {
+            apply(&mut snapshot, event);
+        }
+        snapshot
+    }
+}
+
+fn events_since<'a, E>(cursor: &mut usize, events: &'a [E]) -> &'a [E] {
+    let start = (*cursor).min(events.len());
+    *cursor = events.len();
+    &events[start..]
+}
+
 /// Folds every mechanic/state calculator's events into per-frame cumulative stat accumulators.
 #[derive(Debug, Clone, Default)]
 pub struct StatsProjectionNode {
@@ -160,6 +354,12 @@ pub struct StatsProjectionNode {
     state: StatsProjectionState,
     cursors: StatsProjectionCursors,
     movement_projection: IncrementalMovementProjection,
+    positioning_projection: IncrementalPositioningProjection,
+    rotation_projection: IncrementalRotationProjection,
+    touch_projection: IncrementalTouchProjection,
+    ball_half_projection: IncrementalSpanStats<BallHalfStatsAccumulator>,
+    ball_third_projection: IncrementalSpanStats<BallThirdStatsAccumulator>,
+    territorial_pressure_projection: IncrementalSpanStats<TerritorialPressureStatsAccumulator>,
     powerslide: PowerslideProjectionState,
     boost_current_amount_consistency: BoostCurrentAmountConsistencyTracker,
     last_powerslide_sample_frame: Option<usize>,
@@ -196,8 +396,6 @@ struct StatsProjectionCursors {
     pass: usize,
     fifty_fifty: usize,
     kickoff: usize,
-    ball_half: usize,
-    ball_third: usize,
     rush: usize,
     touch: usize,
     whiff: usize,
@@ -322,9 +520,7 @@ impl StatsProjectionNode {
     }
 
     fn events_since<'a, E>(cursor: &mut usize, events: &'a [E]) -> &'a [E] {
-        let start = (*cursor).min(events.len());
-        *cursor = events.len();
-        &events[start..]
+        events_since(cursor, events)
     }
 
     fn check_boost_current_amount_consistency(
@@ -480,51 +676,40 @@ impl StatsProjectionNode {
             self.drain_possession_buffer_through(segment.end_frame, segment.label.as_label_value());
         }
         let ball_half = ctx.get::<BallHalfCalculator>()?;
-        let projected_ball_half_events = ball_half.projected_events();
-        self.state.ball_half = BallHalfStatsAccumulator::default();
-        for event in projected_ball_half_events.iter() {
-            self.state.ball_half.apply_event(event);
-        }
-        self.cursors.ball_half = ball_half.events().len();
+        self.state.ball_half = self.ball_half_projection.project(
+            ball_half.events(),
+            ball_half.pending_event(),
+            BallHalfStatsAccumulator::apply_event,
+        );
         let ball_third = ctx.get::<BallThirdCalculator>()?;
-        let projected_ball_third_events = ball_third.projected_events();
-        self.state.ball_third = BallThirdStatsAccumulator::default();
-        for event in projected_ball_third_events.iter() {
-            self.state.ball_third.apply_event(event);
-        }
-        self.cursors.ball_third = ball_third.events().len();
+        self.state.ball_third = self.ball_third_projection.project(
+            ball_third.events(),
+            ball_third.pending_event(),
+            BallThirdStatsAccumulator::apply_event,
+        );
         let territorial_pressure = ctx.get::<TerritorialPressureCalculator>()?;
         if live_play {
             self.territorial_pressure_tracked_time += frame.dt;
         }
-        let projected_territorial_pressure_events = territorial_pressure.projected_events();
-        self.state.territorial_pressure = TerritorialPressureStatsAccumulator::default();
+        let active_territorial_pressure = territorial_pressure.active_projected_event();
+        self.state.territorial_pressure = self.territorial_pressure_projection.project(
+            territorial_pressure.events(),
+            active_territorial_pressure.as_ref(),
+            TerritorialPressureStatsAccumulator::apply_event,
+        );
         self.state
             .territorial_pressure
             .set_tracked_time(self.territorial_pressure_tracked_time);
-        for event in projected_territorial_pressure_events.iter() {
-            self.state.territorial_pressure.apply_event(event);
-        }
         let rotation = ctx.get::<RotationCalculator>()?;
-        self.state.rotation = RotationStatsAccumulator::with_first_man_stint_end_grace_seconds(
-            rotation.config().first_man_stint_end_grace_seconds,
-        );
-        for event in rotation.role_events().iter() {
-            self.state.rotation.apply_role_event(event);
-        }
-        for event in rotation.first_man_change_events() {
-            self.state.rotation.apply_first_man_change_event(event);
-        }
+        self.state.rotation = self.rotation_projection.project(rotation);
         let rush = ctx.get::<RushCalculator>()?;
         for event in Self::events_since(&mut self.cursors.rush, rush.events()) {
             self.state.rush.apply_event(event);
         }
         let touch = ctx.get::<TouchCalculator>()?;
+        self.touch_projection.note_revisions(touch);
         if live_play || self.cursors.touch != touch.events().len() {
-            self.state.touch = TouchStatsAccumulator::default();
-            for event in touch.events() {
-                self.state.touch.apply_touch_event(event, frame);
-            }
+            self.state.touch = self.touch_projection.project(touch, frame);
             self.cursors.touch = touch.events().len();
         }
         let whiff = ctx.get::<WhiffCalculator>()?;
@@ -612,31 +797,7 @@ impl StatsProjectionNode {
             .movement_projection
             .project(movement.events(), &movement.pending_events());
         let positioning = ctx.get::<PositioningCalculator>()?;
-        self.state.positioning = PositioningStatsAccumulator::default();
-        for event in positioning.activity_events().iter() {
-            self.state.positioning.apply_activity_event(event);
-        }
-        for event in positioning.field_third_events().iter() {
-            self.state.positioning.apply_field_third_event(event);
-        }
-        for event in positioning.field_half_events().iter() {
-            self.state.positioning.apply_field_half_event(event);
-        }
-        for event in positioning.ball_depth_events().iter() {
-            self.state.positioning.apply_ball_depth_event(event);
-        }
-        for event in positioning.depth_role_events().iter() {
-            self.state.positioning.apply_depth_role_event(event);
-        }
-        for event in positioning.ball_proximity_events().iter() {
-            self.state.positioning.apply_ball_proximity_event(event);
-        }
-        for event in positioning.shadow_defense_events().iter() {
-            self.state.positioning.apply_shadow_defense_event(event);
-        }
-        for (player, signal) in positioning.signals() {
-            self.state.positioning.apply_signal(player, signal);
-        }
+        self.state.positioning = self.positioning_projection.project(positioning);
         let powerslide = ctx.get::<PowerslideCalculator>()?;
         let powerslide_events =
             Self::events_since(&mut self.cursors.powerslide, powerslide.events());

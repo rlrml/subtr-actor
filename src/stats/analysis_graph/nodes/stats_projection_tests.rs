@@ -192,3 +192,126 @@ fn movement_projection_does_not_refold_unchanged_committed_events() {
     );
     assert_eq!(second, full_rebuild(&committed, &pending));
 }
+
+fn rebuilt_positioning(positioning: &PositioningCalculator) -> PositioningStatsAccumulator {
+    let mut stats = PositioningStatsAccumulator::default();
+    for event in positioning.activity_events().iter() {
+        stats.apply_activity_event(event);
+    }
+    for event in positioning.field_third_events().iter() {
+        stats.apply_field_third_event(event);
+    }
+    for event in positioning.field_half_events().iter() {
+        stats.apply_field_half_event(event);
+    }
+    for event in positioning.ball_depth_events().iter() {
+        stats.apply_ball_depth_event(event);
+    }
+    for event in positioning.depth_role_events().iter() {
+        stats.apply_depth_role_event(event);
+    }
+    for event in positioning.ball_proximity_events().iter() {
+        stats.apply_ball_proximity_event(event);
+    }
+    for event in positioning.shadow_defense_events().iter() {
+        stats.apply_shadow_defense_event(event);
+    }
+    for (player, signal) in positioning.signals() {
+        stats.apply_signal(player, signal);
+    }
+    stats
+}
+
+fn rebuilt_rotation(rotation: &RotationCalculator) -> RotationStatsAccumulator {
+    let mut stats = RotationStatsAccumulator::with_first_man_stint_end_grace_seconds(
+        rotation.config().first_man_stint_end_grace_seconds,
+    );
+    for event in rotation.role_events().iter() {
+        stats.apply_role_event(event);
+    }
+    for event in rotation.first_man_change_events() {
+        stats.apply_first_man_change_event(event);
+    }
+    stats
+}
+
+fn rebuilt<A: Default, E>(events: &[E], apply: impl Fn(&mut A, &E)) -> A {
+    let mut stats = A::default();
+    for event in events {
+        apply(&mut stats, event);
+    }
+    stats
+}
+
+/// The stats projection used to rebuild these accumulators from every event
+/// on every frame; the incremental folds must reproduce that bit for bit.
+#[test]
+fn incremental_stats_projections_match_full_rebuilds_over_a_replay() {
+    use crate::stats::analysis_graph::graph_with_all_analysis_nodes;
+    use crate::stats::analysis_graph::replay_test_support::{drive_graphs, parse_test_replay};
+
+    let replay = parse_test_replay("assets/rlcs-2025-worlds-grand-final-flcn-nrg-g5.replay");
+    let mut graphs = [graph_with_all_analysis_nodes()];
+    let mut previous_touch_count = None;
+    let mut touch_comparisons = 0;
+    // About 80 seconds, covering two goals and their kickoffs.
+    drive_graphs(&replay, &mut graphs, 2400, |graphs, input| {
+        let graph = &graphs[0];
+        let projection = graph.state::<StatsProjectionState>().unwrap();
+        assert_eq!(
+            projection.positioning,
+            rebuilt_positioning(graph.state().unwrap())
+        );
+        assert_eq!(
+            projection.rotation,
+            rebuilt_rotation(graph.state().unwrap())
+        );
+        let ball_half = graph.state::<BallHalfCalculator>().unwrap();
+        assert_eq!(
+            projection.ball_half,
+            rebuilt(
+                &ball_half.projected_events(),
+                BallHalfStatsAccumulator::apply_event
+            )
+        );
+        let ball_third = graph.state::<BallThirdCalculator>().unwrap();
+        assert_eq!(
+            projection.ball_third,
+            rebuilt(
+                &ball_third.projected_events(),
+                BallThirdStatsAccumulator::apply_event
+            )
+        );
+        let territorial_pressure = graph.state::<TerritorialPressureCalculator>().unwrap();
+        let mut expected_territorial_pressure: TerritorialPressureStatsAccumulator = rebuilt(
+            &territorial_pressure.projected_events(),
+            TerritorialPressureStatsAccumulator::apply_event,
+        );
+        expected_territorial_pressure
+            .set_tracked_time(projection.territorial_pressure.stats().tracked_time);
+        assert_eq!(
+            projection.territorial_pressure,
+            expected_territorial_pressure
+        );
+
+        // Touch stats are only re-derived on live frames or when a touch lands.
+        let touch = graph.state::<TouchCalculator>().unwrap();
+        let live_play = graph.state::<LivePlayState>().unwrap().is_live_play;
+        if live_play || previous_touch_count != Some(touch.events().len()) {
+            let frame = input.frame_info();
+            let mut expected_touch = TouchStatsAccumulator::default();
+            for event in touch.events() {
+                expected_touch.apply_touch_event(event, &frame);
+            }
+            expected_touch.restore_current_last_touch_marker();
+            assert_eq!(
+                projection.touch, expected_touch,
+                "frame {}",
+                frame.frame_number
+            );
+            touch_comparisons += 1;
+        }
+        previous_touch_count = Some(touch.events().len());
+    });
+    assert!(touch_comparisons > 0);
+}

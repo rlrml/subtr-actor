@@ -216,3 +216,35 @@ fn transactions_since_clamps_past_the_end() {
     assert!(log.transactions_since(1).is_empty());
     assert!(log.transactions_since(99).is_empty());
 }
+
+fn event_on(stream: &str, id: &str, lifecycle: EventLifecycle, time: f32) -> Event {
+    let mut event = event(id, lifecycle, time);
+    event.meta.stream = stream.to_owned();
+    event
+}
+
+#[test]
+fn stream_scoped_projection_leaves_other_streams_alone() {
+    let mut log = TimelineTransactionLog::new();
+    log.apply_projection(&[
+        event_on("shots", "a", EventLifecycle::Confirmed, 1.0),
+        event_on("saves", "b", EventLifecycle::Confirmed, 2.0),
+    ])
+    .expect("fresh projection applies");
+
+    log.apply_projection_for_streams(
+        &[event_on("shots", "a", EventLifecycle::Finalized, 1.0)],
+        |stream| stream == "shots",
+    )
+    .expect("a projection of one stream keeps the others");
+    assert_eq!(log.current_len(), 2);
+    assert_eq!(upserted_ids(log.transactions_since(2)), ["a"]);
+
+    let error = log
+        .apply_projection_for_streams(&[], |stream| stream == "shots")
+        .expect_err("an in-scope event still may not vanish");
+    assert!(matches!(
+        error.variant,
+        SubtrActorErrorVariant::TimelineEventInvariantViolation(_)
+    ));
+}

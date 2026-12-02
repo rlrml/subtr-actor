@@ -118,10 +118,15 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
     /// All spans including still-open ones with their duration so far.
     pub fn projected_events(&self) -> Vec<PlayerStateSpan<S>> {
         let mut events = self.closed.all().to_vec();
-        let mut open: Vec<_> = self.open.values().cloned().collect();
-        open.sort_by_key(|span| player_sort_key(&span.player));
-        events.extend(open);
+        events.extend(self.open_events().into_iter().cloned());
         events
+    }
+
+    /// The still-open spans, in the order `projected_events` appends them.
+    pub fn open_events(&self) -> Vec<&PlayerStateSpan<S>> {
+        let mut open: Vec<_> = self.open.values().collect();
+        open.sort_by_key(|span| player_sort_key(&span.player));
+        open
     }
 
     /// Like [`projected_events`](Self::projected_events), but each span is
