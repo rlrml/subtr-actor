@@ -43,6 +43,7 @@ pub struct BackboardBounceCalculator {
     recent_ball_velocities: VecDeque<(f32, glam::Vec3)>,
     last_touch: Option<TouchEvent>,
     last_bounce_event: Option<BackboardBounceEvent>,
+    last_pinch_contact_time: f32,
 }
 
 impl BackboardBounceCalculator {
@@ -83,7 +84,8 @@ impl BackboardBounceCalculator {
 
         if self.last_bounce_event.as_ref().is_some_and(|bounce| {
             bounce.player == player
-                && (frame.time - bounce.time).abs() < BACKBOARD_REPEAT_BOUNCE_COOLDOWN_SECONDS
+                && (frame.time - self.last_pinch_contact_time).abs()
+                    < BACKBOARD_REPEAT_BOUNCE_COOLDOWN_SECONDS
         }) {
             return None;
         }
@@ -175,8 +177,22 @@ impl BackboardBounceCalculator {
             .into_iter()
             .collect();
         if let Some(last_bounce_event) = bounce_events.last() {
+            self.last_pinch_contact_time = frame.time;
             self.last_bounce_event = Some(last_bounce_event.clone());
             self.recent_ball_velocities.clear();
+        } else if let (Some(bounce), Some(position)) =
+            (self.last_bounce_event.as_ref(), ball.position())
+            && frame.time - self.last_pinch_contact_time < BACKBOARD_REPEAT_BOUNCE_COOLDOWN_SECONDS
+            && normalized_y(bounce.is_team_0, position) >= BACK_WALL_CONTACT_ABS_Y
+            && nearest_arena_wall(position).0 == ArenaWall::Back
+            && let Some(player) = players.player(&bounce.player)
+            && let Some(body) = &player.rigid_body
+            && car_hitbox_ball_contact_gap(position, body, player.hitbox).is_some_and(|gap| {
+                gap <= TouchCandidateScoring::DEFAULT.relaxed_contact_gap_threshold
+            })
+        {
+            // Sparse samples can miss every velocity reversal inside a continuing pinch.
+            self.last_pinch_contact_time = frame.time;
         }
 
         if !touch_state.touch_events.is_empty() {
