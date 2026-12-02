@@ -240,8 +240,19 @@ pub struct BoostCalculator {
     kickoff_respawn_awarded: HashSet<PlayerId>,
     initial_respawn_awarded: HashSet<PlayerId>,
     pending_demo_respawns: HashMap<PlayerId, PendingDemoRespawn>,
+    /// Unread kickoff respawns this phase, in sample order.
+    pending_meterless_kickoff_respawns: Vec<(PlayerId, MeterlessRespawn)>,
+    meterless_respawn_reported: HashSet<PlayerId>,
     pending_reported_pickups: VecDeque<DeferredReportedBoostPickup>,
     previous_boost_levels_live: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct MeterlessRespawn {
+    frame: usize,
+    time: f32,
+    player_position: Option<[f32; 3]>,
+    is_team_0: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -909,6 +920,7 @@ impl BoostCalculator {
         time: f32,
         amount: f32,
         kind: RespawnKind,
+        already_reported: bool,
     ) {
         if amount <= 0.0 {
             return;
@@ -918,6 +930,9 @@ impl BoostCalculator {
             .or_default()
             .apply_obtained_amount(amount);
         self.stats.apply_respawn(player_id, is_team_0, amount);
+        if already_reported {
+            return;
+        }
         self.respawn_events.push(RespawnEvent {
             frame,
             time,
@@ -927,6 +942,77 @@ impl BoostCalculator {
             kind,
             boost_granted: Some(amount),
         });
+    }
+
+    /// A respawn without a meter reading changes no boost statistics.
+    fn push_meterless_respawn(
+        &mut self,
+        player_id: &PlayerId,
+        respawn: MeterlessRespawn,
+        kind: RespawnKind,
+    ) {
+        self.meterless_respawn_reported.insert(player_id.clone());
+        self.respawn_events.push(RespawnEvent {
+            frame: respawn.frame,
+            time: respawn.time,
+            player_id: player_id.clone(),
+            player_position: respawn.player_position,
+            is_team_0: respawn.is_team_0,
+            kind,
+            boost_granted: None,
+        });
+    }
+
+    fn flush_meterless_kickoff_respawns(&mut self) {
+        for (player_id, respawn) in std::mem::take(&mut self.pending_meterless_kickoff_respawns) {
+            if !self.kickoff_respawn_awarded.contains(&player_id) {
+                self.push_meterless_respawn(&player_id, respawn, RespawnKind::Kickoff);
+            }
+        }
+    }
+
+    /// A client cannot read other cars' boost meters, but they still respawn.
+    /// A kickoff respawn waits for the phase to end in case a reading grants it.
+    fn note_meterless_respawn(
+        &mut self,
+        frame: &FrameInfo,
+        player: &PlayerSample,
+        kickoff_phase_active: bool,
+        track_boost_levels: bool,
+    ) {
+        if player.rigid_body.is_none() {
+            return;
+        }
+        let respawn = MeterlessRespawn {
+            frame: frame.frame_number,
+            time: frame.time,
+            player_position: player.position().map(|position| position.to_array()),
+            is_team_0: player.is_team_0,
+        };
+        let never_readable = !self.initial_respawn_awarded.contains(&player.player_id);
+        if never_readable
+            && self
+                .pending_demo_respawns
+                .get(&player.player_id)
+                .is_some_and(|pending| {
+                    frame.time - pending.demo_time >= DEMO_RESPAWN_WINDOW_SECONDS
+                })
+        {
+            self.pending_demo_respawns.remove(&player.player_id);
+            self.push_meterless_respawn(&player.player_id, respawn, RespawnKind::Demo);
+            return;
+        }
+        if kickoff_phase_active
+            && track_boost_levels
+            && !self.kickoff_respawn_awarded.contains(&player.player_id)
+            && !self
+                .pending_meterless_kickoff_respawns
+                .iter()
+                .any(|(id, _)| id == &player.player_id)
+        {
+            self.pending_meterless_kickoff_respawns
+                .push((player.player_id.clone(), respawn));
+        }
     }
 
     fn pad_respawn_time_seconds(pad_size: BoostPadSize) -> f32 {
@@ -1281,6 +1367,7 @@ impl BoostCalculator {
     }
 
     pub fn finish_calculation(&mut self) -> SubtrActorResult<()> {
+        self.flush_meterless_kickoff_respawns();
         self.flush_deferred_reported_pickups();
         self.pending_inferred_pickups.clear();
         Ok(())
@@ -1338,7 +1425,10 @@ impl BoostCalculator {
         let kickoff_phase_active = gameplay.kickoff_phase_active();
         let kickoff_phase_started = kickoff_phase_active && !self.kickoff_phase_active_last_frame;
         if kickoff_phase_started {
+            self.flush_meterless_kickoff_respawns();
             self.kickoff_respawn_awarded.clear();
+        } else if !kickoff_phase_active && self.kickoff_phase_active_last_frame {
+            self.flush_meterless_kickoff_respawns();
         }
         for demo in &events.demo_events {
             let pre_demo_boost_amount = self.previous_boost_amounts.get(&demo.victim).copied();
@@ -1368,6 +1458,12 @@ impl BoostCalculator {
 
         for player in &players.players {
             let Some(boost_amount) = player.boost_amount else {
+                self.note_meterless_respawn(
+                    frame,
+                    player,
+                    kickoff_phase_active,
+                    track_boost_levels,
+                );
                 continue;
             };
             let previous_sample_boost_amount =
@@ -1489,6 +1585,13 @@ impl BoostCalculator {
                 } else {
                     RespawnKind::Kickoff
                 };
+                // A first reading after an unread spawn grants its boost only.
+                let already_reported = first_seen_player
+                    && !demo_respawn
+                    && !kickoff_respawn_due
+                    && self.meterless_respawn_reported.contains(&player.player_id);
+                self.pending_meterless_kickoff_respawns
+                    .retain(|(id, _)| id != &player.player_id);
                 self.apply_respawn_amount(
                     &player.player_id,
                     player.position().map(|position| position.to_array()),
@@ -1497,6 +1600,7 @@ impl BoostCalculator {
                     frame.time,
                     respawn_amount,
                     respawn_kind,
+                    already_reported,
                 );
             }
             respawn_amounts_by_player.insert(player.player_id.clone(), respawn_amount);
