@@ -1,0 +1,14 @@
+{
+  "saf": "resting-ball-strike.saf",
+  "replay": "resting-ball-strike.json",
+  "resample": "period",
+  "offset": -0.0125,
+  "window": [209.0, 211.5],
+  "expect": {
+    "touch": [
+      { "player": "Tusk", "onset": 210.38 },
+      { "player": "Jester", "onset": 210.65 }
+    ],
+    "whiff": []
+  }
+}

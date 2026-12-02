@@ -75,6 +75,23 @@ const GEOMETRIC_CONTEST_WINDOW_FRAMES: usize = 4;
 const GEOMETRIC_CONTEST_MIN_WINDOW_SECONDS: f32 = GEOMETRIC_CONTEST_WINDOW_FRAMES as f32 / 30.0;
 const GEOMETRIC_CONTEST_MAX_WINDOW_SECONDS: f32 = 0.2;
 
+/// A sleeping rigid body replicates no velocity; it is at rest.
+fn at_rest_if_sleeping(body: boxcars::RigidBody) -> boxcars::RigidBody {
+    if !body.sleeping || body.linear_velocity.is_some() {
+        return body;
+    }
+    let zero = boxcars::Vector3f {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    boxcars::RigidBody {
+        linear_velocity: Some(zero),
+        angular_velocity: body.angular_velocity.or(Some(zero)),
+        ..body
+    }
+}
+
 fn accepted_contact_gap(closest_contact_gap: f32, ball_deviation: BallTrajectoryDeviation) -> bool {
     TOUCH_SCORING.accepts_contact_gap(
         closest_contact_gap,
@@ -193,6 +210,9 @@ impl RecentTeamTouch {
 #[derive(Debug, Clone, Default)]
 pub struct TouchStateCalculator {
     previous_ball_rigid_body: Option<(boxcars::RigidBody, f32)>,
+    /// No replay hit marker arrived this frame, so a resting ball's first
+    /// motion must be judged against the ball at rest.
+    judge_motion_from_rest: bool,
     previous_active_time: Option<f32>,
     current_last_touch: Option<TouchEvent>,
     recent_touch_candidates: HashMap<PlayerId, TouchEvent>,
@@ -219,6 +239,11 @@ impl TouchStateCalculator {
     ) -> Option<BallTrajectoryDeviation> {
         let current_ball = ball.sample()?;
         let (previous_ball, previous_time) = &self.previous_ball_rigid_body?;
+        let previous_ball = &if self.judge_motion_from_rest {
+            at_rest_if_sleeping(*previous_ball)
+        } else {
+            *previous_ball
+        };
         let deviation = |gravity_z| {
             ball_trajectory_deviation_with_gravity(
                 previous_ball,
@@ -903,6 +928,7 @@ impl TouchStateCalculator {
         reports: &[(PlayerId, f32)],
     ) -> TouchState {
         let active = live_play_state.counts_toward_player_motion();
+        self.judge_motion_from_rest = events.touch_events.is_empty();
         let candidates = if active {
             self.prune_recent_touch_candidates(frame.frame_number);
             self.update_recent_touch_candidates(frame, ball, players);
