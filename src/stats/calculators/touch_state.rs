@@ -47,6 +47,11 @@ const TOUCH_CANDIDATE_WINDOW_FRAMES: usize = 4;
 const CONTESTED_TOUCH_WINDOW_FRAMES: usize = 1;
 const BALL_GRAVITY_Z: f32 = -650.0;
 
+/// Ball height up to which the floor may be supporting the ball. A ball resting
+/// or rolling there does not fall, and at replay rate gravity's predicted drop
+/// (`650 * dt` uu/s) alone would exceed the strict contact threshold.
+const BALL_FLOOR_SUPPORT_MAX_Z: f32 = BALL_RADIUS_Z + 5.0;
+
 /// Maximum contact gap (uu) at which a replay-reported team touch marker may be
 /// attributed to that team's closest player using current-frame geometry alone.
 ///
@@ -204,13 +209,26 @@ impl TouchStateCalculator {
     ) -> Option<BallTrajectoryDeviation> {
         let current_ball = ball.sample()?;
         let (previous_ball, previous_time) = &self.previous_ball_rigid_body?;
-        ball_trajectory_deviation_with_gravity(
-            previous_ball,
-            *previous_time,
-            &current_ball.rigid_body,
-            frame.time,
-            BALL_GRAVITY_Z,
-        )
+        let deviation = |gravity_z| {
+            ball_trajectory_deviation_with_gravity(
+                previous_ball,
+                *previous_time,
+                &current_ball.rigid_body,
+                frame.time,
+                gravity_z,
+            )
+        };
+        let falling = deviation(BALL_GRAVITY_Z)?;
+        if previous_ball.location.z > BALL_FLOOR_SUPPORT_MAX_Z
+            || current_ball.rigid_body.location.z > BALL_FLOOR_SUPPORT_MAX_Z
+        {
+            return Some(falling);
+        }
+        // Near the floor the ball may be falling or supported; only motion that
+        // neither explains is a contact.
+        deviation(0.0)
+            .filter(|supported| supported.velocity_deviation < falling.velocity_deviation)
+            .or(Some(falling))
     }
 
     fn proximity_touch_candidates(
@@ -866,3 +884,7 @@ impl TouchStateCalculator {
 #[cfg(test)]
 #[path = "touch_state_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "touch_state_capture_tests.rs"]
+mod capture_tests;

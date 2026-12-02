@@ -26,12 +26,11 @@ fn wheel_contact_source_rejects_a_captured_ground_ball_challenge() {
         ),
     ];
     let vec3 = |[x, y, z]: [f32; 3]| SaVec3 { x, y, z };
-    for (process, expected_count) in [
-        (
-            subtr_actor_bakkesmod_process_frame as unsafe extern "C" fn(_, _) -> _,
-            1,
-        ),
-        (subtr_actor_bakkesmod_process_wheel_contact_frame, 0),
+    // The ball's velocity barely changes, so the geometry source sees no touch
+    // either; the wheel-contact source rejects it without needing one.
+    for process in [
+        subtr_actor_bakkesmod_process_frame as unsafe extern "C" fn(_, _) -> _,
+        subtr_actor_bakkesmod_process_wheel_contact_frame,
     ] {
         let engine = subtr_actor_bakkesmod_engine_create();
         for (number, time, dt, ball_pos, ball_vel, car_pos, [x, y, z, w], car_vel, car_spin) in
@@ -56,13 +55,7 @@ fn wheel_contact_source_rejects_a_captured_ground_ball_challenge() {
         }
         assert_eq!(unsafe { subtr_actor_bakkesmod_finish(engine) }, 0);
         let result = live_analysis_node_json_value(engine, "dodge_reset");
-        let events = result["events"].as_array().unwrap();
-        assert_eq!(events.len(), expected_count);
-        if let Some(event) = events.first() {
-            assert_eq!(event["frame"], 45_273);
-            assert_eq!(event["counter_value"], 0);
-            assert_eq!(event["on_ball"], true);
-        }
+        assert_eq!(result["events"], serde_json::json!([]));
         unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
     }
 }
