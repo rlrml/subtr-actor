@@ -956,6 +956,45 @@ fn kickoff_support_go_for_boost_requires_immediate_own_back_big() {
 }
 
 #[test]
+fn kickoff_hit_time_requires_a_matching_report_within_the_sample() {
+    let frame = FrameInfo {
+        dt: 0.033335,
+        ..frame(102, 4.375942)
+    };
+    let hound = touch(
+        PlayerId::SplitScreen(1),
+        false,
+        frame.frame_number,
+        frame.time,
+    );
+    let report = |time| TouchEvent {
+        time,
+        ..hound.clone()
+    };
+    let mut events = FrameEventsState {
+        touch_events: vec![
+            report(4.33),
+            TouchEvent {
+                player: Some(PlayerId::SplitScreen(2)),
+                ..report(4.345)
+            },
+            TouchEvent {
+                team_is_team_0: true,
+                ..report(4.346)
+            },
+            TouchEvent {
+                frame: 101,
+                ..report(4.347)
+            },
+        ],
+        ..FrameEventsState::default()
+    };
+    assert_eq!(events.reported_touch_time(&frame, &hound), frame.time);
+    events.touch_events.push(report(4.35094));
+    assert_eq!(events.reported_touch_time(&frame, &hound), 4.35094);
+}
+
+#[test]
 fn kickoff_tracks_first_touch_taker_delay_exit_velocity_and_follow_up() {
     let blue_taker = PlayerId::Steam(20);
     let orange_taker = PlayerId::Steam(21);

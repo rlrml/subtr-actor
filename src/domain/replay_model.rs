@@ -573,7 +573,8 @@ pub struct TouchEvent {
 }
 
 impl TouchEvent {
-    pub(crate) fn timestamp_ordering(left: &Self, right: &Self) -> std::cmp::Ordering {
+    /// Compare frames first, then contact times within a frame.
+    pub fn timestamp_ordering(left: &Self, right: &Self) -> std::cmp::Ordering {
         left.frame
             .cmp(&right.frame)
             .then_with(|| left.time.total_cmp(&right.time))
