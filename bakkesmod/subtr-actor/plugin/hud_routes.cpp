@@ -192,15 +192,15 @@ const HudBuiltinPreset *hudBuiltinPreset(std::string_view name) {
   return nullptr;
 }
 
-std::string hudSanitizePresetName(std::string_view name) {
-  std::string sanitized;
-  for (const char character : name) {
-    if (std::isalnum(static_cast<unsigned char>(character)) != 0 || character == '_' ||
-        character == '-') {
-      sanitized.push_back(character);
-    }
+// A saved preset's name is its file name, so it must already be one.
+bool hudValidPresetName(std::string_view name) {
+  if (name.empty() || name.size() > 48) {
+    return false;
   }
-  return sanitized;
+  return std::all_of(name.begin(), name.end(), [](char character) {
+    return std::isalnum(static_cast<unsigned char>(character)) != 0 || character == '_' ||
+           character == '-';
+  });
 }
 
 std::optional<std::string> hudReadFile(const std::filesystem::path &path) {
@@ -413,9 +413,13 @@ bool SubtrActorPlugin::applyHudPreset(std::string_view name) {
     setHudRoutes(hudFormatRoutes(table, ','), preset->name);
     return true;
   }
-  const std::string fileName = hudSanitizePresetName(name);
-  const auto text =
-      fileName.empty() ? std::nullopt : hudReadFile(hudPresetDirectory / (fileName + ".cfg"));
+  if (!hudValidPresetName(name)) {
+    cvarManager->log(std::format(
+        "subtr-actor: '{}' is not a HUD preset name: use letters, digits, _ or -", name));
+    return false;
+  }
+  const std::string fileName{name};
+  const auto text = hudReadFile(hudPresetDirectory / (fileName + ".cfg"));
   if (!text) {
     cvarManager->log(std::format(
         "subtr-actor: no HUD preset named {} (see subtr_actor_hud_presets)", name));
@@ -426,8 +430,8 @@ bool SubtrActorPlugin::applyHudPreset(std::string_view name) {
 }
 
 bool SubtrActorPlugin::saveHudPreset(std::string_view name) {
-  const std::string fileName = hudSanitizePresetName(name);
-  if (fileName.empty() || hudBuiltinPreset(fileName) ||
+  const std::string fileName{name};
+  if (!hudValidPresetName(fileName) || hudBuiltinPreset(fileName) ||
       normalizeEventFilterToken(fileName) == "custom") {
     cvarManager->log(std::format(
         "subtr-actor: cannot save a HUD preset as '{}': use letters, digits, _ or -, "
@@ -438,11 +442,24 @@ bool SubtrActorPlugin::saveHudPreset(std::string_view name) {
   std::error_code error;
   std::filesystem::create_directories(hudPresetDirectory, error);
   const std::filesystem::path path = hudPresetDirectory / (fileName + ".cfg");
-  std::ofstream file(path, std::ios::binary | std::ios::trunc);
+  std::filesystem::path temporaryPath = path;
+  temporaryPath += ".tmp";
   const std::string routes = cvarString("subtr_actor_hud_routes", "");
-  file << hudFormatRoutes(hudExplicitRoutes(hudParseRoutes(routes)), '\n') << '\n';
-  if (!file) {
-    cvarManager->log(std::format("subtr-actor: failed to write {}", path.string()));
+  {
+    std::ofstream file(temporaryPath, std::ios::binary | std::ios::trunc);
+    file << hudFormatRoutes(hudExplicitRoutes(hudParseRoutes(routes)), '\n') << '\n';
+    file.close();
+    if (!file) {
+      cvarManager->log(std::format("subtr-actor: failed to write {}", temporaryPath.string()));
+      std::filesystem::remove(temporaryPath, error);
+      return false;
+    }
+  }
+  std::filesystem::rename(temporaryPath, path, error);
+  if (error) {
+    cvarManager->log(
+        std::format("subtr-actor: failed to write {}: {}", path.string(), error.message()));
+    std::filesystem::remove(temporaryPath, error);
     return false;
   }
   setHudRoutes(routes, fileName);
@@ -451,9 +468,9 @@ bool SubtrActorPlugin::saveHudPreset(std::string_view name) {
 }
 
 void SubtrActorPlugin::deleteHudPreset(std::string_view name) {
-  const std::string fileName = hudSanitizePresetName(name);
+  const std::string fileName{name};
   std::error_code error;
-  if (fileName.empty() ||
+  if (!hudValidPresetName(fileName) ||
       !std::filesystem::remove(hudPresetDirectory / (fileName + ".cfg"), error)) {
     cvarManager->log(std::format("subtr-actor: no saved HUD preset named {}", name));
     return;

@@ -56,9 +56,10 @@ Built-in presets:
 
 Saved presets are plain files, one `event=route` per line, in BakkesMod's data
 folder: `bakkesmod/data/subtr-actor/presets/<name>.cfg`. Names may use letters,
-digits, `_`, and `-`. Applying a preset writes every event's route into
-`subtr_actor_hud_routes`; `subtr_actor_hud_preset_name` remembers which preset
-that was, and becomes `custom` once a single route is changed.
+digits, `_`, and `-`, up to 48 characters; any other name is rejected.
+Applying a preset writes every event's route into `subtr_actor_hud_routes`;
+`subtr_actor_hud_preset_name` remembers which preset that was, and becomes
+`custom` once a single route is changed.
 
 `subtr_actor_overlay_event_types` and the per-category switches are older
 filters that only apply to the [workbench](#workbench) windows; the HUD, the
