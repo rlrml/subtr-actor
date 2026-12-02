@@ -69,6 +69,8 @@ void hudDrawText(
 }
 
 std::string hudFitText(const HudFont &font, std::string text, float maxWidth) {
+  // Callers often size the space from the same text; allow for rounding.
+  maxWidth += 0.5f;
   if (hudTextWidth(font, text) <= maxWidth) {
     return text;
   }
