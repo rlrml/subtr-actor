@@ -1,0 +1,9 @@
+{
+  "saf": "opposing-takers.saf",
+  "replay": "opposing-takers.json",
+  "resample": "stride4",
+  "offset": -0.0125,
+  "expect": {
+    "kickoff/participants": [{ "onset": 135.39 }]
+  }
+}
