@@ -144,10 +144,6 @@ void SubtrActorPlugin::renderSharedSettingsControls() {
   checkboxCvar("Show HUD", "subtr_actor_overlay_enabled", true);
   checkboxCvar("Labels over cars", "subtr_actor_hud_world_tags", true);
   checkboxCvar("Status chip", "subtr_actor_status_overlay_enabled", true);
-  checkboxCvar(
-      "Minor events (boost pickups, 50/50s, whiffs, centers, shots)",
-      "subtr_actor_hud_minor_events",
-      false);
   sliderFloatCvar("HUD scale", "subtr_actor_overlay_scale", 1.0f, 0.5f, 3.0f, "%.2f");
   sliderFloatCvar("HUD horizontal position", "subtr_actor_hud_x", 0.985f, 0.0f, 1.0f, "%.3f");
   sliderFloatCvar("HUD vertical position", "subtr_actor_hud_y", 0.15f, 0.0f, 1.0f, "%.3f");
@@ -165,6 +161,12 @@ void SubtrActorPlugin::renderSharedSettingsControls() {
       static_cast<bool>(maxMessagesCvar)) {
     maxMessagesCvar.setValue(maxMessages);
   }
+  sliderFloatCvar(
+      "Callout vertical position", "subtr_actor_hud_callout_y", 0.104f, 0.0f, 1.0f, "%.3f");
+
+  ImGui::Separator();
+  ImGui::Text("Where each event is shown");
+  renderHudRouteSettings();
 
   ImGui::Separator();
   ImGui::Text("Analysis");
