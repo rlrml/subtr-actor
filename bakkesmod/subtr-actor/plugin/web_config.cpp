@@ -942,8 +942,11 @@ void SubtrActorPlugin::applyUiConfigParams(std::vector<std::string> params) {
   const std::string configText = joinStrings(configParts, " ");
   if (const std::optional<std::string> configJson =
           statsPlayerCfgJsonFromClipboard(configText)) {
-    applyUiConfigJson(*configJson, "console");
-    saveUiConfig();
+    {
+      std::lock_guard<std::recursive_mutex> lock(stateMutex);
+      applyUiConfigJson(*configJson, "console");
+      saveUiConfig();
+    }
     cvarManager->log("subtr-actor: applied UI config from console");
     return;
   }

@@ -53,13 +53,13 @@ fn is_safe_path_component(component: &str) -> bool {
 
 /// Finds an existing `.Tem`/`.tem` file for `stem` inside `directory`
 /// (case-insensitive extension matching, consistent with `discover_targets`).
+/// Reads the directory entries rather than probing `is_file()` so the returned
+/// path preserves the actual on-disk casing on case-insensitive filesystems,
+/// preferring an exact `{stem}.Tem` entry when multiple casings exist.
 fn find_existing_tem_in_dir(directory: &Path, stem: &str) -> Option<PathBuf> {
-    let canonical = directory.join(format!("{stem}.Tem"));
-    if canonical.is_file() {
-        return Some(canonical);
-    }
     let entries = std::fs::read_dir(directory).ok()?;
     let target_stem = OsStr::new(stem);
+    let canonical_name = OsStr::new(&format!("{stem}.Tem")).to_os_string();
     let mut matches: Vec<PathBuf> = entries
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.path())
@@ -72,6 +72,12 @@ fn find_existing_tem_in_dir(directory: &Path, stem: &str) -> Option<PathBuf> {
                     .is_some_and(|extension| extension.eq_ignore_ascii_case("tem"))
         })
         .collect();
+    if let Some(exact) = matches
+        .iter()
+        .find(|path| path.file_name() == Some(canonical_name.as_os_str()))
+    {
+        return Some(exact.clone());
+    }
     matches.sort();
     matches.into_iter().next()
 }

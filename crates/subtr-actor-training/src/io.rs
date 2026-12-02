@@ -35,10 +35,7 @@ pub enum UeString {
 }
 
 fn is_windows_1252_ansi_encodable(value: &str) -> bool {
-    !value
-        .chars()
-        .any(|ch| ('\u{0080}'..='\u{009F}').contains(&ch))
-        && !encoding_rs::WINDOWS_1252.encode(value).2
+    !encoding_rs::WINDOWS_1252.encode(value).2
 }
 
 impl UeString {

@@ -575,19 +575,17 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
                 && engine.last_projection_time.is_none_or(|last| {
                     frame_time < last || frame_time - last >= LIVE_PROJECTION_INTERVAL_SECONDS
                 });
-            if projection_due {
-                if engine.graph.project_events_now().is_err() {
-                    rollback.rollback(engine);
-                    return -2;
-                }
+            let mut projected = false;
+            if projection_due && engine.graph.project_events_now().is_ok() {
                 engine.last_projection_time = Some(frame_time);
+                projected = true;
             }
 
             engine.live_graph_finished = false;
             if let Some(timeline_frame) = current_timeline_frame(&engine.graph) {
                 record_timeline_frame(&mut engine.timeline_frames, timeline_frame);
             }
-            if projection_due {
+            if projected {
                 refresh_timeline_events(engine);
             }
             0

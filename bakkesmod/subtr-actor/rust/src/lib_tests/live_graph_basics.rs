@@ -321,7 +321,38 @@ fn process_frame_does_not_commit_live_event_history_when_graph_evaluation_fails(
     assert_eq!(engine_ref.pending_events.len(), 0);
     assert!(engine_ref.pending_team_events.is_empty());
     assert!(engine_ref.pending_goal_context_events.is_empty());
-    unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
+
+    // Restoring a valid graph and retrying the same frame must produce the exact
+    // same touch history as a fresh engine fed only that frame (proving private
+    // LiveEventGenerator touch/live-play state rolled back cleanly too).
+    let engine_mut = unsafe { engine.as_mut().expect("engine should be valid") };
+    engine_mut.graph = live_analysis_graph();
+    engine_mut.live_replay_meta_initialized = false;
+    assert_eq!(
+        unsafe { subtr_actor_bakkesmod_process_frame(engine, &frame) },
+        0
+    );
+
+    let fresh = subtr_actor_bakkesmod_engine_create();
+    assert_eq!(
+        unsafe { subtr_actor_bakkesmod_process_frame(fresh, &frame) },
+        0
+    );
+    let retried_ref = unsafe { engine.as_ref().expect("engine should be valid") };
+    let fresh_ref = unsafe { fresh.as_ref().expect("fresh engine should be valid") };
+    assert_eq!(
+        retried_ref.live_event_history.touch_events,
+        fresh_ref.live_event_history.touch_events
+    );
+    assert!(
+        !retried_ref.live_event_history.touch_events.is_empty(),
+        "retried frame should record its touch event"
+    );
+
+    unsafe {
+        subtr_actor_bakkesmod_engine_destroy(fresh);
+        subtr_actor_bakkesmod_engine_destroy(engine);
+    }
 }
 
 #[test]
