@@ -470,3 +470,50 @@ fn judges_a_strike_spread_over_two_ticks_by_its_finished_trajectory() {
         run_recorded_one_timer(&passer, LIVE_STRIKE_OVER_TWO_TICKS_OVER_BAR, 2813, true);
     assert!(one_timer.events().is_empty(), "{:?}", one_timer.events());
 }
+
+// Paired capture 2 (SAFRAME4) resampled to one frame per 1/30 s: the receiver
+// strikes the ball 400 uu from the goal line (6247, 3132 uu/s, on net). From
+// where it was struck the shot is 0.68 off the goal centre; the first sample
+// after the strike is already 80 uu further on, where the angle to the goal
+// centre reads 0.63, under the 0.65 gate. At 120 Hz the sample 8 ms after the
+// strike reads 0.67.
+#[allow(clippy::excessive_precision)]
+const STRIKE_NEAR_GOAL_RESAMPLED: &[RecordedBallFrame] = &[
+    (
+        6245,
+        209.2973,
+        [722.684, -4717.092, 93.140],
+        [-781.992, 225.860, 0.000],
+    ),
+    (
+        6246,
+        209.3306,
+        [696.787, -4709.616, 93.140],
+        [-773.911, 223.500, 0.000],
+    ),
+    (
+        6247,
+        209.3640,
+        [676.062, -4789.350, 105.454],
+        [-704.621, -3022.149, 426.649],
+    ),
+    (
+        6248,
+        209.3973,
+        [652.583, -4890.030, 119.215],
+        [-703.901, -3019.069, 404.530],
+    ),
+];
+
+#[test]
+fn reads_goal_alignment_from_where_the_shot_was_struck() {
+    let passer = (
+        6175,
+        206.9659,
+        [3284.916, -4618.994, 175.379],
+        [-1107.118, -1488.693, 27.339],
+    );
+    let one_timer = run_recorded_one_timer(&passer, STRIKE_NEAR_GOAL_RESAMPLED, 6247, false);
+    let event = one_timer.events().first().expect("one-timer event");
+    assert!((0.67..0.70).contains(&event.goal_alignment), "{event:?}");
+}
