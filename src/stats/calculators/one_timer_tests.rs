@@ -312,3 +312,161 @@ fn rejects_fast_touch_not_aimed_toward_goal() {
     assert!(one_timer.player_stats().get(&receiver).is_none());
     assert!(one_timer.events().is_empty());
 }
+
+/// `(frame, time, ball position, ball velocity)` from a live capture.
+type RecordedBallFrame = (usize, f32, [f32; 3], [f32; 3]);
+
+fn recorded_ball(&(_, _, position, velocity): &RecordedBallFrame) -> BallFrameState {
+    BallFrameState::Present(BallSample {
+        rigid_body: rigid_body(
+            glam::Vec3::from_array(position),
+            glam::Vec3::from_array(velocity),
+        ),
+    })
+}
+
+/// Runs a pass from `passer_frame` and the receiver's touch on `touch_frame`
+/// through the recorded ball samples.
+fn run_recorded_one_timer(
+    passer_frame: &RecordedBallFrame,
+    frames: &[RecordedBallFrame],
+    touch_frame: usize,
+    is_team_0: bool,
+) -> OneTimerCalculator {
+    let mut pass_calculator = PassCalculator::new();
+    let mut one_timer = OneTimerCalculator::new();
+    let samples = std::iter::once(passer_frame).chain(frames);
+    for (index, recorded) in samples.enumerate() {
+        let &(frame_number, time, _, _) = recorded;
+        let touch_events = if index == 0 {
+            vec![touch(frame_number, time, PlayerId::Steam(1), is_team_0)]
+        } else if frame_number == touch_frame {
+            vec![touch(frame_number, time, PlayerId::Steam(2), is_team_0)]
+        } else {
+            Vec::new()
+        };
+        update_pass(
+            &mut pass_calculator,
+            frame(frame_number, time),
+            recorded_ball(recorded),
+            touch_events,
+        );
+        update_one_timer(
+            &mut one_timer,
+            &pass_calculator,
+            frame(frame_number, time),
+            recorded_ball(recorded),
+        );
+    }
+    finish_one_timer(&mut one_timer, &pass_calculator);
+    one_timer
+}
+
+// Live capture soak-2 at 120 Hz: the receiver's strike lands over two ticks
+// (+1217 then +570 uu/s, the same direction). Only the second leaves the ball
+// at its shot speed (1895 uu/s, on net); after the first it is at 1360 uu/s
+// and not yet heading on net.
+#[allow(clippy::excessive_precision)]
+const LIVE_STRIKE_OVER_TWO_TICKS_ON_NET: &[RecordedBallFrame] = &[
+    (
+        29734,
+        287.7212,
+        [2039.899, 561.230, 93.130],
+        [462.705, -291.970, 0.000],
+    ),
+    (
+        29735,
+        287.7338,
+        [2041.909, 550.814, 93.205],
+        [-132.518, -1353.184, 28.683],
+    ),
+    (
+        29736,
+        287.7421,
+        [2038.618, 535.881, 93.465],
+        [-411.066, -1849.701, 38.412],
+    ),
+    (
+        29737,
+        287.7547,
+        [2033.290, 512.534, 93.870],
+        [-410.901, -1848.996, 30.266],
+    ),
+    (
+        29738,
+        287.7630,
+        [2029.869, 497.125, 94.081],
+        [-410.791, -1848.526, 24.835],
+    ),
+];
+
+#[test]
+fn reads_a_strike_spread_over_two_ticks_after_both_land() {
+    let passer = (
+        29500,
+        285.6221,
+        [692.829, 1409.897, 122.231],
+        [72.891, 416.057, -1178.642],
+    );
+    let one_timer =
+        run_recorded_one_timer(&passer, LIVE_STRIKE_OVER_TWO_TICKS_ON_NET, 29735, false);
+    let event = one_timer.events().first().expect("one-timer event");
+    assert!(event.ball_speed > 1800.0, "{event:?}");
+}
+
+// Pair 2's live capture at 120 Hz: the receiver's strike lands over two ticks
+// (+1128 then +571 uu/s). After the first the ball would cross the goal line
+// under the crossbar; the finished strike (2254 uu/s) sails over it, as the
+// replay and the 30 Hz resample of the same match read it.
+#[allow(clippy::excessive_precision)]
+const LIVE_STRIKE_OVER_TWO_TICKS_OVER_BAR: &[RecordedBallFrame] = &[
+    (
+        2812,
+        27.0232,
+        [-2621.703, 311.422, 136.790],
+        [500.475, 451.931, -144.061],
+    ),
+    (
+        2813,
+        27.0315,
+        [-2615.886, 319.274, 137.309],
+        [820.183, 1477.401, 194.763],
+    ),
+    (
+        2814,
+        27.0440,
+        [-2604.009, 342.225, 141.727],
+        [981.880, 1996.337, 360.918],
+    ),
+    (
+        2815,
+        27.0524,
+        [-2595.829, 358.857, 144.689],
+        [981.630, 1995.827, 355.408],
+    ),
+    (
+        2816,
+        27.0607,
+        [-2587.648, 375.486, 147.602],
+        [981.380, 1995.317, 349.897],
+    ),
+    (
+        2817,
+        27.0690,
+        [-2579.469, 392.108, 150.474],
+        [981.130, 1994.807, 344.387],
+    ),
+];
+
+#[test]
+fn judges_a_strike_spread_over_two_ticks_by_its_finished_trajectory() {
+    let passer = (
+        2635,
+        25.3809,
+        [-3669.443, -615.913, 249.358],
+        [501.103, 672.763, -419.245],
+    );
+    let one_timer =
+        run_recorded_one_timer(&passer, LIVE_STRIKE_OVER_TWO_TICKS_OVER_BAR, 2813, true);
+    assert!(one_timer.events().is_empty(), "{:?}", one_timer.events());
+}
