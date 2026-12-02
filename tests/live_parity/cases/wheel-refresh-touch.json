@@ -1,0 +1,11 @@
+{
+  "saf": "wheel-refresh-touch.saf",
+  "replay": "wheel-refresh-touch.json",
+  "resample": "period",
+  "offset": -0.0084,
+  "window": [66.00, 66.16],
+  "expect": {
+    "touch": [{ "player": "Player" }],
+    "dodge_reset": [{ "player": "Player", "labels": [true] }]
+  }
+}
