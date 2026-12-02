@@ -497,15 +497,23 @@ void SubtrActorPlugin::tick(std::string) {
   if (match.mode != LiveMode::Waiting) {
     tickPostGameStatsPanel(match.game);
   }
-  if (match.mode == LiveMode::None) {
+  if (match.mode == LiveMode::None && !gameWrapper->IsInReplay()) {
     lastSamplingDiagnostic.clear();
-  } else if (match.mode == LiveMode::Waiting || !liveProcessingEnabled()) {
-    const std::string reason = match.mode == LiveMode::Waiting ? "waiting for match wrapper" : "disabled";
-    if (lastSamplingDiagnostic != reason) {
+  } else if (match.mode == LiveMode::None || match.mode == LiveMode::Waiting || !liveProcessingEnabled()) {
+    const std::string mode = gameWrapper->IsInReplay() ? "replay" :
+        match.mode == LiveMode::Waiting ? "waiting" : match.mode == LiveMode::Host ? "host" :
+        match.mode == LiveMode::SimulatedClient ? "simulated-client" : "client";
+    const std::string reason = gameWrapper->IsInReplay() ? "replay playback" :
+        match.mode == LiveMode::Waiting ? "waiting for match wrapper" : "disabled";
+    const auto diagnostic = mode + " " + reason;
+    if (lastSamplingDiagnostic != diagnostic) {
       cvarManager->log(std::format(
-          "subtr-actor: live sampling inactive: {} inGame={} online={} caps=none",
-          reason, gameWrapper->IsInGame(), gameWrapper->IsInOnlineGame()));
-      lastSamplingDiagnostic = reason;
+          "subtr-actor: live session mode={} sampling=inactive inGame={} online={} freeplay={} replay={} "
+          "serverWrapper={} currentWrapper={} onlineWrapper={} capabilities=none reason={}",
+          mode, gameWrapper->IsInGame(), gameWrapper->IsInOnlineGame(), gameWrapper->IsInFreeplay(),
+          gameWrapper->IsInReplay(), !gameWrapper->GetGameEventAsServer().IsNull(),
+          !gameWrapper->GetCurrentGameState().IsNull(), !gameWrapper->GetOnlineGame().IsNull(), reason));
+      lastSamplingDiagnostic = diagnostic;
     }
   }
 
