@@ -563,6 +563,7 @@ impl AnalysisGraph {
             }
         }
 
+        self.finished = false;
         let mut ctx =
             AnalysisStateContext::from_parts(&self.root_states, input_states, self.nodes.len());
         for node in &mut self.nodes {

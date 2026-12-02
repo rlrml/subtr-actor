@@ -244,14 +244,16 @@ impl IncrementalTerritorialPressureProjection {
 /// outcome shot/save confirmation, and active ball-movement credit). Once a
 /// touch leaves `TouchCalculator::mutable_event_indices()` (and no earlier
 /// touch by the same player is still mutable), it is folded once into `base`
-/// and never re-folded. Each frame clones `base`, refreshes recency timers,
-/// overlays the small deferred set in chronological order, and enforces the
-/// `is_last_touch` invariant (only set during live play).
+/// and never re-folded. Each frame clones `base`, refreshes recency timers
+/// against the latest live frame (freezing timers and `is_last_touch` during
+/// non-live stoppages to match JS event derivation), and overlays the small
+/// deferred set in chronological order.
 #[derive(Debug, Clone, Default)]
 struct IncrementalTouchProjection {
     base: TouchStatsAccumulator,
     next_event_index: usize,
     deferred_indices: BTreeSet<usize>,
+    last_live_frame: Option<FrameInfo>,
     #[cfg(test)]
     base_folds: usize,
 }
@@ -264,6 +266,15 @@ impl IncrementalTouchProjection {
         frame: &FrameInfo,
         live_play: bool,
     ) -> TouchStatsAccumulator {
+        if live_play {
+            self.last_live_frame = Some(frame.clone());
+        }
+        let sample_frame = if live_play {
+            frame
+        } else {
+            self.last_live_frame.as_ref().unwrap_or(frame)
+        };
+
         for index in self.next_event_index..events.len() {
             self.deferred_indices.insert(index);
         }
@@ -279,7 +290,7 @@ impl IncrementalTouchProjection {
                 blocked_players.insert(&event.player);
                 still_deferred.insert(index);
             } else {
-                self.base.apply_touch_event(event, frame);
+                self.base.apply_touch_event(event, sample_frame);
                 #[cfg(test)]
                 {
                     self.base_folds += 1;
@@ -289,17 +300,13 @@ impl IncrementalTouchProjection {
         self.deferred_indices = still_deferred;
 
         let mut snapshot = self.base.clone();
-        snapshot.begin_sample(frame);
+        snapshot.begin_sample(sample_frame);
         for &index in &self.deferred_indices {
             if let Some(event) = events.get(index) {
-                snapshot.apply_touch_event(event, frame);
+                snapshot.apply_touch_event(event, sample_frame);
             }
         }
-        if live_play {
-            snapshot.set_current_last_touch_player(events.last().map(|event| event.player.clone()));
-        } else {
-            snapshot.set_current_last_touch_player(None);
-        }
+        snapshot.set_current_last_touch_player(events.last().map(|event| event.player.clone()));
         snapshot
     }
 }
@@ -525,8 +532,9 @@ impl StatsProjectionNode {
             live_play_state.gameplay_phase,
             GameplayPhase::ActivePlay | GameplayPhase::KickoffWaitingForTouch
         );
+        let gameplay = ctx.get::<GameplayState>()?;
         let speed_flip = ctx.get::<SpeedFlipCalculator>()?;
-        let speed_flip_stats_advance = live_play || speed_flip.kickoff_window_open();
+        let speed_flip_stats_advance = live_play || gameplay.ball_has_been_hit == Some(false);
         let should_sample_powerslide =
             self.last_powerslide_sample_frame != Some(frame.frame_number);
         self.begin_sample(frame, live_play);
@@ -669,12 +677,18 @@ impl StatsProjectionNode {
             self.touch_projection
                 .project(touch.events(), &mutable_touch_indices, frame, live_play);
         let whiff = ctx.get::<WhiffCalculator>()?;
-        for event in Self::events_since(&mut self.cursors.whiff, whiff.events()) {
-            self.state.whiff.apply_event(event, frame);
+        if live_play {
+            for event in Self::events_since(&mut self.cursors.whiff, whiff.events()) {
+                self.state.whiff.apply_event(event, frame);
+            }
         }
         let beaten_to_ball = ctx.get::<BeatenToBallCalculator>()?;
-        for event in Self::events_since(&mut self.cursors.beaten_to_ball, beaten_to_ball.events()) {
-            self.state.whiff.apply_beaten_to_ball_event(event);
+        if live_play {
+            for event in
+                Self::events_since(&mut self.cursors.beaten_to_ball, beaten_to_ball.events())
+            {
+                self.state.whiff.apply_beaten_to_ball_event(event);
+            }
         }
         let wavedash = ctx.get::<WavedashCalculator>()?;
         if live_play {

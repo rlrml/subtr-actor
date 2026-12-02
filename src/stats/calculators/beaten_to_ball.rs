@@ -178,11 +178,6 @@ impl BeatenToBallCalculator {
         self.events.all()
     }
 
-    #[cfg(test)]
-    pub(crate) fn push_test_event(&mut self, event: BeatenToBallEvent) {
-        self.events.push(event);
-    }
-
     pub fn new_events(&self) -> &[BeatenToBallEvent] {
         self.events.new_events()
     }

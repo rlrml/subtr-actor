@@ -214,11 +214,6 @@ impl WhiffCalculator {
         self.events.all()
     }
 
-    #[cfg(test)]
-    pub(crate) fn push_test_event(&mut self, event: WhiffEvent) {
-        self.events.push(event);
-    }
-
     pub fn new_events(&self) -> &[WhiffEvent] {
         self.events.new_events()
     }

@@ -255,7 +255,9 @@ impl RotationCalculator {
 
         if !live_play_state.is_live_play || !events.goal_events.is_empty() {
             self.reset_trackers();
-            self.current_states.clear();
+            if !live_play_state.is_live_play {
+                self.current_states.clear();
+            }
             self.role_spans.close_all();
             return Ok(());
         }

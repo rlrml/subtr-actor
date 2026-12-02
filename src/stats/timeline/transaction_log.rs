@@ -134,8 +134,8 @@ impl TimelineTransactionLog {
                 )?;
             }
             if let Some(previous) = self.current.get(&event.meta.id)
-                && !events_equal_nan_safe(previous, event)
                 && previous.meta.lifecycle == EventLifecycle::Finalized
+                && !events_equal_nan_safe(previous, event)
             {
                 self.violation(
                     policy,

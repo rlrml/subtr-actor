@@ -957,7 +957,11 @@ impl MatchStatsCalculator {
         let scorer_last_touch = pending_goal_event
             .last_touch_contexts
             .get(scorer)
-            .or_else(|| self.last_touch_context_by_player.get(scorer))
+            .or_else(|| {
+                self.last_touch_context_by_player
+                    .get(scorer)
+                    .filter(|touch| touch.time <= goal_event.time)
+            })
             .filter(|touch| touch.is_team_0 == goal_event.scoring_team_is_team_0)
             .cloned();
         if let Some(context) = self.goal_context_events.iter_mut().rev().find(|context| {

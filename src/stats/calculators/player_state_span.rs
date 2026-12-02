@@ -26,49 +26,6 @@ pub struct PlayerStateSpan<S> {
     pub state: S,
 }
 
-fn player_variant_rank(player: &PlayerId) -> u8 {
-    match player {
-        boxcars::RemoteId::PlayStation(_) => 0,
-        boxcars::RemoteId::PsyNet(_) => 1,
-        boxcars::RemoteId::SplitScreen(_) => 2,
-        boxcars::RemoteId::Steam(_) => 3,
-        boxcars::RemoteId::Switch(_) => 4,
-        boxcars::RemoteId::Xbox(_) => 5,
-        boxcars::RemoteId::QQ(_) => 6,
-        boxcars::RemoteId::Epic(_) => 7,
-        _ => u8::MAX,
-    }
-}
-
-pub(crate) fn cmp_player_id(left: &PlayerId, right: &PlayerId) -> std::cmp::Ordering {
-    use boxcars::RemoteId;
-    if left == right {
-        return std::cmp::Ordering::Equal;
-    }
-    player_variant_rank(left)
-        .cmp(&player_variant_rank(right))
-        .then_with(|| match (left, right) {
-            (RemoteId::PlayStation(a), RemoteId::PlayStation(b)) => a
-                .online_id
-                .cmp(&b.online_id)
-                .then_with(|| a.name.cmp(&b.name)),
-            (RemoteId::PsyNet(a), RemoteId::PsyNet(b)) => a
-                .online_id
-                .cmp(&b.online_id)
-                .then_with(|| a.unknown1.cmp(&b.unknown1)),
-            (RemoteId::SplitScreen(a), RemoteId::SplitScreen(b)) => a.cmp(b),
-            (RemoteId::Steam(a), RemoteId::Steam(b)) => a.cmp(b),
-            (RemoteId::Switch(a), RemoteId::Switch(b)) => a
-                .online_id
-                .cmp(&b.online_id)
-                .then_with(|| a.unknown1.cmp(&b.unknown1)),
-            (RemoteId::Xbox(a), RemoteId::Xbox(b)) => a.cmp(b),
-            (RemoteId::QQ(a), RemoteId::QQ(b)) => a.cmp(b),
-            (RemoteId::Epic(a), RemoteId::Epic(b)) => a.cmp(b),
-            _ => format!("{left:?}").cmp(&format!("{right:?}")),
-        })
-}
-
 /// Builds coalesced [`PlayerStateSpan`] streams for one facet: consecutive
 /// same-state contributions per player extend the open span, a state change
 /// closes it, and an explicit `close` (the facet stopped applying to the
@@ -140,7 +97,7 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
 
     pub fn close_all(&mut self) {
         let mut spans: Vec<_> = self.open.drain().map(|(_, span)| span).collect();
-        spans.sort_by(|left, right| cmp_player_id(&left.player, &right.player));
+        spans.sort_by_cached_key(|span| format!("{:?}", span.player));
         self.closed.extend(spans);
     }
 
@@ -158,7 +115,7 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
     pub fn projected_events(&self) -> Vec<PlayerStateSpan<S>> {
         let mut events = self.closed.all().to_vec();
         let mut open: Vec<_> = self.open.values().cloned().collect();
-        open.sort_by(|left, right| cmp_player_id(&left.player, &right.player));
+        open.sort_by_cached_key(|span| format!("{:?}", span.player));
         events.extend(open);
         events
     }
@@ -182,7 +139,7 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
             Vec::with_capacity(self.closed.all().len() + self.open.len());
         events.extend(self.closed.all().iter().map(|span| (span.clone(), true)));
         events.extend(self.open.values().map(|span| (span.clone(), false)));
-        events.sort_by(|(left, _), (right, _)| cmp_player_id(&left.player, &right.player));
+        events.sort_by_cached_key(|(span, _)| format!("{:?}", span.player));
         events
     }
 }

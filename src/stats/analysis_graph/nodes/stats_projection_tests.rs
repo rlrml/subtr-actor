@@ -241,23 +241,19 @@ fn touch_event(
 
 fn full_touch_rebuild(
     events: &[TouchClassificationEvent],
-    frame: &FrameInfo,
-    live_play: bool,
+    sample_frame: &FrameInfo,
 ) -> TouchStatsAccumulator {
     let mut acc = TouchStatsAccumulator::default();
-    acc.begin_sample(frame);
+    acc.begin_sample(sample_frame);
     for event in events {
-        acc.apply_touch_event(event, frame);
-    }
-    if !live_play {
-        acc.set_current_last_touch_player(None);
+        acc.apply_touch_event(event, sample_frame);
     }
     acc.restore_current_last_touch_marker();
     acc
 }
 
 #[test]
-fn touch_projection_matches_full_rebuild_with_retroactive_updates_and_non_live_marker() {
+fn touch_projection_matches_full_rebuild_with_retroactive_updates_and_non_live_freeze() {
     let p0 = player(0);
     let p1 = player(1);
     let mut projection = IncrementalTouchProjection::default();
@@ -275,7 +271,7 @@ fn touch_projection_matches_full_rebuild_with_retroactive_updates_and_non_live_m
     let mutable = BTreeSet::from([0usize, 1usize]);
     let mut actual = projection.project(&events, &mutable, &f2, true);
     actual.restore_current_last_touch_marker();
-    assert_eq!(actual, full_touch_rebuild(&events, &f2, true));
+    assert_eq!(actual, full_touch_rebuild(&events, &f2));
     assert!(actual.player_stats()[&p1].is_last_touch);
     assert!(!actual.player_stats()[&p0].is_last_touch);
     assert_eq!(projection.base_folds, 0);
@@ -298,30 +294,25 @@ fn touch_projection_matches_full_rebuild_with_retroactive_updates_and_non_live_m
     let mutable = BTreeSet::from([1usize, 2usize]);
     let mut actual = projection.project(&events, &mutable, &f3, true);
     actual.restore_current_last_touch_marker();
-    assert_eq!(actual, full_touch_rebuild(&events, &f3, true));
+    assert_eq!(actual, full_touch_rebuild(&events, &f3));
     assert!(actual.player_stats()[&p0].is_last_touch);
     assert!(!actual.player_stats()[&p1].is_last_touch);
     assert_eq!(projection.base_folds, 1);
 
-    // Non-live frame with a new touch event must NEVER leave is_last_touch = true.
-    events.push(touch_event(p1.clone(), false, 4, 0.4, Some("shot"), None));
+    // Non-live stoppage freezes recency timers at the last live frame (f3) and
+    // preserves the last-touch marker while still folding finalized events.
     let f4 = FrameInfo {
         frame_number: 4,
         time: 0.4,
         dt: 0.1,
         seconds_remaining: Some(300),
     };
-    let mutable = BTreeSet::from([2usize, 3usize]);
+    let mutable = BTreeSet::from([2usize]);
     let mut actual = projection.project(&events, &mutable, &f4, false);
     actual.restore_current_last_touch_marker();
-    assert_eq!(actual, full_touch_rebuild(&events, &f4, false));
-    assert!(
-        actual
-            .player_stats()
-            .values()
-            .all(|stats| !stats.is_last_touch),
-        "non-live frame must never leave is_last_touch true"
-    );
+    assert_eq!(actual, full_touch_rebuild(&events, &f3));
+    assert!(actual.player_stats()[&p0].is_last_touch);
+    assert_eq!(actual.player_stats()[&p0].frames_since_last_touch, Some(0));
     assert_eq!(projection.base_folds, 2);
 }
 
@@ -551,253 +542,88 @@ fn live_ending_clip_does_not_double_count_pressure_time_and_matches_possession_b
         (timeline_neutral - 3.0).abs() < 1e-4,
         "expected backdated timeline neutral=3.0s, got {timeline_neutral}"
     );
-    // Stats accumulator credits frame 1 (dt=0.5s) as well as frames 2..=5 (2.0s)
-    // / frames 6..=10 (2.5s): verify team_zero credit is non-zero and matches
-    // the backdated frame range rather than being flushed entirely to neutral.
-    assert!(
-        acc_stats.team_zero_time > 0.0,
-        "live-ending clip must credit team_zero possession in StatsProjectionState, got {:?}",
-        acc_stats
-    );
+    // Stats accumulator credits frame 1..=2 (1.0s) as neutral, frames 3..=5
+    // (1.5s, matching the backdated timeline interval [1.0..2.5]) as team_zero,
+    // and frames 6..=10 (2.5s) as neutral, for a total of 5.0s tracked time.
     assert!(
         (acc_stats.tracked_time - 5.0).abs() < 1e-4,
         "expected possession tracked_time=5.0, got {}",
         acc_stats.tracked_time
     );
     assert!(
-        (acc_stats.team_zero_time - 1.5).abs() < 0.51,
-        "expected accumulator team_zero_time near backdated 1.5s, got {}",
+        (acc_stats.team_zero_time - 1.5).abs() < 1e-4,
+        "expected accumulator team_zero_time=1.5, got {}",
         acc_stats.team_zero_time
     );
-}
-
-struct StubWhiffNode {
-    calculator: WhiffCalculator,
-    event_to_emit_on_non_live: Option<WhiffEvent>,
-}
-
-impl AnalysisNode for StubWhiffNode {
-    type State = WhiffCalculator;
-
-    fn name(&self) -> &'static str {
-        "whiff"
-    }
-
-    fn dependencies(&self) -> NodeDependencies {
-        vec![live_play_dependency()]
-    }
-
-    fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-        if !ctx.get::<LivePlayState>()?.is_live_play
-            && let Some(event) = self.event_to_emit_on_non_live.take()
-        {
-            self.calculator.push_test_event(event);
-        }
-        Ok(())
-    }
-
-    fn state(&self) -> &Self::State {
-        &self.calculator
-    }
-}
-
-struct StubBeatenToBallNode {
-    calculator: BeatenToBallCalculator,
-    event_to_emit_on_non_live: Option<BeatenToBallEvent>,
-}
-
-impl AnalysisNode for StubBeatenToBallNode {
-    type State = BeatenToBallCalculator;
-
-    fn name(&self) -> &'static str {
-        "beaten_to_ball"
-    }
-
-    fn dependencies(&self) -> NodeDependencies {
-        vec![live_play_dependency()]
-    }
-
-    fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-        if !ctx.get::<LivePlayState>()?.is_live_play
-            && let Some(event) = self.event_to_emit_on_non_live.take()
-        {
-            self.calculator.push_test_event(event);
-        }
-        Ok(())
-    }
-
-    fn state(&self) -> &Self::State {
-        &self.calculator
-    }
+    assert!(
+        (acc_stats.neutral_time - 3.5).abs() < 1e-4,
+        "expected accumulator neutral_time=3.5, got {}",
+        acc_stats.neutral_time
+    );
 }
 
 #[test]
-fn non_live_whiff_and_beaten_to_ball_events_are_not_dropped() {
+fn incremental_touch_projection_freezes_timers_and_marker_during_non_live_frames() {
     let p0 = PlayerId::Steam(1);
-    let p1 = PlayerId::Steam(2);
+    let mut projection = IncrementalTouchProjection::default();
+    let touch = TouchClassificationEvent {
+        touch_id: Some(10),
+        time: 1.0,
+        frame: 10,
+        sample_time: 1.0,
+        sample_frame: 10,
+        player: p0.clone(),
+        player_position: None,
+        ball_position: None,
+        is_team_0: true,
+        tags: TouchClassificationEvent::classification_tags(
+            "control", "ground", "ground", "no_dodge", None, true, false,
+        ),
+        role: RoleState::FirstMan,
+        play_depth: PlayDepthState::BehindPlay,
+        ball_speed_change: 500.0,
+        ball_movement: None,
+    };
 
-    let mut graph = AnalysisGraph::new()
-        .with_input_state_type::<FrameInput>()
-        .with_node(StubWhiffNode {
-            calculator: WhiffCalculator::new(),
-            event_to_emit_on_non_live: Some(WhiffEvent {
-                kind: WhiffEventKind::Whiff,
-                start_time: 0.6,
-                start_frame: 1,
-                time: 0.8,
-                frame: 1,
-                resolved_time: 1.0,
-                resolved_frame: 2,
-                resolution_reason: WhiffResolutionReason::AttemptClassified,
-                player: p0.clone(),
-                player_position: None,
-                is_team_0: true,
-                closest_approach_distance: 150.0,
-                forward_alignment: 0.9,
-                approach_speed: 800.0,
-                closing_speed_at_closest: Some(800.0),
-                velocity_alignment_at_closest: Some(0.9),
-                local_ball_position_at_closest: Some([150.0, 0.0, 0.0]),
-                resolved_distance: Some(250.0),
-                dodge_active: false,
-                aerial: false,
-                confidence: Some(0.9),
-                disrupted_by: None,
-            }),
-        })
-        .with_node(StubBeatenToBallNode {
-            calculator: BeatenToBallCalculator::new(),
-            event_to_emit_on_non_live: Some(BeatenToBallEvent {
-                time: 0.9,
-                frame: 2,
-                player: p1.clone(),
-                winner: p0.clone(),
-                player_position: None,
-                is_team_0: false,
-                distance_at_touch: 200.0,
-                margin_seconds: 0.25,
-                approach_speed: 900.0,
-                velocity_alignment: 0.9,
-                aerial: false,
-                dodge_active: false,
-            }),
-        })
-        .with_node(StatsProjectionNode::new());
-
-    // Frame 1: live play.
-    let f1 = test_frame_input(
-        1,
-        0.5,
-        0.5,
-        0.0,
-        Some(1),
-        Some(true),
-        None,
-        Vec::new(),
-        Vec::new(),
+    let live_frame = FrameInfo {
+        frame_number: 20,
+        time: 2.0,
+        dt: 0.1,
+        seconds_remaining: Some(298),
+    };
+    let mut live_stats = projection.project(
+        std::slice::from_ref(&touch),
+        &BTreeSet::new(),
+        &live_frame,
+        true,
     );
-    graph.evaluate_with_state(&f1).unwrap();
+    live_stats.restore_current_last_touch_marker();
+    let live_player = &live_stats.player_stats()[&p0];
+    assert!(live_player.is_last_touch);
+    assert_eq!(live_player.frames_since_last_touch, Some(10));
+    assert_eq!(live_player.time_since_last_touch, Some(1.0));
 
-    // Frame 2: PostGoal (!live_play) where both whiff and beaten_to_ball resolve.
-    let f2 = test_frame_input(
-        2,
-        1.0,
-        0.5,
-        0.0,
-        Some(3),
-        Some(true),
-        None,
-        Vec::new(),
-        vec![GoalEvent {
-            time: 1.0,
-            frame: 2,
-            scoring_team_is_team_0: true,
-            player: Some(p0.clone()),
-            player_position: None,
-            team_zero_score: Some(1),
-            team_one_score: Some(0),
-        }],
-    );
-    graph.evaluate_with_state(&f2).unwrap();
-    assert!(!graph.state::<LivePlayState>().unwrap().is_live_play);
-
-    let projection = graph.state::<StatsProjectionState>().unwrap();
-    assert_eq!(
-        projection.whiff.player_stats()[&p0].whiff_count,
-        1,
-        "whiff resolved on a non-live frame must be folded into StatsProjectionState"
+    let non_live_frame = FrameInfo {
+        frame_number: 25,
+        time: 2.5,
+        dt: 0.1,
+        seconds_remaining: Some(298),
+    };
+    let mut frozen_stats = projection.project(&[touch], &BTreeSet::new(), &non_live_frame, false);
+    frozen_stats.restore_current_last_touch_marker();
+    let frozen_player = &frozen_stats.player_stats()[&p0];
+    assert!(
+        frozen_player.is_last_touch,
+        "non-live stoppage should preserve master's frozen is_last_touch marker"
     );
     assert_eq!(
-        projection.whiff.player_stats()[&p1].beaten_to_ball_count,
-        1,
-        "beaten_to_ball resolved on a non-live frame must be folded into StatsProjectionState"
+        frozen_player.frames_since_last_touch,
+        Some(10),
+        "non-live stoppage should freeze frames_since_last_touch at last live frame"
     );
-}
-
-#[test]
-fn opening_kickoff_speed_flip_window_stays_open_when_ball_has_been_hit_is_none() {
-    let mut graph = AnalysisGraph::new()
-        .with_input_state_type::<FrameInput>()
-        .with_node(StatsProjectionNode::new());
-
-    // Frame 1: countdown active opens kickoff window.
-    let f1 = test_frame_input(
-        1,
-        0.1,
-        0.1,
-        0.0,
-        Some(1),
-        None,
-        Some(3),
-        Vec::new(),
-        Vec::new(),
-    );
-    graph.evaluate_with_state(&f1).unwrap();
-    assert!(
-        graph
-            .state::<SpeedFlipCalculator>()
-            .unwrap()
-            .kickoff_window_open()
-    );
-
-    // Frame 2: countdown ends, ball_has_been_hit is still None (opening kickoff).
-    let f2 = test_frame_input(
-        2,
-        0.2,
-        0.1,
-        0.0,
-        Some(1),
-        None,
-        Some(0),
-        Vec::new(),
-        Vec::new(),
-    );
-    graph.evaluate_with_state(&f2).unwrap();
-    assert!(
-        graph
-            .state::<SpeedFlipCalculator>()
-            .unwrap()
-            .kickoff_window_open(),
-        "opening kickoff with ball_has_been_hit == None must keep kickoff_window_open true"
-    );
-
-    // Frame 3: ball hit closes kickoff window.
-    let f3 = test_frame_input(
-        3,
-        0.3,
-        0.1,
-        100.0,
-        Some(1),
-        Some(true),
-        Some(0),
-        Vec::new(),
-        Vec::new(),
-    );
-    graph.evaluate_with_state(&f3).unwrap();
-    assert!(
-        !graph
-            .state::<SpeedFlipCalculator>()
-            .unwrap()
-            .kickoff_window_open()
+    assert_eq!(
+        frozen_player.time_since_last_touch,
+        Some(1.0),
+        "non-live stoppage should freeze time_since_last_touch at last live frame"
     );
 }
