@@ -140,11 +140,14 @@ fn expect_server_info(message: &ServerMessage) -> u64 {
             protocol_major,
             protocol_minor,
             server,
+            server_session_id,
             seq,
+            ..
         } => {
             assert_eq!(*protocol_major, PROTOCOL_MAJOR);
             assert_eq!(*protocol_minor, PROTOCOL_MINOR);
             assert_eq!(server, "test-server");
+            assert_ne!(*server_session_id, 0);
             *seq
         }
         other => panic!("expected ServerInfo, got {other:?}"),
@@ -202,7 +205,12 @@ fn postcard_stream_and_midstream_json_joiner() {
     send_hello(&mut client_b, Encoding::Json, None);
     let info_seq = expect_server_info(&recv(&mut client_b, Encoding::Json));
     let match_start_seq = match recv(&mut client_b, Encoding::Json) {
-        ServerMessage::MatchStart { seq, meta } => {
+        ServerMessage::MatchStart {
+            seq,
+            match_id,
+            meta,
+        } => {
+            assert_eq!(match_id, 1);
             assert_eq!(meta.players.len(), 2);
             seq
         }
@@ -212,9 +220,11 @@ fn postcard_stream_and_midstream_json_joiner() {
     let snapshot_seq = match recv(&mut client_b, Encoding::Json) {
         ServerMessage::EventHistorySnapshot {
             seq,
+            match_id,
             history,
             latest_frame,
         } => {
+            assert_eq!(match_id, 1);
             assert_eq!(history, accumulated);
             assert_eq!(latest_frame.as_deref(), last_payload.as_deref());
             seq
@@ -226,8 +236,13 @@ fn postcard_stream_and_midstream_json_joiner() {
     // The next frame reaches both clients, contiguous for the new joiner.
     handle.push_frame(frame_with_dodge_refresh(5, 6));
     let payload_b = match recv(&mut client_b, Encoding::Json) {
-        ServerMessage::Frame { seq, payload } => {
+        ServerMessage::Frame {
+            seq,
+            match_id,
+            payload,
+        } => {
             assert_eq!(seq, snapshot_seq + 1);
+            assert_eq!(match_id, 1);
             payload
         }
         other => panic!("expected Frame, got {other:?}"),
@@ -672,5 +687,271 @@ fn dripped_handshake_is_closed_at_the_hello_deadline() {
         started.elapsed()
     );
     dripper.join().unwrap();
+    handle.shutdown();
+}
+
+#[test]
+fn server_instances_emit_distinct_session_ids_and_incrementing_match_ids() {
+    let server_a = LiveExportServer::start(test_config()).unwrap();
+    let server_b = LiveExportServer::start(test_config()).unwrap();
+    assert_ne!(server_a.session_id(), 0);
+    assert_ne!(server_b.session_id(), 0);
+    assert_ne!(server_a.session_id(), server_b.session_id());
+
+    let mut client = connect(server_a.local_addr(), "/?format=json");
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::ServerInfo {
+            server_session_id,
+            match_id,
+            frame_rate_capped,
+            ..
+        } => {
+            assert_eq!(server_session_id, server_a.session_id());
+            assert_eq!(match_id, 0);
+            assert!(!frame_rate_capped);
+        }
+        other => panic!("expected ServerInfo, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::EventHistorySnapshot { match_id, .. } => assert_eq!(match_id, 0),
+        other => panic!("expected EventHistorySnapshot, got {other:?}"),
+    }
+
+    server_a.push_frame(test_frame(0));
+    server_a.match_end();
+    // New match starts at frame_number 0 without needing set_match_context().
+    server_a.push_frame(test_frame(0));
+    server_a.match_end();
+
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::MatchStart { match_id, .. } => assert_eq!(match_id, 1),
+        other => panic!("expected MatchStart 1, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::Frame { match_id, .. } => assert_eq!(match_id, 1),
+        other => panic!("expected Frame 1, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::MatchEnd { match_id, .. } => assert_eq!(match_id, 1),
+        other => panic!("expected MatchEnd 1, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::MatchStart { match_id, .. } => assert_eq!(match_id, 2),
+        other => panic!("expected MatchStart 2, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::Frame { match_id, .. } => assert_eq!(match_id, 2),
+        other => panic!("expected Frame 2, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::MatchEnd { match_id, .. } => assert_eq!(match_id, 2),
+        other => panic!("expected MatchEnd 2, got {other:?}"),
+    }
+
+    server_a.shutdown();
+    server_b.shutdown();
+}
+
+#[test]
+fn match_end_suspension_drops_stale_ticks_but_resumes_for_new_match_without_context() {
+    let handle = LiveExportServer::start(test_config()).unwrap();
+    let mut client = connect(handle.local_addr(), "/?format=json");
+    expect_server_info(&recv(&mut client, Encoding::Json));
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::EventHistorySnapshot { .. } => {}
+        other => panic!("expected EventHistorySnapshot, got {other:?}"),
+    }
+
+    // Match 1 runs through frame 10 and ends.
+    handle.push_frame(test_frame(10));
+    handle.match_end();
+    // Stale podium ticks keep advancing frame_number/time with the same roster:
+    // they must be dropped.
+    handle.push_frame(test_frame(11));
+    handle.push_frame(test_frame(12));
+    // A new match starts without calling set_match_context(), resetting frame_number to 0.
+    handle.push_frame(test_frame(0));
+    handle.match_end();
+    // Explicit resume_frames() also clears suspension even when frame_number keeps rising.
+    handle.push_frame(test_frame(1)); // stale post-end tick -> dropped
+    handle.resume_frames();
+    handle.push_frame(test_frame(2)); // explicitly resumed -> Match 3
+
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::MatchStart { match_id, .. } => assert_eq!(match_id, 1),
+        other => panic!("expected MatchStart 1, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::Frame {
+            match_id, payload, ..
+        } => {
+            assert_eq!(match_id, 1);
+            assert_eq!(payload.frame.frame_number, 10);
+        }
+        other => panic!("expected Frame 10, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::MatchEnd { match_id, .. } => assert_eq!(match_id, 1),
+        other => panic!("expected MatchEnd 1, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::MatchStart { match_id, .. } => assert_eq!(match_id, 2),
+        other => panic!("expected MatchStart 2, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::Frame {
+            match_id, payload, ..
+        } => {
+            assert_eq!(match_id, 2);
+            assert_eq!(payload.frame.frame_number, 0);
+        }
+        other => panic!("expected Frame 0 for Match 2, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::MatchEnd { match_id, .. } => assert_eq!(match_id, 2),
+        other => panic!("expected MatchEnd 2, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::MatchStart { match_id, .. } => assert_eq!(match_id, 3),
+        other => panic!("expected MatchStart 3, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::Frame {
+            match_id, payload, ..
+        } => {
+            assert_eq!(match_id, 3);
+            assert_eq!(payload.frame.frame_number, 2);
+        }
+        other => panic!("expected Frame 2 for Match 3, got {other:?}"),
+    }
+
+    handle.shutdown();
+}
+
+#[test]
+fn playerless_frames_outside_active_match_are_not_broadcast() {
+    let handle = LiveExportServer::start(test_config()).unwrap();
+    let mut client = connect(handle.local_addr(), "/?format=json");
+    expect_server_info(&recv(&mut client, Encoding::Json));
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::EventHistorySnapshot { .. } => {}
+        other => panic!("expected EventHistorySnapshot, got {other:?}"),
+    }
+
+    let mut playerless = test_frame(0);
+    playerless.players.clear();
+    handle.push_frame(playerless);
+    // Followed by a real frame with players.
+    handle.push_frame(test_frame(1));
+
+    // The first message after the prologue must be MatchStart (not a matchless Frame).
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::MatchStart { match_id, .. } => assert_eq!(match_id, 1),
+        other => panic!("expected MatchStart, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::Frame {
+            match_id, payload, ..
+        } => {
+            assert_eq!(match_id, 1);
+            assert_eq!(payload.frame.frame_number, 1);
+        }
+        other => panic!("expected Frame 1, got {other:?}"),
+    }
+    assert_eq!(handle.stats().frames_sent, 1);
+
+    handle.shutdown();
+}
+
+#[test]
+fn drop_oldest_frame_reports_false_when_only_control_items_are_queued() {
+    let mut ingest = IngestQueue::default();
+    ingest
+        .items
+        .push_back(IngestItem::MatchContext(LiveMatchContext::default()));
+    ingest.items.push_back(IngestItem::MatchEnd);
+    let mut incoming = test_frame(0);
+    assert!(!drop_oldest_frame(&mut ingest, &mut incoming));
+    assert_eq!(ingest.items.len(), 2);
+
+    ingest
+        .items
+        .push_back(IngestItem::Frame(Box::new(test_frame(1))));
+    assert!(drop_oldest_frame(&mut ingest, &mut incoming));
+    assert_eq!(ingest.items.len(), 2);
+}
+
+#[test]
+fn tiny_max_client_queue_is_clamped_so_midmatch_prologue_succeeds() {
+    let handle = LiveExportServer::start(LiveExportServerConfig {
+        max_client_queue: 1,
+        ..test_config()
+    })
+    .unwrap();
+    handle.push_frame(test_frame(0));
+    let deadline = Instant::now() + TEST_IO_TIMEOUT;
+    while handle.stats().frames_sent == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let mut client = connect(handle.local_addr(), "/?format=json");
+    expect_server_info(&recv(&mut client, Encoding::Json));
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::MatchStart { match_id, .. } => assert_eq!(match_id, 1),
+        other => panic!("expected MatchStart, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::EventHistorySnapshot {
+            match_id,
+            latest_frame,
+            ..
+        } => {
+            assert_eq!(match_id, 1);
+            assert!(latest_frame.is_some());
+        }
+        other => panic!("expected EventHistorySnapshot, got {other:?}"),
+    }
+    handle.shutdown();
+}
+
+#[test]
+fn max_clients_cap_rejects_excess_connections() {
+    let handle = LiveExportServer::start_with_max_clients(test_config(), 1).unwrap();
+    let mut first = connect(handle.local_addr(), "/?format=json");
+    expect_server_info(&recv(&mut first, Encoding::Json));
+    match recv(&mut first, Encoding::Json) {
+        ServerMessage::EventHistorySnapshot { .. } => {}
+        other => panic!("expected EventHistorySnapshot, got {other:?}"),
+    }
+    assert_eq!(handle.client_count(), 1);
+
+    // Second connection exceeds max_clients=1 and is closed immediately.
+    let stream = TcpStream::connect(handle.local_addr()).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    stream
+        .set_write_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let second = tungstenite::client::client(
+        format!("ws://{}/?format=json", handle.local_addr()).as_str(),
+        stream,
+    );
+    assert!(
+        second.is_err(),
+        "connection beyond max_clients cap should be rejected"
+    );
+
+    // Dropping the first client frees the slot for a new subscriber.
+    let _ = first.close(None);
+    drop(first);
+    let deadline = Instant::now() + TEST_IO_TIMEOUT;
+    while handle.client_count() > 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(handle.client_count(), 0);
+
+    let mut replacement = connect(handle.local_addr(), "/?format=json");
+    expect_server_info(&recv(&mut replacement, Encoding::Json));
     handle.shutdown();
 }

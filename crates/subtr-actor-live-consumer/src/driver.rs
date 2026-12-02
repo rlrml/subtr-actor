@@ -45,24 +45,100 @@ impl From<SubtrActorError> for DriverError {
     }
 }
 
+/// Input-delivery completeness for the current (or just-ended) live analysis
+/// session.
+///
+/// Exact detector output requires uninterrupted full-rate frame delivery from
+/// the start of the match. Any missed frame (due to `max_frame_hz` throttling,
+/// server ingest overflow, reconnect gaps, or joining mid-match) degrades
+/// coverage to [`AnalysisCoverage::Partial`] so downstream consumers never
+/// mistake lossy output for complete replay-equivalent analysis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnalysisCoverage {
+    /// Every frame from the start of the match was delivered and evaluated
+    /// without throttling, frame-number gaps, large `dt` jumps, or mid-match
+    /// resume.
+    Complete,
+    /// Input delivery was incomplete, throttled, or interrupted.
+    Partial {
+        /// Number of frame indices skipped between evaluated frames (plus any
+        /// trailing frames observed in a reconnect snapshot).
+        missed_frames: u64,
+        /// `true` when the subscription negotiated a `max_frame_hz` cap.
+        throttled: bool,
+        /// `true` when the consumer subscribed after frames/events had already
+        /// been produced in this match.
+        joined_mid_match: bool,
+        /// `true` when the session survived a reconnect, encountered a
+        /// non-monotonic frame sequence, or ended without an explicit
+        /// `MatchEnd`.
+        interrupted: bool,
+        /// Count of evaluated frames whose inter-frame time jump exceeded
+        /// [`MAX_EFFECTIVE_DT_SECONDS`] and had to be capped.
+        large_dt_jumps: u64,
+    },
+}
+
+impl AnalysisCoverage {
+    pub fn is_complete(self) -> bool {
+        matches!(self, Self::Complete)
+    }
+
+    pub fn missed_frames(self) -> u64 {
+        match self {
+            Self::Complete => 0,
+            Self::Partial { missed_frames, .. } => missed_frames,
+        }
+    }
+
+    pub fn is_throttled(self) -> bool {
+        match self {
+            Self::Complete => false,
+            Self::Partial { throttled, .. } => throttled,
+        }
+    }
+}
+
 /// Outputs emitted by [`LiveGraphDriver::on_message`] via the sink.
 #[derive(Debug, Clone)]
 pub enum DriverOutput {
     /// A match roster was first observed.
-    MatchStarted { meta: LiveMatchMeta },
+    MatchStarted {
+        match_id: Option<u64>,
+        meta: LiveMatchMeta,
+    },
+    /// Reconnected to the same match on the same server session; the existing
+    /// analysis graph was preserved and `coverage` records the interruption.
+    MatchResumed {
+        match_id: Option<u64>,
+        coverage: AnalysisCoverage,
+    },
     /// The roster changed mid-match.
-    RosterChanged { meta: LiveMatchMeta },
+    RosterChanged {
+        match_id: Option<u64>,
+        meta: LiveMatchMeta,
+    },
     /// Newly-appended stats-timeline transactions, in log order (never
-    /// empty, `seq` strictly increasing). An `Upsert` inserts or replaces by
+    /// empty, `seq` strictly increasing), tagged with the session's input
+    /// coverage at emission time. An `Upsert` inserts or replaces by
     /// `meta.id` (the carried event's `meta.lifecycle` says whether it may
     /// still be revised); a `Retract` removes the id.
-    EventTransactions(Vec<EventTransaction>),
-    /// The match ended; the graph was finished, drained, and reset.
-    MatchEnded,
-    /// The server restarted; graph and store state were reset.
-    ServerRestarted,
-    /// A new subscription began (a reconnect). The previous connection's
-    /// graph was finished, its final transactions emitted, and state reset.
+    EventTransactions {
+        transactions: Vec<EventTransaction>,
+        coverage: AnalysisCoverage,
+    },
+    /// The match ended (explicit `MatchEnd` or missed `MatchEnd` detected on
+    /// reconnect); the graph was finished, drained, and reset.
+    MatchEnded {
+        match_id: Option<u64>,
+        coverage: AnalysisCoverage,
+    },
+    /// The server restarted (new `server_session_id` or `seq` regression);
+    /// any active graph was finished and all session state was reset.
+    ServerRestarted { server_session_id: Option<u64> },
+    /// A new subscription began without same-match continuity (e.g. a legacy
+    /// v1.0 server without session identity). The previous connection's graph
+    /// was finished, its final transactions emitted, and state reset.
     Resubscribed,
 }
 
@@ -73,6 +149,52 @@ type RosterSignature = Vec<(PlayerId, bool, Option<String>)>;
 /// `AnalysisGraph::project_events_now`), so ~1s keeps the amortized cost
 /// negligible while events still stream out promptly.
 pub const DEFAULT_EVENT_PROJECTION_INTERVAL_SECONDS: f32 = 1.0;
+
+/// Upper bound on synthesized `dt` across skipped frames so a long disconnect
+/// or stall does not inject a multi-second integration step into time-weighted
+/// calculators.
+pub const MAX_EFFECTIVE_DT_SECONDS: f32 = 1.0;
+
+#[derive(Debug, Clone, Copy, Default)]
+struct CoverageTracker {
+    confirmed_missed_frames: u64,
+    trailing_snapshot_missed_frames: u64,
+    throttled: bool,
+    joined_mid_match: bool,
+    interrupted: bool,
+    large_dt_jumps: u64,
+}
+
+impl CoverageTracker {
+    fn for_connection(throttled: bool) -> Self {
+        Self {
+            throttled,
+            ..Self::default()
+        }
+    }
+
+    fn snapshot(&self) -> AnalysisCoverage {
+        let missed_frames = self
+            .confirmed_missed_frames
+            .saturating_add(self.trailing_snapshot_missed_frames);
+        if missed_frames == 0
+            && !self.throttled
+            && !self.joined_mid_match
+            && !self.interrupted
+            && self.large_dt_jumps == 0
+        {
+            AnalysisCoverage::Complete
+        } else {
+            AnalysisCoverage::Partial {
+                missed_frames,
+                throttled: self.throttled,
+                joined_mid_match: self.joined_mid_match,
+                interrupted: self.interrupted,
+                large_dt_jumps: self.large_dt_jumps,
+            }
+        }
+    }
+}
 
 /// Owns the analysis graph and incremental transaction cursor for one
 /// consumer.
@@ -86,6 +208,10 @@ pub struct LiveGraphDriver {
     meta_signature: Option<RosterSignature>,
     /// Frame number and game time of the last evaluated frame.
     last_evaluated_frame: Option<(u64, f32)>,
+    /// Whether the current WebSocket subscription negotiated `max_frame_hz`.
+    /// Persists across matches on the same connection.
+    connection_throttled: bool,
+    coverage: CoverageTracker,
 }
 
 impl Default for LiveGraphDriver {
@@ -110,41 +236,134 @@ impl LiveGraphDriver {
             meta_initialized: false,
             meta_signature: None,
             last_evaluated_frame: None,
+            connection_throttled: false,
+            coverage: CoverageTracker::default(),
         }
     }
 
+    /// Current input-delivery coverage for the active analysis session.
+    pub fn coverage(&self) -> AnalysisCoverage {
+        self.coverage.snapshot()
+    }
+
     /// Applies one server message to `store` and reacts to it: roster syncs,
-    /// per-frame graph evaluation, and match-lifecycle finish/reset.
+    /// per-frame graph evaluation, session-lifecycle transitions, and
+    /// match-end finish/reset.
     pub fn on_message(
         &mut self,
         store: &mut LiveStateStore,
         message: ServerMessage,
         sink: &mut dyn FnMut(DriverOutput),
     ) -> Result<(), DriverError> {
+        let incoming_frame_rate_capped = match &message {
+            ServerMessage::ServerInfo {
+                frame_rate_capped, ..
+            } => Some(*frame_rate_capped),
+            _ => None,
+        };
+
         match store.apply(message) {
             Applied::Info => {
                 if self.meta_initialized {
+                    self.coverage.interrupted = true;
                     let finished = self.finish_and_reset(sink);
+                    if let Some(capped) = incoming_frame_rate_capped {
+                        self.set_connection_throttled(capped);
+                    }
                     sink(DriverOutput::Resubscribed);
                     finished?;
+                } else if let Some(capped) = incoming_frame_rate_capped {
+                    self.set_connection_throttled(capped);
+                }
+            }
+            Applied::SameMatchReconnect => {
+                self.coverage.interrupted = true;
+                if let Some(capped) = incoming_frame_rate_capped {
+                    self.connection_throttled = capped;
+                    self.coverage.throttled |= capped;
+                }
+                sink(DriverOutput::MatchResumed {
+                    match_id: store.match_id(),
+                    coverage: self.coverage(),
+                });
+            }
+            Applied::MissedMatchEnd { ended_match_id } => {
+                self.coverage.interrupted = true;
+                let final_coverage = self.coverage();
+                let finished = if self.meta_initialized {
+                    self.finish_and_reset(sink)
+                } else {
+                    self.reset();
+                    Ok(())
+                };
+                if let Some(capped) = incoming_frame_rate_capped {
+                    self.set_connection_throttled(capped);
+                }
+                sink(DriverOutput::MatchEnded {
+                    match_id: ended_match_id,
+                    coverage: final_coverage,
+                });
+                finished?;
+            }
+            Applied::MatchChanged { ended_match_id } => {
+                self.coverage.interrupted = true;
+                let final_coverage = self.coverage();
+                let finished = if self.meta_initialized {
+                    self.finish_and_reset(sink)
+                } else {
+                    self.reset();
+                    Ok(())
+                };
+                sink(DriverOutput::MatchEnded {
+                    match_id: ended_match_id,
+                    coverage: final_coverage,
+                });
+                finished?;
+                self.sync_meta_from_store(store)?;
+                if let Some(meta) = store.meta() {
+                    sink(DriverOutput::MatchStarted {
+                        match_id: store.match_id(),
+                        meta: meta.clone(),
+                    });
                 }
             }
             Applied::Heartbeat => {}
             Applied::MatchStart => {
                 self.sync_meta_from_store(store)?;
                 if let Some(meta) = store.meta() {
-                    sink(DriverOutput::MatchStarted { meta: meta.clone() });
+                    sink(DriverOutput::MatchStarted {
+                        match_id: store.match_id(),
+                        meta: meta.clone(),
+                    });
                 }
+            }
+            Applied::MatchSync => {
+                self.sync_meta_from_store(store)?;
             }
             Applied::RosterChange => {
                 self.sync_meta_from_store(store)?;
                 if let Some(meta) = store.meta() {
-                    sink(DriverOutput::RosterChanged { meta: meta.clone() });
+                    sink(DriverOutput::RosterChanged {
+                        match_id: store.match_id(),
+                        meta: meta.clone(),
+                    });
                 }
             }
             Applied::Snapshot => {
-                // A snapshot only positions the store (history + latest
-                // frame); graph evaluation waits for the next `Frame`.
+                // A snapshot positions the store (history + latest frame);
+                // graph evaluation waits for the next `Frame`, while coverage
+                // immediately records mid-match joins or reconnect frame gaps.
+                if let Some((last_number, _)) = self.last_evaluated_frame {
+                    if let Some(latest) = store.latest()
+                        && latest.frame.frame_number > last_number
+                    {
+                        self.coverage.trailing_snapshot_missed_frames =
+                            latest.frame.frame_number - last_number;
+                        self.coverage.interrupted = true;
+                    }
+                } else if store.latest().is_some() || store.has_history_events() {
+                    self.coverage.joined_mid_match = true;
+                }
                 self.sync_meta_from_store(store)?;
             }
             Applied::Frame => {
@@ -152,24 +371,48 @@ impl LiveGraphDriver {
                 self.project_if_due(store)?;
                 self.emit_new_events(sink);
             }
-            Applied::MatchEnd => {
+            Applied::MatchEnd { ended_match_id } => {
                 // Mirror the FFI finish gate: a graph that never saw a frame
                 // (meta never synced) has nothing to finish.
+                let final_coverage = self.coverage();
                 let finished = if self.meta_initialized {
                     self.finish_and_reset(sink)
                 } else {
                     self.reset();
                     Ok(())
                 };
-                sink(DriverOutput::MatchEnded);
+                sink(DriverOutput::MatchEnded {
+                    match_id: ended_match_id,
+                    coverage: final_coverage,
+                });
                 finished?;
             }
             Applied::ServerRestart => {
-                self.reset();
-                sink(DriverOutput::ServerRestarted);
+                let finished = if self.meta_initialized {
+                    self.coverage.interrupted = true;
+                    self.finish_and_reset(sink)
+                } else {
+                    self.reset();
+                    Ok(())
+                };
+                if let Some(capped) = incoming_frame_rate_capped {
+                    self.set_connection_throttled(capped);
+                }
+                sink(DriverOutput::ServerRestarted {
+                    server_session_id: store.server_session_id(),
+                });
+                finished?;
+                if store.meta().is_some() {
+                    self.sync_meta_from_store(store)?;
+                }
             }
         }
         Ok(())
+    }
+
+    fn set_connection_throttled(&mut self, throttled: bool) {
+        self.connection_throttled = throttled;
+        self.coverage.throttled = throttled;
     }
 
     fn evaluate_latest_frame(&mut self, store: &LiveStateStore) -> Result<(), DriverError> {
@@ -182,16 +425,40 @@ impl LiveGraphDriver {
         let frame_meta = LiveMatchMeta::from_player_frames(&latest.frame.players);
         self.sync_meta(&frame_meta)?;
 
-        let frame_number = latest.frame.frame_number as usize;
+        let frame_number = latest.frame.frame_number;
         let time = latest.frame.time;
-        let dt = effective_dt(self.last_evaluated_frame, &latest.frame);
-        self.last_evaluated_frame = Some((latest.frame.frame_number, time));
+        if let Some((last_number, _)) = self.last_evaluated_frame {
+            self.coverage.trailing_snapshot_missed_frames = 0;
+            match last_number.checked_add(1) {
+                Some(expected_next) if frame_number > expected_next => {
+                    self.coverage.confirmed_missed_frames = self
+                        .coverage
+                        .confirmed_missed_frames
+                        .saturating_add(frame_number - expected_next);
+                }
+                Some(expected_next) if frame_number == expected_next => {}
+                _ => {
+                    self.coverage.interrupted = true;
+                }
+            }
+        }
+        let effective = effective_dt(self.last_evaluated_frame, &latest.frame);
+        if effective.large_dt_jump {
+            self.coverage.large_dt_jumps = self.coverage.large_dt_jumps.saturating_add(1);
+        }
+        self.last_evaluated_frame = Some((frame_number, time));
         let live_play = latest.live_play.clone();
         let input = {
             let view = store
                 .view()
                 .expect("store has a latest frame, so it has a view");
-            FrameInput::timeline_with_live_play_state(&view, frame_number, time, dt, live_play)
+            FrameInput::timeline_with_live_play_state(
+                &view,
+                frame_number as usize,
+                time,
+                effective.dt,
+                live_play,
+            )
         };
         self.graph.evaluate_with_state(&input)?;
         Ok(())
@@ -252,7 +519,10 @@ impl LiveGraphDriver {
     fn emit_new_events(&mut self, sink: &mut dyn FnMut(DriverOutput)) {
         let drained = self.cursor.drain(self.graph.event_transaction_log());
         if !drained.is_empty() {
-            sink(DriverOutput::EventTransactions(drained.to_vec()));
+            sink(DriverOutput::EventTransactions {
+                transactions: drained.to_vec(),
+                coverage: self.coverage(),
+            });
         }
     }
 
@@ -265,19 +535,54 @@ impl LiveGraphDriver {
         self.meta_initialized = false;
         self.meta_signature = None;
         self.last_evaluated_frame = None;
+        self.coverage = CoverageTracker::for_connection(self.connection_throttled);
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct EffectiveDt {
+    dt: f32,
+    large_dt_jump: bool,
+}
+
 /// A server honoring `max_frame_hz` skips frames, but each delivered frame
-/// still carries its own one-frame `dt`; integrate over the skipped gap.
-fn effective_dt(last_evaluated: Option<(u64, f32)>, frame: &subtr_actor_live::LiveFrame) -> f32 {
+/// still carries its own one-frame `dt`; integrate over the skipped gap while
+/// guarding against `u64::MAX` overflow and capping excessively large jumps.
+fn effective_dt(
+    last_evaluated: Option<(u64, f32)>,
+    frame: &subtr_actor_live::LiveFrame,
+) -> EffectiveDt {
+    let base_dt = if frame.dt.is_finite() && frame.dt >= 0.0 {
+        frame.dt
+    } else {
+        0.0
+    };
     match last_evaluated {
         Some((last_number, last_time))
-            if frame.frame_number > last_number + 1 && frame.time > last_time =>
+            if last_number
+                .checked_add(1)
+                .is_some_and(|next| frame.frame_number > next)
+                && frame.time.is_finite()
+                && last_time.is_finite()
+                && frame.time > last_time =>
         {
-            frame.time - last_time
+            let raw_dt = frame.time - last_time;
+            if !raw_dt.is_finite() || raw_dt > MAX_EFFECTIVE_DT_SECONDS {
+                EffectiveDt {
+                    dt: MAX_EFFECTIVE_DT_SECONDS,
+                    large_dt_jump: true,
+                }
+            } else {
+                EffectiveDt {
+                    dt: raw_dt,
+                    large_dt_jump: false,
+                }
+            }
         }
-        _ => frame.dt,
+        _ => EffectiveDt {
+            dt: base_dt,
+            large_dt_jump: false,
+        },
     }
 }
 

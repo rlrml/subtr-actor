@@ -42,7 +42,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -74,6 +74,11 @@ const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);
 /// Clients only send a Hello and control frames, so inbound messages stay small.
 const MAX_CLIENT_MESSAGE_BYTES: usize = 64 * 1024;
 const MIN_HEARTBEAT_INTERVAL: Duration = Duration::from_millis(10);
+/// Minimum per-client queue capacity so the 3-message mid-match subscription
+/// prologue (`ServerInfo`, `MatchStart`, `EventHistorySnapshot`) always fits.
+pub const MIN_CLIENT_QUEUE: usize = 3;
+/// Default cap on concurrent client connections (including handshaking peers).
+pub const DEFAULT_MAX_CLIENTS: usize = 64;
 
 /// Configuration for [`LiveExportServer::start`].
 #[derive(Debug, Clone)]
@@ -125,12 +130,22 @@ pub struct LiveExportServer;
 
 impl LiveExportServer {
     /// Binds the listener eagerly (so port errors surface immediately) and
-    /// spawns the accept and broadcaster threads.
+    /// spawns the accept and broadcaster threads with [`DEFAULT_MAX_CLIENTS`].
     pub fn start(config: LiveExportServerConfig) -> io::Result<ServerHandle> {
+        Self::start_with_max_clients(config, DEFAULT_MAX_CLIENTS)
+    }
+
+    /// Binds the listener eagerly and spawns the accept and broadcaster
+    /// threads, capping concurrent client connections (including handshaking
+    /// sockets) at `max_clients.max(1)`.
+    pub fn start_with_max_clients(
+        config: LiveExportServerConfig,
+        max_clients: usize,
+    ) -> io::Result<ServerHandle> {
         let listener = TcpListener::bind((config.bind_addr.as_str(), config.port))?;
         let local_addr = listener.local_addr()?;
         listener.set_nonblocking(true)?;
-        let core = Arc::new(ServerCore::new(config));
+        let core = Arc::new(ServerCore::new(config, max_clients));
 
         let accept_core = core.clone();
         let accept_thread = std::thread::Builder::new()
@@ -174,6 +189,11 @@ impl ServerHandle {
         self.local_addr
     }
 
+    /// Unique non-zero identifier for this running server instance.
+    pub fn session_id(&self) -> u64 {
+        self.core.session_id
+    }
+
     /// Enqueues one sampled frame for processing and broadcast.
     ///
     /// Never blocks beyond a short mutex hold: the ingest queue is bounded
@@ -186,12 +206,26 @@ impl ServerHandle {
         let mut frame = frame;
         {
             let mut ingest = lock(&self.core.ingest);
-            if ingest.items.len() >= self.core.config.max_ingest_frames {
-                drop_oldest_frame(&mut ingest, &mut frame);
+            if ingest.items.len() >= self.core.config.max_ingest_frames
+                && drop_oldest_frame(&mut ingest, &mut frame)
+            {
                 self.core.frames_dropped.fetch_add(1, Ordering::Relaxed);
             }
             ingest.items.push_back(IngestItem::Frame(Box::new(frame)));
         }
+        self.core.ingest_signal.notify_all();
+    }
+
+    /// Explicitly clears any post-`MatchEnd` frame suspension so the next
+    /// player-bearing frame starts a new match without requiring
+    /// [`set_match_context`](Self::set_match_context).
+    pub fn resume_frames(&self) {
+        if self.core.shutdown.load(Ordering::SeqCst) {
+            return;
+        }
+        lock(&self.core.ingest)
+            .items
+            .push_back(IngestItem::ResumeFrames);
         self.core.ingest_signal.notify_all();
     }
 
@@ -290,12 +324,37 @@ impl Drop for ServerHandle {
 
 type RosterSignature = Vec<(PlayerId, bool, Option<String>)>;
 
+fn next_server_session_id() -> u64 {
+    static NEXT_ID: OnceLock<AtomicU64> = OnceLock::new();
+    let counter = NEXT_ID.get_or_init(|| {
+        let nanos = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_nanos() as u64)
+            .unwrap_or(0);
+        let pid = u64::from(std::process::id());
+        let mut seed = nanos ^ pid.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        seed = (seed ^ (seed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        seed = (seed ^ (seed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        seed ^= seed >> 31;
+        AtomicU64::new(seed.max(1))
+    });
+    loop {
+        let id = counter.fetch_add(1, Ordering::Relaxed);
+        if id != 0 {
+            return id;
+        }
+    }
+}
+
 struct ServerCore {
     config: LiveExportServerConfig,
+    session_id: u64,
+    max_clients: usize,
     shutdown: AtomicBool,
     ingest: Mutex<IngestQueue>,
     ingest_signal: Condvar,
     shared: Mutex<SharedState>,
+    active_connections: AtomicUsize,
     client_count: AtomicUsize,
     frames_sent: AtomicU64,
     frames_dropped: AtomicU64,
@@ -313,13 +372,18 @@ struct ClientSocket {
 }
 
 impl ServerCore {
-    fn new(config: LiveExportServerConfig) -> Self {
+    fn new(mut config: LiveExportServerConfig, max_clients: usize) -> Self {
+        config.max_ingest_frames = config.max_ingest_frames.max(1);
+        config.max_client_queue = config.max_client_queue.max(MIN_CLIENT_QUEUE);
         Self {
             config,
+            session_id: next_server_session_id(),
+            max_clients: max_clients.max(1),
             shutdown: AtomicBool::new(false),
             ingest: Mutex::new(IngestQueue::default()),
             ingest_signal: Condvar::new(),
             shared: Mutex::new(SharedState::default()),
+            active_connections: AtomicUsize::new(0),
             client_count: AtomicUsize::new(0),
             frames_sent: AtomicU64::new(0),
             frames_dropped: AtomicU64::new(0),
@@ -338,17 +402,108 @@ struct IngestQueue {
 enum IngestItem {
     Frame(Box<LiveFrame>),
     MatchContext(LiveMatchContext),
+    ResumeFrames,
     MatchEnd,
+}
+
+#[derive(Clone, Copy)]
+struct FrameSummary {
+    frame_number: u64,
+    time: f32,
+    seconds_remaining: Option<i32>,
+}
+
+struct PostMatchSuspension {
+    last_frame_number: u64,
+    last_time: f32,
+    last_seconds_remaining: Option<i32>,
+    ended_roster_ids: Vec<PlayerId>,
+    saw_non_live_after_end: bool,
+}
+
+impl PostMatchSuspension {
+    fn from_ended_match(summary: Option<FrameSummary>, roster: Option<&LiveMatchMeta>) -> Self {
+        let mut ended_roster_ids: Vec<PlayerId> = roster
+            .map(|meta| {
+                meta.players
+                    .iter()
+                    .map(|player| player.player_id.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        ended_roster_ids.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
+        Self {
+            last_frame_number: summary.map_or(0, |s| s.frame_number),
+            last_time: summary.map_or(0.0, |s| s.time),
+            last_seconds_remaining: summary.and_then(|s| s.seconds_remaining),
+            ended_roster_ids,
+            saw_non_live_after_end: false,
+        }
+    }
+
+    /// Returns `true` when `frame` shows evidence of a new match rather than a
+    /// stale postgame/podium tick of the just-ended match.
+    fn should_resume(&mut self, frame: &LiveFrame) -> bool {
+        if frame.players.is_empty() {
+            return false;
+        }
+        if frame.live_play == Some(false) {
+            self.saw_non_live_after_end = true;
+            self.last_frame_number = self.last_frame_number.max(frame.frame_number);
+            if frame.time.is_finite() {
+                self.last_time = self.last_time.max(frame.time);
+            }
+            return false;
+        }
+        let frame_reset = frame.frame_number <= self.last_frame_number;
+        let time_reset = frame.time.is_finite() && frame.time < self.last_time;
+        let clock_reset = match (frame.seconds_remaining, self.last_seconds_remaining) {
+            (Some(next), Some(prev)) => next > prev,
+            _ => false,
+        };
+        let kickoff_started = frame.kickoff_countdown_time.is_some_and(|time| time > 0);
+        let resumed_live_after_non_live =
+            self.saw_non_live_after_end && frame.live_play == Some(true);
+        let mut next_roster_ids: Vec<PlayerId> = frame
+            .players
+            .iter()
+            .map(|player| player.canonical_player_id())
+            .collect();
+        next_roster_ids.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
+        let roster_changed =
+            !self.ended_roster_ids.is_empty() && next_roster_ids != self.ended_roster_ids;
+
+        if frame_reset
+            || time_reset
+            || clock_reset
+            || kickoff_started
+            || resumed_live_after_non_live
+            || roster_changed
+        {
+            return true;
+        }
+        self.last_frame_number = frame.frame_number;
+        if frame.time.is_finite() {
+            self.last_time = frame.time;
+        }
+        self.last_seconds_remaining = frame.seconds_remaining;
+        false
+    }
 }
 
 #[derive(Default)]
 struct SharedState {
     seq: u64,
+    match_id_counter: u64,
+    active_match_id: u64,
     match_live: bool,
-    /// Set after `MatchEnd` so postgame/podium frames cannot implicitly start
-    /// another match. A host-supplied match context explicitly rearms frame
-    /// acceptance for the next match.
-    frames_suspended_after_match_end: bool,
+    /// Set after `MatchEnd` so stale podium/postgame ticks of the ended match
+    /// cannot immediately reopen it. Cleared explicitly by `set_match_context`
+    /// or `resume_frames`, or automatically when a new match's first live frame
+    /// arrives (e.g. frame/clock reset, kickoff, roster change, or return to
+    /// live play after postgame).
+    match_end_suspension: Option<PostMatchSuspension>,
+    last_frame_summary: Option<FrameSummary>,
     roster: Option<LiveMatchMeta>,
     roster_signature: Option<RosterSignature>,
     /// Host-supplied match context, attached to every broadcast meta. Cleared
@@ -372,6 +527,10 @@ struct ClientSlot {
 
 #[derive(Default)]
 struct ClientQueue {
+    /// Stays `false` while `subscribe()` serializes the subscription prologue
+    /// outside `core.shared`, preventing `pump_client` from sending live
+    /// broadcasts before the prepended prologue.
+    prologue_ready: bool,
     messages: VecDeque<Message>,
     last_frame_enqueued: Option<Instant>,
 }
@@ -459,39 +618,41 @@ fn merge_explicit_events(older: LiveExplicitEvents, newer: &mut LiveExplicitEven
 }
 
 /// Drops the oldest queued frame, coalescing its explicit events into the next
-/// queued frame (or into `incoming` when none is queued). Events are discarded
-/// only when a `MatchEnd` boundary separates the dropped frame from every
-/// later frame — they belonged to the ended match.
-fn drop_oldest_frame(ingest: &mut IngestQueue, incoming: &mut LiveFrame) {
+/// queued frame (or into `incoming` when none is queued). Returns `true` if a
+/// frame was actually removed from the queue. Events are discarded only when a
+/// `MatchEnd` boundary separates the dropped frame from every later frame —
+/// they belonged to the ended match.
+fn drop_oldest_frame(ingest: &mut IngestQueue, incoming: &mut LiveFrame) -> bool {
     let Some(dropped_index) = ingest
         .items
         .iter()
         .position(|item| matches!(item, IngestItem::Frame(_)))
     else {
-        return;
+        return false;
     };
     let Some(IngestItem::Frame(mut dropped)) = ingest.items.remove(dropped_index) else {
-        return;
+        return false;
     };
     pin_explicit_event_timing(&mut dropped);
     let dropped_events = std::mem::take(&mut dropped.events);
 
-    // The next `Frame` receives the coalesced events (`MatchContext` items are
-    // transparent to event coalescing), while a `MatchEnd` is a boundary — the
-    // dropped frame belonged to the ended match, so its events are discarded
-    // rather than leaked into the next match.
+    // The next `Frame` receives the coalesced events (`MatchContext` /
+    // `ResumeFrames` items are transparent to event coalescing), while a
+    // `MatchEnd` is a boundary — the dropped frame belonged to the ended
+    // match, so its events are discarded rather than leaked into the next
+    // match.
     let mut successor_index = dropped_index;
     loop {
         match ingest.items.get_mut(successor_index) {
             Some(IngestItem::Frame(next)) => {
                 merge_explicit_events(dropped_events, &mut next.events);
-                return;
+                return true;
             }
-            Some(IngestItem::MatchContext(_)) => successor_index += 1,
-            Some(IngestItem::MatchEnd) => return,
+            Some(IngestItem::MatchContext(_) | IngestItem::ResumeFrames) => successor_index += 1,
+            Some(IngestItem::MatchEnd) => return true,
             None => {
                 merge_explicit_events(dropped_events, &mut incoming.events);
-                return;
+                return true;
             }
         }
     }
@@ -549,16 +710,27 @@ fn broadcaster_loop(core: &Arc<ServerCore>) {
             BroadcasterWake::Item(IngestItem::MatchContext(context)) => {
                 apply_match_context(core, context);
             }
+            BroadcasterWake::Item(IngestItem::ResumeFrames) => {
+                lock(&core.shared).match_end_suspension = None;
+            }
             BroadcasterWake::Item(IngestItem::MatchEnd) => {
                 generator = LiveEventGenerator::default();
                 let mut state = lock(&core.shared);
                 if state.match_live {
                     state.seq += 1;
-                    let message = ServerMessage::MatchEnd { seq: state.seq };
+                    let message = ServerMessage::MatchEnd {
+                        seq: state.seq,
+                        match_id: state.active_match_id,
+                    };
                     broadcast(core, &state.clients, &message, None);
+                    state.match_end_suspension = Some(PostMatchSuspension::from_ended_match(
+                        state.last_frame_summary,
+                        state.roster.as_ref(),
+                    ));
                 }
                 state.match_live = false;
-                state.frames_suspended_after_match_end = true;
+                state.active_match_id = 0;
+                state.last_frame_summary = None;
                 state.roster = None;
                 state.roster_signature = None;
                 state.context = LiveMatchContext::default();
@@ -573,11 +745,9 @@ fn broadcaster_loop(core: &Arc<ServerCore>) {
 /// the roster meta (now carrying the new context) as a `RosterChange`.
 fn apply_match_context(core: &Arc<ServerCore>, context: LiveMatchContext) {
     let mut state = lock(&core.shared);
-    // MatchEnd deliberately suspends arbitrary subsequent frames because the
-    // game continues producing podium/postgame state while still reporting
-    // itself as in-game. The host calls set_match_context when a real next
-    // match begins, which is the unambiguous rearm signal.
-    state.frames_suspended_after_match_end = false;
+    // MatchEnd suspends stale postgame/podium ticks; setting a match context
+    // explicitly rearms frame acceptance for the next match.
+    state.match_end_suspension = None;
     state.context = context;
     if !state.match_live {
         return;
@@ -594,14 +764,27 @@ fn apply_match_context(core: &Arc<ServerCore>, context: LiveMatchContext) {
     state.seq += 1;
     let message = ServerMessage::RosterChange {
         seq: state.seq,
+        match_id: state.active_match_id,
         meta,
     };
     broadcast(core, &state.clients, &message, None);
 }
 
 fn process_frame(core: &Arc<ServerCore>, generator: &mut LiveEventGenerator, frame: LiveFrame) {
-    if lock(&core.shared).frames_suspended_after_match_end {
-        return;
+    {
+        let mut state = lock(&core.shared);
+        if let Some(suspension) = state.match_end_suspension.as_mut() {
+            if !suspension.should_resume(&frame) {
+                return;
+            }
+            state.match_end_suspension = None;
+        }
+        // Never process or broadcast frames outside an active match when no
+        // players are present: without players no `MatchStart` can be emitted,
+        // which would otherwise leak matchless frames and skip `MatchEnd`.
+        if !state.match_live && frame.players.is_empty() {
+            return;
+        }
     }
 
     // Derive events outside the shared lock; only state updates and fan-out
@@ -617,11 +800,14 @@ fn process_frame(core: &Arc<ServerCore>, generator: &mut LiveEventGenerator, fra
         let signature = meta.signature();
         if !state.match_live {
             state.match_live = true;
+            state.match_id_counter += 1;
+            state.active_match_id = state.match_id_counter;
             state.roster_signature = Some(signature);
             state.roster = Some(meta.clone());
             state.seq += 1;
             let message = ServerMessage::MatchStart {
                 seq: state.seq,
+                match_id: state.active_match_id,
                 meta,
             };
             broadcast(core, &state.clients, &message, None);
@@ -631,11 +817,17 @@ fn process_frame(core: &Arc<ServerCore>, generator: &mut LiveEventGenerator, fra
             state.seq += 1;
             let message = ServerMessage::RosterChange {
                 seq: state.seq,
+                match_id: state.active_match_id,
                 meta,
             };
             broadcast(core, &state.clients, &message, None);
         }
     }
+    state.last_frame_summary = Some(FrameSummary {
+        frame_number: frame.frame_number,
+        time: frame.time,
+        seconds_remaining: frame.seconds_remaining,
+    });
     state.history.append_frame_events(&derived_events);
     let payload = FramePayload {
         frame,
@@ -646,6 +838,7 @@ fn process_frame(core: &Arc<ServerCore>, generator: &mut LiveEventGenerator, fra
     state.seq += 1;
     let message = ServerMessage::Frame {
         seq: state.seq,
+        match_id: state.active_match_id,
         payload: Box::new(payload),
     };
     broadcast(core, &state.clients, &message, Some(has_events));
@@ -717,6 +910,34 @@ fn enqueue(core: &ServerCore, slot: &ClientSlot, message: Message, frame_has_eve
     slot.signal.notify_all();
 }
 
+struct ConnectionGuard {
+    core: Arc<ServerCore>,
+}
+
+impl Drop for ConnectionGuard {
+    fn drop(&mut self) {
+        self.core.active_connections.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn try_acquire_connection(core: &Arc<ServerCore>) -> Option<ConnectionGuard> {
+    let mut current = core.active_connections.load(Ordering::SeqCst);
+    loop {
+        if current >= core.max_clients {
+            return None;
+        }
+        match core.active_connections.compare_exchange_weak(
+            current,
+            current + 1,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) {
+            Ok(_) => return Some(ConnectionGuard { core: core.clone() }),
+            Err(actual) => current = actual,
+        }
+    }
+}
+
 fn accept_loop(core: &Arc<ServerCore>, listener: &TcpListener) {
     while !core.shutdown.load(Ordering::SeqCst) {
         match listener.accept() {
@@ -726,10 +947,16 @@ fn accept_loop(core: &Arc<ServerCore>, listener: &TcpListener) {
                 if stream.set_nonblocking(false).is_err() {
                     continue;
                 }
+                let Some(guard) = try_acquire_connection(core) else {
+                    // At max concurrent connections: drop immediately without
+                    // spawning a thread.
+                    drop(stream);
+                    continue;
+                };
                 let client_core = core.clone();
                 let spawned = std::thread::Builder::new()
                     .name("subtr-actor-live-client".to_owned())
-                    .spawn(move || client_thread(&client_core, stream));
+                    .spawn(move || client_thread(&client_core, stream, guard));
                 if let Ok(handle) = spawned {
                     let mut threads = lock(&core.client_threads);
                     threads.retain(|thread| !thread.is_finished());
@@ -762,7 +989,7 @@ fn expire_handshakes(core: &ServerCore) {
     }
 }
 
-fn client_thread(core: &Arc<ServerCore>, stream: TcpStream) {
+fn client_thread(core: &Arc<ServerCore>, stream: TcpStream, _guard: ConnectionGuard) {
     let id = core.next_client_id.fetch_add(1, Ordering::Relaxed);
     let Ok(socket) = stream.try_clone() else {
         return;
@@ -863,44 +1090,70 @@ fn serve_client(
     drain_close(&mut ws);
 }
 
-/// Registers a client and enqueues its subscription prologue atomically under
-/// the shared-state lock, so there is no gap or overlap with the live stream:
+/// Registers a client and snapshots its subscription prologue atomically under
+/// the shared-state lock, then drops the lock before performing wire
+/// serialization so a joining client never stalls the broadcaster:
 /// `ServerInfo`, then `MatchStart` (if a match is live), then
-/// `EventHistorySnapshot`, then registration for fan-out.
+/// `EventHistorySnapshot`, prepended ahead of any live broadcasts arriving
+/// during serialization.
 fn subscribe(core: &Arc<ServerCore>, slot: &Arc<ClientSlot>) {
-    let mut state = lock(&core.shared);
-    state.seq += 1;
-    let info = ServerMessage::ServerInfo {
-        protocol_major: PROTOCOL_MAJOR,
-        protocol_minor: PROTOCOL_MINOR,
-        server: core.config.server_name.clone(),
-        seq: state.seq,
-    };
-    enqueue_for(core, slot, &info);
-    if state.match_live
-        && let Some(roster) = state.roster.clone()
-    {
+    let prologue: Vec<ServerMessage> = {
+        let mut state = lock(&core.shared);
+        let mut messages = Vec::with_capacity(3);
+        let match_id = state.active_match_id;
         state.seq += 1;
-        let message = ServerMessage::MatchStart {
+        messages.push(ServerMessage::ServerInfo {
+            protocol_major: PROTOCOL_MAJOR,
+            protocol_minor: PROTOCOL_MINOR,
+            server: core.config.server_name.clone(),
+            server_session_id: core.session_id,
+            match_id,
+            frame_rate_capped: slot.min_frame_interval.is_some(),
             seq: state.seq,
-            meta: roster,
-        };
-        enqueue_for(core, slot, &message);
-    }
-    state.seq += 1;
-    let snapshot = ServerMessage::EventHistorySnapshot {
-        seq: state.seq,
-        history: state.history.clone(),
-        latest_frame: state.latest_frame.clone().map(Box::new),
+        });
+        if state.match_live
+            && let Some(roster) = state.roster.clone()
+        {
+            state.seq += 1;
+            messages.push(ServerMessage::MatchStart {
+                seq: state.seq,
+                match_id,
+                meta: roster,
+            });
+        }
+        state.seq += 1;
+        messages.push(ServerMessage::EventHistorySnapshot {
+            seq: state.seq,
+            match_id,
+            history: state.history.clone(),
+            latest_frame: state.latest_frame.clone().map(Box::new),
+        });
+        // Register while holding `core.shared` so every message broadcast
+        // after this snapshot is queued behind the prologue with no gap or
+        // overlap.
+        state.clients.push(slot.clone());
+        messages
     };
-    enqueue_for(core, slot, &snapshot);
-    state.clients.push(slot.clone());
-}
 
-fn enqueue_for(core: &ServerCore, slot: &ClientSlot, message: &ServerMessage) {
-    if let Some(ws_message) = encode_ws_message(message, slot.encoding) {
-        enqueue(core, slot, ws_message, None);
+    // Perform wire serialization outside `core.shared`.
+    let encoded: Vec<Message> = prologue
+        .iter()
+        .filter_map(|message| encode_ws_message(message, slot.encoding))
+        .collect();
+
+    let mut queue = lock(&slot.queue);
+    for ws_message in encoded.into_iter().rev() {
+        queue.messages.push_front(ws_message);
     }
+    queue.prologue_ready = true;
+    if queue.messages.len() > core.config.max_client_queue {
+        drop(queue);
+        slot.disconnect.store(true, Ordering::SeqCst);
+        slot.signal.notify_all();
+        return;
+    }
+    drop(queue);
+    slot.signal.notify_all();
 }
 
 /// Reads the initial `Hello` (always JSON text) and validates the protocol
@@ -991,10 +1244,14 @@ fn pump_client(core: &Arc<ServerCore>, slot: &Arc<ClientSlot>, ws: &mut WebSocke
         }
         let batch: Vec<Message> = {
             let mut queue = lock(&slot.queue);
-            if queue.messages.is_empty() {
+            if !queue.prologue_ready || queue.messages.is_empty() {
                 queue = wait_timeout(&slot.signal, queue, CLIENT_IDLE_WAIT);
             }
-            queue.messages.drain(..).collect()
+            if queue.prologue_ready {
+                queue.messages.drain(..).collect()
+            } else {
+                Vec::new()
+            }
         };
         // The queue lock is dropped before any socket write.
         for message in batch {

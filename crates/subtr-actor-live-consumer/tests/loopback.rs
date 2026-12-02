@@ -13,7 +13,9 @@ use subtr_actor_live::{
     Encoding, LiveDodgeRefreshedEvent, LiveEventTiming, LiveExportServer, LiveExportServerConfig,
     LiveFrame, LiveGoalEvent, LivePlayerFrame, LiveTouchEvent, ServerMessage, WireEventHistory,
 };
-use subtr_actor_live_consumer::{DriverOutput, LiveClient, LiveGraphDriver, LiveStateStore};
+use subtr_actor_live_consumer::{
+    AnalysisCoverage, DriverOutput, LiveClient, LiveGraphDriver, LiveStateStore,
+};
 
 const FPS: f32 = 30.0;
 
@@ -128,8 +130,12 @@ struct Consumer {
 
 impl Consumer {
     fn connect(url: &str, encoding: Encoding) -> Self {
+        Self::connect_with_hz(url, encoding, None)
+    }
+
+    fn connect_with_hz(url: &str, encoding: Encoding, max_frame_hz: Option<f32>) -> Self {
         Self {
-            client: LiveClient::connect(url, encoding, None).expect("connect"),
+            client: LiveClient::connect(url, encoding, max_frame_hz).expect("connect"),
             store: LiveStateStore::new(),
             driver: LiveGraphDriver::new(),
             outputs: Vec::new(),
@@ -137,6 +143,10 @@ impl Consumer {
             outputs_before_first_match_end: None,
             match_end_count: 0,
         }
+    }
+
+    fn reconnect(&mut self, url: &str, encoding: Encoding, max_frame_hz: Option<f32>) {
+        self.client = LiveClient::connect(url, encoding, max_frame_hz).expect("reconnect");
     }
 
     /// Reads and applies messages until `stop` matches one (inclusive).
@@ -177,7 +187,7 @@ impl Consumer {
         self.outputs[..output_count]
             .iter()
             .filter_map(|output| match output {
-                DriverOutput::EventTransactions(transactions) => Some(transactions.iter()),
+                DriverOutput::EventTransactions { transactions, .. } => Some(transactions.iter()),
                 _ => None,
             })
             .flatten()
@@ -362,11 +372,27 @@ fn two_consumers_converge_over_a_scripted_match() {
     assert_eq!(early.match_end_count, 1);
     assert_eq!(late.match_end_count, 1);
     assert!(
-        early
-            .outputs
-            .iter()
-            .any(|output| matches!(output, DriverOutput::MatchEnded)),
-        "driver should report the match end"
+        early.outputs.iter().any(|output| matches!(
+            output,
+            DriverOutput::MatchEnded {
+                match_id: Some(1),
+                coverage: AnalysisCoverage::Complete,
+            }
+        )),
+        "uninterrupted early consumer should report Complete coverage at match end"
+    );
+    assert!(
+        late.outputs.iter().any(|output| matches!(
+            output,
+            DriverOutput::MatchEnded {
+                match_id: Some(1),
+                coverage: AnalysisCoverage::Partial {
+                    joined_mid_match: true,
+                    ..
+                },
+            }
+        )),
+        "mid-match late joiner must report Partial coverage (joined_mid_match=true)"
     );
     assert!(early.store.latest().is_none(), "store resets at match end");
 
@@ -381,6 +407,274 @@ fn two_consumers_converge_over_a_scripted_match() {
     handle.match_end();
     early.pump_until(|message| matches!(message, ServerMessage::MatchEnd { .. }));
     assert_eq!(early.match_end_count, 2);
+    assert!(
+        early.outputs.iter().any(|output| matches!(
+            output,
+            DriverOutput::MatchEnded {
+                match_id: Some(2),
+                coverage: AnalysisCoverage::Complete,
+            }
+        )),
+        "second match should carry match_id=2 and Complete coverage"
+    );
+
+    handle.shutdown();
+}
+
+#[test]
+fn loopback_reconnect_within_match_resumes_and_reports_missed_frames() {
+    let handle = LiveExportServer::start(LiveExportServerConfig {
+        server_name: "reconnect-same-match".to_owned(),
+        heartbeat_interval: Duration::from_millis(500),
+        ..LiveExportServerConfig::default()
+    })
+    .expect("server start");
+    let url = format!("ws://{}", handle.local_addr());
+
+    let mut observer = Consumer::connect(&url, Encoding::Json);
+    let mut consumer = Consumer::connect(&url, Encoding::Postcard);
+
+    for frame_number in 0..=15 {
+        handle.push_frame(scripted_frame(frame_number));
+    }
+    observer.pump_until(|message| is_frame(message, 15));
+    consumer.pump_until(|message| is_frame(message, 15));
+    assert_eq!(consumer.driver.coverage(), AnalysisCoverage::Complete);
+
+    // Advance the server while `consumer` is disconnected (frames 16..=25).
+    for frame_number in 16..=25 {
+        handle.push_frame(scripted_frame(frame_number));
+    }
+    observer.pump_until(|message| is_frame(message, 25));
+
+    // Reconnect `consumer` to the same server and match, preserving store & driver.
+    consumer.reconnect(&url, Encoding::Postcard, None);
+    consumer.pump_until(|message| matches!(message, ServerMessage::EventHistorySnapshot { .. }));
+    assert!(
+        consumer.outputs.iter().any(|output| matches!(
+            output,
+            DriverOutput::MatchResumed {
+                match_id: Some(1),
+                ..
+            }
+        )),
+        "same-match reconnect should emit MatchResumed"
+    );
+    assert_eq!(
+        consumer.driver.coverage(),
+        AnalysisCoverage::Partial {
+            missed_frames: 10,
+            throttled: false,
+            joined_mid_match: false,
+            interrupted: true,
+            large_dt_jumps: 0,
+        }
+    );
+
+    for frame_number in 26..=30 {
+        handle.push_frame(scripted_frame(frame_number));
+    }
+    handle.match_end();
+    consumer.pump_until(|message| matches!(message, ServerMessage::MatchEnd { .. }));
+
+    assert!(
+        consumer.outputs.iter().any(|output| matches!(
+            output,
+            DriverOutput::MatchEnded {
+                match_id: Some(1),
+                coverage: AnalysisCoverage::Partial {
+                    missed_frames: 10,
+                    interrupted: true,
+                    ..
+                },
+            }
+        )),
+        "resumed match must never claim Complete coverage"
+    );
+    handle.shutdown();
+}
+
+#[test]
+fn loopback_reconnect_after_missed_match_end_finalizes_and_starts_new_match() {
+    let handle = LiveExportServer::start(LiveExportServerConfig {
+        server_name: "missed-match-end".to_owned(),
+        heartbeat_interval: Duration::from_millis(500),
+        ..LiveExportServerConfig::default()
+    })
+    .expect("server start");
+    let url = format!("ws://{}", handle.local_addr());
+
+    let mut observer = Consumer::connect(&url, Encoding::Json);
+    let mut consumer = Consumer::connect(&url, Encoding::Postcard);
+
+    for frame_number in 0..=TOUCH_FRAME {
+        handle.push_frame(scripted_frame(frame_number));
+    }
+    observer.pump_until(|message| is_frame(message, TOUCH_FRAME));
+    consumer.pump_until(|message| is_frame(message, TOUCH_FRAME));
+
+    // Match 1 ends and Match 2 begins while `consumer` is disconnected.
+    handle.match_end();
+    observer.pump_until(|message| matches!(message, ServerMessage::MatchEnd { .. }));
+    for frame_number in 0..=5 {
+        handle.push_frame(scripted_frame(frame_number));
+    }
+    observer.pump_until(|message| is_frame(message, 5));
+
+    // Reconnect `consumer` directly into Match 2.
+    consumer.reconnect(&url, Encoding::Postcard, None);
+    consumer.pump_until(|message| matches!(message, ServerMessage::ServerInfo { .. }));
+    assert_eq!(
+        consumer.store.player_name(&RemoteId::SplitScreen(0)),
+        Some("Player 0"),
+        "ending match roster must stay resolvable during MissedMatchEnd finalization"
+    );
+    assert!(
+        consumer.outputs.iter().any(|output| matches!(
+            output,
+            DriverOutput::MatchEnded {
+                match_id: Some(1),
+                coverage: AnalysisCoverage::Partial {
+                    interrupted: true,
+                    ..
+                },
+            }
+        )),
+        "reconnect into match 2 must finalize match 1 with interrupted coverage"
+    );
+
+    consumer.pump_until(|message| matches!(message, ServerMessage::EventHistorySnapshot { .. }));
+    assert!(
+        consumer.outputs.iter().any(|output| matches!(
+            output,
+            DriverOutput::MatchStarted {
+                match_id: Some(2),
+                ..
+            }
+        )),
+        "match 2 should start cleanly after match 1 finalized"
+    );
+    assert!(matches!(
+        consumer.driver.coverage(),
+        AnalysisCoverage::Partial {
+            joined_mid_match: true,
+            ..
+        }
+    ));
+
+    handle.shutdown();
+}
+
+#[test]
+fn loopback_server_restart_with_larger_seq_resets_session() {
+    let server1 = LiveExportServer::start(LiveExportServerConfig {
+        server_name: "server-1".to_owned(),
+        heartbeat_interval: Duration::from_millis(500),
+        ..LiveExportServerConfig::default()
+    })
+    .expect("server1 start");
+    let url1 = format!("ws://{}", server1.local_addr());
+
+    let mut consumer = Consumer::connect(&url1, Encoding::Postcard);
+    for frame_number in 0..=2 {
+        server1.push_frame(scripted_frame(frame_number));
+    }
+    consumer.pump_until(|message| is_frame(message, 2));
+    server1.shutdown();
+
+    // Start a fresh server instance and advance its seq well past consumer's last_seq.
+    let server2 = LiveExportServer::start(LiveExportServerConfig {
+        server_name: "server-2".to_owned(),
+        heartbeat_interval: Duration::from_millis(500),
+        ..LiveExportServerConfig::default()
+    })
+    .expect("server2 start");
+    let url2 = format!("ws://{}", server2.local_addr());
+    let mut observer = Consumer::connect(&url2, Encoding::Json);
+    for frame_number in 0..30 {
+        server2.push_frame(scripted_frame(frame_number));
+    }
+    observer.pump_until(|message| is_frame(message, 29));
+
+    consumer.reconnect(&url2, Encoding::Postcard, None);
+    consumer.pump_until(|message| matches!(message, ServerMessage::ServerInfo { .. }));
+    assert!(
+        consumer.outputs.iter().any(|output| matches!(
+            output,
+            DriverOutput::ServerRestarted {
+                server_session_id: Some(id),
+            } if *id == server2.session_id()
+        )),
+        "different server_session_id must report ServerRestarted even when seq > last_seq"
+    );
+
+    server2.shutdown();
+}
+
+#[test]
+fn loopback_throttled_stream_cannot_claim_complete_coverage() {
+    let handle = LiveExportServer::start(LiveExportServerConfig {
+        server_name: "throttle-coverage".to_owned(),
+        heartbeat_interval: Duration::from_millis(500),
+        ..LiveExportServerConfig::default()
+    })
+    .expect("server start");
+    let url = format!("ws://{}", handle.local_addr());
+
+    let mut full = Consumer::connect_with_hz(&url, Encoding::Postcard, None);
+    let mut throttled = Consumer::connect_with_hz(&url, Encoding::Json, Some(1.0));
+
+    // Wait for both prologues to finish before streaming frames.
+    full.pump_until(|message| matches!(message, ServerMessage::EventHistorySnapshot { .. }));
+    throttled.pump_until(|message| matches!(message, ServerMessage::EventHistorySnapshot { .. }));
+
+    // Synthetic motion/carry span: push 60 frames in a burst (all within 1s)
+    // so the 1 Hz subscriber drops most event-free frames while `full` sees every frame.
+    for frame_number in 0..60 {
+        handle.push_frame(scripted_frame(frame_number));
+    }
+    handle.match_end();
+
+    full.pump_until(|message| matches!(message, ServerMessage::MatchEnd { .. }));
+    throttled.pump_until(|message| matches!(message, ServerMessage::MatchEnd { .. }));
+
+    assert!(
+        full.outputs.iter().any(|output| matches!(
+            output,
+            DriverOutput::MatchEnded {
+                coverage: AnalysisCoverage::Complete,
+                ..
+            }
+        )),
+        "uninterrupted stream should report Complete coverage"
+    );
+    let throttled_end = throttled.outputs.iter().find_map(|output| match output {
+        DriverOutput::MatchEnded { coverage, .. } => Some(*coverage),
+        _ => None,
+    });
+    match throttled_end {
+        Some(AnalysisCoverage::Partial {
+            missed_frames,
+            throttled: true,
+            ..
+        }) => {
+            assert!(
+                missed_frames > 0,
+                "throttled 1 Hz stream over 60 frames should report missed_frames > 0"
+            );
+        }
+        other => panic!("throttled stream must report Partial coverage, got {other:?}"),
+    }
+    assert!(
+        !throttled.outputs.iter().any(|output| matches!(
+            output,
+            DriverOutput::EventTransactions {
+                coverage: AnalysisCoverage::Complete,
+                ..
+            }
+        )),
+        "throttled stream must never emit EventTransactions labeled Complete"
+    );
 
     handle.shutdown();
 }
