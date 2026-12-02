@@ -296,7 +296,7 @@ void SubtrActorPlugin::registerHudRouting() {
         cvarManager->log(std::format("subtr-actor: built-in HUD presets: {}", builtIn));
         cvarManager->log(std::format(
             "subtr-actor: saved HUD presets ({}): {}",
-            hudPresetDirectory.string(),
+            pathUtf8(hudPresetDirectory),
             custom.empty() ? "none" : custom));
       },
       "Logs the built-in and saved HUD routing presets.",
@@ -450,7 +450,7 @@ bool SubtrActorPlugin::saveHudPreset(std::string_view name) {
     file << hudFormatRoutes(hudExplicitRoutes(hudParseRoutes(routes)), '\n') << '\n';
     file.close();
     if (!file) {
-      cvarManager->log(std::format("subtr-actor: failed to write {}", temporaryPath.string()));
+      cvarManager->log(std::format("subtr-actor: failed to write {}", pathUtf8(temporaryPath)));
       std::filesystem::remove(temporaryPath, error);
       return false;
     }
@@ -458,12 +458,12 @@ bool SubtrActorPlugin::saveHudPreset(std::string_view name) {
   std::filesystem::rename(temporaryPath, path, error);
   if (error) {
     cvarManager->log(
-        std::format("subtr-actor: failed to write {}: {}", path.string(), error.message()));
+        std::format("subtr-actor: failed to write {}: {}", pathUtf8(path), error.message()));
     std::filesystem::remove(temporaryPath, error);
     return false;
   }
   setHudRoutes(routes, fileName);
-  cvarManager->log(std::format("subtr-actor: saved HUD preset to {}", path.string()));
+  cvarManager->log(std::format("subtr-actor: saved HUD preset to {}", pathUtf8(path)));
   return true;
 }
 
@@ -485,7 +485,7 @@ std::vector<std::string> SubtrActorPlugin::hudCustomPresetNames() const {
        !error && entry != end;
        entry.increment(error)) {
     if (entry->is_regular_file(error) && entry->path().extension() == ".cfg") {
-      names.push_back(entry->path().stem().string());
+      names.push_back(pathUtf8(entry->path().stem()));
     }
   }
   std::sort(names.begin(), names.end());

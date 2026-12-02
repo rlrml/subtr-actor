@@ -706,7 +706,7 @@ void SubtrActorPlugin::renderRecordingWindow() {
           recordingSecondaryButtonWidth)) {
     cvarManager->log(std::format(
         "subtr-actor: recording snapshots are written to {}",
-        outputDirectory.string()));
+        pathUtf8(outputDirectory)));
     recordingStatus = "Snapshot location logged";
   }
   ImGui::SameLine(0.0f, recordingControlGap);

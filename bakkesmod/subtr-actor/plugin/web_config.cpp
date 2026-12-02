@@ -963,7 +963,7 @@ bool SubtrActorPlugin::loadRustLibrary() {
     }
     opened = true;
     if (bindRustLibrary(dllPath)) {
-      cvarManager->log(std::format("subtr-actor: loaded Rust ABI from {}", dllPath.string()));
+      cvarManager->log(std::format("subtr-actor: loaded Rust ABI from {}", pathUtf8(dllPath)));
       engine = engineCreate();
       return engine != nullptr;
     }
@@ -988,13 +988,13 @@ bool SubtrActorPlugin::bindRustLibrary(const std::filesystem::path &dllPath) {
   if (!abiVersion) {
     cvarManager->log(std::format(
         "subtr-actor: {} has no ABI version export; this plugin needs ABI version {}",
-        dllPath.string(), SA_ABI_VERSION));
+        pathUtf8(dllPath), SA_ABI_VERSION));
     return false;
   }
   if (const uint32_t version = abiVersion(); version != SA_ABI_VERSION) {
     cvarManager->log(std::format(
         "subtr-actor: {} has ABI version {}; this plugin needs ABI version {}",
-        dllPath.string(), version, SA_ABI_VERSION));
+        pathUtf8(dllPath), version, SA_ABI_VERSION));
     return false;
   }
 
@@ -1126,7 +1126,7 @@ bool SubtrActorPlugin::bindRustLibrary(const std::filesystem::path &dllPath) {
       names += symbol;
     }
     cvarManager->log(
-        std::format("subtr-actor: {} lacks Rust ABI exports: {}", dllPath.string(), names));
+        std::format("subtr-actor: {} lacks Rust ABI exports: {}", pathUtf8(dllPath), names));
     return false;
   }
   return true;
@@ -1284,7 +1284,7 @@ void SubtrActorPlugin::loadUiConfig() {
   }
 
   const std::string json((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-  applyUiConfigJson(json, path.string());
+  applyUiConfigJson(json, pathUtf8(path));
 }
 
 void SubtrActorPlugin::applyUiConfigParams(std::vector<std::string> params) {

@@ -202,21 +202,22 @@ std::optional<std::string> SubtrActorPlugin::currentReplayPath(ReplayServerWrapp
   if (replay.IsNull()) {
     return std::nullopt;
   }
+  // ToString() is UTF-8. ToWideString() dereferences an empty string's null data.
   std::string replayPath = replay.GetFilePath().ToString();
   if (replayPath.empty()) {
     return std::nullopt;
   }
 
   if (isAbsoluteWindowsPath(replayPath)) {
-    return normalizedReplayPathString(std::filesystem::path(replayPath));
+    return normalizedReplayPathString(utf8Path(replayPath));
   }
 
-  if (const auto path = existingReplayPathCandidate(std::filesystem::path(replayPath))) {
-    return path->string();
+  if (const auto path = existingReplayPathCandidate(utf8Path(replayPath))) {
+    return pathUtf8(*path);
   }
 
-  const char *userProfile = std::getenv("USERPROFILE");
-  if (userProfile != nullptr && *userProfile != '\0') {
+  const wchar_t *userProfile = _wgetenv(L"USERPROFILE");
+  if (userProfile != nullptr && *userProfile != L'\0') {
     const std::filesystem::path rocketLeagueDocuments =
         std::filesystem::path(userProfile) / "Documents" / "My Games" / "Rocket League";
     for (const auto &base : {
@@ -224,8 +225,8 @@ std::optional<std::string> SubtrActorPlugin::currentReplayPath(ReplayServerWrapp
              rocketLeagueDocuments / "TAGame" / "Cache" / "WebCache",
              rocketLeagueDocuments,
          }) {
-      if (const auto path = existingReplayPathCandidate(base / replayPath)) {
-        return path->string();
+      if (const auto path = existingReplayPathCandidate(base / utf8Path(replayPath))) {
+        return pathUtf8(*path);
       }
     }
   }
@@ -373,7 +374,7 @@ bool SubtrActorPlugin::processLiveSample(ServerWrapper game) {
       const Mode mode = activeMode == LiveMode::SimulatedClient ? Mode::SimulatedClient
                         : clientSampling() ? Mode::Client : Mode::Host;
       live_capture::Writer{liveCapture}.value(mode);
-      cvarManager->log(std::format("subtr-actor: recording live frames to {}", path.string()));
+      cvarManager->log(std::format("subtr-actor: recording live frames to {}", pathUtf8(path)));
     }
     if (clientSampling()) {
       live_capture::Writer{liveCapture}.value(localSampleIndex);

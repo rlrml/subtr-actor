@@ -449,7 +449,7 @@ void SubtrActorPlugin::saveUiConfig() {
 
   std::ofstream file(path, std::ios::binary);
   if (!file) {
-    cvarManager->log(std::format("subtr-actor: failed to write UI config {}", path.string()));
+    cvarManager->log(std::format("subtr-actor: failed to write UI config {}", pathUtf8(path)));
     return;
   }
 

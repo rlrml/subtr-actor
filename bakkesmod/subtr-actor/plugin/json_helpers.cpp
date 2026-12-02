@@ -101,6 +101,19 @@ std::vector<std::string> parseJsonStringArray(const std::string &json) {
   return offset == json.size() ? *values : std::vector<std::string>{};
 }
 
+// BakkesMod strings, the console and the Rust ABI use UTF-8, but
+// std::filesystem::path(std::string) and path::string() use the ANSI code
+// page, which garbles other text and throws when it cannot represent it.
+std::filesystem::path utf8Path(std::string_view text) {
+  return std::filesystem::path(
+      std::u8string_view(reinterpret_cast<const char8_t *>(text.data()), text.size()));
+}
+
+std::string pathUtf8(const std::filesystem::path &path) {
+  const std::u8string text = path.u8string();
+  return std::string(reinterpret_cast<const char *>(text.data()), text.size());
+}
+
 bool isAbsoluteWindowsPath(const std::string &path) {
   return path.size() >= 3 && std::isalpha(static_cast<unsigned char>(path[0])) != 0 &&
          path[1] == ':' && (path[2] == '\\' || path[2] == '/');
@@ -119,7 +132,7 @@ std::optional<std::filesystem::path> existingReplayPathCandidate(
 std::string normalizedReplayPathString(const std::filesystem::path &path) {
   std::error_code error;
   const auto canonical = std::filesystem::weakly_canonical(path, error);
-  return (error ? path : canonical).string();
+  return pathUtf8(error ? path : canonical);
 }
 
 std::vector<std::string> parseJsonStringArrayProperty(
