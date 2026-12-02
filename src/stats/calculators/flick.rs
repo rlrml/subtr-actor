@@ -11,6 +11,18 @@ const BALL_GRAVITY_Z: f32 = -650.0;
 /// contact. Measuring the *peak* gravity-compensated impulse over this window —
 /// instead of one frame — is what lets those flicks clear the impulse gate.
 const FLICK_IMPULSE_WINDOW_SECONDS: f32 = 0.15;
+/// When the touch a pending flick anchors to registers well before the dodge
+/// (a carry contact, or a jump that pops the ball off the roof), the ball
+/// must also gain the impulse threshold from just before the dodge: a dodge's
+/// launch shows in the ball's velocity from about two 30 Hz replay samples
+/// before the dodge byte, even when the touch event led the byte by up to
+/// [`DODGE_ACTIVE_BYTE_LAG_TOLERANCE_SECONDS`]. Without this, a jump that pops
+/// the ball followed by a dodge that misses it counted as a flick.
+const FLICK_DODGE_IMPULSE_LEAD_SECONDS: f32 = 0.05;
+/// How long after the dodge start the dodge-anchored impulse is measured.
+const FLICK_DODGE_IMPULSE_WINDOW_SECONDS: f32 = 0.25;
+/// Ball velocity history kept for dodge-anchored impulse measurement.
+const FLICK_BALL_HISTORY_SECONDS: f32 = 1.0;
 /// A touch-synthesized dodge start and the real start of the same dodge can be
 /// this far apart; a car cannot begin a second dodge that soon.
 const FLICK_SAME_DODGE_SECONDS: f32 = 0.5;
@@ -377,6 +389,8 @@ pub struct FlickCalculator {
     recent_setups: HashMap<PlayerId, FlickSetupSummary>,
     recent_dodge_starts: HashMap<PlayerId, RecentDodgeStart>,
     pending_flicks: Vec<PendingFlick>,
+    /// `(time, velocity)` ball samples over [`FLICK_BALL_HISTORY_SECONDS`].
+    recent_ball_velocities: VecDeque<(f32, glam::Vec3)>,
     previous_dodge_active: HashMap<PlayerId, bool>,
     previous_ball_velocity: Option<glam::Vec3>,
     /// Frame of the dodge start behind the most recent flick emitted for each
@@ -1087,13 +1101,21 @@ impl FlickCalculator {
         touch_classification_events: &[TouchClassificationEvent],
     ) {
         let current_velocity = ball.velocity();
+        if let Some(velocity) = current_velocity {
+            self.recent_ball_velocities
+                .push_back((frame.time, velocity));
+        }
+        while self
+            .recent_ball_velocities
+            .front()
+            .is_some_and(|(time, _)| frame.time - time > FLICK_BALL_HISTORY_SECONDS)
+        {
+            self.recent_ball_velocities.pop_front();
+        }
         let mut pending = std::mem::take(&mut self.pending_flicks);
         let mut emitted = Vec::new();
         pending.retain_mut(|flick| {
             let elapsed = (frame.time - flick.touch_event.time).max(0.0);
-            if elapsed > FLICK_PENDING_RETENTION_SECONDS {
-                return false;
-            }
 
             // Measure the impulse only over the (shorter) impulse window,
             // anchored on the latest touch; the entry is kept alive past it
@@ -1138,8 +1160,16 @@ impl FlickCalculator {
                 }
             });
             let Some(dodge_start) = dodge_start else {
-                return true;
+                return elapsed <= FLICK_PENDING_RETENTION_SECONDS;
             };
+            let dodge_anchor_time = self.dodge_impulse_anchor_time(dodge_start.time);
+            let measured_from_dodge = dodge_anchor_time > flick.measure_start_time;
+            let dodge_window_end = dodge_start.time + FLICK_DODGE_IMPULSE_WINDOW_SECONDS;
+            if elapsed > FLICK_PENDING_RETENTION_SECONDS
+                && !(measured_from_dodge && frame.time <= dodge_window_end)
+            {
+                return false;
+            }
 
             // One flick per dodge. Extending the pending window so a late dodge
             // byte can confirm an earlier launch touch means several touches that
@@ -1164,6 +1194,14 @@ impl FlickCalculator {
                 return false;
             }
 
+            if measured_from_dodge
+                && self
+                    .ball_impulse_since(dodge_anchor_time, dodge_window_end)
+                    .length()
+                    < FLICK_MIN_BALL_SPEED_CHANGE
+            {
+                return true;
+            }
             if let Some(event) = self.candidate_event(
                 &flick.ball,
                 &flick.player,
@@ -1182,6 +1220,44 @@ impl FlickCalculator {
                 .insert(event.player.clone(), (event.dodge_frame, event.dodge_time));
             self.apply_event(frame, event);
         }
+    }
+
+    /// The earlier of `dodge_time - FLICK_DODGE_IMPULSE_LEAD_SECONDS` and the
+    /// second sample before the dodge's frame, so coarse sampling still leaves
+    /// a pre-dodge reference.
+    fn dodge_impulse_anchor_time(&self, dodge_time: f32) -> f32 {
+        let lead_time = dodge_time - FLICK_DODGE_IMPULSE_LEAD_SECONDS;
+        self.recent_ball_velocities
+            .iter()
+            .rev()
+            .filter(|(time, _)| *time < dodge_time)
+            .nth(1)
+            .map_or(lead_time, |&(time, _)| time.min(lead_time))
+    }
+
+    /// Peak gravity-compensated ball velocity change from the last sample at or
+    /// before `anchor_time` across the samples up to `end_time`.
+    fn ball_impulse_since(&self, anchor_time: f32, end_time: f32) -> glam::Vec3 {
+        let Some(&(reference_time, reference_velocity)) = self
+            .recent_ball_velocities
+            .iter()
+            .rev()
+            .find(|(time, _)| *time <= anchor_time)
+        else {
+            return glam::Vec3::ZERO;
+        };
+        self.recent_ball_velocities
+            .iter()
+            .filter(|(time, _)| *time > reference_time && *time <= end_time)
+            .map(|&(time, velocity)| {
+                Self::gravity_compensated_impulse(
+                    velocity,
+                    reference_velocity,
+                    time - reference_time,
+                )
+            })
+            .max_by(|left, right| left.length().total_cmp(&right.length()))
+            .unwrap_or(glam::Vec3::ZERO)
     }
 
     fn apply_touch_events(
@@ -1219,6 +1295,7 @@ impl FlickCalculator {
         self.recent_setups.clear();
         self.recent_dodge_starts.clear();
         self.pending_flicks.clear();
+        self.recent_ball_velocities.clear();
         self.previous_dodge_active.clear();
         self.last_emitted_dodge.clear();
         self.previous_ball_velocity = ball.velocity();
