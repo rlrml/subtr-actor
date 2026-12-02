@@ -1,0 +1,12 @@
+# Tip the nose up in a short hop, then forward-dodge as the wheels approach the turf.
+car 0 -2200 17.01  0 90 0  0 850 0
+ball 2500 0 93
+0:   throttle=1
+12:  jump=1
+15:  jump=0 pitch=1
+38:  pitch=0
+108: jump=1 pitch=-1
+111: jump=0 pitch=1
+128: pitch=0
+155: throttle=0
+200: end

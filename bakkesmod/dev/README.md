@@ -57,6 +57,10 @@ input that holds until changed (`throttle`, `steer`, `pitch`, `yaw`, `roll`,
 `follow dx dy dz` keeps the ball at an offset from the car until `release`;
 `end` stops. A leading `N:` runs the line at tick `N`.
 
+To inspect a specific tick, add `N: trace=1` to write the car and ball
+pose and velocity, plus the car's dodge and ground flags, to the plugin log
+before that tick's physics step.
+
 Because the car is really simulated, the game's own touch, jump, and
 dodge-refresh events fire, which replay playback cannot exercise. The scripts
 set up states a player would have to earn (the ball riding the roof, the car
@@ -65,6 +69,11 @@ whether the scripted approach is humanly reachable.
 
 `reload` resets cvars to their defaults; run
 `rl-testbed rcon "subtr_actor_enabled 1"` again afterwards.
+
+For `double_tap`, set `subtr_actor_sample_interval_ms 30` over RCON before
+running the script. At the default 8 ms interval, the detector sometimes
+samples the follow-up touch before the ball's goalward redirect is visible.
+Restore the interval with `subtr_actor_sample_interval_ms 8` afterwards.
 
 ## Offline matches against bots
 
