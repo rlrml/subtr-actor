@@ -254,6 +254,12 @@ fn process_frame_does_not_commit_live_event_history_when_graph_evaluation_fails(
         ),
         &players,
     );
+    frame.has_live_play = 1;
+    frame.live_play = 1;
+    frame.has_game_state = 1;
+    frame.game_state = 1;
+    frame.has_ball_has_been_hit = 1;
+    frame.ball_has_been_hit = 1;
     frame.touches = touches.as_ptr();
     frame.touch_count = touches.len();
     frame.dodge_refreshes = dodge_refreshes.as_ptr();
@@ -347,6 +353,11 @@ fn process_frame_does_not_commit_live_event_history_when_graph_evaluation_fails(
     assert!(
         !retried_ref.live_event_history.touch_events.is_empty(),
         "retried frame should record its touch event"
+    );
+    assert_eq!(
+        retried_ref.live_event_history.touch_events[0].touch_id,
+        Some(0),
+        "live play should exercise TouchStateCalculator and roll back its touch_id/cooldown state"
     );
 
     unsafe {

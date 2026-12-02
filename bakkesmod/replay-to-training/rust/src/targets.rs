@@ -51,21 +51,37 @@ fn is_safe_path_component(component: &str) -> bool {
     matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none()
 }
 
+fn stems_match(entry_stem: &OsStr, target_stem: &str) -> bool {
+    #[cfg(windows)]
+    {
+        entry_stem
+            .to_str()
+            .is_some_and(|stem| stem.eq_ignore_ascii_case(target_stem))
+            || entry_stem == OsStr::new(target_stem)
+    }
+    #[cfg(not(windows))]
+    {
+        entry_stem == OsStr::new(target_stem)
+    }
+}
+
 /// Finds an existing `.Tem`/`.tem` file for `stem` inside `directory`
-/// (case-insensitive extension matching, consistent with `discover_targets`).
+/// (case-insensitive extension matching, consistent with `discover_targets`,
+/// and case-insensitive stem matching on Windows).
 /// Reads the directory entries rather than probing `is_file()` so the returned
 /// path preserves the actual on-disk casing on case-insensitive filesystems,
 /// preferring an exact `{stem}.Tem` entry when multiple casings exist.
 fn find_existing_tem_in_dir(directory: &Path, stem: &str) -> Option<PathBuf> {
     let entries = std::fs::read_dir(directory).ok()?;
-    let target_stem = OsStr::new(stem);
     let canonical_name = OsStr::new(&format!("{stem}.Tem")).to_os_string();
     let mut matches: Vec<PathBuf> = entries
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.path())
         .filter(|path| {
             path.is_file()
-                && path.file_stem() == Some(target_stem)
+                && path
+                    .file_stem()
+                    .is_some_and(|entry_stem| stems_match(entry_stem, stem))
                 && path
                     .extension()
                     .and_then(|extension| extension.to_str())
