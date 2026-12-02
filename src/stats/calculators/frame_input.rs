@@ -87,6 +87,7 @@ pub struct FrameInput {
     frame_events_state: FrameEventsState,
     live_play_state: Option<LivePlayState>,
     pub(crate) wheel_verified_dodge_refreshes: bool,
+    pub(crate) dodge_active_lags_contact: bool,
 }
 
 impl FrameInput {
@@ -116,6 +117,7 @@ impl FrameInput {
             player_control_state: PlayerControlState::default(),
             frame_events_state,
             wheel_verified_dodge_refreshes: false,
+            dodge_active_lags_contact: true,
             live_play_state: None,
         }
     }
@@ -141,6 +143,7 @@ impl FrameInput {
             player_control_state: PlayerControlState::default(),
             frame_events_state,
             wheel_verified_dodge_refreshes: false,
+            dodge_active_lags_contact: true,
             live_play_state: Some(live_play_state),
         }
     }
@@ -181,6 +184,7 @@ impl FrameInput {
             player_control_state: Self::build_player_control_state(processor),
             frame_events_state,
             wheel_verified_dodge_refreshes: false,
+            dodge_active_lags_contact: processor.dodge_active_lags_contact(),
             live_play_state: None,
         }
     }
