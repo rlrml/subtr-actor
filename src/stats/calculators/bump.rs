@@ -7,7 +7,10 @@ const BUMP_MIN_CLOSING_SPEED: f32 = 420.0;
 const BUMP_MIN_VICTIM_IMPULSE: f32 = 180.0;
 const BUMP_MIN_DIRECTIONAL_SCORE: f32 = 650.0;
 const BUMP_MIN_SCORE_MARGIN: f32 = 175.0;
-const BUMP_REPEAT_FRAME_WINDOW: usize = 10;
+/// One collision can satisfy the detector on consecutive samples, in either
+/// direction, so later bumps between the same two cars are suppressed for
+/// this long after the last qualifying sample.
+const BUMP_REPEAT_WINDOW_SECONDS: f32 = 1.0 / 3.0;
 const BUMP_FIFTY_FIFTY_SUPPRESSION_WINDOW_SECONDS: f32 = 0.35;
 
 /// A player-on-player bump with attacker/victim and impact context.
@@ -49,7 +52,7 @@ struct DirectionalBumpCandidate {
 pub struct BumpCalculator {
     events: EventStream<BumpEvent>,
     previous_players: HashMap<PlayerId, PreviousPlayerSample>,
-    last_seen_pair_frame: HashMap<(PlayerId, PlayerId), usize>,
+    last_seen_pair_time: HashMap<(PlayerId, PlayerId), f32>,
 }
 
 impl BumpCalculator {
@@ -169,7 +172,7 @@ impl BumpCalculator {
                     continue;
                 };
 
-                if self.should_count_bump(&event.initiator, &event.victim, frame.frame_number) {
+                if self.should_count_bump(&event.initiator, &event.victim, frame.time) {
                     self.record_bump(event);
                 }
             }
@@ -359,21 +362,16 @@ impl BumpCalculator {
         )
     }
 
-    fn should_count_bump(
-        &mut self,
-        initiator: &PlayerId,
-        victim: &PlayerId,
-        frame_number: usize,
-    ) -> bool {
-        let key = (initiator.clone(), victim.clone());
-        let already_counted = self
-            .last_seen_pair_frame
-            .get(&key)
-            .map(|previous_frame| {
-                frame_number.saturating_sub(*previous_frame) <= BUMP_REPEAT_FRAME_WINDOW
-            })
-            .unwrap_or(false);
-        self.last_seen_pair_frame.insert(key, frame_number);
+    fn should_count_bump(&mut self, initiator: &PlayerId, victim: &PlayerId, time: f32) -> bool {
+        let forward = (initiator.clone(), victim.clone());
+        let reverse = (victim.clone(), initiator.clone());
+        let already_counted = [&forward, &reverse].into_iter().any(|key| {
+            self.last_seen_pair_time
+                .get(key)
+                .is_some_and(|previous_time| time - previous_time <= BUMP_REPEAT_WINDOW_SECONDS)
+        });
+        self.last_seen_pair_time.insert(forward, time);
+        self.last_seen_pair_time.insert(reverse, time);
         !already_counted
     }
 
