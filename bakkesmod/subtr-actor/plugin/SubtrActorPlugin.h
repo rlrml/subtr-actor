@@ -130,7 +130,9 @@ public:
 
   // The browsable advanced-stats table, shown on demand.
   struct HudStatsPanel {
+    // Replaces the game's post-game scoreboard.
     bool postGame = false;
+    std::optional<std::pair<int, int>> finalScore;
     bool open = false;
     HudStatsStyle style = HudStatsStyle::Table;
     bool isTimeline = false;
@@ -551,6 +553,7 @@ private:
   struct StatsPanelView {
     bool open = false;
     bool fullMatch = false;
+    size_t page = 0;
   };
   std::optional<StatsPanelView> statsPanelBeforeAutoShow;
   size_t statsPanelPage = 0;
@@ -714,6 +717,7 @@ private:
   static LRESULT CALLBACK statsKeyMessage(HWND window, UINT message, WPARAM key, LPARAM flags,
                                           UINT_PTR id, DWORD_PTR instance);
   void stepStatsPanelPage(int direction);
+  size_t statsPanelScoringPage() const;
   void setHudStatus(std::string text, bool busy, float holdSeconds);
   void appendLiveHudEvent(const SaReplayAnnotation &event);
   std::string engineLastErrorText() const;

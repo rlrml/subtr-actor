@@ -110,11 +110,16 @@ Playmaking, Physical, Scoring, Timeline); `subtr_actor_stats_next` and
 to the current playback time; `subtr_actor_stats_scope` switches to full-match
 totals.
 
-When a live match ends, the panel opens by itself with full-match totals over
-the game's post-game screen. When you leave the match or the next one starts,
-it goes back to how you had it (closed, or open in the scope you chose). `subtr_actor_stats_auto_show 0` turns this off. Live
-analysis stops at the end of the match, so the bots driving around on the
-post-game screen do not add to the totals.
+When a live match ends, the panel takes the place of the game's post-game
+scoreboard: it appears after the winners' podium, sits over the scoreboard,
+shows the final score in its title, and opens on the Scoring page with
+full-match totals. That page starts with each player's scoreboard points,
+goals, assists, saves and shots, so nothing the game's board shows is lost.
+When you leave the match or the next one starts, the panel goes back to how
+you had it (closed, or open on the page and scope you chose).
+`subtr_actor_stats_auto_show 0` turns this off and leaves the game's
+scoreboard as it is. Live analysis stops at the end of the match, so the bots
+driving around on the post-game screen do not add to the totals.
 
 Set `subtr_actor_stats_style bars` to replace the table cells with horizontal
 bars scaled to each row's leader (gold for the leader, team colour for others)
@@ -146,8 +151,7 @@ list is shown unless it is routed `off`. The settings page has a matching
 
 While the panel is open, the game window handles its navigation keys before
 Rocket League applies replay or chat bindings. Controller events from the
-viewport use the same navigation actions. The post-game panel uses a smaller lower-right layout to leave
-the scoreboard visible.
+viewport use the same navigation actions.
 
 The live engine builds the current stats frame on request. An explicit full
 historical timeline export replays the saved frame inputs and caches the

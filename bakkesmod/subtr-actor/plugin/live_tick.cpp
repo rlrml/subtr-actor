@@ -334,16 +334,22 @@ void SubtrActorPlugin::tickPostGameStatsPanel() {
   ServerWrapper game =
       gameWrapper->IsInGame() ? gameWrapper->GetCurrentGameState() : ServerWrapper(0);
   const bool matchEnded = !game.IsNull() && game.GetbMatchEnded() != 0;
-  if (matchEnded && !liveMatchEnded && liveProcessingEnabled() &&
+  // The winners' podium comes first. The game's scoreboard appears together
+  // with its next-match countdown, which is this state timer.
+  const bool scoreboardShown =
+      matchEnded && std::max(
+                        game.GetGameStateTimeRemaining(),
+                        game.GetReplicatedGameStateTimeRemaining()) > 0;
+  if (scoreboardShown && !statsPanelBeforeAutoShow && liveProcessingEnabled() &&
       cvarBool("subtr_actor_stats_auto_show", true)) {
-    if (!statsPanelBeforeAutoShow) {
-      statsPanelBeforeAutoShow = StatsPanelView{statsPanelOpen, statsPanelFullMatch};
-    }
+    statsPanelBeforeAutoShow = StatsPanelView{statsPanelOpen, statsPanelFullMatch, statsPanelPage};
     statsPanelOpen = true;
     statsPanelFullMatch = true;
+    statsPanelPage = statsPanelScoringPage();
   } else if (!matchEnded && statsPanelBeforeAutoShow) {
     statsPanelOpen = statsPanelBeforeAutoShow->open;
     statsPanelFullMatch = statsPanelBeforeAutoShow->fullMatch;
+    statsPanelPage = statsPanelBeforeAutoShow->page;
     statsPanelBeforeAutoShow.reset();
   }
   liveMatchEnded = matchEnded;

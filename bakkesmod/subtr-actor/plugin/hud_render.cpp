@@ -449,7 +449,8 @@ void hudDrawStatsTimeline(
   }
 }
 
-void hudDrawStatsPanel(
+// Returns the panel's size; a null draw list only measures.
+ImVec2 hudDrawStatsPanel(
     ImDrawList *drawList,
     const SubtrActorPlugin::HudStatsPanel &panel,
     ImVec2 display,
@@ -477,7 +478,7 @@ void hudDrawStatsPanel(
       tabsMinWidth += 26.0f * scale;
     }
   }
-  const float width = std::max(
+  float width = std::max(
       {padding * 2.0f + labelColumnWidth + columnWidth * static_cast<float>(columnCount),
        660.0f * scale,
        tabsMinWidth});
@@ -517,37 +518,66 @@ void hudDrawStatsPanel(
   const float hintLineHeight = smallFont.pixels + 4.0f * scale;
   const float footerHeight =
       footerBaseHeight + static_cast<float>(hints.size() - 1) * hintLineHeight;
-  const float height = titleHeight + tabsHeight + bodyHeight + footerHeight;
-  const ImVec2 min{
-      panel.postGame ? std::round(display.x * 0.98f - width) : std::round((display.x - width) * 0.5f),
+  float height = titleHeight + tabsHeight + bodyHeight + footerHeight;
+  ImVec2 min{
+      std::round((display.x - width) * 0.5f),
       // A fixed top edge keeps the tabs still while paging between pages
       // of different lengths.
-      panel.postGame ? std::round(display.y * 0.97f - height) : std::round(std::max(
+      std::round(std::max(
           display.y * 0.02f,
           std::min(display.y * 0.17f, display.y * 0.96f - height))),
   };
+  if (panel.postGame) {
+    // Sits over the game's own scoreboard and hides it. That board is right
+    // of centre, beside the post-game menu, and grows by a row per player.
+    const float boardBottom =
+        display.y * (360.0f + 56.0f * static_cast<float>(columnCount)) / 1080.0f;
+    min.y = std::round(display.y * 0.165f);
+    width = std::max(width, display.x * 0.56f);
+    height = std::max(height, boardBottom - min.y);
+    const float left = display.x * 0.25f;
+    min.x = std::round(std::clamp(
+        display.x * 0.607f - width * 0.5f, left, std::max(left, display.x * 0.985f - width)));
+  }
+  if (!drawList) {
+    return ImVec2{width, height};
+  }
   const ImVec2 max{min.x + width, min.y + height};
   const float rounding = 6.0f * scale;
 
-  drawList->AddRectFilled(min, max, hudColor(HUD_PANEL, 0.92f), rounding);
+  drawList->AddRectFilled(min, max, hudColor(HUD_PANEL, panel.postGame ? 1.0f : 0.92f), rounding);
   constexpr int titleBand[3] = {16, 21, 30};
   drawList->AddRectFilled(
       min,
       ImVec2{max.x, min.y + titleHeight},
-      hudColor(titleBand, 0.98f),
+      hudColor(titleBand, panel.postGame ? 1.0f : 0.98f),
       rounding,
       ImDrawCornerFlags_Top);
   drawList->AddRectFilled(
       ImVec2{min.x, min.y + titleHeight - std::max(1.0f, 2.0f * scale)},
       ImVec2{max.x, min.y + titleHeight},
       hudColor(HUD_GOLD, 0.9f));
+  const float titleY = min.y + (titleHeight - labelFont.pixels) * 0.5f - scale;
   hudDrawText(
       drawList,
       labelFont,
-      ImVec2{min.x + padding, min.y + (titleHeight - labelFont.pixels) * 0.5f - scale},
+      ImVec2{min.x + padding, titleY},
       HUD_TEXT,
       1.0f,
-      "ADVANCED STATS");
+      panel.postGame ? "FULL TIME" : "ADVANCED STATS");
+  if (panel.finalScore) {
+    const std::string blue = std::format("BLUE  {}", panel.finalScore->first);
+    const std::string orange = std::format("{}  ORANGE", panel.finalScore->second);
+    const std::string dash = "   -   ";
+    const float blueWidth = hudTextWidth(labelFont, blue);
+    const float dashWidth = hudTextWidth(labelFont, dash);
+    float x = (min.x + max.x) * 0.5f - blueWidth - dashWidth * 0.5f;
+    hudDrawText(drawList, labelFont, ImVec2{x, titleY}, HUD_BLUE.name, 1.0f, blue);
+    x += blueWidth;
+    hudDrawText(drawList, labelFont, ImVec2{x, titleY}, HUD_TEXT, 0.6f, dash);
+    x += dashWidth;
+    hudDrawText(drawList, labelFont, ImVec2{x, titleY}, HUD_ORANGE.name, 1.0f, orange);
+  }
   hudDrawText(
       drawList,
       smallFont,
@@ -725,7 +755,7 @@ void hudDrawStatsPanel(
 
   const float hintsHeight =
       static_cast<float>(hints.size() - 1) * hintLineHeight + smallFont.pixels;
-  const float hintsTop = bodyBottom + (footerHeight - hintsHeight) * 0.5f;
+  const float hintsTop = max.y - footerHeight + (footerHeight - hintsHeight) * 0.5f;
   for (size_t index = 0; index < hints.size(); index += 1) {
     hudDrawText(
         drawList,
@@ -738,6 +768,7 @@ void hudDrawStatsPanel(
         0.5f,
         hints[index]);
   }
+  return ImVec2{width, height};
 }
 
 float hudLivePulse() {
@@ -1004,20 +1035,31 @@ void SubtrActorPlugin::renderHud() {
   }
 
   if (frame.stats.open) {
-    const float factor = frame.stats.postGame ? std::min(1.0f, 0.56f / frame.scale) : 1.0f;
-    auto resize = [factor](HudFont font) {
-      font.pixels *= factor;
-      return font;
+    const HudFont valueFont = resolveFont(frame.valueFont, 23.0f * scale);
+    const HudFont monoFont = resolveFont(frame.monoFont, 14.0f * scale);
+    auto drawPanel = [&](ImDrawList *target, float factor) {
+      auto resize = [factor](HudFont font) {
+        font.pixels *= factor;
+        return font;
+      };
+      return hudDrawStatsPanel(
+          target,
+          frame.stats,
+          display,
+          scale * factor,
+          resize(labelFont),
+          resize(nameFont),
+          resize(smallFont),
+          resize(valueFont),
+          resize(monoFont));
     };
-    hudDrawStatsPanel(
-        drawList,
-        frame.stats,
-        display,
-        scale * factor,
-        resize(labelFont),
-        resize(nameFont),
-        resize(smallFont),
-        resize(resolveFont(frame.valueFont, 23.0f * scale)),
-        resize(resolveFont(frame.monoFont, 14.0f * scale)));
+    float factor = 1.0f;
+    if (frame.stats.postGame) {
+      // Its top is pinned over the game's scoreboard; long pages shrink to fit.
+      const ImVec2 size = drawPanel(nullptr, 1.0f);
+      factor = std::clamp(
+          std::min(display.y * 0.805f / size.y, display.x * 0.735f / size.x), 0.5f, 1.0f);
+    }
+    drawPanel(drawList, factor);
   }
 }

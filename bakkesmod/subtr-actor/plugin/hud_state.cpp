@@ -176,6 +176,8 @@ enum class HudStatMetric {
   Count,
   TotalSeconds,
   LongestSeconds,
+  // The game's scoreboard points; live only.
+  MatchScore,
 };
 
 struct HudStatRowSpec {
@@ -234,6 +236,7 @@ const std::vector<HudStatPageSpec> &hudStatPages() {
        }},
       {"SCORING",
        {
+           {"Score", SaMechanicKindGoal, HudStatMetric::MatchScore, true},
            {"Goals", SaMechanicKindGoal},
            {"Assists", SaMechanicKindAssist},
            {"Saves", SaMechanicKindSave},
@@ -269,6 +272,14 @@ size_t hudStatsPageCount() {
   return hudStatPages().size() + 1;
 }
 } // namespace
+
+size_t SubtrActorPlugin::statsPanelScoringPage() const {
+  const auto &pages = hudStatPages();
+  const auto scoring = std::find_if(pages.begin(), pages.end(), [](const HudStatPageSpec &page) {
+    return std::string_view(page.title) == "SCORING";
+  });
+  return scoring == pages.end() ? 0 : static_cast<size_t>(scoring - pages.begin());
+}
 
 float SubtrActorPlugin::hudLiveSeconds() const {
   return std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClockOrigin).count();
@@ -834,7 +845,23 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
 
   HudStatsPanel &panel = frame.stats;
   panel.open = true;
-  panel.postGame = liveMatchEnded;
+  panel.postGame = statsPanelBeforeAutoShow.has_value();
+  ServerWrapper game =
+      hudEventsAreReplay || !gameWrapper->IsInGame() ? ServerWrapper(0)
+                                                     : gameWrapper->GetCurrentGameState();
+  if (panel.postGame && !game.IsNull()) {
+    std::array<std::optional<int>, 2> scores;
+    ArrayWrapper<TeamWrapper> teams = game.GetTeams();
+    for (int index = 0; !teams.IsNull() && index < teams.Count(); index += 1) {
+      TeamWrapper team = teams.Get(index);
+      if (!team.IsNull() && (team.GetTeamIndex() == 0 || team.GetTeamIndex() == 1)) {
+        scores[static_cast<size_t>(team.GetTeamIndex())] = team.GetScore();
+      }
+    }
+    if (scores[0] && scores[1]) {
+      panel.finalScore = std::pair{*scores[0], *scores[1]};
+    }
+  }
   panel.style = hudUpper(cvarString("subtr_actor_stats_style", "table")) == "BARS"
                     ? HudStatsStyle::Bars
                     : HudStatsStyle::Table;
@@ -966,8 +993,25 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
 
   for (const HudStatRowSpec &spec : pages[statsPanelPage].rows) {
     std::vector<float> totals(panel.columns.size(), 0.0f);
+    if (spec.metric == HudStatMetric::MatchScore && !game.IsNull()) {
+      ArrayWrapper<PriWrapper> pris = game.GetPRIs();
+      for (int index = 0; !pris.IsNull() && index < pris.Count(); index += 1) {
+        PriWrapper pri = pris.Get(index);
+        if (pri.IsNull()) {
+          continue;
+        }
+        const auto player = priPlayerIndices.find(pri.memory_address);
+        if (player == priPlayerIndices.end()) {
+          continue;
+        }
+        if (const auto column = columnForPlayer.find(player->second);
+            column != columnForPlayer.end()) {
+          totals[column->second] = static_cast<float>(pri.GetMatchScore());
+        }
+      }
+    }
     for (const HudEvent &event : hudEvents) {
-      if (event.start_time > horizon) {
+      if (event.start_time > horizon || spec.metric == HudStatMetric::MatchScore) {
         continue;
       }
       if (event.kind != spec.kind) {
@@ -988,6 +1032,8 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
         break;
       case HudStatMetric::LongestSeconds:
         total = std::max(total, seconds);
+        break;
+      case HudStatMetric::MatchScore:
         break;
       }
     }
