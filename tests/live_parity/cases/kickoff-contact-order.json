@@ -1,0 +1,14 @@
+{
+  "saf": "kickoff-contact-order.saf",
+  "replay": "kickoff-contact-order.json",
+  "resample": "period",
+  "offset": -0.0125,
+  "label_fields": { "kickoff": ["first_follow_up_touch_team_is_team_0"] },
+  "expect": {
+    "kickoff": [
+      { "player": "Outlaw", "onset": 27.28, "labels": [false] },
+      { "player": "Gerwin", "onset": 47.90, "labels": [null] }
+    ],
+    "kickoff/participants": [{ "onset": 27.28 }, { "onset": 47.90 }]
+  }
+}

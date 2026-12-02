@@ -866,6 +866,7 @@ fn kickoff_support_boost_gain_without_boost_route_is_other() {
         first_touch_frame: None,
         first_touch_contact: None,
         first_reported_contact: None,
+        next_reported_contact: None,
         approach_trace: KickoffApproachTrace {
             min_boost: Some(85.0),
             last_position: Some([2100.0, 2200.0, 17.0]),
@@ -894,6 +895,7 @@ fn kickoff_support_go_for_boost_requires_immediate_own_back_big() {
         first_touch_frame: None,
         first_touch_contact: None,
         first_reported_contact: None,
+        next_reported_contact: None,
         approach_trace: KickoffApproachTrace::default(),
     };
     let movement_start_time = 10.0;
@@ -2104,6 +2106,7 @@ fn kickoff_classifies_known_taker_approaches() {
         first_touch_frame: Some(10),
         first_touch_contact: None,
         first_reported_contact: None,
+        next_reported_contact: None,
         approach_trace: KickoffApproachTrace {
             boost_active_sample_count: 3,
             first_dodge_time: Some(0.35),
@@ -2454,6 +2457,7 @@ fn kickoff_tie_breaks_expected_taker_by_actual_touch_then_left_goes() {
                 first_touch_frame: None,
                 first_touch_contact: None,
                 first_reported_contact: None,
+                next_reported_contact: None,
                 approach_trace: KickoffApproachTrace::default(),
             },
             KickoffPlayerSnapshot {
@@ -2467,6 +2471,7 @@ fn kickoff_tie_breaks_expected_taker_by_actual_touch_then_left_goes() {
                 first_touch_frame: None,
                 first_touch_contact: None,
                 first_reported_contact: None,
+                next_reported_contact: None,
                 approach_trace: KickoffApproachTrace::default(),
             },
         ],
@@ -2488,7 +2493,7 @@ fn equally_timed_confirmed_takers_use_the_team_relative_spawn_side() {
         .unwrap();
         snapshot.first_touch_time = Some(2.0);
         snapshot.first_touch_frame = Some(60);
-        snapshot.first_reported_contact = Some(2.03);
+        snapshot.first_reported_contact = Some((2.03, 61));
         snapshot
     };
     let mut players = [candidate(1, -2048.0), candidate(2, 2048.0)];
@@ -2531,6 +2536,7 @@ fn kickoff_taker_prefers_ball_committer_when_no_touch() {
             first_touch_frame: None,
             first_touch_contact: None,
             first_reported_contact: None,
+            next_reported_contact: None,
             approach_trace: KickoffApproachTrace {
                 min_boost: Some(85.0),
                 last_position: Some([1900.0, 2400.0, 17.0]),
@@ -2548,6 +2554,7 @@ fn kickoff_taker_prefers_ball_committer_when_no_touch() {
             first_touch_frame: None,
             first_touch_contact: None,
             first_reported_contact: None,
+            next_reported_contact: None,
             approach_trace: KickoffApproachTrace {
                 min_boost: Some(0.0),
                 last_position: Some([-300.0, 700.0, 17.0]),
