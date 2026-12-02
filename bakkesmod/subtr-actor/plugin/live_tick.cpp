@@ -243,7 +243,7 @@ void SubtrActorPlugin::tickReplayAnnotations() {
     return;
   }
 
-  ReplayServerWrapper replayServer = gameWrapper->GetGameEventAsReplay();
+  ReplayServerWrapper replayServer = replayForPlayback();
   if (replayServer.IsNull()) {
     return;
   }
@@ -293,7 +293,7 @@ void SubtrActorPlugin::tickMechanicsReviewClipBoundary() {
     return;
   }
 
-  ReplayServerWrapper replayServer = gameWrapper->GetGameEventAsReplay();
+  ReplayServerWrapper replayServer = replayForPlayback();
   if (replayServer.IsNull()) {
     mechanicsReviewClipActive = false;
     playbackPlaying = false;
@@ -327,13 +327,9 @@ void SubtrActorPlugin::tickMechanicsReviewClipBoundary() {
       std::format("Finished clip at {:.2f}s", mechanicsReviewClipEndSeconds);
 }
 
-void SubtrActorPlugin::tickPostGameStatsPanel() {
-  if (gameWrapper->IsInGame() && gameWrapper->GetCurrentGameState().IsNull()) {
-    return;
-  }
-  ServerWrapper game =
-      gameWrapper->IsInGame() ? gameWrapper->GetCurrentGameState() : ServerWrapper(0);
-  const bool matchEnded = !game.IsNull() && game.GetbMatchEnded() != 0;
+void SubtrActorPlugin::tickPostGameStatsPanel(ServerWrapper game) {
+  const bool matchEnded = !game.IsNull() &&
+      (game.GetbMatchEnded() != 0 || (!game.HasAuthority() && !game.GetMatchWinner().IsNull()));
   // The winners' podium comes first. The game's scoreboard appears together
   // with its next-match countdown, which is this state timer.
   const bool scoreboardShown =
@@ -355,10 +351,10 @@ void SubtrActorPlugin::tickPostGameStatsPanel() {
   liveMatchEnded = matchEnded;
 }
 
-bool SubtrActorPlugin::processLiveSample() {
+bool SubtrActorPlugin::processLiveSample(ServerWrapper game) {
   inputTickNumber += 1;
   const auto sampleStarted = std::chrono::steady_clock::now();
-  SaLiveFrame frame = sampleFrame();
+  SaLiveFrame frame = sampleFrame(game);
 #ifdef SUBTR_ACTOR_TESTBED
   if (std::exchange(rejectNextLiveFrame, false) && inputScriptAllowed()) {
     frame.dt = -std::numeric_limits<float>::infinity();
@@ -367,13 +363,20 @@ bool SubtrActorPlugin::processLiveSample() {
   const auto sampled = std::chrono::steady_clock::now();
 #ifdef SUBTR_ACTOR_TESTBED
   auto record = cvarManager->getCvar("subtr_actor_record_frames");
-  if (record.getBoolValue() && inputScriptAllowed()) {
+  if (record.getBoolValue()) {
     if (!liveCapture.is_open()) {
       const auto path = gameWrapper->GetDataFolder() / "subtr-actor" /
           std::format("frames-{}.saf", std::chrono::system_clock::now().time_since_epoch().count());
       liveCapture.open(path, std::ios::binary);
       liveCapture.write(live_capture::magic, sizeof(live_capture::magic) - 1);
+      using live_capture::Mode;
+      const Mode mode = activeMode == LiveMode::SimulatedClient ? Mode::SimulatedClient
+                        : clientSampling() ? Mode::Client : Mode::Host;
+      live_capture::Writer{liveCapture}.value(mode);
       cvarManager->log(std::format("subtr-actor: recording live frames to {}", path.string()));
+    }
+    if (clientSampling()) {
+      live_capture::Writer{liveCapture}.value(localSampleIndex);
     }
     live_capture::Writer{liveCapture}.frame(frame);
     if (!liveCapture) {
@@ -388,7 +391,9 @@ bool SubtrActorPlugin::processLiveSample() {
 #else
   const auto processStarted = sampled;
 #endif
-  const int32_t processResult = processWheelContactFrame(engine, &frame);
+  const int32_t processResult = clientSampling()
+      ? processClientFrame(engine, &frame, localSampleIndex)
+      : processWheelContactFrame(engine, &frame);
   const auto drainStarted = std::chrono::steady_clock::now();
   if (processResult < 0) {
     // Only the first failure of a match is logged; a failing engine would
@@ -470,41 +475,8 @@ bool SubtrActorPlugin::liveHookEventsAccepted(bool goal) {
   if (!liveProcessingEnabled() || liveMatchFinished || liveEngineUnusable) {
     return false;
   }
-  if (goal || !gameWrapper->IsInGame()) {
-    return true;
-  }
-  // A goal can end the match; anything after that is post-game.
-  ServerWrapper game = gameWrapper->GetCurrentGameState();
-  return game.IsNull() || game.GetbMatchEnded() == 0;
-}
-
-void SubtrActorPlugin::logLiveSessionSources() {
-  ServerWrapper current = gameWrapper->GetCurrentGameState();
-  ServerWrapper online = gameWrapper->GetOnlineGame();
-  LiveSessionKey key{
-      gameWrapper->IsInGame(),
-      gameWrapper->IsInOnlineGame(),
-      gameWrapper->IsInFreeplay(),
-      gameWrapper->IsInReplay(),
-      current.IsNull() ? (online.IsNull() ? 0 : online.memory_address) : current.memory_address,
-  };
-  // The game state can be briefly unavailable mid-match; that is not a new session.
-  if (key.gameAddress == 0 && !key.inOnlineGame && !key.inGame && !key.inReplay) {
-    loggedLiveSession.reset();
-    return;
-  }
-  if (key.gameAddress == 0 || loggedLiveSession == key) {
-    return;
-  }
-  loggedLiveSession = key;
-  const bool serverNull = gameWrapper->GetGameEventAsServer().IsNull();
-  const bool sampling = liveProcessingEnabled() && key.inGame && !current.IsNull() && !serverNull;
-  cvarManager->log(std::format(
-      "subtr-actor: session IsInGame={:d} IsInOnlineGame={:d} IsInFreeplay={:d} IsInReplay={:d} "
-      "GetGameEventAsServer={} GetCurrentGameState={} GetOnlineGame={}; live analysis {}",
-      key.inGame, key.inOnlineGame, key.inFreeplay, key.inReplay, serverNull ? "null" : "set",
-      current.IsNull() ? "null" : "set", online.IsNull() ? "null" : "set",
-      sampling ? "is sampling" : "is not sampling"));
+  auto match = liveMatch();
+  return match.mode == LiveMode::Host && (goal || match.game.GetbMatchEnded() == 0);
 }
 
 void SubtrActorPlugin::startLiveMatch() {
@@ -519,10 +491,31 @@ void SubtrActorPlugin::tick(std::string) {
     return;
   }
 
-  logLiveSessionSources();
   tickReplayAnnotations();
   tickMechanicsReviewClipBoundary();
-  tickPostGameStatsPanel();
+  auto match = liveMatch();
+  if (match.mode != LiveMode::Waiting) {
+    tickPostGameStatsPanel(match.game);
+  }
+  if (match.mode == LiveMode::None && !gameWrapper->IsInReplay()) {
+    lastSamplingDiagnostic.clear();
+  } else if (match.mode == LiveMode::None || match.mode == LiveMode::Waiting || !liveProcessingEnabled()) {
+    const std::string mode = gameWrapper->IsInReplay() ? "replay" :
+        match.mode == LiveMode::Waiting ? "waiting" : match.mode == LiveMode::Host ? "host" :
+        match.mode == LiveMode::SimulatedClient ? "simulated-client" : "client";
+    const std::string reason = gameWrapper->IsInReplay() ? "replay playback" :
+        match.mode == LiveMode::Waiting ? "waiting for match wrapper" : "disabled";
+    const auto diagnostic = mode + " " + reason;
+    if (lastSamplingDiagnostic != diagnostic) {
+      cvarManager->log(std::format(
+          "subtr-actor: live session mode={} sampling=inactive inGame={} online={} freeplay={} replay={} "
+          "serverWrapper={} currentWrapper={} onlineWrapper={} capabilities=none reason={}",
+          mode, gameWrapper->IsInGame(), gameWrapper->IsInOnlineGame(), gameWrapper->IsInFreeplay(),
+          gameWrapper->IsInReplay(), !gameWrapper->GetGameEventAsServer().IsNull(),
+          !gameWrapper->GetCurrentGameState().IsNull(), !gameWrapper->GetOnlineGame().IsNull(), reason));
+      lastSamplingDiagnostic = diagnostic;
+    }
+  }
 
   if (!liveProcessingEnabled()) {
     if (wasInGame && engineReset) {
@@ -535,7 +528,7 @@ void SubtrActorPlugin::tick(std::string) {
     return;
   }
 
-  if (!gameWrapper->IsInGame()) {
+  if (match.mode == LiveMode::None) {
     if (wasInGame && engineReset) {
       if (!liveMatchFinished) {
         finishAndDrainPendingEvents("game exit");
@@ -549,17 +542,43 @@ void SubtrActorPlugin::tick(std::string) {
   // A new match can load without IsInGame ever turning false (the next
   // match after a post-game screen, or `start` from inside a match). The
   // wrapper can also be briefly unavailable mid-match; that is not a new one.
-  ServerWrapper gameEvent = gameWrapper->GetCurrentGameState();
+  ServerWrapper gameEvent = match.game;
   if (gameEvent.IsNull()) {
     return;
   }
   const uintptr_t gameEventAddress = gameEvent.memory_address;
-  const bool newMatch = !wasInGame || gameEventAddress != liveGameEventAddress ||
+  const bool newMatch = !wasInGame || activeMode != match.mode || gameEventAddress != liveGameEventAddress ||
                         (liveMatchFinished && !liveMatchEnded);
   if (newMatch && engineReset) {
+    if (wasInGame && clientSampling() && !liveMatchFinished) {
+      finishAndDrainPendingEvents("client match replaced");
+    }
     engineReset(engine);
     resetLiveState();
     startLiveMatch();
+  }
+  activeMode = match.mode;
+  const bool mechanics = clientSampling() && clientSoccar(gameEvent);
+  const bool capabilityChange = mechanics != clientMechanics;
+  clientMechanics = mechanics;
+  if (newMatch || capabilityChange || lastSamplingDiagnostic != "active") {
+    const bool client = clientSampling();
+    auto playlist = gameEvent.GetPlaylist();
+    cvarManager->log(std::format(
+        "subtr-actor: live session mode={} sampling=active inGame={} online={} freeplay={} replay={} authority={} "
+        "serverWrapper={} currentWrapper={} onlineWrapper={} localCar={} ball={} cars={} pris={} "
+        "worldClock={} playlist={} capabilities={}",
+        client ? (activeMode == LiveMode::SimulatedClient ? "simulated-client" : "client") : "host",
+        gameWrapper->IsInGame(), gameWrapper->IsInOnlineGame(), gameWrapper->IsInFreeplay(), gameWrapper->IsInReplay(), gameEvent.HasAuthority(),
+        activeMode == LiveMode::SimulatedClient ? "ignored" : gameWrapper->GetGameEventAsServer().IsNull() ? "null" : "present",
+        !gameWrapper->GetCurrentGameState().IsNull(), !gameWrapper->GetOnlineGame().IsNull(),
+        !gameWrapper->GetLocalCar().IsNull(), !gameEvent.GetBall().IsNull(),
+        !gameEvent.GetCars().IsNull(), !gameEvent.GetPRIs().IsNull(), !gameEvent.GetWorldInfo().IsNull(),
+        playlist.IsNull() ? -1 : playlist.GetPlaylistId(),
+        !client ? "hooks,all-car-controls,wheels,scoreboard" :
+        clientMechanics ? "sampled-touches,local-wheels/controls/estimated-pads,scoreboard,ticker-demos-if-delivered; missing actors skipped" :
+                          "scoreboard,ticker-demos-if-delivered; soccar mechanics unavailable"));
+    lastSamplingDiagnostic = "active";
   }
   wasInGame = true;
   liveGameEventAddress = gameEventAddress;
@@ -572,7 +591,7 @@ void SubtrActorPlugin::tick(std::string) {
   // last sample delivers the hook events and scoreboard since the previous one.
   if (liveMatchEnded) {
     if (!liveMatchFinished) {
-      processLiveSample();
+      processLiveSample(gameEvent);
       finishAndDrainPendingEvents("match end");
       if (liveCapture.is_open()) {
         liveCapture.close();
@@ -583,9 +602,8 @@ void SubtrActorPlugin::tick(std::string) {
     return;
   }
 
-  ServerWrapper server = gameWrapper->GetGameEventAsServer();
-  if (!server.IsNull()) {
-    const float now = server.GetSecondsElapsed();
+  {
+    const float now = sampleTime(gameEvent);
     if (lastProcessedGameTime && now >= *lastProcessedGameTime &&
         now - *lastProcessedGameTime < sampleIntervalSeconds()) {
       return;
@@ -593,5 +611,5 @@ void SubtrActorPlugin::tick(std::string) {
     lastProcessedGameTime = now;
   }
 
-  processLiveSample();
+  processLiveSample(gameEvent);
 }

@@ -15,6 +15,7 @@ constexpr ImGuiWindowFlags UI_LAUNCHER_MENU_WINDOW_FLAGS =
     ImGuiWindowFlags_NoSavedSettings;
 constexpr wchar_t RUST_DLL_NAME[] = L"subtr_actor_bakkesmod.dll";
 constexpr char VIEWPORT_TICK_EVENT[] = "Function Engine.GameViewportClient.Tick";
+constexpr char STAT_TICKER_EVENT[] = "Function TAGame.GFxHUD_TA.HandleStatTickerMessage";
 constexpr char BALL_TOUCH_EVENT[] = "Function TAGame.Ball_TA.OnCarTouch";
 constexpr char BOOST_PICKED_UP_EVENT[] = "Function TAGame.VehiclePickup_TA.EventPickedUp";
 constexpr char BOOST_SPAWNED_EVENT[] = "Function TAGame.VehiclePickup_TA.EventSpawned";
@@ -162,6 +163,9 @@ constexpr float GOAL_EVENT_DEDUPE_WINDOW_SECONDS = 3.0f;
 constexpr uint32_t NON_STANDARD_BOOST_PAD_ID_START = 1000;
 constexpr int GAME_STATE_KICKOFF_COUNTDOWN = 55;
 constexpr int GAME_STATE_GOAL_SCORED_REPLAY = 86;
+// Normalized FrameInput phases used by the Rust live-play tracker.
+constexpr int CLIENT_KICKOFF_COUNTDOWN = 53;
+constexpr int CLIENT_GOAL_REPLAY = 67;
 constexpr size_t MAX_RECENT_UI_EVENTS = 200;
 
 int moduleAnchor = 0;

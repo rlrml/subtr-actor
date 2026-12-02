@@ -131,8 +131,9 @@ pub fn player_state(players: &[LivePlayerFrame]) -> PlayerFrameState {
                 is_team_0: player.is_team_0,
                 hitbox: player_car_hitbox(player),
                 rigid_body: player.rigid_body,
-                boost_amount: Some(player.boost_amount),
-                last_boost_amount: Some(player.last_boost_amount),
+                boost_amount: (player.boost_amount >= 0.0).then_some(player.boost_amount),
+                last_boost_amount: (player.last_boost_amount >= 0.0)
+                    .then_some(player.last_boost_amount),
                 boost_active: player.boost_active != 0,
                 dodge_active: player.dodge_active != 0,
                 dodge_torque: player

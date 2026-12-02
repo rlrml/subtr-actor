@@ -36,6 +36,7 @@ struct RustAbi {
   EngineDestroy engineDestroy = nullptr;
   EngineFinish finish = nullptr;
   ProcessFrame processFrame = nullptr;
+  decltype(&subtr_actor_bakkesmod_process_client_frame) processClient = nullptr;
   JsonLen graphInfoJsonLen = nullptr;
   WriteJson writeGraphInfoJson = nullptr;
   JsonLen analysisNodeNamesJsonLen = nullptr;
@@ -110,8 +111,11 @@ RustAbi loadAbi(std::string_view dllPath, const char *processSymbol) {
   abi.engineDestroy =
       loadSymbol<EngineDestroy>(abi.library, "subtr_actor_bakkesmod_engine_destroy");
   abi.finish = loadSymbol<EngineFinish>(abi.library, "subtr_actor_bakkesmod_finish");
-  abi.processFrame =
-      loadSymbol<ProcessFrame>(abi.library, processSymbol);
+  if (std::string_view(processSymbol) == "subtr_actor_bakkesmod_process_client_frame") {
+    abi.processClient = loadSymbol<decltype(abi.processClient)>(abi.library, processSymbol);
+  } else {
+    abi.processFrame = loadSymbol<ProcessFrame>(abi.library, processSymbol);
+  }
   abi.graphInfoJsonLen =
       loadSymbol<JsonLen>(abi.library, "subtr_actor_bakkesmod_graph_info_json_len");
   abi.writeGraphInfoJson =
@@ -483,7 +487,7 @@ int run(std::string_view dllPath, const char *processSymbol) {
   try {
     auto fixture = buildSyntheticFrames();
     for (const auto &frame : fixture.frames) {
-      const int32_t status = abi.processFrame(engine, &frame);
+      const int32_t status = abi.processClient ? abi.processClient(engine, &frame, 0) : abi.processFrame(engine, &frame);
       if (status != 0) {
         throw std::runtime_error("process_frame failed");
       }
@@ -492,6 +496,11 @@ int run(std::string_view dllPath, const char *processSymbol) {
       throw std::runtime_error("finish failed");
     }
 
+    if (abi.processClient) {
+      abi.engineDestroy(engine);
+      FreeLibrary(abi.library);
+      return 0;
+    }
     const std::string graphInfo = readJson(engine, abi.graphInfoJsonLen, abi.writeGraphInfoJson);
     const auto graphOutputs = parseStringArrayProperty(graphInfo, "graph_output_names");
     const auto analysisNodes = parseStringArrayProperty(graphInfo, "callable_analysis_node_names");
@@ -576,6 +585,7 @@ int main(int argc, char **argv) {
   int status = 0;
   for (int index = 1; index < argc; ++index) {
     try {
+      status |= run(argv[index], "subtr_actor_bakkesmod_process_client_frame");
       status |= run(argv[index], "subtr_actor_bakkesmod_process_frame");
       status |= run(argv[index], "subtr_actor_bakkesmod_process_wheel_contact_frame");
     } catch (const std::exception &error) {

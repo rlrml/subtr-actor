@@ -46,14 +46,6 @@ function Assert-Contains([string]$Text, [string]$Needle, [string]$ArtifactLabel)
     }
 }
 
-function Assert-NoneContains([string]$Text, [string[]]$Needles, [string]$ArtifactLabel) {
-    foreach ($Needle in $Needles) {
-        if ($Text.Contains($Needle)) {
-            throw "Test-bed-only $ArtifactLabel text found in built artifact: $Needle"
-        }
-    }
-}
-
 function Assert-AllContains([string]$Text, [string[]]$Needles, [string]$ArtifactLabel) {
     foreach ($Needle in $Needles) {
         Assert-Contains $Text $Needle $ArtifactLabel
@@ -87,7 +79,18 @@ finally {
 }
 
 $PluginText = Read-ArtifactText $PluginDll
+$Testbed = Select-String -Path (Join-Path $BuildRoot "CMakeCache.txt") -Pattern "^SUBTR_ACTOR_TESTBED:BOOL=ON$" -Quiet
+foreach ($Command in @("subtr_actor_simulate_client", "subtr_actor_record_frames", "subtr_actor_offline_clock",
+                       "subtr_actor_offline_join", "subtr_actor_offline_reject")) {
+    if ($PluginText.Contains($Command) -ne $Testbed) {
+        throw "Unexpected test-bed command availability in built DLL: $Command (test bed: $Testbed)"
+    }
+}
 $PluginNeedles = @(
+    "subtr-actor: live session mode=",
+    "subtr-actor: client feeds scoreboard=",
+    "subtr_actor_bakkesmod_process_client_frame",
+    "Function TAGame.GFxHUD_TA.HandleStatTickerMessage",
     "subtr_actor_verify_graph",
     "subtr_actor_self_test_graph",
     "subtr_actor_replay_annotations_enabled",
@@ -162,13 +165,6 @@ $PluginNeedles = @(
     "subtr_actor_bakkesmod_analysis_node_names_json_len"
 )
 Assert-AllContains $PluginText $PluginNeedles "plugin"
-Assert-NoneContains $PluginText @(
-    "subtr_actor_offline_join",
-    "subtr_actor_offline_clock",
-    "subtr_actor_offline_reject",
-    "subtr_actor_record_frames"
-) "plugin"
-
 $RustText = Read-ArtifactText $RustDll
 $RustNeedles = @(
     "subtr_actor_bakkesmod_graph_output_json_len",
@@ -196,6 +192,8 @@ $RustNeedles = @(
     "stats_timeline_events"
 )
 Assert-AllContains $RustText $RustNeedles "Rust ABI"
-Assert-NoneContains $RustText @("offline test-bed fault") "Rust ABI"
+if ($RustText.Contains("offline test-bed fault") -ne $Testbed) {
+    throw "Unexpected test-bed fault availability in Rust DLL (test bed: $Testbed)"
+}
 
 Write-Host "BakkesMod plugin artifacts passed verification"

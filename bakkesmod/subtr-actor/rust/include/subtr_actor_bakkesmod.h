@@ -234,7 +234,7 @@ typedef enum SaMechanicKind {
 #define SA_PROCESS_FRAME_ENGINE_UNUSABLE -3
 
 /* Must equal subtr_actor_bakkesmod_abi_version() of the loaded library. */
-#define SA_ABI_VERSION 1
+#define SA_ABI_VERSION 2
 
 /* subtr_actor_bakkesmod_set_frame_history_limit's initial value. */
 #define SA_DEFAULT_FRAME_HISTORY_LIMIT 150000
@@ -356,6 +356,9 @@ int32_t subtr_actor_bakkesmod_process_frame(SaEngine *engine, const SaLiveFrame 
 /* The sampler reports every observed wheels-on-ball dodge refresh in dodge_refreshes. */
 int32_t subtr_actor_bakkesmod_process_wheel_contact_frame(
     SaEngine *engine, const SaLiveFrame *frame);
+/* Pass SA_NO_PLAYER_INDEX while spectating or waiting for a local car. */
+int32_t subtr_actor_bakkesmod_process_client_frame(
+    SaEngine *engine, const SaLiveFrame *frame, uint32_t local_player_index);
 SaRigidBody subtr_actor_bakkesmod_rigid_body_from_unreal(
     SaVec3 location,
     int32_t pitch,

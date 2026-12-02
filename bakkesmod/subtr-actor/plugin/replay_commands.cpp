@@ -5,6 +5,10 @@ void SubtrActorPlugin::playReplayCommand(std::vector<std::string> params) {
     return;
   }
 
+  if (gameWrapper->IsInOnlineGame() || (liveMatch().mode != LiveMode::None && !inputScriptAllowed())) {
+    cvarManager->log("subtr-actor: leave the live match before opening a replay");
+    return;
+  }
   const std::filesystem::path replayPath = std::filesystem::u8path(params[1]);
   std::error_code error;
   if (!std::filesystem::is_regular_file(replayPath, error)) {
@@ -37,7 +41,7 @@ void SubtrActorPlugin::replaySeekCommand(std::vector<std::string> params) {
     cvarManager->log("subtr-actor: replay seek requested outside replay playback");
     return;
   }
-  ReplayServerWrapper replayServer = gameWrapper->GetGameEventAsReplay();
+  ReplayServerWrapper replayServer = replayForPlayback();
   if (replayServer.IsNull()) {
     cvarManager->log("subtr-actor: replay seek requested but replay playback is unavailable");
     return;
@@ -52,7 +56,7 @@ void SubtrActorPlugin::replayStatusCommand(std::vector<std::string>) {
     cvarManager->log("subtr-actor: replay status: not in replay playback");
     return;
   }
-  ReplayServerWrapper replayServer = gameWrapper->GetGameEventAsReplay();
+  ReplayServerWrapper replayServer = replayForPlayback();
   if (replayServer.IsNull()) {
     cvarManager->log("subtr-actor: replay status: replay playback is unavailable");
     return;

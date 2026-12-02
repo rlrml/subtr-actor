@@ -321,6 +321,9 @@ void SubtrActorPlugin::onLoad() {
       true,
       1);
   cvarManager->registerCvar(
+      "subtr_actor_client_soccar", "0", "Confirm standard soccar rules in a private or unclassified client match.",
+      true, true, 0, true, 1);
+  cvarManager->registerCvar(
       "subtr_actor_sample_interval_ms",
       "8",
       "Minimum elapsed game time between live frame samples.",
@@ -330,6 +333,9 @@ void SubtrActorPlugin::onLoad() {
       true,
       1000);
 #ifdef SUBTR_ACTOR_TESTBED
+  cvarManager->registerCvar(
+      "subtr_actor_simulate_client", "0", "Use client sampling on an authoritative game.",
+      true, true, 0, true, 1, false);
   cvarManager->registerCvar(
       "subtr_actor_record_frames", "0", "Capture offline live frames for benchmarking.", true,
       true, 0, true, 1, false);
@@ -666,16 +672,50 @@ void SubtrActorPlugin::hookGameEvents() {
       });
   gameWrapper->HookEvent(VIEWPORT_TICK_EVENT, [this](std::string) { frameTick(); });
   gameWrapper->HookEvent(GOAL_REPLAY_BEGIN_EVENT, [this](std::string) {
-    goalReplayActive = true;
+    std::lock_guard<std::recursive_mutex> lock(stateMutex);
+#ifdef SUBTR_ACTOR_TESTBED
+    ++observedHooks[6];
+#endif
+    goalReplayActive = liveMatch().mode != LiveMode::SimulatedClient;
   });
   gameWrapper->HookEvent(GOAL_REPLAY_END_EVENT, [this](std::string) {
+    std::lock_guard<std::recursive_mutex> lock(stateMutex);
+#ifdef SUBTR_ACTOR_TESTBED
+    ++observedHooks[7];
+#endif
     goalReplayActive = false;
   });
+
+  gameWrapper->HookEventWithCallerPost<ActorWrapper>(
+      STAT_TICKER_EVENT, [this](ActorWrapper, void *params, std::string) {
+        std::lock_guard<std::recursive_mutex> lock(stateMutex);
+#ifdef SUBTR_ACTOR_TESTBED
+        ++observedHooks[5];
+#endif
+        if (!params || activeMode != LiveMode::Client || !wasInGame || !liveProcessingEnabled() ||
+            liveMatchFinished || liveEngineUnusable) {
+          return;
+        }
+        auto match = liveMatch();
+        if (match.mode != LiveMode::Client || match.game.memory_address != liveGameEventAddress) {
+          return;
+        }
+        struct Ticker { uintptr_t receiver, victim, stat; };
+        const auto &ticker = *static_cast<const Ticker *>(params);
+        StatEventWrapper stat(ticker.stat);
+        PriWrapper receiver(ticker.receiver), victim(ticker.victim);
+        if (!stat.IsNull() && !receiver.IsNull() && !victim.IsNull() && stat.GetEventName() == "Demolish") {
+          recordTickerDemolish(receiver, victim);
+        }
+      });
 
   gameWrapper->HookEventWithCallerPost<BallWrapper>(
       BALL_TOUCH_EVENT,
       [this](BallWrapper, void *params, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
+#ifdef SUBTR_ACTOR_TESTBED
+        ++observedHooks[0];
+#endif
         if (!liveHookEventsAccepted(false)) {
           return;
         }
@@ -690,6 +730,9 @@ void SubtrActorPlugin::hookGameEvents() {
       BOOST_PICKED_UP_EVENT,
       [this](ActorWrapper pickup, void *, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
+#ifdef SUBTR_ACTOR_TESTBED
+        ++observedHooks[1];
+#endif
         if (!liveHookEventsAccepted(false)) {
           return;
         }
@@ -699,6 +742,9 @@ void SubtrActorPlugin::hookGameEvents() {
       BOOST_SPAWNED_EVENT,
       [this](ActorWrapper pickup, void *, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
+#ifdef SUBTR_ACTOR_TESTBED
+        ++observedHooks[2];
+#endif
         if (!liveHookEventsAccepted(false)) {
           return;
         }
@@ -709,6 +755,9 @@ void SubtrActorPlugin::hookGameEvents() {
       GOAL_SCORED_EVENT,
       [this](ServerWrapper server, void *params, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
+#ifdef SUBTR_ACTOR_TESTBED
+        ++observedHooks[3];
+#endif
         if (!liveHookEventsAccepted(true)) {
           return;
         }
@@ -726,6 +775,9 @@ void SubtrActorPlugin::hookGameEvents() {
       CAR_DEMOLISHED_EVENT,
       [this](CarWrapper victim, void *params, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
+#ifdef SUBTR_ACTOR_TESTBED
+        ++observedHooks[4];
+#endif
         if (!liveHookEventsAccepted(false)) {
           return;
         }
@@ -743,6 +795,7 @@ void SubtrActorPlugin::unhookGameEvents() {
   gameWrapper->UnhookEvent(VIEWPORT_TICK_EVENT);
   gameWrapper->UnhookEvent(GOAL_REPLAY_BEGIN_EVENT);
   gameWrapper->UnhookEvent(GOAL_REPLAY_END_EVENT);
+  gameWrapper->UnhookEventPost(STAT_TICKER_EVENT);
   gameWrapper->UnhookEventPost(BALL_TOUCH_EVENT);
   gameWrapper->UnhookEventPost(BOOST_PICKED_UP_EVENT);
   gameWrapper->UnhookEventPost(BOOST_SPAWNED_EVENT);
@@ -811,6 +864,8 @@ bool SubtrActorPlugin::bindRustLibrary(const std::filesystem::path &dllPath) {
       resolveRustSymbol("subtr_actor_bakkesmod_finish"));
   processFrame = reinterpret_cast<ProcessFrame>(
       resolveRustSymbol("subtr_actor_bakkesmod_process_frame"));
+  processClientFrame = reinterpret_cast<ProcessClientFrame>(
+      resolveRustSymbol("subtr_actor_bakkesmod_process_client_frame"));
   processWheelContactFrame = reinterpret_cast<ProcessFrame>(
       resolveRustSymbol("subtr_actor_bakkesmod_process_wheel_contact_frame"));
   rigidBodyFromUnreal = reinterpret_cast<RigidBodyFromUnreal>(
@@ -899,7 +954,7 @@ bool SubtrActorPlugin::bindRustLibrary(const std::filesystem::path &dllPath) {
       resolveRustSymbol("subtr_actor_bakkesmod_poll_replay_annotations"));
 
   if (!engineCreate || !engineDestroy || !engineReset || !engineLastError || !engineFinish ||
-      !processFrame || !processWheelContactFrame || !rigidBodyFromUnreal ||
+      !processClientFrame || !processFrame || !processWheelContactFrame || !rigidBodyFromUnreal ||
       !eventsJsonLen || !writeEventsJson || !frameJsonLen || !writeFrameJson ||
       !timelineJsonLen || !writeTimelineJson || !statsJsonLen || !writeStatsJson ||
       !statsModuleJsonLen || !writeStatsModuleJson || !statsModuleFrameJsonLen ||
@@ -950,6 +1005,7 @@ void SubtrActorPlugin::unloadRustLibrary() {
   engineLastError = nullptr;
   engineFinish = nullptr;
   processFrame = nullptr;
+  processClientFrame = nullptr;
   processWheelContactFrame = nullptr;
   rigidBodyFromUnreal = nullptr;
   eventsJsonLen = nullptr;

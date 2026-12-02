@@ -7,6 +7,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <iomanip>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -105,17 +106,21 @@ void drainAll(SaEngine *engine, Fingerprint &digest, uint64_t frame) {
   drain(engine, subtr_actor_bakkesmod_drain_goal_context_events, digest, 4, frame);
 }
 
-void run(std::istream &in, bool paced, bool regulation) {
+struct Comparison {
+  uint32_t localIndex;
+  std::string prefix;
+  std::ofstream reference;
+};
+
+void run(std::istream &in, bool paced, bool regulation, Comparison *comparison) {
   Reader reader{in};
-  std::array<char, sizeof(live_capture::magic) - 1> header;
-  in.read(header.data(), header.size());
-  const std::string_view format(header.data(), header.size());
-  if (format != live_capture::magic && format != live_capture::legacyMagic) {
-    throw std::runtime_error("unknown capture format");
+  const auto format = live_capture::readFormat(in);
+  if (format.client() && comparison) {
+    throw std::runtime_error("comparison requires a host capture");
   }
   std::unique_ptr<SaEngine, decltype(&subtr_actor_bakkesmod_engine_destroy)> engine(
       subtr_actor_bakkesmod_engine_create(), subtr_actor_bakkesmod_engine_destroy);
-  const auto process = format == live_capture::magic
+  const auto process = format.wheelContacts
                            ? subtr_actor_bakkesmod_process_wheel_contact_frame
                            : subtr_actor_bakkesmod_process_frame;
   Fingerprint digest;
@@ -130,6 +135,10 @@ void run(std::istream &in, bool paced, bool regulation) {
   };
   std::cout << "minute,frames,mean_process_ms\n";
   while (in.peek() != EOF) {
+    uint32_t localIndex = SA_NO_PLAYER_INDEX;
+    if (format.client()) {
+      reader.value(localIndex);
+    }
     SaLiveFrame frame{};
     reader.value(frame);
     std::vector<SaPlayerFrame> players(reader.size(1024));
@@ -176,8 +185,29 @@ void run(std::istream &in, bool paced, bool regulation) {
       count = 0;
       ms = 0;
     }
+    if (comparison) {
+      localIndex = comparison->localIndex;
+      auto &out = comparison->reference;
+      auto reference = [&](const char *kind, const SaEventTiming &timing, uint32_t a, uint32_t b = 0) {
+        out << kind << '\t' << (timing.has_timing ? timing.time : frame.time)
+            << '\t' << a << '\t' << b << '\n';
+      };
+      for (const auto &e : touches) reference("touch", e.timing, e.has_player ? e.player_index : SA_NO_PLAYER_INDEX);
+      for (const auto &e : dodges) reference("wheel", e.timing, e.player_index);
+      for (const auto &e : pads) reference(e.kind == SaBoostPadEventKindPickedUp ? "pickup" : "spawn", e.timing,
+                                          e.has_player ? e.player_index : SA_NO_PLAYER_INDEX, e.pad_id);
+      for (const auto &e : goals) reference("goal", e.timing, e.scoring_team_is_team_0, e.has_player ? e.player_index : SA_NO_PLAYER_INDEX);
+      for (const auto &e : stats) reference("stat", e.timing, e.player_index, e.kind);
+      for (const auto &e : demos) reference("demo", e.timing, e.attacker_index, e.victim_index);
+      frame.demolish_count = 0; // Ticker messages are not in host captures.
+      // Old captures used the plugin's legacy replay phase identifiers.
+      if (frame.has_game_state && frame.game_state == 86) frame.game_state = 67;
+      if (frame.has_game_state && frame.game_state == 55) frame.game_state = 53;
+    }
     const auto before = std::chrono::steady_clock::now();
-    const int result = process(engine.get(), &frame);
+    const int result = format.client() || comparison
+        ? subtr_actor_bakkesmod_process_client_frame(engine.get(), &frame, localIndex)
+        : process(engine.get(), &frame);
     ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before)
               .count();
     if (result != 0) {
@@ -191,6 +221,17 @@ void run(std::istream &in, bool paced, bool regulation) {
     throw std::runtime_error("finish failed");
   }
   drainAll(engine.get(), digest, UINT64_MAX);
+  if (comparison) {
+    const auto n = subtr_actor_bakkesmod_graph_output_json_len(engine.get(), "event_history");
+    std::vector<uint8_t> json(n);
+    if (!n || subtr_actor_bakkesmod_write_graph_output_json(engine.get(), "event_history", json.data(), n) != n) {
+      throw std::runtime_error("failed to export client history");
+    }
+    std::ofstream output;
+    output.exceptions(std::ios::badbit | std::ios::failbit);
+    output.open(comparison->prefix + ".json");
+    output.write(reinterpret_cast<const char *>(json.data()), n);
+  }
   std::cerr << "drained=" << digest.count << " fingerprint=" << std::hex << digest.hash << '\n';
 }
 } // namespace
@@ -198,22 +239,30 @@ void run(std::istream &in, bool paced, bool regulation) {
 int main(int argc, char **argv) {
   try {
     if (argc < 2) {
-      throw std::runtime_error("usage: bench-capture <frames.saf> [--paced] [--regulation]");
+      throw std::runtime_error("usage: bench-capture <frames.saf> [--paced] [--regulation] [--compare-client <local-index> <output-prefix>]");
     }
     bool paced = false, regulation = false;
+    std::optional<Comparison> comparison;
     for (int i = 2; i < argc; ++i) {
       const std::string_view flag(argv[i]);
       if (flag == "--paced") {
         paced = true;
       } else if (flag == "--regulation") {
         regulation = true;
+      } else if (flag == "--compare-client" && i + 2 < argc) {
+        comparison.emplace();
+        comparison->localIndex = std::stoul(argv[++i]);
+        comparison->prefix = argv[++i];
+        comparison->reference.exceptions(std::ios::badbit | std::ios::failbit);
+        comparison->reference.open(comparison->prefix + ".tsv");
+        comparison->reference << std::setprecision(9);
       } else {
         throw std::runtime_error("unknown option: " + std::string(flag));
       }
     }
     std::ifstream in(argv[1], std::ios::binary);
     in.exceptions(std::ios::badbit | std::ios::failbit);
-    run(in, paced, regulation);
+    run(in, paced, regulation, comparison ? &*comparison : nullptr);
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

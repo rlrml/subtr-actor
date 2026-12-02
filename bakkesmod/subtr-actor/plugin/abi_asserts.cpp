@@ -9,6 +9,8 @@ namespace {
 
 static_assert(std::is_same_v<decltype(&subtr_actor_bakkesmod_process_wheel_contact_frame),
                              decltype(&subtr_actor_bakkesmod_process_frame)>);
+static_assert(std::is_same_v<decltype(&subtr_actor_bakkesmod_process_client_frame),
+                             int32_t (*)(SaEngine *, const SaLiveFrame *, uint32_t)>);
 static_assert(sizeof(SaBoostPadEventKind) == 4);
 static_assert(sizeof(SaPlayerStatEventKind) == 4);
 

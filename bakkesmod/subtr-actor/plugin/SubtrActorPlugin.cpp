@@ -28,8 +28,13 @@ BAKKESMOD_PLUGIN(
     SubtrActorPlugin,
     "subtr-actor mechanic overlay",
     "0.1.0",
-    PLUGINTYPE_FREEPLAY | PLUGINTYPE_CUSTOM_TRAINING | PLUGINTYPE_REPLAY)
+    PLUGINTYPE_FREEPLAY | PLUGINTYPE_CUSTOM_TRAINING | PLUGINTYPE_SPECTATOR | PLUGINTYPE_REPLAY)
 
+
+#include "bakkesmod/wrappers/GameEvent/GameSettingPlaylistWrapper.h"
+#include "bakkesmod/wrappers/GameObject/Stats/StatEventWrapper.h"
+#include "bakkesmod/wrappers/Engine/WorldInfoWrapper.h"
+#include "bakkesmod/wrappers/MatchmakingWrapper.h"
 
 #include "ui_constants.cpp"
 #include "json_helpers.cpp"
@@ -40,6 +45,7 @@ BAKKESMOD_PLUGIN(
 #include "apply_ui_config.cpp"
 #include "ui_config_io.cpp"
 #include "live_capture.h"
+#include "live_match.cpp"
 #include "live_tick.cpp"
 #include "live_sampling.cpp"
 #include "graph_dump_commands.cpp"

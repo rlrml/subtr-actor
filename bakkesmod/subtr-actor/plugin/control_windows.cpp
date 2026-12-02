@@ -351,7 +351,7 @@ void SubtrActorPlugin::applyPlaybackConfigToReplay(std::string_view sourceLabel)
     return;
   }
 
-  ReplayServerWrapper replayServer = gameWrapper->GetGameEventAsReplay();
+  ReplayServerWrapper replayServer = replayForPlayback();
   if (replayServer.IsNull()) {
     return;
   }
@@ -389,7 +389,7 @@ void SubtrActorPlugin::renderPlaybackControlsWindow() {
     return;
   }
 
-  ReplayServerWrapper replayServer = gameWrapper->GetGameEventAsReplay();
+  ReplayServerWrapper replayServer = replayForPlayback();
   const bool hasReplayServer = !replayServer.IsNull();
   if (hasReplayServer) {
     playbackCurrentTime = replayServer.GetReplayTimeElapsed();

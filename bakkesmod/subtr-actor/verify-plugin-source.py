@@ -130,6 +130,7 @@ REQUIRED_PLUGIN_ABI_EXPORTS = (
     ("subtr_actor_bakkesmod_engine_reset", "engineReset"),
     ("subtr_actor_bakkesmod_engine_last_error", "engineLastError"),
     ("subtr_actor_bakkesmod_finish", "engineFinish"),
+    ("subtr_actor_bakkesmod_process_client_frame", "processClientFrame"),
     ("subtr_actor_bakkesmod_process_frame", "processFrame"),
     ("subtr_actor_bakkesmod_process_wheel_contact_frame", "processWheelContactFrame"),
     ("subtr_actor_bakkesmod_rigid_body_from_unreal", "rigidBodyFromUnreal"),

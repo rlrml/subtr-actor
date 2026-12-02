@@ -115,10 +115,12 @@ In the test-bed build, set `subtr_actor_record_frames 1` after reloading and
 before starting the match. The plugin writes one `frames-*.saf` file per
 session under BakkesMod's `data/subtr-actor/` and logs the path. A capture
 includes player names, the ball, cars, clock and all six explicit event arrays.
-The runner reads both capture versions. In `SAFRAME2`, the live sampler verifies
-dodge refreshes against the wheel contacts. `SAFRAME1` uses the original
+The runner reads all three capture versions. In `SAFRAME2`, the live sampler verifies
+dodge refreshes against wheel contacts. `SAFRAME1` uses the original
 geometry fallback when the refresh counter is unavailable.
-Recording defaults to off and requires a local offline game. Set
+`SAFRAME3` adds a session mode byte (0 host, 1 client, 2 simulated client).
+Client frames also carry the current local player index, with
+`SA_NO_PLAYER_INDEX` for spectators. Recording defaults to off. Set
 `subtr_actor_profile_enabled 1` and `subtr_actor_profile_log_every 600` for
 batch timings. The `process` measurement excludes capture I/O and event drains.
 
@@ -191,3 +193,27 @@ These are the non-obvious failures the script works around:
   `cfg/config.cfg`, `cfg/binds.cfg`, `cfg/plugins.cfg`).
 - **Unloading.** Windows locks a loaded DLL, so `reload` unloads the plugin
   before copying the new build.
+
+## Two-instance LAN test bed (untested in game)
+
+Before either game starts, run `rl-testbed --instance 2 prepare-instance`.
+This copies the stopped Heroic Proton prefix and sets the copy's RCON port
+to 9003. Each instance has its own prefix, steam-run session, compositor,
+audio sink, command FIFO, logs and captures. They share the game installation.
+Instance 1 retains port 9002. Use a second machine and account if the game
+refuses the duplicate offline identity.
+
+Use `rl-testbed up`, `rl-testbed allow-rcon unreal_command` and
+`rl-testbed reload` for each instance, adding `--instance 2` before each
+subcommand for the second. Build sequentially. On instance 1,
+`rl-testbed lan-host 3 Stadium_P` requests a soccar listen server with bots.
+On instance 2, `rl-testbed --instance 2 lan-join 127.0.0.1:7777` requests
+travel and confirms standard soccar rules. Select a team through the game UI.
+`subtr_actor_hud_status` logs raw hook counts, including ignored calls.
+
+For a simulated client, run `match` before setting `subtr_actor_simulate_client 1`.
+Changing the switch resets analysis and closes the capture. For a native
+comparison, run `bench-capture frames.saf --compare-client 1 comparison` to
+treat player index 1 as local. The runner writes raw host events to
+`comparison.tsv` and the client-derived history to `comparison.json`.
+Host recordings lack client ticker messages and the local simulated boost amount.

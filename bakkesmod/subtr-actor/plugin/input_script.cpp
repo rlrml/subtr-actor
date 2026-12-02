@@ -136,12 +136,6 @@ void SubtrActorPlugin::runInputScriptCommand(std::vector<std::string> params) {
       inputScript->steps.size()));
 }
 
-bool SubtrActorPlugin::inputScriptAllowed() {
-  // Only where this game instance is the server, so the teleports stick.
-  return !gameWrapper->IsInOnlineGame() && !gameWrapper->IsInReplay() &&
-         (gameWrapper->IsInFreeplay() || !gameWrapper->GetGameEventAsServer().IsNull());
-}
-
 void SubtrActorPlugin::stopInputScript() {
   inputScriptFinished = false;
   if (!inputScript) {
@@ -325,7 +319,9 @@ void SubtrActorPlugin::logHudEventsCommand(std::vector<std::string> params) {
 }
 
 void SubtrActorPlugin::offlineJoinCommand(std::vector<std::string> params) {
-  if (params.size() != 3 || gameWrapper->IsInOnlineGame()) {
+  const auto match = liveMatch();
+  if (params.size() != 3 || gameWrapper->IsInOnlineGame() ||
+      (match.mode != LiveMode::None && !inputScriptAllowed())) {
     return;
   }
   auto server = gameWrapper->GetGameEventAsServer();
@@ -336,7 +332,7 @@ void SubtrActorPlugin::offlineJoinCommand(std::vector<std::string> params) {
     cvarManager->log("subtr-actor: join " + params[2] + " prepared");
     return;
   }
-  if (params[1] != "blue" || params[2] != joinRequest || gameWrapper->IsInReplay() ||
+  if (!inputScriptAllowed() || params[1] != "blue" || params[2] != joinRequest || gameWrapper->IsInReplay() ||
       gameWrapper->IsInFreeplay() || server.IsNull() || server.GetbMatchEnded() ||
       (server.memory_address == joinPreviousServer && server.GetMatchGUID() == joinPreviousGuid)) {
     return;
@@ -357,6 +353,22 @@ void SubtrActorPlugin::offlineJoinCommand(std::vector<std::string> params) {
 
 void SubtrActorPlugin::logHudStatus() {
   std::lock_guard lock(hudMutex);
+#ifdef SUBTR_ACTOR_TESTBED
+  cvarManager->log(std::format(
+      "subtr-actor: observed hooks touch={} pickup={} spawn={} goal={} demo={} ticker={} replayBegin={} replayEnd={}",
+      observedHooks[0], observedHooks[1], observedHooks[2], observedHooks[3], observedHooks[4],
+      observedHooks[5], observedHooks[6], observedHooks[7]));
+  auto game = liveMatch().game;
+  if (!game.IsNull()) {
+    cvarManager->log(std::format(
+        "subtr-actor: match type={} state={} wait={} countdown={} round={} replay={} "
+        "seconds={} overtime={} overtimeSeconds={} ended={} winner={}",
+        game.GetMatchTypeName(), game.GetReplicatedStateIndex(), game.GetWaitTimeRemaining(),
+        game.GetReplicatedGameStateTimeRemaining(), game.GetbRoundActive(), goalReplayActive,
+        game.GetSecondsRemaining(), game.GetbOverTime(), game.GetOvertimeTimePlayed(),
+        game.GetbMatchEnded(), !game.GetMatchWinner().IsNull()));
+  }
+#endif
   const auto &panel = hudFrame.stats;
   const auto &timeline = panel.timeline;
   size_t marks = 0;

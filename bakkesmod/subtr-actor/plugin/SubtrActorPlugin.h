@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <compare>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -442,6 +443,8 @@ private:
   EngineLastError engineLastError = nullptr;
   EngineFinish engineFinish = nullptr;
   ProcessFrame processFrame = nullptr;
+  using ProcessClientFrame = decltype(&subtr_actor_bakkesmod_process_client_frame);
+  ProcessClientFrame processClientFrame = nullptr;
   ProcessFrame processWheelContactFrame = nullptr;
   RigidBodyFromUnreal rigidBodyFromUnreal = nullptr;
   EventsJsonLen eventsJsonLen = nullptr;
@@ -498,6 +501,9 @@ private:
   bool loaded = false;
   bool wasInGame = false;
   bool goalReplayActive = false;
+#ifdef SUBTR_ACTOR_TESTBED
+  std::array<uint64_t, 8> observedHooks{};
+#endif
   std::vector<SaPlayerFrame> sampledPlayers;
   std::vector<std::string> sampledPlayerNames;
   std::vector<SaTouchEvent> pendingTouches;
@@ -512,6 +518,13 @@ private:
   std::unordered_map<std::string, uint32_t> uniqueIdPlayerIndices;
   std::unordered_map<uint32_t, std::string> playerUniqueIdsByIndex;
   std::unordered_map<uintptr_t, uint32_t> stablePriPlayerIndices;
+  struct ClientRosterEntry {
+    int matchPlayerId;
+    std::string account;
+    bool bot;
+    uint32_t index;
+  };
+  std::unordered_map<uintptr_t, ClientRosterEntry> clientRoster;
   std::unordered_map<uint32_t, std::string> playerNamesByIndex;
   std::unordered_map<uint32_t, uint8_t> playerTeamsByIndex;
   std::unordered_map<uintptr_t, PlayerStatSnapshot> lastPlayerStats;
@@ -561,15 +574,6 @@ private:
   bool liveFrameFailureLogged = false;
   bool livePublishFailureLogged = false;
   uintptr_t liveGameEventAddress = 0;
-  struct LiveSessionKey {
-    bool inGame = false;
-    bool inOnlineGame = false;
-    bool inFreeplay = false;
-    bool inReplay = false;
-    uintptr_t gameAddress = 0;
-    bool operator==(const LiveSessionKey &) const = default;
-  };
-  std::optional<LiveSessionKey> loggedLiveSession;
   struct StatsPanelView {
     bool open = false;
     bool fullMatch = false;
@@ -716,7 +720,6 @@ private:
   void tick(std::string eventName);
   void frameTick();
   bool liveProcessingEnabled();
-  void logLiveSessionSources();
   void startLiveMatch();
   bool replayAnnotationsEnabled();
   float sampleIntervalSeconds();
@@ -1004,9 +1007,35 @@ private:
   void runInputScriptCommand(std::vector<std::string> params);
   void offlineJoinCommand(std::vector<std::string> params);
   void logHudStatus();
+  enum class LiveMode { None, Waiting, Host, Client, SimulatedClient };
+  struct LiveMatch {
+    ServerWrapper game{0};
+    LiveMode mode = LiveMode::None;
+  };
+  LiveMatch liveMatch();
+  ReplayServerWrapper replayForPlayback();
+  LiveMode activeMode = LiveMode::None;
+  bool clientSampling() const {
+    return activeMode == LiveMode::Client || activeMode == LiveMode::SimulatedClient;
+  }
+  bool clientSoccar(ServerWrapper game);
+  bool clientMechanics = false;
+  struct ClientFeeds {
+    bool ball, cars, scoreboard, localCar, wheels, boost;
+    auto operator<=>(const ClientFeeds &) const = default;
+  };
+  ClientFeeds clientFeeds{};
+  std::set<ClientFeeds> reportedFeeds;
+  void updateClientFeeds(const SaLiveFrame &frame, CarWrapper localCar);
+  uint32_t localSampleIndex = SA_NO_PLAYER_INDEX;
+  float clientTime = 0.0f;
+  std::chrono::steady_clock::time_point clientClockWall;
+  std::optional<float> clientWorldTime;
+  std::string lastSamplingDiagnostic;
+  float sampleTime(ServerWrapper game);
   bool inputScriptAllowed();
-  void tickPostGameStatsPanel();
-  bool processLiveSample();
+  void tickPostGameStatsPanel(ServerWrapper game);
+  bool processLiveSample(ServerWrapper game);
   bool liveHookEventsAccepted(bool goal);
   void stopInputScript();
   bool inputScriptSessionChanged();
@@ -1025,7 +1054,7 @@ private:
   std::string teamLabel(uint8_t isTeam0) const;
   bool finishAndDrainPendingEvents(std::string_view context);
   void drainPendingEvents();
-  SaLiveFrame sampleFrame();
+  SaLiveFrame sampleFrame(ServerWrapper game);
   void samplePlayers(ServerWrapper server, CarWrapper localCar);
   SaRigidBody sampleRigidBody(ActorWrapper actor);
   SaPlayerFrame samplePlayer(CarWrapper car, uint32_t playerIndex);
@@ -1042,6 +1071,7 @@ private:
   void recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFrame &player);
   void recordBoostPadEvent(ActorWrapper pickup, SaBoostPadEventKind kind);
   void recordGoal(ServerWrapper server, GoalWrapper goal, int scoreIndex);
+  void recordTickerDemolish(PriWrapper receiver, PriWrapper victim);
   void recordDemolish(CarWrapper victim, ActorWrapper demolisher);
   void recordPlayerStatDeltas(PriWrapper pri, uint32_t playerIndex, uint8_t isTeam0);
   std::optional<uint32_t> playerIndexForCar(CarWrapper car);

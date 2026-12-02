@@ -237,9 +237,12 @@ class SaGoalContextEvent(ctypes.Structure):
     ]
 
 
+CLIENT_FRAME = "subtr_actor_bakkesmod_process_client_frame"
+
 PROCESS_FRAME_SYMBOLS = (
     "subtr_actor_bakkesmod_process_frame",
     "subtr_actor_bakkesmod_process_wheel_contact_frame",
+    CLIENT_FRAME,
 )
 
 
@@ -258,6 +261,8 @@ class RustAbi:
         for symbol in PROCESS_FRAME_SYMBOLS:
             process = getattr(self.dll, symbol)
             process.argtypes = [ctypes.c_void_p, ctypes.POINTER(SaLiveFrame)]
+            if symbol == CLIENT_FRAME:
+                process.argtypes += [ctypes.c_uint32]
             process.restype = ctypes.c_int32
 
         for name in (
@@ -566,7 +571,8 @@ def run_smoke_test(path: Path, symbol: str) -> None:
         frames, keepalive = build_synthetic_frames()
         process = getattr(abi.dll, symbol)
         for frame in frames:
-            status = process(engine, ctypes.byref(frame))
+            args = (engine, ctypes.byref(frame))
+            status = process(*args, 0) if symbol == CLIENT_FRAME else process(*args)
             if status != 0:
                 raise AssertionError(
                     f"{symbol} failed for frame "
@@ -608,6 +614,12 @@ def run_smoke_test(path: Path, symbol: str) -> None:
             abi.named_json_value(engine, "stats_module", module_name)
             abi.named_json_value(engine, "stats_module_frame", module_name)
             abi.named_json_value(engine, "stats_module_config", module_name)
+
+        if symbol == CLIENT_FRAME:
+            history = outputs["event_history"]
+            if history["goal_events"] or len(history["dodge_refreshed_events"]) != 1:
+                raise AssertionError("client must baseline the scoreboard and retain the local wheel event")
+            return
 
         validate_event_outputs(graph_info, outputs["event_history"], outputs["events"])
         abi.json_value(engine, "events")

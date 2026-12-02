@@ -297,7 +297,7 @@ pub const SA_PROCESS_FRAME_ENGINE_UNUSABLE: i32 = -3;
 
 /// Returned by `subtr_actor_bakkesmod_abi_version`. Bump it on any change to
 /// an exported signature, a `#[repr(C)]` type, an enum value or a result code.
-pub const SA_ABI_VERSION: u32 = 1;
+pub const SA_ABI_VERSION: u32 = 2;
 
 /// The initial `subtr_actor_bakkesmod_set_frame_history_limit`: about 20
 /// minutes of samples at the plugin's 8 ms cadence, a few hundred MiB.

@@ -15,12 +15,24 @@ legendary_config="$heroic_config_dir/legendaryConfig/legendary"
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/subtr-actor/rl-testbed"
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/subtr-actor"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-mkdir -p "$state_dir" "$cache_dir"
 
 die() {
   echo "rl-testbed: $*" >&2
   exit 1
 }
+
+if [[ "${1:-}" == --instance ]]; then
+  [[ $# -ge 2 ]] || die "usage: rl-testbed --instance <1|2> <command>"
+  export RL_TESTBED_INSTANCE="$2"
+  shift 2
+fi
+instance="${RL_TESTBED_INSTANCE:-1}"
+case "$instance" in
+  1) rcon_port=9002; sink=rl_testbed_null ;;
+  2) rcon_port=9003; sink=rl_testbed_null_2; state_dir="$state_dir/instance-2" ;;
+  *) die "instance must be 1 or 2" ;;
+esac
+mkdir -p "$state_dir" "$cache_dir"
 
 prefix="${ROCKET_LEAGUE_PREFIX:-$(jq -er ".$app_name.winePrefix" "$game_config" 2>/dev/null)}" ||
   die "could not read the wine prefix from $game_config"
@@ -28,12 +40,20 @@ proton="${ROCKET_LEAGUE_PROTON:-$(jq -er ".$app_name.wineVersion.bin" "$game_con
   die "could not read the Proton path from $game_config"
 game_dir="${ROCKET_LEAGUE_DIR:-$(jq -er ".$app_name.install_path" "$legendary_config/installed.json" 2>/dev/null)}" ||
   die "could not read the install path from $legendary_config/installed.json"
-bakkesmod_dir="$prefix/pfx/drive_c/users/steamuser/AppData/Roaming/bakkesmod/bakkesmod"
+source_prefix="$prefix"
+if [[ "$instance" == 2 ]]; then
+  prefix="$state_dir/proton"
+  [[ "${1:-}" == prepare-instance || -d "$prefix/pfx" ]] ||
+    die "run --instance 2 prepare-instance with instance 1 stopped first"
+fi
+bm_relative="pfx/drive_c/users/steamuser/AppData/Roaming/bakkesmod/bakkesmod"
+bakkesmod_dir="$prefix/$bm_relative"
 replay_dir="$prefix/pfx/drive_c/users/steamuser/Documents/My Games/Rocket League/TAGame/DemosEpic"
 fifo="$state_dir/cmd.fifo"
 testbed_build_dir="$repo_root/bakkesmod/subtr-actor/build-linux-msvc"
 release_build_dir="$cache_dir/build-linux-msvc-release"
 release_install="$cache_dir/release-install"
+[[ "$instance" == 2 ]] && release_install="$state_dir/release-install"
 
 # Cached nix store path for a nixpkgs attribute.
 nix_path() {
@@ -106,8 +126,8 @@ restore_release() {
   install_tree "$release_install" "$bakkesmod_dir" || die "could not restore the production build"
   echo "production build restored"
 }
-rcon_listening() { ss -ltn 2>/dev/null | grep -q ':9002'; }
-rcon() { python3 "$script_dir/rcon.py" "$bakkesmod_dir" "$@"; }
+rcon_listening() { [[ -n "$(ss -H -ltn "sport = :$rcon_port")" ]]; }
+rcon() { RL_TESTBED_RCON_PORT="$rcon_port" python3 "$script_dir/rcon.py" "$bakkesmod_dir" "$@"; }
 
 start_sway() {
   [[ -n "$(sway_pid)" ]] && return 0
@@ -150,7 +170,7 @@ session() {
   # Wine needs libXcomposite to give BakkesMod a second render surface on the
   # game window ("Could not hook DirectX!" without it); steam-run lacks it.
   export LD_LIBRARY_PATH="$RL_TESTBED_XCOMPOSITE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-  [[ -n "${RL_TESTBED_MUTE:-}" ]] && export PULSE_SINK=rl_testbed_null
+  [[ -n "${RL_TESTBED_MUTE:-}" ]] && export PULSE_SINK="$sink"
   [[ -n "${RL_TESTBED_HEADLESS:-}" ]] && unset WAYLAND_DISPLAY
 
   rm -f "$fifo"
@@ -190,11 +210,39 @@ build_injector() {
 cmd="${1:-status}"
 shift || true
 case "$cmd" in
+  prepare-instance)
+    [[ "$instance" == 2 && ! -e "$prefix" ]] || die "instance 2 needs a fresh destination"
+    (prefix="$source_prefix"; game_running) && die "stop instance 1 before copying its Proton prefix"
+    staging="$(mktemp -d "$state_dir/prepare.XXXXXXXX")" || exit 1
+    trap 'rm -rf -- "$staging"' EXIT
+    cp -a --reflink=auto "$source_prefix/." "$staging" || die "could not copy Proton prefix"
+    cfg="$staging/$bm_relative/cfg/config.cfg"
+    for path in "$cfg" "$staging/pfx/drive_c/users/steamuser/Documents"; do
+      [[ "$(realpath -e "$path")" == "$staging/"* ]] || die "prefix has shared config or Documents"
+    done
+    grep -q '^rcon_port ' "$cfg" || die "cloned config has no RCON port"
+    sed -i -E "s/^rcon_port .*/rcon_port \"$rcon_port\"/" "$cfg" || exit 1
+    mv -Tn "$staging" "$prefix" && [[ ! -d "$staging" ]] || die "could not publish instance 2"
+    echo "prepared isolated prefix for instance 2"
+    ;;
+  lan-host)
+    team_size="${1:-3}"
+    map="${2:-Stadium_P}"
+    [[ "$team_size" =~ ^[1-4]$ && "$map" =~ ^[[:alnum:]_]+$ ]] || die "usage: lan-host [team size 1-4] [map]"
+    rcon "subtr_actor_enabled 1" \
+      "unreal_command \"start $map?Game=TAGame.GameInfo_Soccar_TA?GameTags=BotsHard?NumBots=$team_size?Lan?Listen\""
+    ;;
+  lan-join)
+    host="${1:-127.0.0.1:7777}"
+    [[ "$host" =~ ^[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]] || die "usage: lan-join [host:port]"
+    rcon "subtr_actor_enabled 1" "subtr_actor_client_soccar 1" "unreal_command \"open $host\""
+    ;;
   __session)
     session
     ;;
   start)
     game_running && die "the game is already running"
+    rcon_listening && die "RCON port $rcon_port is already in use"
     visible=""
     [[ "${1:-}" == "--visible" ]] && visible=1
     export RL_TESTBED_XCOMPOSITE RL_TESTBED_EPIC_ARGS
@@ -205,10 +253,10 @@ case "$cmd" in
       setsid nohup steam-run "$0" __session >"$state_dir/session.log" 2>&1 </dev/null &
     else
       start_sway
-      pactl list short sinks | grep -q rl_testbed_null ||
-        pactl load-module module-null-sink sink_name=rl_testbed_null \
-          sink_properties=device.description=rl_testbed_null >/dev/null
-      sway_msg exec "RL_TESTBED_HEADLESS=1 RL_TESTBED_MUTE=1 RL_TESTBED_XCOMPOSITE='$RL_TESTBED_XCOMPOSITE' RL_TESTBED_EPIC_ARGS='$RL_TESTBED_EPIC_ARGS' RL_TESTBED_GAME_ARGS='${RL_TESTBED_GAME_ARGS:-}' RL_TESTBED_WINEDEBUG='${RL_TESTBED_WINEDEBUG:-}' steam-run $0 __session > $state_dir/session.log 2>&1" >/dev/null
+      pactl list short sinks | awk -v sink="$sink" '$2 == sink {found=1} END {exit !found}' ||
+        pactl load-module module-null-sink sink_name="$sink" \
+          sink_properties=device.description="$sink" >/dev/null
+      sway_msg exec "RL_TESTBED_INSTANCE=$instance RL_TESTBED_HEADLESS=1 RL_TESTBED_MUTE=1 RL_TESTBED_XCOMPOSITE='$RL_TESTBED_XCOMPOSITE' RL_TESTBED_EPIC_ARGS='$RL_TESTBED_EPIC_ARGS' RL_TESTBED_GAME_ARGS='${RL_TESTBED_GAME_ARGS:-}' RL_TESTBED_WINEDEBUG='${RL_TESTBED_WINEDEBUG:-}' steam-run '$script_dir/rl-testbed' __session > '$state_dir/session.log' 2>&1" >/dev/null
     fi
     for _ in $(seq 1 60); do
       sleep 2
@@ -250,7 +298,7 @@ case "$cmd" in
     if [[ "${1:-}" == "--all" ]]; then
       pid="$(sway_pid)"
       [[ -n "$pid" ]] && kill "$pid"
-      pactl list short modules | awk '/sink_name=rl_testbed_null/ {print $1}' |
+      pactl list short modules | awk -v s="sink_name=$sink" '{for (i=1; i<=NF; i++) if ($i == s) print $1}' |
         xargs -r -n1 pactl unload-module 2>/dev/null
     fi
     restore_release
@@ -397,7 +445,7 @@ case "$cmd" in
   *)
     names="$(sed -n '/^case "\$cmd" in$/,/^esac$/p' "$0" | grep -E '^  [a-z|-]+\)$' |
       tr -d ' )' | paste -sd'|')"
-    echo "usage: rl-testbed {$names}" >&2
+    echo "usage: rl-testbed [--instance 1|2] {$names}" >&2
     exit 2
     ;;
 esac

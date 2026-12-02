@@ -12,8 +12,10 @@ fn checked_in_header_text() -> String {
     let header_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("include")
         .join("subtr_actor_bakkesmod.h");
+    // A Windows checkout may hold the header with CRLF line endings.
     std::fs::read_to_string(&header_path)
         .unwrap_or_else(|_| panic!("failed to read {}", header_path.display()))
+        .replace("\r\n", "\n")
 }
 
 fn real_replay_path() -> std::path::PathBuf {
@@ -500,6 +502,9 @@ fn checked_in_header_matches_event_abi_enums() {
 
 #[test]
 fn checked_in_header_declares_every_exported_function() {
+    assert!(checked_in_header_text().contains(
+        "subtr_actor_bakkesmod_process_client_frame(\n    SaEngine *engine, const SaLiveFrame *frame, uint32_t local_player_index)"
+    ));
     assert_eq!(
         header_exported_function_names(),
         rust_exported_function_names()

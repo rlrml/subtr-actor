@@ -166,6 +166,25 @@ no frames and sets `frames_truncated`.
 - `subtr_actor_replay_seek <seconds>`
 - `subtr_actor_replay_status`
 
+## Client matches
+
+The session log reports authority, available wrappers and event sources.
+Client mechanic and timeline totals start when the plugin joins. Scoreboard
+totals come from replicated player records even when joining mid-match.
+
+Standard casual and ranked soccar playlists enable client mechanics automatically.
+Private and tournament playlist IDs can represent different rules. For a standard
+soccar match with one of those IDs, set `subtr_actor_client_soccar 1`. Set it
+back to zero for custom rules. Other playlists use the scoreboard and available
+demolition notifications.
+
+The client estimates touches from ball motion and car geometry. Goals, shots,
+saves and assists come from scoreboard changes. Demolitions depend on a HUD
+ticker message with identifiable players and car states. Local boost gains near
+standard pads are estimated pickups. Other cars' flip resets, dodge-dependent
+mechanics and pad pickups are marked unavailable. While spectating, the plugin
+continues sampling the other cars and their scoreboard records.
+
 ## Scripted inputs
 
 `subtr_actor_run_script <script_path>` (freeplay, or an offline match this
@@ -224,7 +243,7 @@ The plugin is split into:
   engine, feeds a synthetic live sample containing every required event family,
   and runs strict graph verification without disturbing the current live engine.
 
-The current spike feeds active cars from BakkesMod's server car list, falling
+On a host, the sampler feeds active cars from BakkesMod's server car list, falling
 back to the local car when that list is unavailable. That is enough to test
 mechanics whose first pass can work from live kinematics, explicit BakkesMod
 events, dodge-refresh transitions, and control state:

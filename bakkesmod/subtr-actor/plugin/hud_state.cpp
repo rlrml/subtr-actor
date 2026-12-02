@@ -582,7 +582,7 @@ void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapp
 
   ServerWrapper server = gameWrapper->IsInReplay()
                              ? static_cast<ServerWrapper>(gameWrapper->GetGameEventAsReplay())
-                             : gameWrapper->GetCurrentGameState();
+                             : liveMatch().game;
   if (server.IsNull()) {
     return;
   }
@@ -732,7 +732,8 @@ void SubtrActorPlugin::toggleStatsTimelineCursor() {
 }
 
 void SubtrActorPlugin::handleStatsPanelKey(void *params) {
-  if (!params || (!statsPanelOpen && statsPanelHeldKeys.empty())) {
+  if ((!gameWrapper->IsInReplay() && liveMatch().mode != LiveMode::Host) ||
+      !params || (!statsPanelOpen && statsPanelHeldKeys.empty())) {
     return;
   }
   struct KeyPrefix {
@@ -772,6 +773,9 @@ SubtrActorPlugin::StatsPanelKeys SubtrActorPlugin::statsPanelKeysAccepted() {
 }
 
 bool SubtrActorPlugin::routeStatsKey(std::string_view key, unsigned type) {
+  if (clientSampling()) {
+    return false;
+  }
   // Two input paths can report the same press; a press long after the recorded
   // one means its release was lost.
   constexpr auto duplicatePressWindow = std::chrono::milliseconds(100);
@@ -940,8 +944,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
   panel.open = true;
   panel.postGame = statsPanelBeforeAutoShow.has_value();
   ServerWrapper game =
-      hudEventsAreReplay || !gameWrapper->IsInGame() ? ServerWrapper(0)
-                                                     : gameWrapper->GetCurrentGameState();
+      hudEventsAreReplay ? ServerWrapper(0) : liveMatch().game;
   if (panel.postGame && !game.IsNull()) {
     std::array<std::optional<int>, 2> scores;
     ArrayWrapper<TeamWrapper> teams = game.GetTeams();
@@ -961,6 +964,9 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
   panel.isTimeline = statsPanelPage == timelinePage;
   panel.page = statsPanelPage;
   panel.scope = statsPanelFullMatch ? "FULL MATCH" : "SO FAR";
+  if (clientSampling()) {
+    panel.scope = statsPanelPage == statsPanelScoringPage() ? "MATCH SCORE | TAGS SINCE JOIN" : "SINCE JOIN";
+  }
   for (const HudStatPageSpec &page : pages) {
     panel.pages.emplace_back(page.title);
   }
@@ -968,8 +974,14 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
 
   // Blue players first, then orange, each in scoreboard order.
   std::vector<uint32_t> playerIndices;
-  for (const auto &[playerIndex, isTeam0] : playerTeamsByIndex) {
-    playerIndices.push_back(playerIndex);
+  if (clientSampling() && !panel.isTimeline) {
+    for (const auto &player : sampledPlayers) {
+      playerIndices.push_back(player.player_index);
+    }
+  } else {
+    for (const auto &[playerIndex, isTeam0] : playerTeamsByIndex) {
+      playerIndices.push_back(playerIndex);
+    }
   }
   std::sort(playerIndices.begin(), playerIndices.end(), [this](uint32_t left, uint32_t right) {
     const uint8_t leftTeam = playerTeamsByIndex.at(left);
@@ -1131,6 +1143,26 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
       }
     }
 
+    if (clientSampling() && statsPanelPage == statsPanelScoringPage()) {
+      for (const auto &player : sampledPlayers) {
+        const auto column = columnForPlayer.find(player.player_index);
+        if (!player.has_match_stats || column == columnForPlayer.end()) {
+          continue;
+        }
+        auto &total = totals[column->second];
+        if (spec.metric == HudStatMetric::MatchScore) {
+          total = static_cast<float>(player.match_score);
+        } else if (spec.metric == HudStatMetric::Count) {
+          switch (spec.kind) {
+            case SaMechanicKindGoal: total = static_cast<float>(player.match_goals); break;
+            case SaMechanicKindAssist: total = static_cast<float>(player.match_assists); break;
+            case SaMechanicKindSave: total = static_cast<float>(player.match_saves); break;
+            case SaMechanicKindShot: total = static_cast<float>(player.match_shots); break;
+            default: break;
+          }
+        }
+      }
+    }
     const float best = *std::max_element(totals.begin(), totals.end());
     if (spec.hideWhenEmpty && best <= 0.0f) {
       continue;
@@ -1139,7 +1171,25 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
     row.label = spec.label;
     const bool seconds = spec.metric == HudStatMetric::TotalSeconds ||
                          spec.metric == HudStatMetric::LongestSeconds;
-    for (const float total : totals) {
+    for (size_t column = 0; column < totals.size(); ++column) {
+      const float total = totals[column];
+      const bool needsWheels = spec.kind == SaMechanicKindFlipReset ||
+          spec.kind == SaMechanicKindFlipResetUsed || spec.kind == SaMechanicKindFlipResetGoal;
+      const bool needsBoost = spec.kind == SaMechanicKindBoostPickup;
+      const bool localOnly = needsWheels || needsBoost || spec.kind == SaMechanicKindSpeedFlip ||
+          spec.kind == SaMechanicKindHalfFlip || spec.kind == SaMechanicKindWavedash ||
+          spec.kind == SaMechanicKindFlick || spec.kind == SaMechanicKindFlickGoal ||
+          spec.kind == SaMechanicKindFlipIntoBallGoal;
+      if (clientSampling() &&
+          ((!clientMechanics && statsPanelPage != statsPanelScoringPage() &&
+            spec.kind != SaMechanicKindDeath && spec.kind != SaMechanicKindDemo) ||
+           (needsWheels && !clientFeeds.wheels) || (needsBoost && !clientFeeds.boost) ||
+           (localOnly && playerIndices[column] != localSampleIndex))) {
+        row.values.emplace_back("N/A");
+        row.fractions.push_back(0.0f);
+        row.best.push_back(false);
+        continue;
+      }
       row.values.push_back(
           total <= 0.0f ? "-"
                         : seconds ? hudDurationText(total)
@@ -1158,8 +1208,10 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
     std::lock_guard<std::recursive_mutex> lock(stateMutex);
     const Vector2 canvasSize = canvas.GetSize();
     const bool overlayEnabled = cvarBool("subtr_actor_overlay_enabled", true);
-    const bool inSession = gameWrapper->IsInReplay() || gameWrapper->IsInGame();
-    syncStatsKeyWindow(overlayEnabled && inSession && statsPanelOpen && !workbenchRequested);
+    const auto mode = liveMatch().mode;
+    const bool inSession = gameWrapper->IsInReplay() || mode != LiveMode::None;
+    syncStatsKeyWindow(overlayEnabled && (mode == LiveMode::Host || gameWrapper->IsInReplay()) &&
+                       statsPanelOpen && !workbenchRequested);
     if (!overlayEnabled || !inSession || canvasSize.Y <= 0) {
       // Publish empty frame after releasing stateMutex to avoid lock nesting.
     } else {
@@ -1185,7 +1237,24 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
         buildHudStatsPanel(frame, now->match);
       }
 
-      if (cvarBool("subtr_actor_status_overlay_enabled", true) && !hudStatusText.empty()) {
+      if (mode == LiveMode::Waiting && cvarBool("subtr_actor_status_overlay_enabled", true)) {
+        frame.status = "WAITING FOR MATCH STATE";
+        frame.statusAlpha = 1.0f;
+      } else if (clientSampling() && wasInGame && !gameWrapper->IsInReplay() &&
+                 cvarBool("subtr_actor_status_overlay_enabled", true)) {
+        if (liveEngineUnusable) {
+          frame.status = "CLIENT ANALYSIS STOPPED";
+        } else if (!clientMechanics) {
+          frame.status = "CLIENT SCOREBOARD | SOCCAR MECHANICS UNAVAILABLE";
+        } else if (!clientFeeds.ball || !clientFeeds.cars) {
+          frame.status = "CLIENT ESTIMATES | WAITING FOR BALL AND CARS";
+        } else if (!clientFeeds.localCar) {
+          frame.status = "CLIENT ESTIMATES | NO LOCAL CAR: CONTROLS, RESETS & PADS UNAVAILABLE";
+        } else {
+          frame.status = "CLIENT ESTIMATES | CONTROLS, RESETS & PADS: LOCAL CAR ONLY";
+        }
+        frame.statusAlpha = 1.0f;
+      } else if (cvarBool("subtr_actor_status_overlay_enabled", true) && !hudStatusText.empty()) {
         const float statusAge =
             std::chrono::duration<float>(std::chrono::steady_clock::now() - hudStatusSince)
                 .count();

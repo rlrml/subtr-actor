@@ -319,11 +319,21 @@ impl ProcessorView for LiveProcessorView<'_> {
     }
 
     fn get_player_boost_level(&self, player_id: &PlayerId) -> SubtrActorResult<f32> {
-        Ok(self.player(player_id)?.boost_amount)
+        let value = self.player(player_id)?.boost_amount;
+        if value < 0.0 {
+            Self::missing("boost_amount")
+        } else {
+            Ok(value)
+        }
     }
 
     fn get_player_last_boost_level(&self, player_id: &PlayerId) -> SubtrActorResult<f32> {
-        Ok(self.player(player_id)?.last_boost_amount)
+        let value = self.player(player_id)?.last_boost_amount;
+        if value < 0.0 {
+            Self::missing("last_boost_amount")
+        } else {
+            Ok(value)
+        }
     }
 
     fn get_player_boost_percentage(&self, player_id: &PlayerId) -> SubtrActorResult<f32> {
