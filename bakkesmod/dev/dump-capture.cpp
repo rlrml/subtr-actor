@@ -241,43 +241,60 @@ void run(std::istream &in, const std::filesystem::path &outDir, const Options &o
   while (in.peek() != EOF) {
     const auto offset = static_cast<int64_t>(in.tellg());
     uint32_t localIndex = SA_NO_PLAYER_INDEX;
-    if (format.client()) {
-      reader.value(localIndex);
-    }
-    if (options.client) {
-      localIndex = *options.client;
-    }
     SaLiveFrame frame{};
-    reader.value(frame);
-    std::vector<SaPlayerFrame> playerFrames(reader.size(1024));
-    std::vector<std::string> names(playerFrames.size());
-    for (size_t i = 0; i < playerFrames.size(); ++i) {
-      reader.value(playerFrames[i]);
-      uint8_t hasName{};
-      reader.value(hasName);
-      if (hasName) {
-        names[i].resize(reader.size(1 << 20));
-        in.read(names[i].data(), names[i].size());
-        const auto index = playerFrames[i].player_index;
-        if (knownNames.size() <= index) {
-          knownNames.resize(index + 1);
-        }
-        if (knownNames[index] != names[i]) {
-          knownNames[index] = names[i];
-          players << "{\"frame\":" << outputFrames << ",\"index\":" << index
-                  << ",\"team0\":" << int(playerFrames[i].is_team_0)
-                  << ",\"name\":" << jsonString(names[i]) << "}\n";
+    std::vector<SaPlayerFrame> playerFrames;
+    std::vector<std::string> names;
+    std::vector<SaTouchEvent> touches;
+    std::vector<SaDodgeRefreshedEvent> dodges;
+    std::vector<SaBoostPadEvent> pads;
+    std::vector<SaGoalEvent> goals;
+    std::vector<SaPlayerStatEvent> stats;
+    std::vector<SaDemolishEvent> demos;
+    try {
+      if (format.client()) {
+        reader.value(localIndex);
+      }
+      if (options.client) {
+        localIndex = *options.client;
+      }
+      reader.value(frame);
+      playerFrames.resize(reader.size(1024));
+      names.resize(playerFrames.size());
+      for (size_t i = 0; i < playerFrames.size(); ++i) {
+        reader.value(playerFrames[i]);
+        uint8_t hasName{};
+        reader.value(hasName);
+        if (hasName) {
+          names[i].resize(reader.size(1 << 20));
+          in.read(names[i].data(), names[i].size());
+          const auto index = playerFrames[i].player_index;
+          if (knownNames.size() <= index) {
+            knownNames.resize(index + 1);
+          }
+          if (knownNames[index] != names[i]) {
+            knownNames[index] = names[i];
+            players << "{\"frame\":" << outputFrames << ",\"index\":" << index
+                    << ",\"team0\":" << int(playerFrames[i].is_team_0)
+                    << ",\"name\":" << jsonString(names[i]) << "}\n";
+          }
         }
       }
+      frame.players = playerFrames.data();
+      frame.player_count = playerFrames.size();
+      touches = reader.array(frame.touches, frame.touch_count);
+      dodges = reader.array(frame.dodge_refreshes, frame.dodge_refresh_count);
+      pads = reader.array(frame.boost_pad_events, frame.boost_pad_event_count);
+      goals = reader.array(frame.goals, frame.goal_count);
+      stats = reader.array(frame.player_stat_events, frame.player_stat_event_count);
+      demos = reader.array(frame.demolishes, frame.demolish_count);
+    } catch (const std::ios_base::failure &) {
+      // A capture cut off by a crash ends inside a frame.
+      if (!in.eof()) {
+        throw;
+      }
+      std::cerr << "dump-capture: ignoring a truncated final frame\n";
+      break;
     }
-    frame.players = playerFrames.data();
-    frame.player_count = playerFrames.size();
-    auto touches = reader.array(frame.touches, frame.touch_count);
-    auto dodges = reader.array(frame.dodge_refreshes, frame.dodge_refresh_count);
-    auto pads = reader.array(frame.boost_pad_events, frame.boost_pad_event_count);
-    auto goals = reader.array(frame.goals, frame.goal_count);
-    auto stats = reader.array(frame.player_stat_events, frame.player_stat_event_count);
-    auto demos = reader.array(frame.demolishes, frame.demolish_count);
     ++inputFrames;
     if (times.is_open()) {
       times << frame.time << ' ' << frame.dt << ' '
