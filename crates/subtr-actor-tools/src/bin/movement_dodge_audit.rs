@@ -57,7 +57,7 @@ fn main() -> anyhow::Result<()> {
     };
 
     println!(
-        "idx\tclock\tabs_time\tframe\tplayer\tteam\tz\tspeed\tdspeed\timpulse_mag\tfwd\tright\tup\tdir_label\tconf\tonset_pitch\tonset_roll\tmin_fwd_z\tmax_fwd_dev\tmax_up_dev\tmin_up_z\ttq_x\ttq_y\ttq_hmag\tcurrent\tsf_conf\tsf_align\tsf_nose_sweep\tsf_roll_sweep\ttrue_label"
+        "idx\tclock\tabs_time\tframe\tplayer\tteam\tz\tspeed\tdspeed\timpulse_mag\tfwd\tright\tup\tdir_label\tconf\tonset_pitch\tonset_roll\tmin_fwd_z\tmax_fwd_dev\tmax_up_dev\tmin_up_z\ttq_x\ttq_y\ttq_hmag\tmean_c\tlate_c\tc_dur\ttwin_div\ttwin_pref\tconv_deg\troll_dom\tmech_kind\tcurrent\tsf_conf\tsf_align\tsf_nose_sweep\tsf_roll_sweep\ttrue_label"
     );
     let mut idx = 0;
     for dodge in &dodges {
@@ -103,9 +103,23 @@ fn main() -> anyhow::Result<()> {
             Some([x, y, _]) => (Some(x), Some(y), Some((x * x + y * y).sqrt())),
             None => (None, None, None),
         };
+        let (mean_c, late_c, c_dur, twin_div, twin_pref, conv_deg, roll_dom, mech_kind) =
+            match &dodge.dodge_physics {
+                Some(p) => (
+                    Some(p.mean_pitch_cancel),
+                    Some(p.late_pitch_cancel),
+                    Some(p.cancel_duration_seconds),
+                    Some(p.twin_forward_divergence_degrees),
+                    Some(p.twin_cancel_preference),
+                    Some(p.roll_axis_convergence_degrees),
+                    Some(p.roll_axis_dominance),
+                    format!("{:?}", p.mechanic_kind),
+                ),
+                None => (None, None, None, None, None, None, None, String::new()),
+            };
         let speed_flip = matching_speed_flip(dodge);
         println!(
-            "{idx}\t{clock}\t{:.3}\t{}\t{}\t{}\t{}\t{:.0}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t",
+            "{idx}\t{clock}\t{:.3}\t{}\t{}\t{}\t{}\t{:.0}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t",
             dodge.time,
             dodge.frame,
             player_name(&names, &dodge.player),
@@ -128,6 +142,14 @@ fn main() -> anyhow::Result<()> {
             opt(tq_x, 2),
             opt(tq_y, 2),
             opt(tq_hmag, 2),
+            opt(mean_c, 2),
+            opt(late_c, 2),
+            opt(c_dur, 2),
+            opt(twin_div, 1),
+            opt(twin_pref, 2),
+            opt(conv_deg, 1),
+            opt(roll_dom, 2),
+            mech_kind,
             if speed_flip.is_some() {
                 "SPEED_FLIP"
             } else {
