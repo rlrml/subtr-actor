@@ -1,0 +1,10 @@
+{
+  "saf": "backboard-pinch.saf",
+  "replay": "backboard-pinch.json",
+  "resample": "period",
+  "offset": -0.0084,
+  "expect": {
+    "backboard": [{ "player": "Player", "onset": 89.50 }],
+    "double_tap": [{ "player": "Player", "onset": 89.62 }]
+  }
+}

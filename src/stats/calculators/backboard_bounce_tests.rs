@@ -398,3 +398,41 @@ fn ball_pinched_against_the_board_counts_once() {
 
     assert_eq!(bounce_frames, vec![3]);
 }
+
+#[test]
+fn separated_shots_by_the_same_player_can_rebound_again() {
+    let shooter = boxcars::RemoteId::Steam(1);
+    let mut calculator = BackboardBounceCalculator::new();
+    let mut bounce_frames = Vec::new();
+    for (index, (y, vy, hit)) in [
+        (4800.0, 1500.0, true),
+        (5020.0, -900.0, false),
+        (4930.0, -900.0, false),
+        (4840.0, -900.0, false),
+        (4750.0, 1500.0, true),
+        (4900.0, 1500.0, false),
+        (5020.0, -900.0, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let frame = frame(index);
+        let mut touches = TouchState::default();
+        if hit {
+            touches.touch_events.push(TouchEvent {
+                time: frame.time,
+                frame: index,
+                ..touch(shooter.clone(), true, 0.0)
+            });
+        }
+        let state = calculator.update(
+            &frame,
+            &ball(glam::vec3(0.0, y, 730.0), glam::vec3(0.0, vy, 0.0)),
+            &PlayerFrameState::default(),
+            &touches,
+            &LivePlayState::active_play(),
+        );
+        bounce_frames.extend(state.bounce_events.iter().map(|event| event.frame));
+    }
+    assert_eq!(bounce_frames, [1, 6]);
+}
