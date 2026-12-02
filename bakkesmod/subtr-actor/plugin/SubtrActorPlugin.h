@@ -516,6 +516,8 @@ private:
     uint64_t frame;
   };
   std::unordered_map<uint32_t, AirborneDodge> airborneDodges;
+  // The last sample in which each car had no wheel in contact with anything.
+  std::unordered_map<uint32_t, AirborneDodge> wheelsFreeSamples;
   std::unordered_map<uint32_t, int32_t> dodgeRefreshCounters;
   std::unordered_map<uintptr_t, uint32_t> boostPadIds;
   std::unordered_map<uintptr_t, uint8_t> boostPadSequences;

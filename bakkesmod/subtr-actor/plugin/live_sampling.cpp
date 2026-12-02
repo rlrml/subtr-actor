@@ -234,6 +234,7 @@ void SubtrActorPlugin::resetLiveState() {
   playerTeamsByIndex.clear();
   lastPlayerStats.clear();
   airborneDodges.clear();
+  wheelsFreeSamples.clear();
   dodgeRefreshCounters.clear();
   statsPanelHeldKeys.clear();
   boostPadIds.clear();
@@ -345,8 +346,46 @@ void SubtrActorPlugin::recordTouch(CarWrapper car) {
 
 void SubtrActorPlugin::recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFrame &player) {
   const auto playerIndex = player.player_index;
+  auto server = gameWrapper->GetGameEventAsServer();
+  auto ball = server.IsNull() ? BallWrapper(0) : server.GetBall();
+  auto sim = car.GetVehicleSim();
+  auto wheels = sim.IsNull() ? ArrayWrapper<WheelWrapper>(0) : sim.GetWheels();
+  // Contacting wheels, those on the ball, and whether any is on something else.
+  int contactWheels = 0;
+  int ballWheels = 0;
+  bool otherContact = false;
+  bool wheelsRead = !ball.IsNull() && !wheels.IsNull() && wheels.Count() == 4;
+  for (int index = 0; wheelsRead && index < wheels.Count(); ++index) {
+    auto wheel = wheels.Get(index);
+    if (wheel.IsNull()) {
+      wheelsRead = false;
+      break;
+    }
+    const auto contact = wheel.GetContact();
+    if (contact.bHasContact) {
+      ++contactWheels;
+      if (contact.bHasContactWithWorldGeometry ||
+          reinterpret_cast<uintptr_t>(contact.Actor) != ball.memory_address) {
+        otherContact = true;
+      } else {
+        ++ballWheels;
+      }
+    }
+  }
+  // Arm while the dodge is spent, or once the wheels have touched nothing for
+  // two samples in a row: landing on the ball again while still holding a
+  // reset refreshes it, but a wheel flickering off a carried ball does not.
   // The game also reports "on ground" when the wheels rest on the ball.
-  if (!car.HasFlip() || player.jump_active || player.double_jump_active) {
+  bool wheelsLeftEverything = false;
+  if (wheelsRead && contactWheels == 0) {
+    const auto previous = wheelsFreeSamples.find(playerIndex);
+    wheelsLeftEverything = previous != wheelsFreeSamples.end() &&
+                           previous->second.car == car.memory_address &&
+                           previous->second.frame + 1 == frameNumber;
+    wheelsFreeSamples[playerIndex] = {car.memory_address, frameNumber};
+  }
+  if (!car.HasFlip() || player.jump_active || player.double_jump_active ||
+      wheelsLeftEverything) {
     airborneDodges[playerIndex] = {car.memory_address, frameNumber};
     return;
   }
@@ -354,39 +393,14 @@ void SubtrActorPlugin::recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFra
   if (pending == airborneDodges.end()) {
     return;
   }
-  // The jump flags can clear one physics tick before the fourth wheel reports contact.
+  // The jump flags can clear one physics tick before the last wheel reports contact.
   if (pending->second.car != car.memory_address || frameNumber - pending->second.frame > 2 ||
-      car.GetNumWheelWorldContacts() != 0) {
+      car.GetNumWheelWorldContacts() != 0 || otherContact) {
     airborneDodges.erase(pending);
     return;
   }
-  auto server = gameWrapper->GetGameEventAsServer();
-  auto ball = server.IsNull() ? BallWrapper(0) : server.GetBall();
-  auto sim = car.GetVehicleSim();
-  if (ball.IsNull() || sim.IsNull()) {
-    return;
-  }
-  auto wheels = sim.GetWheels();
-  if (wheels.IsNull() || wheels.Count() != 4) {
-    return;
-  }
-  int ballWheels = 0;
-  for (int index = 0; index < wheels.Count(); ++index) {
-    auto wheel = wheels.Get(index);
-    if (wheel.IsNull()) {
-      return;
-    }
-    const auto contact = wheel.GetContact();
-    if (contact.bHasContact) {
-      if (contact.bHasContactWithWorldGeometry ||
-          reinterpret_cast<uintptr_t>(contact.Actor) != ball.memory_address) {
-        airborneDodges.erase(pending);
-        return;
-      }
-      ++ballWheels;
-    }
-  }
-  if (ballWheels != 4) {
+  // The game counts a car with three wheels in contact as grounded.
+  if (!wheelsRead || ballWheels < 3) {
     return;
   }
   airborneDodges.erase(pending);
