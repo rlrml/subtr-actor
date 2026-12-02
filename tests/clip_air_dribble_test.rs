@@ -81,3 +81,37 @@ fn clip_detects_air_dribble_goal_and_rejects_unrelated_half_volley_tag() {
         "expected the air dribble goal not to be tagged as a half volley; got {goal_context:?}"
     );
 }
+
+#[test]
+fn clip_does_not_bridge_an_air_dribble_across_a_backboard_rebound() {
+    // astroeverywhere carries the ball up the wall, hits it in the air at
+    // ~302.3s, the ball flies ~800uu away and rebounds off the backboard at
+    // ~304.1s, and the second air touch at ~304.3s is a double tap. Those two
+    // touches are not one air dribble; cozii2k's air dribble from ~307.06s is.
+    let replay = common::parse_replay(
+        "assets/calemacar-simultaneous-backboard-double-tap-final-goal-2026-06-26.replay",
+    );
+    let clip = clip_replay_around_times(&replay, 299.0, 310.8, 90, 60).expect("clip should build");
+    let timeline = StatsTimelineEventCollector::new()
+        .get_replay_stats_timeline_scaffold(&clip.to_replay())
+        .expect("failed to collect stats timeline for air dribble clip");
+    let dribbles: Vec<(f32, f32)> = timeline
+        .events
+        .events
+        .iter()
+        .filter(|event| event.meta.stream == "air_dribble")
+        .map(common::mechanic_event_time_span)
+        .collect();
+    assert!(
+        !dribbles
+            .iter()
+            .any(|&(start, end)| start < 304.1 && end > 304.1),
+        "{dribbles:?}"
+    );
+    assert!(
+        dribbles
+            .iter()
+            .any(|&(start, end)| (start - 307.06).abs() < 0.05 && (end - 310.71).abs() < 0.05),
+        "{dribbles:?}"
+    );
+}
