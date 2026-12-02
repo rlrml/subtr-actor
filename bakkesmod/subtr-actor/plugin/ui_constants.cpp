@@ -1,8 +1,6 @@
 // Included by SubtrActorPlugin.cpp; shares the plugin translation unit.
 namespace {
 
-constexpr float PI = 3.14159265358979323846f;
-constexpr float UNREAL_ROTATOR_TO_RADIANS = (2.0f * PI) / 65536.0f;
 constexpr float GOAL_WATCH_LEAD_SECONDS = 4.0f;
 constexpr ImGuiWindowFlags UI_FLOATING_WINDOW_FLAGS =
     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |

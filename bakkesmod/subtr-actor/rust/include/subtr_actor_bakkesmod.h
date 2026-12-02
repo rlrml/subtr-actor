@@ -335,6 +335,13 @@ void subtr_actor_bakkesmod_engine_destroy(SaEngine *engine);
 void subtr_actor_bakkesmod_engine_reset(SaEngine *engine);
 int32_t subtr_actor_bakkesmod_finish(SaEngine *engine);
 int32_t subtr_actor_bakkesmod_process_frame(SaEngine *engine, const SaLiveFrame *frame);
+SaRigidBody subtr_actor_bakkesmod_rigid_body_from_unreal(
+    SaVec3 location,
+    int32_t pitch,
+    int32_t yaw,
+    int32_t roll,
+    SaVec3 linear_velocity,
+    SaVec3 angular_velocity);
 size_t subtr_actor_bakkesmod_pending_event_count(const SaEngine *engine);
 size_t subtr_actor_bakkesmod_pending_team_event_count(const SaEngine *engine);
 size_t subtr_actor_bakkesmod_pending_goal_context_event_count(const SaEngine *engine);

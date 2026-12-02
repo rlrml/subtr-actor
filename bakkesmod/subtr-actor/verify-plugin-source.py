@@ -128,6 +128,7 @@ REQUIRED_PLUGIN_ABI_EXPORTS = (
     ("subtr_actor_bakkesmod_engine_reset", "engineReset"),
     ("subtr_actor_bakkesmod_finish", "engineFinish"),
     ("subtr_actor_bakkesmod_process_frame", "processFrame"),
+    ("subtr_actor_bakkesmod_rigid_body_from_unreal", "rigidBodyFromUnreal"),
     (
         "subtr_actor_bakkesmod_decoded_stats_player_config_json_len",
         "decodedStatsPlayerConfigJsonLen",

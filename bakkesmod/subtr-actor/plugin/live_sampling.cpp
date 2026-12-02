@@ -118,14 +118,14 @@ SaRigidBody SubtrActorPlugin::sampleRigidBody(ActorWrapper actor) {
     return body;
   }
 
-  body.location = toSaVec3(actor.GetLocation());
-  body.rotation = rotatorToQuat(actor.GetRotation());
-  body.linear_velocity = toSaVec3(actor.GetVelocity());
-  body.angular_velocity = toSaVec3(actor.GetAngularVelocity());
-  body.has_linear_velocity = 1;
-  body.has_angular_velocity = 1;
-  body.sleeping = 0;
-  return body;
+  const Rotator rotation = actor.GetRotation();
+  return rigidBodyFromUnreal(
+      toSaVec3(actor.GetLocation()),
+      rotation.Pitch,
+      rotation.Yaw,
+      rotation.Roll,
+      toSaVec3(actor.GetVelocity()),
+      toSaVec3(actor.GetAngularVelocity()));
 }
 
 SaPlayerFrame SubtrActorPlugin::samplePlayer(PriWrapper pri, uint32_t playerIndex) {
