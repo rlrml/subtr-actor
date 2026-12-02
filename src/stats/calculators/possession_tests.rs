@@ -112,6 +112,28 @@ fn sparse_dribble_touches_within_loose_timeout_stay_one_continuous_hold() {
 }
 
 #[test]
+fn touch_on_the_first_sample_past_the_window_does_not_extend_it() {
+    // Touches 3.1 s apart break the hold whether or not a sample without a
+    // touch falls between the window's end and the late touch.
+    for late_touch_samples in [vec![(41, 4.1)], vec![(40, 4.05), (41, 4.1)]] {
+        let mut sim = ResolverSim::new();
+        sim.step(10, 0.7, &[touch(10, 0.7, p(1), true)]);
+        sim.step(11, 1.0, &[touch(11, 1.0, p(1), true)]);
+        for &(frame, time) in &late_touch_samples {
+            let touches = if frame == 41 {
+                vec![touch(frame, time, p(1), true)]
+            } else {
+                Vec::new()
+            };
+            sim.step(frame, time, &touches);
+        }
+        sim.finish(60, 6.0);
+
+        assert_eq!(sim.team_segments(), vec![(true, 0.7, 1.0)]);
+    }
+}
+
+#[test]
 fn sustained_dribble_is_one_continuous_segment() {
     let mut sim = ResolverSim::new();
     for (frame, time) in [
