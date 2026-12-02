@@ -1,7 +1,9 @@
 # Carry the ball on the roof into the orange goal (blue attacks +Y). The ball
 # is held until it is past the goal line, so a defender cannot stop it. Run it
 # during active play in an offline match to drive goal -> replay -> kickoff.
-car 0 3700 17.01  0 90 0  0 1400 0
-0:   boost_amount=100 throttle=1 boost=1 follow 15 0 128
-110: release boost=0 throttle=0
-200: end
+# Throttle alone holds ~1405 uu/s, so the ball crosses the line at about tick
+# 273 (2.3 s), well over the 1 s minimum ball carry.
+car 0 2000 17.01  0 90 0  0 1400 0
+0:   throttle=1 follow 15 0 128
+300: release throttle=0
+400: end
