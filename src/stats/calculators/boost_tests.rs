@@ -1227,3 +1227,96 @@ fn first_seen_player_with_demo_respawn_does_not_double_award_kickoff_boost() {
         Some(BOOST_KICKOFF_START_AMOUNT)
     );
 }
+
+fn kickoff_respawn_sample(
+    calculator: &mut BoostCalculator,
+    frame_number: usize,
+    kickoff: bool,
+    player: PlayerSample,
+) {
+    let time = frame_number as f32 / 30.0;
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number,
+                time,
+                dt: 1.0 / 30.0,
+                seconds_remaining: None,
+            },
+            &GameplayState {
+                ball_has_been_hit: Some(!kickoff),
+                ..GameplayState::default()
+            },
+            &PlayerFrameState {
+                players: vec![player],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+}
+
+fn unread_meter(mut player: PlayerSample) -> PlayerSample {
+    player.boost_amount = None;
+    player.last_boost_amount = None;
+    player
+}
+
+#[test]
+fn meter_read_during_kickoff_keeps_the_measured_respawn_grant() {
+    let mut calculator = BoostCalculator::new();
+    let player_id = PlayerId::Steam(7);
+    let player = test_player(
+        player_id.clone(),
+        BOOST_KICKOFF_START_AMOUNT,
+        BOOST_KICKOFF_START_AMOUNT,
+        glam::Vec3::new(0.0, -4608.0, 17.0),
+    );
+    kickoff_respawn_sample(&mut calculator, 1, true, unread_meter(player.clone()));
+    kickoff_respawn_sample(&mut calculator, 2, true, player.clone());
+    kickoff_respawn_sample(&mut calculator, 3, false, player);
+    calculator.finish_calculation().unwrap();
+
+    let respawns = calculator.respawn_events();
+    assert_eq!(respawns.len(), 1);
+    assert_eq!(respawns[0].frame, 2);
+    assert_eq!(respawns[0].boost_granted, Some(BOOST_KICKOFF_START_AMOUNT));
+}
+
+#[test]
+fn unread_meter_reports_the_kickoff_respawn_once_without_a_grant() {
+    let mut calculator = BoostCalculator::new();
+    let player_id = PlayerId::Steam(8);
+    let player = test_player(
+        player_id.clone(),
+        BOOST_KICKOFF_START_AMOUNT,
+        BOOST_KICKOFF_START_AMOUNT,
+        glam::Vec3::new(0.0, 4608.0, 17.0),
+    );
+    kickoff_respawn_sample(&mut calculator, 1, true, unread_meter(player.clone()));
+    kickoff_respawn_sample(&mut calculator, 2, false, unread_meter(player.clone()));
+    assert_eq!(calculator.respawn_events().len(), 1);
+    assert_eq!(calculator.respawn_events()[0].frame, 1);
+    assert_eq!(calculator.respawn_events()[0].kind, RespawnKind::Kickoff);
+    assert_eq!(calculator.respawn_events()[0].boost_granted, None);
+    assert_eq!(
+        calculator
+            .boost_stats()
+            .player_stats_for(&player_id)
+            .amount_respawned,
+        0.0
+    );
+
+    // A meter that becomes readable later grants the spawn's boost without a second respawn.
+    kickoff_respawn_sample(&mut calculator, 3, false, player);
+    calculator.finish_calculation().unwrap();
+    assert_eq!(calculator.respawn_events().len(), 1);
+    assert_eq!(
+        calculator
+            .boost_stats()
+            .player_stats_for(&player_id)
+            .amount_respawned,
+        BOOST_KICKOFF_START_AMOUNT
+    );
+}

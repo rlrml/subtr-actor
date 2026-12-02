@@ -1,0 +1,15 @@
+{
+  "saf": "client-kickoff-respawn.saf",
+  "replay": "client-kickoff-respawn.json",
+  "resample": "period",
+  "offset": -1.2602,
+  "window": [41.5, 46.0],
+  "expect": {
+    "boost_respawn": [
+      { "onset": 42.29, "labels": ["kickoff"] },
+      { "onset": 42.29, "labels": ["kickoff"] },
+      { "onset": 42.29, "labels": ["kickoff"] },
+      { "onset": 42.29, "labels": ["kickoff"] }
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "saf": "client-demo-respawn.saf",
+  "replay": "client-demo-respawn.json",
+  "resample": "period",
+  "offset": -1.2602,
+  "window": [378.0, 384.0],
+  "expect": {
+    "boost_respawn": [{ "player": "Armstrong", "onset": 382.23, "labels": ["demo"] }]
+  }
+}
