@@ -55,15 +55,16 @@ struct KickoffPlayerSnapshot {
     first_touch_time: Option<f32>,
     first_touch_frame: Option<usize>,
     first_touch_contact: Option<KickoffContactSnapshot>,
-    first_reported_contact: Option<f32>,
+    first_reported_contact: Option<(f32, usize)>,
+    next_reported_contact: Option<(f32, usize)>,
     approach_trace: KickoffApproachTrace,
 }
 
 impl KickoffPlayerSnapshot {
-    fn confirmed_first_touch(&self) -> Option<f32> {
+    fn confirmed_first_touch(&self) -> Option<(f32, usize)> {
         let first = self.first_touch_time?;
         self.first_reported_contact
-            .filter(|time| (first - time).abs() <= KICKOFF_TOUCH_CLUSTER_MAX_GAP_SECONDS)
+            .filter(|(time, _)| (first - time).abs() <= KICKOFF_TOUCH_CLUSTER_MAX_GAP_SECONDS)
     }
 }
 
@@ -663,6 +664,7 @@ impl KickoffCalculator {
             first_touch_frame: None,
             first_touch_contact: None,
             first_reported_contact: None,
+            next_reported_contact: None,
             approach_trace: KickoffApproachTrace::default(),
         })
     }
@@ -997,7 +999,14 @@ impl KickoffCalculator {
             if *time >= active.start_time
                 && let Some(player) = active.players.iter_mut().find(|p| p.player == *id)
             {
-                player.first_reported_contact.get_or_insert(*time);
+                let (first, _) = *player
+                    .first_reported_contact
+                    .get_or_insert((*time, ctx.frame.frame_number));
+                if *time > first && *time - first <= KICKOFF_TOUCH_CLUSTER_MAX_GAP_SECONDS {
+                    player
+                        .next_reported_contact
+                        .get_or_insert((*time, ctx.frame.frame_number));
+                }
             }
         }
         let mut touches = chronological_touch_events(&ctx.touch_state.touch_events);
@@ -1187,10 +1196,35 @@ impl KickoffCalculator {
                     <= KICKOFF_TAKER_DISTANCE_TIE_EPSILON
         });
 
+        let all_contacts_reported = tied_candidates
+            .clone()
+            .filter(|(_, p)| p.first_touch_time.is_some())
+            .all(|(_, p)| p.confirmed_first_touch().is_some());
         tied_candidates
             .clone()
             .filter(|(_, player)| player.first_touch_time.is_some())
             .min_by(|(_, left), (_, right)| {
+                if all_contacts_reported
+                    && let (Some((a, _)), Some((b, _))) =
+                        (left.confirmed_first_touch(), right.confirmed_first_touch())
+                {
+                    // Equal counter times can represent several contacts in one replay frame.
+                    return a
+                        .total_cmp(&b)
+                        .then_with(|| {
+                            (first_touch_player == Some(&right.player))
+                                .cmp(&(first_touch_player == Some(&left.player)))
+                        })
+                        .then_with(|| {
+                            let left_error = (left.first_touch_time.unwrap_or(a) - a).abs();
+                            let right_error = (right.first_touch_time.unwrap_or(b) - b).abs();
+                            left_error.total_cmp(&right_error)
+                        })
+                        .then_with(|| {
+                            Self::relative_left_value(left)
+                                .total_cmp(&Self::relative_left_value(right))
+                        });
+                }
                 left.first_touch_time
                     .unwrap_or(f32::INFINITY)
                     .total_cmp(&right.first_touch_time.unwrap_or(f32::INFINITY))
@@ -1205,7 +1239,7 @@ impl KickoffCalculator {
                     })
                     .then_with(|| {
                         match (left.confirmed_first_touch(), right.confirmed_first_touch()) {
-                            (Some(a), Some(b)) => a.total_cmp(&b).then_with(|| {
+                            (Some((a, _)), Some((b, _))) => a.total_cmp(&b).then_with(|| {
                                 Self::relative_left_value(left)
                                     .total_cmp(&Self::relative_left_value(right))
                             }),
@@ -1533,31 +1567,72 @@ impl KickoffCalculator {
         active: &ActiveKickoff,
         team_zero_taker: Option<usize>,
         team_one_taker: Option<usize>,
-    ) -> Option<&KickoffTouchSnapshot> {
+    ) -> Option<KickoffTouchSnapshot> {
         let first_touch_time = active.first_touch_time?;
         let first_touch_frame = active.first_touch_frame?;
-        let mut previous_touch_time = first_touch_time;
-        for touch in active
-            .touches
+        let credited_player = Self::first_touch_credit(active).map(|credit| &credit.player);
+        let reported_first = active
+            .players
             .iter()
-            .filter(|touch| Self::touch_after(touch, first_touch_time, first_touch_frame))
-        {
+            .find(|p| Some(&p.player) == credited_player)
+            .and_then(KickoffPlayerSnapshot::confirmed_first_touch);
+        let mut previous_time = first_touch_time;
+        let mut earliest: Option<(KickoffTouchSnapshot, bool)> = None;
+        for touch in &active.touches {
+            let distinct = touch.time - previous_time > KICKOFF_TOUCH_CLUSTER_MAX_GAP_SECONDS;
+            previous_time = touch.time;
             let taker = if touch.team_is_team_0 {
                 team_zero_taker
             } else {
                 team_one_taker
             };
-            if touch.time - previous_touch_time > KICKOFF_TOUCH_CLUSTER_MAX_GAP_SECONDS
-                || Self::is_non_taker_touch(active, touch, taker, first_touch_time)
-            {
-                return Some(touch);
+            if !distinct && !Self::is_non_taker_touch(active, touch, taker, first_touch_time) {
+                continue;
             }
-            previous_touch_time = touch.time;
+            let opening_contact =
+                touch.time - first_touch_time <= KICKOFF_TOUCH_CLUSTER_MAX_GAP_SECONDS;
+            let player = active
+                .players
+                .iter()
+                .find(|p| Some(&p.player) == touch.player.as_ref());
+            let confirmed =
+                player.and_then(|player| Some((player, player.confirmed_first_touch()?)));
+            let instant = match (opening_contact, reported_first, confirmed) {
+                (true, Some((first, _)), Some((player, (time, frame)))) => {
+                    if time > first {
+                        Some((time, frame, false))
+                    } else {
+                        // A shared first tick needs a subsequent contact to establish a follow-up.
+                        player
+                            .next_reported_contact
+                            .filter(|(t, _)| *t > first)
+                            .map(|(t, f)| (t, f, true))
+                    }
+                }
+                _ if Self::touch_after(touch, first_touch_time, first_touch_frame) => {
+                    Some((touch.time, touch.frame, false))
+                }
+                _ => None,
+            };
+            if let Some((time, frame, repeated)) = instant
+                && earliest.as_ref().is_none_or(|(current, was_repeated)| {
+                    time < current.time || (time == current.time && !repeated && *was_repeated)
+                })
+            {
+                earliest = Some((
+                    KickoffTouchSnapshot {
+                        time,
+                        frame,
+                        ..touch.clone()
+                    },
+                    repeated,
+                ));
+            }
         }
-        None
+        earliest.map(|(touch, _)| touch)
     }
 
-    fn first_follow_up_touch_for_active(active: &ActiveKickoff) -> Option<&KickoffTouchSnapshot> {
+    fn first_follow_up_touch_for_active(active: &ActiveKickoff) -> Option<KickoffTouchSnapshot> {
         let credited_player = Self::first_touch_credit(active).map(|credit| &credit.player);
         let team_zero_taker = Self::expected_taker_by_team(&active.players, true, credited_player);
         let team_one_taker = Self::expected_taker_by_team(&active.players, false, credited_player);
@@ -1866,6 +1941,7 @@ impl KickoffCalculator {
         let exit_y_velocity = exit_velocity.map(|velocity| velocity[1]);
         let first_follow_up_touch =
             Self::first_follow_up_touch(&active, team_zero_taker, team_one_taker);
+        let first_follow_up_touch = first_follow_up_touch.as_ref();
         let first_follow_up_touch_team_is_team_0 =
             first_follow_up_touch.map(|touch| touch.team_is_team_0);
         let (mut kickoff_possession_outcome, mut kickoff_possession_team_is_team_0) =
