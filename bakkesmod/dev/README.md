@@ -137,6 +137,9 @@ Client frames also carry the current local player index, with
 `SA_NO_PLAYER_INDEX` for spectators. Recording defaults to off. Set
 `subtr_actor_profile_enabled 1` and `subtr_actor_profile_log_every 600` for
 batch timings. The `process` measurement excludes capture I/O and event drains.
+The same switch logs the HUD's mean and worst build time on the game thread,
+its mean draw time on the render thread, and its event count, once per that
+many drawn frames.
 
 From the repository root, in a development shell:
 
