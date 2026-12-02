@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -543,8 +544,21 @@ def drain_pending_events(abi: RustAbi, engine: int) -> tuple[int, int, int]:
     return mechanic_count, team_count, goal_context_count
 
 
+def header_abi_version() -> int:
+    header = Path(__file__).resolve().parent / "rust" / "include" / "subtr_actor_bakkesmod.h"
+    match = re.search(r"^#define SA_ABI_VERSION (\d+)$", header.read_text(), re.MULTILINE)
+    if not match:
+        raise AssertionError("header does not define SA_ABI_VERSION")
+    return int(match.group(1))
+
+
 def run_smoke_test(path: Path, symbol: str) -> None:
     abi = RustAbi(path)
+    abi.dll.subtr_actor_bakkesmod_abi_version.argtypes = []
+    abi.dll.subtr_actor_bakkesmod_abi_version.restype = ctypes.c_uint32
+    version = abi.dll.subtr_actor_bakkesmod_abi_version()
+    if version != header_abi_version():
+        raise AssertionError(f"ABI version {version} does not match the header")
     engine = abi.dll.subtr_actor_bakkesmod_engine_create()
     if not engine:
         raise AssertionError("subtr_actor_bakkesmod_engine_create returned null")

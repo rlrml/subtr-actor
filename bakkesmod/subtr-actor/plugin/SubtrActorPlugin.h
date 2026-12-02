@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -175,6 +176,8 @@ private:
   using WriteJson = size_t (*)(const SaEngine *, uint8_t *, size_t);
   using NamedJsonLen = size_t (*)(const SaEngine *, const char *);
   using WriteNamedJson = size_t (*)(const SaEngine *, const char *, uint8_t *, size_t);
+  using AbiVersion = uint32_t (*)();
+  using SetFrameHistoryLimit = void (*)(SaEngine *, size_t);
   using EngineCreate = SaEngine *(*)();
   using EngineDestroy = void (*)(SaEngine *);
   using EngineReset = void (*)(SaEngine *);
@@ -431,6 +434,8 @@ private:
   mutable std::recursive_mutex stateMutex;
   HMODULE rustLibrary = nullptr;
   SaEngine *engine = nullptr;
+  AbiVersion abiVersion = nullptr;
+  SetFrameHistoryLimit setFrameHistoryLimit = nullptr;
   EngineCreate engineCreate = nullptr;
   EngineDestroy engineDestroy = nullptr;
   EngineReset engineReset = nullptr;
@@ -515,6 +520,8 @@ private:
     uint64_t frame;
   };
   std::unordered_map<uint32_t, AirborneDodge> airborneDodges;
+  // The last sample in which each car had no wheel in contact with anything.
+  std::unordered_map<uint32_t, AirborneDodge> wheelsFreeSamples;
   std::unordered_map<uint32_t, int32_t> dodgeRefreshCounters;
   std::unordered_map<uintptr_t, uint32_t> boostPadIds;
   std::unordered_map<uintptr_t, uint8_t> boostPadSequences;
@@ -554,6 +561,15 @@ private:
   bool liveFrameFailureLogged = false;
   bool livePublishFailureLogged = false;
   uintptr_t liveGameEventAddress = 0;
+  struct LiveSessionKey {
+    bool inGame = false;
+    bool inOnlineGame = false;
+    bool inFreeplay = false;
+    bool inReplay = false;
+    uintptr_t gameAddress = 0;
+    bool operator==(const LiveSessionKey &) const = default;
+  };
+  std::optional<LiveSessionKey> loggedLiveSession;
   struct StatsPanelView {
     bool open = false;
     bool fullMatch = false;
@@ -561,7 +577,8 @@ private:
   };
   std::optional<StatsPanelView> statsPanelBeforeAutoShow;
   size_t statsPanelPage = 0;
-  std::set<std::string, std::less<>> statsPanelHeldKeys;
+  // Keys whose press the panel took, so their release and repeats are taken too.
+  std::map<std::string, std::chrono::steady_clock::time_point, std::less<>> statsPanelHeldKeys;
   HWND statsKeyWindow = nullptr;
   // Game-thread timeline key state: the kinds listed last frame and the
   // selected one, kept by kind so it survives entries appearing.
@@ -694,10 +711,13 @@ private:
   std::string lastSavedUiConfigJson;
 
   bool loadRustLibrary();
+  bool bindRustLibrary(const std::filesystem::path &dllPath);
   void unloadRustLibrary();
   void tick(std::string eventName);
   void frameTick();
   bool liveProcessingEnabled();
+  void logLiveSessionSources();
+  void startLiveMatch();
   bool replayAnnotationsEnabled();
   float sampleIntervalSeconds();
   float overlayScale();
@@ -717,7 +737,10 @@ private:
   void buildHudStatsPanel(HudFrame &frame, float now);
   void handleStatsPanelKey(void *params);
   bool routeStatsKey(std::string_view key, unsigned type);
-  void attachStatsKeyWindow();
+  enum class StatsPanelKeys { None, PagingOnly, All };
+  StatsPanelKeys statsPanelKeysAccepted();
+  void syncStatsKeyWindow(bool wanted);
+  void detachStatsKeyWindow();
   static LRESULT CALLBACK statsKeyMessage(HWND window, UINT message, WPARAM key, LPARAM flags,
                                           UINT_PTR id, DWORD_PTR instance);
   void stepStatsPanelPage(int direction);

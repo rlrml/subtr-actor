@@ -762,7 +762,7 @@ impl DodgeResetCalculator {
                     consumed_touch_indices[touch_index] = true;
                 }
                 if wheel_verified {
-                    // The four-wheel touch grants this dodge. Only a later touch can spend it.
+                    // The wheels-on-ball touch grants this dodge. Only a later touch can spend it.
                     for (index, touch) in ordered_touches.iter().enumerate() {
                         if Self::touch_matches_player_frame(
                             touch,

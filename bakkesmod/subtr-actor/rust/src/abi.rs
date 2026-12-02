@@ -295,6 +295,14 @@ pub const SA_PROCESS_FRAME_ACCEPTED_UNPUBLISHED: i32 = 1;
 /// Result of an engine call when the engine is unusable until it is reset.
 pub const SA_PROCESS_FRAME_ENGINE_UNUSABLE: i32 = -3;
 
+/// Returned by `subtr_actor_bakkesmod_abi_version`. Bump it on any change to
+/// an exported signature, a `#[repr(C)]` type, an enum value or a result code.
+pub const SA_ABI_VERSION: u32 = 1;
+
+/// The initial `subtr_actor_bakkesmod_set_frame_history_limit`: about 20
+/// minutes of samples at the plugin's 8 ms cadence, a few hundred MiB.
+pub const SA_DEFAULT_FRAME_HISTORY_LIMIT: usize = 150_000;
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct SaMechanicEvent {

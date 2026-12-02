@@ -478,12 +478,48 @@ bool SubtrActorPlugin::liveHookEventsAccepted(bool goal) {
   return game.IsNull() || game.GetbMatchEnded() == 0;
 }
 
+void SubtrActorPlugin::logLiveSessionSources() {
+  ServerWrapper current = gameWrapper->GetCurrentGameState();
+  ServerWrapper online = gameWrapper->GetOnlineGame();
+  LiveSessionKey key{
+      gameWrapper->IsInGame(),
+      gameWrapper->IsInOnlineGame(),
+      gameWrapper->IsInFreeplay(),
+      gameWrapper->IsInReplay(),
+      current.IsNull() ? (online.IsNull() ? 0 : online.memory_address) : current.memory_address,
+  };
+  // The game state can be briefly unavailable mid-match; that is not a new session.
+  if (key.gameAddress == 0 && !key.inOnlineGame && !key.inGame && !key.inReplay) {
+    loggedLiveSession.reset();
+    return;
+  }
+  if (key.gameAddress == 0 || loggedLiveSession == key) {
+    return;
+  }
+  loggedLiveSession = key;
+  const bool serverNull = gameWrapper->GetGameEventAsServer().IsNull();
+  const bool sampling = liveProcessingEnabled() && key.inGame && !current.IsNull() && !serverNull;
+  cvarManager->log(std::format(
+      "subtr-actor: session IsInGame={:d} IsInOnlineGame={:d} IsInFreeplay={:d} IsInReplay={:d} "
+      "GetGameEventAsServer={} GetCurrentGameState={} GetOnlineGame={}; live analysis {}",
+      key.inGame, key.inOnlineGame, key.inFreeplay, key.inReplay, serverNull ? "null" : "set",
+      current.IsNull() ? "null" : "set", online.IsNull() ? "null" : "set",
+      sampling ? "is sampling" : "is not sampling"));
+}
+
+void SubtrActorPlugin::startLiveMatch() {
+  // Practice sessions have no match to export and can run for hours.
+  const bool practice = gameWrapper->IsInFreeplay() || gameWrapper->IsInCustomTraining();
+  setFrameHistoryLimit(engine, practice ? 0 : SA_DEFAULT_FRAME_HISTORY_LIMIT);
+}
+
 void SubtrActorPlugin::tick(std::string) {
   std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!loaded || !engine) {
     return;
   }
 
+  logLiveSessionSources();
   tickReplayAnnotations();
   tickMechanicsReviewClipBoundary();
   tickPostGameStatsPanel();
@@ -523,6 +559,7 @@ void SubtrActorPlugin::tick(std::string) {
   if (newMatch && engineReset) {
     engineReset(engine);
     resetLiveState();
+    startLiveMatch();
   }
   wasInGame = true;
   liveGameEventAddress = gameEventAddress;

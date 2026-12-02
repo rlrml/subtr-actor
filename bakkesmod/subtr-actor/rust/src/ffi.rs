@@ -526,7 +526,37 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_engine_destroy(engine: *mut SaEng
 pub unsafe extern "C" fn subtr_actor_bakkesmod_engine_reset(engine: *mut SaEngine) {
     crate::ffi_guard((), || {
         if let Some(engine) = unsafe { raw_mut(engine) } {
+            let frame_history_limit = engine.timeline_frames.limit();
             *engine = SaEngine::default();
+            engine.timeline_frames.set_limit(frame_history_limit);
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+/// The version of this C ABI. A caller built against a header whose
+/// `SA_ABI_VERSION` differs must not use the library.
+pub extern "C" fn subtr_actor_bakkesmod_abi_version() -> u32 {
+    SA_ABI_VERSION
+}
+
+#[unsafe(no_mangle)]
+/// Sets how many processed frames the engine keeps for the full historical
+/// timeline export (`timeline`). Once a session processes more, the export
+/// reports no frames and `frames_truncated`. `0` keeps none. The limit
+/// survives `subtr_actor_bakkesmod_engine_reset`.
+///
+/// # Safety
+///
+/// `engine` must either be null or a valid pointer returned by
+/// `subtr_actor_bakkesmod_engine_create`.
+pub unsafe extern "C" fn subtr_actor_bakkesmod_set_frame_history_limit(
+    engine: *mut SaEngine,
+    max_frames: usize,
+) {
+    crate::ffi_guard((), || {
+        if let Some(engine) = unsafe { raw_mut(engine) } {
+            engine.timeline_frames.set_limit(max_frames);
         }
     })
 }

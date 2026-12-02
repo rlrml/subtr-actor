@@ -123,6 +123,8 @@ DERIVED_EVENT_FIELDS = {
 }
 
 REQUIRED_PLUGIN_ABI_EXPORTS = (
+    ("subtr_actor_bakkesmod_abi_version", "abiVersion"),
+    ("subtr_actor_bakkesmod_set_frame_history_limit", "setFrameHistoryLimit"),
     ("subtr_actor_bakkesmod_engine_create", "engineCreate"),
     ("subtr_actor_bakkesmod_engine_destroy", "engineDestroy"),
     ("subtr_actor_bakkesmod_engine_reset", "engineReset"),
@@ -4315,7 +4317,7 @@ def main() -> int:
         errors.append(f"required event fields missing C++ producer contract: {missing_coverage}")
 
     loaded_exports = set(
-        re.findall(r'GetProcAddress\(rustLibrary,\s*"([^"]+)"\)', plugin_source)
+        re.findall(r'resolveRustSymbol\(\s*"([^"]+)"\)', plugin_source)
     )
     expected_exports = {symbol for symbol, _ in REQUIRED_PLUGIN_ABI_EXPORTS}
     missing_loaded_exports = sorted(expected_exports - loaded_exports)

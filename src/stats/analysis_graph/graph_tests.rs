@@ -827,6 +827,50 @@ fn unresolved_required_dependency_still_reports_missing_state() {
     assert!(message.contains("BaseState"));
 }
 
+const SCOPED_TEST_STREAMS: &[&str] = &[
+    "boost_pickups",
+    "bump",
+    "center",
+    "dodge_reset",
+    "fifty_fifty",
+    "goal_context",
+    "pass",
+    "rush",
+    "speed_flip",
+    "timeline",
+    "wavedash",
+    "whiff",
+];
+
+/// Asserts that `scoped` holds exactly what `full` holds on the streams of
+/// the nodes `SCOPED_TEST_STREAMS` selects, returning how many events matched.
+fn assert_scoped_log_matches_full(scoped: &AnalysisGraph, full: &AnalysisGraph) -> usize {
+    let scope: BTreeSet<&str> = scoped
+        .nodes
+        .iter()
+        .map(|node| {
+            node.emitted_events()
+                .iter()
+                .filter_map(|emitted| emitted.projected.map(|projected| projected.stream))
+                .collect::<Vec<_>>()
+        })
+        .filter(|streams| {
+            streams
+                .iter()
+                .any(|stream| SCOPED_TEST_STREAMS.contains(stream))
+        })
+        .flatten()
+        .collect();
+    let expected: Vec<&Event> = full
+        .event_transaction_log()
+        .current_events()
+        .into_iter()
+        .filter(|event| scope.contains(event.meta.stream.as_str()))
+        .collect();
+    assert_eq!(scoped.event_transaction_log().current_events(), expected);
+    expected.len()
+}
+
 /// Interim projections restricted to a few streams, with nodes reporting only
 /// their appended events where they can, must leave the log holding exactly
 /// what a full projection holds for those nodes' streams.
@@ -835,20 +879,6 @@ fn stream_scoped_projection_matches_full_projection_on_its_streams() {
     use crate::stats::analysis_graph::graph_with_all_analysis_nodes;
     use crate::stats::analysis_graph::replay_test_support::{drive_graphs, parse_test_replay};
 
-    const STREAMS: &[&str] = &[
-        "boost_pickups",
-        "bump",
-        "center",
-        "dodge_reset",
-        "fifty_fifty",
-        "goal_context",
-        "pass",
-        "rush",
-        "speed_flip",
-        "timeline",
-        "wavedash",
-        "whiff",
-    ];
     let replay = parse_test_replay("assets/rlcs-2025-worlds-grand-final-flcn-nrg-g5.replay");
     let mut graphs = [
         graph_with_all_analysis_nodes(),
@@ -864,28 +894,11 @@ fn stream_scoped_projection_matches_full_projection_on_its_streams() {
         let [scoped, full] = graphs else {
             unreachable!()
         };
-        scoped.project_events_now_for_streams(STREAMS).unwrap();
+        scoped
+            .project_events_now_for_streams(SCOPED_TEST_STREAMS)
+            .unwrap();
         full.project_events_now().unwrap();
-        let scope: BTreeSet<&str> = scoped
-            .nodes
-            .iter()
-            .map(|node| {
-                node.emitted_events()
-                    .iter()
-                    .filter_map(|emitted| emitted.projected.map(|projected| projected.stream))
-                    .collect::<Vec<_>>()
-            })
-            .filter(|streams| streams.iter().any(|stream| STREAMS.contains(stream)))
-            .flatten()
-            .collect();
-        let expected: Vec<&Event> = full
-            .event_transaction_log()
-            .current_events()
-            .into_iter()
-            .filter(|event| scope.contains(event.meta.stream.as_str()))
-            .collect();
-        assert_eq!(scoped.event_transaction_log().current_events(), expected);
-        compared_events += expected.len();
+        compared_events += assert_scoped_log_matches_full(scoped, full);
     });
     assert!(compared_events > 0);
     assert!(
@@ -895,6 +908,106 @@ fn stream_scoped_projection_matches_full_projection_on_its_streams() {
             .any(|cursor| !cursor.projected_lens.is_empty()),
         "no node took the appended-events path"
     );
+}
+
+#[derive(Debug, Default)]
+struct FlakyProjectionState;
+
+const FLAKY_PROJECTION_EMITTED_EVENTS: &[crate::stats::calculators::EmittedEvent] =
+    &[produced_event(
+        &TIMELINE_EVENT_DEFINITION,
+        "flaky_projection",
+        FinalizationHorizon::EndPlus(0.0),
+        "flaky_projection",
+        "FlakyProjectionNode",
+        "test-only",
+    )];
+
+/// Projects nothing, or while `fail` is set a duplicate id that makes the
+/// log reject the whole projection after every other node has projected.
+struct FlakyProjectionNode {
+    fail: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    state: FlakyProjectionState,
+}
+
+impl AnalysisNode for FlakyProjectionNode {
+    type State = FlakyProjectionState;
+
+    fn name(&self) -> &'static str {
+        "flaky_projection"
+    }
+
+    fn emitted_events(&self) -> &'static [crate::stats::calculators::EmittedEvent] {
+        FLAKY_PROJECTION_EMITTED_EVENTS
+    }
+
+    fn evaluate(&mut self, _ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
+        Ok(())
+    }
+
+    fn project_events(&self, _ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<Vec<Event>> {
+        if !self.fail.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(Vec::new());
+        }
+        let event =
+            projected_event_on_stream("flaky_projection", "flaky", EventLifecycle::Confirmed, 1.0);
+        Ok(vec![event.clone(), event])
+    }
+
+    fn state(&self) -> &Self::State {
+        &self.state
+    }
+}
+
+#[test]
+fn failed_stream_scoped_projection_loses_no_events() {
+    use crate::stats::analysis_graph::graph_with_all_analysis_nodes;
+    use crate::stats::analysis_graph::replay_test_support::{drive_graphs, parse_test_replay};
+    use crate::stats::timeline::InvariantViolationPolicy;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let streams: Vec<&str> = SCOPED_TEST_STREAMS
+        .iter()
+        .copied()
+        .chain(["flaky_projection"])
+        .collect();
+    let fail = Arc::new(AtomicBool::new(false));
+    let replay = parse_test_replay("assets/rlcs-2025-worlds-grand-final-flcn-nrg-g5.replay");
+    let mut graphs = [
+        graph_with_all_analysis_nodes()
+            .with_event_invariant_policy(InvariantViolationPolicy::Error)
+            .with_node(FlakyProjectionNode {
+                fail: Arc::clone(&fail),
+                state: FlakyProjectionState,
+            }),
+        graph_with_all_analysis_nodes(),
+    ];
+    let mut frame = 0;
+    let mut failures = 0;
+    let mut compared_events = 0;
+    drive_graphs(&replay, &mut graphs, 2400, |graphs, _| {
+        frame += 1;
+        if frame % 8 != 0 {
+            return;
+        }
+        let [scoped, full] = graphs else {
+            unreachable!()
+        };
+        if frame % 24 == 0 {
+            fail.store(true, Ordering::Relaxed);
+            scoped
+                .project_events_now_for_streams(&streams)
+                .expect_err("duplicate ids reject the projection");
+            fail.store(false, Ordering::Relaxed);
+            failures += 1;
+            return;
+        }
+        scoped.project_events_now_for_streams(&streams).unwrap();
+        full.project_events_now().unwrap();
+        compared_events += assert_scoped_log_matches_full(scoped, full);
+    });
+    assert!(failures > 0 && compared_events > 0);
 }
 
 #[test]

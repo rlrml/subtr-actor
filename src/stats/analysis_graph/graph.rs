@@ -728,10 +728,22 @@ impl AnalysisGraph {
     /// short cadence, at a cost that does not grow with the match, and leave
     /// the rest to [`projected_events`](AnalysisGraph::projected_events) or
     /// [`finish`](AnalysisGraph::finish).
+    ///
+    /// A failed call forgets every node's cursor, so the next call projects
+    /// those nodes from the start again instead of skipping what this one
+    /// advanced past.
     pub fn project_events_now_for_streams(&mut self, streams: &[&str]) -> SubtrActorResult<()> {
         if self.finished {
             return Ok(());
         }
+        let result = self.project_scoped_events(streams);
+        if result.is_err() {
+            self.projection_cursors.clear();
+        }
+        result
+    }
+
+    fn project_scoped_events(&mut self, streams: &[&str]) -> SubtrActorResult<()> {
         self.resolve()?;
         let mut projection = Vec::new();
         // Streams of fully projected nodes; nodes that report only appended

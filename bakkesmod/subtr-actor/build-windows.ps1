@@ -31,7 +31,8 @@ try {
         "-S", $ScriptDir,
         "-B", $BuildDir,
         "-G", "Visual Studio 17 2022",
-        "-A", "x64"
+        "-A", "x64",
+        "-DSUBTR_ACTOR_TESTBED=OFF"
     )
 
     if ($BakkesModSdkDir -ne "") {

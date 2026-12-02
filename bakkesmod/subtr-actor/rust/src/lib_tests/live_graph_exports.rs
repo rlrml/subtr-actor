@@ -695,3 +695,51 @@ fn live_abi_frame_json_matches_direct_full_graph_across_finish() {
     );
     unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
 }
+
+#[test]
+fn frame_history_limit_drops_historical_inputs_and_survives_reset() {
+    let engine = subtr_actor_bakkesmod_engine_create();
+    unsafe { subtr_actor_bakkesmod_set_frame_history_limit(engine, 2) };
+    unsafe { subtr_actor_bakkesmod_engine_reset(engine) };
+    let players = [player_at(SaVec3 {
+        x: 20.0,
+        y: 0.0,
+        z: 20.0,
+    })];
+    for frame_number in 1..=5 {
+        let mut frame = live_frame(
+            frame_number,
+            rigid_body(
+                SaVec3 {
+                    x: 20.0,
+                    y: 0.0,
+                    z: 1000.0,
+                },
+                SaVec3::default(),
+            ),
+            &players,
+        );
+        frame.has_live_play = 1;
+        assert_eq!(
+            unsafe { subtr_actor_bakkesmod_process_frame(engine, &frame) },
+            0
+        );
+    }
+    let timeline = live_graph_output_json_value(engine, "timeline");
+    assert_eq!(timeline["frames_truncated"], serde_json::Value::Bool(true));
+    assert_eq!(timeline["frames"], serde_json::json!([]));
+    assert!(
+        unsafe { &*engine }
+            .timeline_frames
+            .encoded
+            .lock()
+            .unwrap()
+            .is_none(),
+        "a written timeline export is not kept cached"
+    );
+    assert!(
+        live_graph_output_json_value(engine, "frame").is_object(),
+        "the current frame stays available without the history"
+    );
+    unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
+}
