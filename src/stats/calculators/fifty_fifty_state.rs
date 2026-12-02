@@ -1,12 +1,83 @@
 use super::*;
 
+/// A participant must have its hitbox this close to the ball within
+/// `FIFTY_FIFTY_REACH_WINDOW_SECONDS` of its credited touch. Touch candidates
+/// are ranked by extrapolating the ball backwards with its post-hit velocity,
+/// which can credit a car beside the real hitter that never reached the ball.
+const FIFTY_FIFTY_MAX_REACH_GAP: f32 = 40.0;
+const FIFTY_FIFTY_REACH_WINDOW_SECONDS: f32 = 0.1;
+const FIFTY_FIFTY_REACH_SWEEP_STEPS: usize = 4;
+
 /// Maintains shared 50/50 contest state for downstream consumers.
 #[derive(Default)]
 pub struct FiftyFiftyStateCalculator {
     active_event: Option<ActiveFiftyFifty>,
+    active_reach: Vec<ParticipantReach>,
     last_resolved_event: Option<FiftyFiftyEvent>,
     pending_initial_touch: Option<PendingFiftyFiftyTouch>,
     kickoff_touch_window_open: bool,
+    recent_samples: VecDeque<ReachSample>,
+}
+
+#[derive(Clone)]
+struct ReachSample {
+    time: f32,
+    ball_position: glam::Vec3,
+    players: Vec<(PlayerId, boxcars::RigidBody, CarHitbox)>,
+}
+
+#[derive(Clone)]
+struct ParticipantReach {
+    player: PlayerId,
+    touch_time: f32,
+    min_gap: f32,
+}
+
+impl ParticipantReach {
+    fn include_segment(&mut self, previous: &ReachSample, current: &ReachSample) {
+        if current.time < self.touch_time - FIFTY_FIFTY_REACH_WINDOW_SECONDS
+            || previous.time > self.touch_time + FIFTY_FIFTY_REACH_WINDOW_SECONDS
+        {
+            return;
+        }
+        let body_in = |sample: &ReachSample| {
+            sample
+                .players
+                .iter()
+                .find(|(player, _, _)| player == &self.player)
+                .map(|(_, body, hitbox)| (*body, *hitbox))
+        };
+        let (Some((previous_body, _)), Some((current_body, hitbox))) =
+            (body_in(previous), body_in(current))
+        else {
+            return;
+        };
+        for step in 0..=FIFTY_FIFTY_REACH_SWEEP_STEPS {
+            let fraction = step as f32 / FIFTY_FIFTY_REACH_SWEEP_STEPS as f32;
+            let mut body = current_body;
+            body.location = glam_to_vec(
+                &vec_to_glam(&previous_body.location)
+                    .lerp(vec_to_glam(&current_body.location), fraction),
+            );
+            body.rotation = glam_to_quat(
+                &quat_to_glam(&previous_body.rotation)
+                    .slerp(quat_to_glam(&current_body.rotation), fraction),
+            );
+            let ball_position = previous.ball_position.lerp(current.ball_position, fraction);
+            if let Some(gap) = car_hitbox_ball_contact_gap(ball_position, &body, hitbox) {
+                self.min_gap = self.min_gap.min(gap);
+            }
+        }
+    }
+
+    fn window_closed(&self, time: f32) -> bool {
+        time > self.touch_time + FIFTY_FIFTY_REACH_WINDOW_SECONDS
+    }
+
+    /// Unmeasured (no ball or car samples) counts as reached.
+    fn reached_ball(&self) -> bool {
+        !self.min_gap.is_finite() || self.min_gap <= FIFTY_FIFTY_MAX_REACH_GAP
+    }
 }
 
 #[derive(Clone)]
@@ -22,7 +93,71 @@ impl FiftyFiftyStateCalculator {
 
     fn reset(&mut self) {
         self.active_event = None;
+        self.active_reach.clear();
         self.pending_initial_touch = None;
+        self.recent_samples.clear();
+    }
+
+    fn record_reach_sample(
+        &mut self,
+        frame: &FrameInfo,
+        ball: &BallFrameState,
+        players: &PlayerFrameState,
+    ) {
+        let Some(ball_position) = ball.position() else {
+            return;
+        };
+        let sample = ReachSample {
+            time: frame.time,
+            ball_position,
+            players: players
+                .players
+                .iter()
+                .filter_map(|player| {
+                    Some((player.player_id.clone(), player.rigid_body?, player.hitbox))
+                })
+                .collect(),
+        };
+        if let Some(previous) = self.recent_samples.back() {
+            for reach in &mut self.active_reach {
+                reach.include_segment(previous, &sample);
+            }
+        }
+        self.recent_samples.push_back(sample);
+        while self.recent_samples.front().is_some_and(|oldest| {
+            frame.time - oldest.time
+                > FIFTY_FIFTY_CONTINUATION_TOUCH_WINDOW_SECONDS + FIFTY_FIFTY_REACH_WINDOW_SECONDS
+        }) {
+            self.recent_samples.pop_front();
+        }
+    }
+
+    fn start_reach_tracking(&mut self) {
+        let Some(active) = self.active_event.as_ref() else {
+            return;
+        };
+        self.active_reach = [
+            (&active.team_zero_player, active.team_zero_touch_time),
+            (&active.team_one_player, active.team_one_touch_time),
+        ]
+        .into_iter()
+        .filter_map(|(player, touch_time)| {
+            Some(ParticipantReach {
+                player: player.clone()?,
+                touch_time: touch_time?,
+                min_gap: f32::INFINITY,
+            })
+        })
+        .collect();
+        for reach in &mut self.active_reach {
+            for (previous, current) in self
+                .recent_samples
+                .iter()
+                .zip(self.recent_samples.iter().skip(1))
+            {
+                reach.include_segment(previous, current);
+            }
+        }
     }
 
     fn maybe_resolve_active_event(
@@ -47,6 +182,7 @@ impl FiftyFiftyStateCalculator {
         }
 
         let active = self.active_event.take()?;
+        self.active_reach.clear();
         let event = FiftyFiftyEvent {
             start_time: active.start_time,
             start_frame: active.start_frame,
@@ -154,6 +290,16 @@ impl FiftyFiftyStateCalculator {
             };
         }
 
+        self.record_reach_sample(frame, ball, players);
+        if self
+            .active_reach
+            .iter()
+            .any(|reach| reach.window_closed(frame.time) && !reach.reached_ball())
+        {
+            self.active_event = None;
+            self.active_reach.clear();
+        }
+
         let has_touch = !touch_state.touch_events.is_empty();
         let has_contested_touch = touch_state
             .touch_events
@@ -187,6 +333,7 @@ impl FiftyFiftyStateCalculator {
                 );
                 if self.active_event.is_some() {
                     self.pending_initial_touch = None;
+                    self.start_reach_tracking();
                 }
             }
         } else if has_touch {
@@ -202,6 +349,7 @@ impl FiftyFiftyStateCalculator {
                 }
                 if self.active_event.is_some() {
                     self.pending_initial_touch = None;
+                    self.start_reach_tracking();
                 } else {
                     self.pending_initial_touch = Self::pending_touch_from_events(
                         &touch_state.touch_events,
