@@ -92,7 +92,8 @@ Scripts also run in a match this game hosts (never online). They teleport the
 local car and the ball, so run them during active play, not during a goal
 replay. Both scoring scripts set up a physical nose touch for local goal
 credit. The `clear_bots=1` directive moves bots to the other end of the field
-once. After eight physics ticks the carry starts. `score_carry` follows the
+once per directive. The flick clears the approach again after the dodge.
+After eight physics ticks the carry starts. `score_carry` follows the
 car into the orange net, while `score_flick` releases the ball for a dodge.
 
 The test-bed build also accepts these commands through `rl-testbed rcon`:
