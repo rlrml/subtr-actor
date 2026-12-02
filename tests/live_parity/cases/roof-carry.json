@@ -1,0 +1,11 @@
+{
+  "saf": "roof-carry.saf",
+  "replay": "roof-carry.json",
+  "resample": "period",
+  "offset": -0.0084,
+  "window": [32.5, 36.0],
+  "expect": {
+    "touch": [{ "player": "Player", "onset": 33.64 }],
+    "ball_carry": [{ "player": "Player", "onset": 33.69 }]
+  }
+}
