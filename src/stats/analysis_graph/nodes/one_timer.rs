@@ -38,6 +38,7 @@ impl AnalysisNode for OneTimerNode {
             frame_info_dependency(),
             ball_frame_state_dependency(),
             pass_dependency(),
+            touch_state_dependency(),
             live_play_dependency(),
         ]
     }
@@ -47,6 +48,7 @@ impl AnalysisNode for OneTimerNode {
             ctx.get::<FrameInfo>()?,
             ctx.get::<BallFrameState>()?,
             ctx.get::<PassCalculator>()?,
+            ctx.get::<TouchState>()?,
             ctx.get::<LivePlayState>()?,
         )
     }

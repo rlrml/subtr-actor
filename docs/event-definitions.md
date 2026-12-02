@@ -927,7 +927,8 @@ A fast receiver touch from a completed pass that is immediately directed toward 
 **Approach**
 
 - Consume newly completed pass events on the frame they are recorded.
-- Require the current ball speed after the receiver's touch to exceed the one-timer speed threshold.
+- Read the ball sample that follows the largest velocity change within a short window from the receiver's touch frame, since the impulse can land after the frame the touch is reported on.
+- Require that ball speed to exceed the one-timer speed threshold.
 - Require the post-touch ball velocity to align with the opponent goal center direction.
 
 **Limitations**

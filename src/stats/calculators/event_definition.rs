@@ -752,7 +752,8 @@ define_stats_event!(
         "A fast receiver touch from a completed pass that is immediately directed toward goal.",
     approach = [
         "Consume newly completed pass events on the frame they are recorded.",
-        "Require the current ball speed after the receiver's touch to exceed the one-timer speed threshold.",
+        "Read the ball sample that follows the largest velocity change within a short window from the receiver's touch frame, since the impulse can land after the frame the touch is reported on.",
+        "Require that ball speed to exceed the one-timer speed threshold.",
         "Require the post-touch ball velocity to align with the opponent goal center direction.",
     ],
     scope = EventScope::Player
@@ -1342,9 +1343,10 @@ pub(crate) const DOUBLE_TAP_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
 )];
 
 pub(crate) const ONE_TIMER_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
+    // Resolved once the post-touch impulse window closes.
     &ONE_TIMER_EVENT_DEFINITION,
     "one_timer",
-    FinalizationHorizon::EndPlus(0.0),
+    FinalizationHorizon::EndPlus(super::ONE_TIMER_IMPULSE_WINDOW_SECONDS),
     "one_timer",
     "OneTimerNode",
     "OneTimerCalculator",
