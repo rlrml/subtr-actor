@@ -172,24 +172,8 @@ void SubtrActorPlugin::pushEventMessage(const SaMechanicEvent &event) {
       event.player_index,
   });
 
-  if (isCorePlayerStat) {
-    return;
-  }
-  if (!overlayMechanicEnabled(event.kind)) {
-    return;
-  }
 
-  OverlayMessage message{
-      label,
-      isBlue ? LinearColor{80, 190, 255, 255} : LinearColor{255, 175, 80, 255},
-      std::chrono::steady_clock::now() +
-          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-              std::chrono::duration<float>(overlayMessageSeconds())),
-  };
-  messages.push_back(message);
-  while (messages.size() > static_cast<size_t>(overlayMaxMessages())) {
-    messages.pop_front();
-  }
+  appendLiveHudEvent(event);
 }
 
 void SubtrActorPlugin::pushTeamEventMessage(const SaTeamEvent &event) {
@@ -220,21 +204,6 @@ void SubtrActorPlugin::pushTeamEventMessage(const SaTeamEvent &event) {
       0,
   });
 
-  if (!overlayCategoryEnabled("team")) {
-    return;
-  }
-
-  OverlayMessage message{
-      action,
-      isBlue ? LinearColor{80, 190, 255, 255} : LinearColor{255, 175, 80, 255},
-      std::chrono::steady_clock::now() +
-          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-              std::chrono::duration<float>(overlayMessageSeconds())),
-  };
-  messages.push_back(message);
-  while (messages.size() > static_cast<size_t>(overlayMaxMessages())) {
-    messages.pop_front();
-  }
 }
 
 void SubtrActorPlugin::pushGoalContextEventMessage(const SaGoalContextEvent &event) {
@@ -256,21 +225,6 @@ void SubtrActorPlugin::pushGoalContextEventMessage(const SaGoalContextEvent &eve
       event.scorer_index,
   });
 
-  if (!overlayCategoryEnabled("goal_context")) {
-    return;
-  }
-
-  OverlayMessage message{
-      std::format("{}: {}", actor, goalContextLabel(event)),
-      isBlue ? LinearColor{80, 190, 255, 255} : LinearColor{255, 175, 80, 255},
-      std::chrono::steady_clock::now() +
-          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-              std::chrono::duration<float>(overlayMessageSeconds())),
-  };
-  messages.push_back(message);
-  while (messages.size() > static_cast<size_t>(overlayMaxMessages())) {
-    messages.pop_front();
-  }
 }
 
 void SubtrActorPlugin::pushPlayerStatEventMessage(const SaPlayerStatEvent &event) {

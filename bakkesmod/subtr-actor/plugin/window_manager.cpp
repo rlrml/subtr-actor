@@ -185,7 +185,7 @@ void SubtrActorPlugin::renderGraphInspectorWindow() {
   ImGui::End();
 }
 
-std::array<SubtrActorPlugin::SingletonWindowControl, 14>
+std::array<SubtrActorPlugin::SingletonWindowControl, SubtrActorPlugin::SINGLETON_WINDOW_COUNT>
 SubtrActorPlugin::singletonWindowControls() {
   const float eventPlaylistX = rightAnchoredUiX(432.0f);
   const float statusX = rightAnchoredUiX(330.0f);
@@ -377,7 +377,7 @@ SubtrActorPlugin::webSingletonWindowControls() {
 }
 
 void SubtrActorPlugin::renderSingletonWindowManager() {
-  std::array<SingletonWindowControl, 14> windows = singletonWindowControls();
+  auto windows = singletonWindowControls();
 
   const size_t visibleCount = static_cast<size_t>(std::count_if(
       windows.begin(),

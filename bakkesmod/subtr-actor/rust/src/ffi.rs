@@ -52,10 +52,12 @@ pub(crate) fn build_replay_annotations(path: &CStr) -> SubtrActorResult<SaReplay
     let timeline =
         StatsTimelineEventCollector::new().get_replay_stats_timeline_scaffold(&replay)?;
     let score_timeline = StatsTimelineCollector::new().get_legacy_replay_stats_timeline(&replay)?;
-    let events = replay_annotations_from_timeline(&timeline.replay_meta, &timeline.events);
+    let annotations = replay_annotations_from_timeline(&timeline.replay_meta, &timeline.events);
+    let events = replay_annotation_mechanic_events(&annotations);
     let (player_names, players) = replay_annotation_players(&timeline.replay_meta);
     Ok(SaReplayAnnotations {
         events,
+        annotations,
         frames: score_timeline.frames,
         players,
         _player_names: player_names,
@@ -105,6 +107,23 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_replay_annotation_count(
         unsafe { raw_ref(annotations) }
             .map(|annotations| annotations.events.len())
             .unwrap_or(0)
+    })
+}
+
+/// Copies every replay annotation, ordered by start time, into
+/// `out_annotations`. Unlike the polling API this exposes span end times, so
+/// a caller can render any replay time statelessly.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn subtr_actor_bakkesmod_write_replay_annotations(
+    annotations: *const SaReplayAnnotations,
+    out_annotations: *mut SaReplayAnnotation,
+    max_annotations: usize,
+) -> usize {
+    crate::ffi_guard(0, || {
+        let Some(annotations) = (unsafe { raw_ref(annotations) }) else {
+            return 0;
+        };
+        unsafe { copy_to_raw(&annotations.annotations, out_annotations, max_annotations) }
     })
 }
 

@@ -16,6 +16,7 @@ constexpr ImGuiWindowFlags UI_LAUNCHER_MENU_WINDOW_FLAGS =
     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize |
     ImGuiWindowFlags_NoSavedSettings;
 constexpr wchar_t RUST_DLL_NAME[] = L"subtr_actor_bakkesmod.dll";
+constexpr char VIEWPORT_TICK_EVENT[] = "Function Engine.GameViewportClient.Tick";
 constexpr char BALL_TOUCH_EVENT[] = "Function TAGame.Ball_TA.OnCarTouch";
 constexpr char BOOST_PICKED_UP_EVENT[] = "Function TAGame.VehiclePickup_TA.EventPickedUp";
 constexpr char BOOST_SPAWNED_EVENT[] = "Function TAGame.VehiclePickup_TA.EventSpawned";
@@ -24,7 +25,7 @@ constexpr char CAR_DEMOLISHED_EVENT[] = "Function TAGame.Car_TA.Demolish";
 constexpr char GRAPH_OUTPUT_USAGE[] =
     "subtr_actor_dump_graph_output "
     "<events|frame|timeline|stats|analysis_nodes|event_history|graph_info> [finish]";
-constexpr std::array<const char *, 7> VERIFY_GRAPH_OUTPUTS{
+constexpr auto VERIFY_GRAPH_OUTPUTS = std::to_array<const char *>({
     "events",
     "frame",
     "timeline",
@@ -32,7 +33,7 @@ constexpr std::array<const char *, 7> VERIFY_GRAPH_OUTPUTS{
     "analysis_nodes",
     "event_history",
     "graph_info",
-};
+});
 
 float rightAnchoredUiX(float width, float margin = 16.0f) {
   const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
@@ -130,7 +131,7 @@ void renderWebDetailGridCell(std::string_view label, std::string_view value) {
 }
 
 constexpr char FRAME_EVENTS_STATE_NODE[] = "frame_events_state";
-constexpr std::array<const char *, 7> FRAME_EVENTS_STATE_EVENT_FIELDS{
+constexpr auto FRAME_EVENTS_STATE_EVENT_FIELDS = std::to_array<const char *>({
     "active_demos",
     "demo_events",
     "boost_pad_events",
@@ -138,21 +139,21 @@ constexpr std::array<const char *, 7> FRAME_EVENTS_STATE_EVENT_FIELDS{
     "dodge_refreshed_events",
     "player_stat_events",
     "goal_events",
-};
-constexpr std::array<const char *, 6> REQUIRED_EVENT_HISTORY_FIELDS{
+});
+constexpr auto REQUIRED_EVENT_HISTORY_FIELDS = std::to_array<const char *>({
     "demo_events",
     "boost_pad_events",
     "touch_events",
     "dodge_refreshed_events",
     "player_stat_events",
     "goal_events",
-};
-constexpr std::array<const char *, 1> GRAPH_EVENT_FIELDS{
+});
+constexpr auto GRAPH_EVENT_FIELDS = std::to_array<const char *>({
     "events",
-};
-constexpr std::array<const char *, 1> REQUIRED_GRAPH_EVENT_FIELDS{
+});
+constexpr auto REQUIRED_GRAPH_EVENT_FIELDS = std::to_array<const char *>({
     "events",
-};
+});
 constexpr float BOOST_PICKUP_ATTRIBUTION_RADIUS = 450.0f;
 constexpr float STANDARD_BOOST_PAD_MATCH_RADIUS = 900.0f;
 constexpr float DEMO_ACTIVE_DURATION_SECONDS = 3.0f;
@@ -207,7 +208,7 @@ struct UiStatIdAlias {
 
 std::string normalizeUiStatId(std::string_view statId);
 
-constexpr std::array<EventFilterOption, 33> EVENT_FILTER_OPTIONS{{
+constexpr auto EVENT_FILTER_OPTIONS = std::to_array<EventFilterOption>({
     {"all", "All events", "All"},
     {"goal", "Goals", "Replay"},
     {"core", "Shots, saves, assists", "Replay"},
@@ -240,9 +241,9 @@ constexpr std::array<EventFilterOption, 33> EVENT_FILTER_OPTIONS{{
     {"half_volley", "Half volley", "Mechanics"},
     {"whiff", "Whiff", "Mechanics"},
     {"bump", "Bump", "Mechanics"},
-}};
+});
 
-constexpr std::array<const char *, 23> MECHANIC_FILTER_TOKENS{{
+constexpr auto MECHANIC_FILTER_TOKENS = std::to_array<const char *>({
     "speed_flip",
     "half_flip",
     "powerslide",
@@ -266,7 +267,7 @@ constexpr std::array<const char *, 23> MECHANIC_FILTER_TOKENS{{
     "demo",
     "goal",
     "dodge_reset",
-}};
+});
 
 constexpr auto UI_STAT_DEFINITIONS = std::to_array<UiStatDefinition>({
     {"score", "Score", "Core", true, true, false},

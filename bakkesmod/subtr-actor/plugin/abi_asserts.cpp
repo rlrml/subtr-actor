@@ -184,6 +184,18 @@ static_assert(SA_OFFSETOF(SaReplayScore, has_team_zero_score) == 4);
 static_assert(SA_OFFSETOF(SaReplayScore, team_one_score) == 8);
 static_assert(SA_OFFSETOF(SaReplayScore, has_team_one_score) == 12);
 
+static_assert(std::is_standard_layout_v<SaReplayAnnotation>);
+static_assert(sizeof(SaReplayAnnotation) == 48);
+static_assert(alignof(SaReplayAnnotation) == 8);
+static_assert(SA_OFFSETOF(SaReplayAnnotation, kind) == 0);
+static_assert(SA_OFFSETOF(SaReplayAnnotation, player_index) == 4);
+static_assert(SA_OFFSETOF(SaReplayAnnotation, is_team_0) == 8);
+static_assert(SA_OFFSETOF(SaReplayAnnotation, start_frame) == 16);
+static_assert(SA_OFFSETOF(SaReplayAnnotation, end_frame) == 24);
+static_assert(SA_OFFSETOF(SaReplayAnnotation, start_time) == 32);
+static_assert(SA_OFFSETOF(SaReplayAnnotation, end_time) == 36);
+static_assert(SA_OFFSETOF(SaReplayAnnotation, confidence) == 40);
+
 static_assert(std::is_standard_layout_v<SaMechanicEvent>);
 static_assert(sizeof(SaMechanicEvent) == 32);
 static_assert(alignof(SaMechanicEvent) == 8);

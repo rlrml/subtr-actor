@@ -55,16 +55,6 @@ float SubtrActorPlugin::sampleIntervalSeconds() {
   return intervalMs / 1000.0f;
 }
 
-int SubtrActorPlugin::overlayX() {
-  auto cvar = cvarManager->getCvar("subtr_actor_overlay_x");
-  return std::clamp(static_cast<bool>(cvar) ? cvar.getIntValue() : 64, 0, 10000);
-}
-
-int SubtrActorPlugin::overlayY() {
-  auto cvar = cvarManager->getCvar("subtr_actor_overlay_y");
-  return std::clamp(static_cast<bool>(cvar) ? cvar.getIntValue() : 240, 0, 10000);
-}
-
 float SubtrActorPlugin::overlayScale() {
   auto cvar = cvarManager->getCvar("subtr_actor_overlay_scale");
   return std::clamp(static_cast<bool>(cvar) ? cvar.getFloatValue() : 1.0f, 0.5f, 3.0f);
@@ -125,8 +115,20 @@ void SubtrActorPlugin::resetProfileTiming() {
 }
 
 void SubtrActorPlugin::resetReplayAnnotations() {
+  if (replayAnnotationJob) {
+    // Never block the game thread on a running analysis; reap it later.
+    abandonedReplayAnnotationJobs.push_back(std::move(*replayAnnotationJob));
+    replayAnnotationJob.reset();
+  }
   if (replayAnnotations && replayAnnotationsDestroy) {
     replayAnnotationsDestroy(replayAnnotations);
+  }
+  if (hudEventsAreReplay) {
+    hudEvents.clear();
+    hudEventsAreReplay = false;
+  }
+  if (hudStatusBusy) {
+    setHudStatus("", false, 0.0f);
   }
   replayAnnotations = nullptr;
   replayAnnotationPath.clear();
@@ -228,12 +230,12 @@ std::optional<std::string> SubtrActorPlugin::currentReplayPath(ReplayServerWrapp
 }
 
 void SubtrActorPlugin::tickReplayAnnotations() {
-  if (!replayAnnotationsEnabled() || !replayAnnotationsCreate || !pollReplayAnnotations) {
-    resetReplayAnnotations();
-    return;
-  }
-  if (!gameWrapper->IsInReplay()) {
-    resetReplayAnnotations();
+  reapAbandonedReplayAnnotationJobs(false);
+  if (!replayAnnotationsEnabled() || !replayAnnotationsCreate || !pollReplayAnnotations ||
+      !gameWrapper->IsInReplay()) {
+    if (replayAnnotations || replayAnnotationJob || !replayAnnotationPath.empty()) {
+      resetReplayAnnotations();
+    }
     return;
   }
 
@@ -245,36 +247,23 @@ void SubtrActorPlugin::tickReplayAnnotations() {
   if (!replayPath) {
     return;
   }
-  const std::string rawReplayPath = replayServer.GetReplay().GetFilePath().ToString();
 
-  if (!replayAnnotations && replayAnnotationLoadFailed && replayAnnotationPath == *replayPath) {
-    return;
-  }
   if (replayAnnotationPath != *replayPath) {
     resetReplayAnnotations();
+    replayAnnotationPath = *replayPath;
   }
   if (!replayAnnotations) {
-    replayAnnotationPath = *replayPath;
-    replayAnnotations = replayAnnotationsCreate(replayAnnotationPath.c_str());
-    if (!replayAnnotations) {
-      if (!replayAnnotationLoadFailed) {
-        cvarManager->log(
-            std::format(
-                "subtr-actor: failed to process replay annotations for {} (raw path {})",
-                *replayPath,
-                rawReplayPath));
-      }
-      replayAnnotationLoadFailed = true;
+    if (replayAnnotationLoadFailed) {
       return;
     }
-    replayAnnotationLoadFailed = false;
-    const size_t annotationCount =
-        replayAnnotationCount ? replayAnnotationCount(replayAnnotations) : 0;
-    importReplayAnnotationPlayers(replayServer.GetReplayTimeElapsed());
-    cvarManager->log(std::format(
-        "subtr-actor: loaded {} replay annotations from normal replay processor for {}",
-        annotationCount,
-        *replayPath));
+    if (!replayAnnotationJob) {
+      startReplayAnnotationJob(replayAnnotationPath);
+      return;
+    }
+    finishReplayAnnotationJob();
+    if (!replayAnnotations) {
+      return;
+    }
   }
 
   importReplayAnnotationPlayers(replayServer.GetReplayTimeElapsed());

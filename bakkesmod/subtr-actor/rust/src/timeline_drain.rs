@@ -22,6 +22,18 @@ pub(crate) fn mechanic_kind(kind: &str) -> Option<SaMechanicKind> {
     }
 }
 
+/// Maps a timeline event to the mechanic it is announced as.
+///
+/// The `dodge_reset` stream reports every dodge refresh, including ones
+/// gained from the ground or at a kickoff spawn; only on-ball refreshes are
+/// flip resets.
+pub(crate) fn event_mechanic_kind(event: &Event) -> Option<SaMechanicKind> {
+    if let EventPayload::DodgeReset(reset) = &event.payload {
+        return reset.on_ball.then_some(SaMechanicKind::FlipReset);
+    }
+    mechanic_kind(&event.meta.stream)
+}
+
 pub(crate) fn mechanic_start(event: &Event) -> (usize, f32) {
     match event.meta.timing {
         EventTiming::Moment { frame, time } => (frame, time),
@@ -92,7 +104,7 @@ pub(crate) fn push_mechanic_events_from_timeline(
 ) {
     for event in mechanics {
         let event = event.borrow();
-        let Some(kind) = mechanic_kind(&event.meta.stream) else {
+        let Some(kind) = event_mechanic_kind(event) else {
             continue;
         };
         let (Some(player_id), Some(is_team_0)) = (
@@ -588,43 +600,68 @@ pub(crate) fn replay_player_index(index_map: &HashMap<RemoteId, u32>, id: &Remot
         .unwrap_or_else(|| player_index(id))
 }
 
+/// Pushes a moment annotation; returns whether it was new.
 pub(crate) fn push_replay_annotation(
-    events: &mut Vec<SaMechanicEvent>,
+    events: &mut Vec<SaReplayAnnotation>,
     emitted_ids: &mut HashSet<String>,
     index_map: &HashMap<RemoteId, u32>,
     event: PendingGraphEvent,
-) {
+) -> bool {
     if !emitted_ids.insert(event.id) {
-        return;
+        return false;
     }
-    events.push(SaMechanicEvent {
+    events.push(SaReplayAnnotation {
         kind: event.kind,
         player_index: replay_player_index(index_map, &event.player_id),
         is_team_0: event.is_team_0 as u8,
-        frame_number: event.frame_number as u64,
-        time: event.time,
+        start_frame: event.frame_number as u64,
+        end_frame: event.frame_number as u64,
+        start_time: event.time,
+        end_time: event.time,
         confidence: event.confidence,
     });
+    true
+}
+
+pub(crate) fn replay_annotation_mechanic_events(
+    annotations: &[SaReplayAnnotation],
+) -> Vec<SaMechanicEvent> {
+    annotations
+        .iter()
+        .map(|annotation| SaMechanicEvent {
+            kind: annotation.kind,
+            player_index: annotation.player_index,
+            is_team_0: annotation.is_team_0,
+            frame_number: annotation.start_frame,
+            time: annotation.start_time,
+            confidence: annotation.confidence,
+        })
+        .collect()
 }
 
 pub(crate) fn replay_annotations_from_timeline(
     replay_meta: &ReplayMeta,
     timeline: &ReplayStatsTimelineEvents,
-) -> Vec<SaMechanicEvent> {
+) -> Vec<SaReplayAnnotation> {
     let index_map = replay_player_index_map(replay_meta);
     let mut events = Vec::new();
     let mut emitted_ids = HashSet::new();
 
     let mut occurrence_by_key = HashMap::new();
     for (index, envelope) in timeline.events.iter().enumerate() {
-        if let Some(kind) = mechanic_kind(&envelope.meta.stream)
+        // A used flip reset is covered by its `flip_reset` span (reset to
+        // use), so its `dodge_reset` moment would only duplicate it.
+        let used_flip_reset =
+            matches!(&envelope.payload, EventPayload::DodgeReset(reset) if reset.used);
+        if !used_flip_reset
+            && let Some(kind) = event_mechanic_kind(envelope)
             && let (Some(player_id), Some(is_team_0)) = (
                 envelope.meta.primary_player.as_ref(),
                 envelope.meta.team_is_team_0,
             )
         {
             let (frame_number, time) = mechanic_start(envelope);
-            push_replay_annotation(
+            let pushed = push_replay_annotation(
                 &mut events,
                 &mut emitted_ids,
                 &index_map,
@@ -638,6 +675,17 @@ pub(crate) fn replay_annotations_from_timeline(
                     confidence: envelope.meta.confidence.unwrap_or(1.0),
                 },
             );
+            if pushed
+                && let EventTiming::Span {
+                    end_frame,
+                    end_time,
+                    ..
+                } = envelope.meta.timing
+                && let Some(annotation) = events.last_mut()
+            {
+                annotation.end_frame = end_frame as u64;
+                annotation.end_time = end_time;
+            }
         }
 
         match &envelope.payload {
@@ -871,9 +919,9 @@ pub(crate) fn replay_annotations_from_timeline(
     }
 
     events.sort_by(|left, right| {
-        left.time
-            .total_cmp(&right.time)
-            .then_with(|| left.frame_number.cmp(&right.frame_number))
+        left.start_time
+            .total_cmp(&right.start_time)
+            .then_with(|| left.start_frame.cmp(&right.start_frame))
             .then_with(|| (left.kind as u32).cmp(&(right.kind as u32)))
             .then_with(|| left.player_index.cmp(&right.player_index))
     });
@@ -895,7 +943,7 @@ pub(crate) fn push_drainable_events_from_timeline(
         events
             .events
             .iter()
-            .filter(|event| mechanic_kind(&event.meta.stream).is_some()),
+            .filter(|event| event_mechanic_kind(event).is_some()),
     );
     push_backboard_events_from_timeline(
         pending_events,

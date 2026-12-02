@@ -236,6 +236,17 @@ typedef struct SaMechanicEvent {
   float confidence;
 } SaMechanicEvent;
 
+typedef struct SaReplayAnnotation {
+  SaMechanicKind kind;
+  uint32_t player_index;
+  uint8_t is_team_0;
+  uint64_t start_frame;
+  uint64_t end_frame;
+  float start_time;
+  float end_time;
+  float confidence;
+} SaReplayAnnotation;
+
 typedef struct SaReplayPlayerInfo {
   uint32_t player_index;
   uint8_t is_team_0;
@@ -288,6 +299,10 @@ void subtr_actor_bakkesmod_replay_annotations_destroy(
     SaReplayAnnotations *annotations);
 size_t subtr_actor_bakkesmod_replay_annotation_count(
     const SaReplayAnnotations *annotations);
+size_t subtr_actor_bakkesmod_write_replay_annotations(
+    const SaReplayAnnotations *annotations,
+    SaReplayAnnotation *out_annotations,
+    size_t max_annotations);
 size_t subtr_actor_bakkesmod_replay_annotation_player_count(
     const SaReplayAnnotations *annotations);
 size_t subtr_actor_bakkesmod_write_replay_annotation_players(

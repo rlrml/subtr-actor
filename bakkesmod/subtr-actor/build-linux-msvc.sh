@@ -193,5 +193,9 @@ cp -f \
   "$plugin_out_dir/subtr_actor_bakkesmod.dll" \
   "$install_layout_dir/data/subtr-actor/subtr_actor_bakkesmod.dll"
 
+mkdir -p "$install_layout_dir/data/fonts/subtr-actor"
+cp -f "$script_dir"/assets/fonts/*.ttf "$script_dir/assets/fonts/OFL.txt" \
+  "$install_layout_dir/data/fonts/subtr-actor/"
+
 echo "Built Linux MSVC-ABI plugin artifacts in $plugin_out_dir"
 echo "Prepared install layout in $install_layout_dir"

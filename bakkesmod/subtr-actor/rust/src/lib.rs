@@ -42,9 +42,9 @@ use subtr_actor::{
 #[cfg(test)]
 use subtr_actor::{
     BoostPadEvent, BoostPadEventKind, DemoEventSample, DemolishInfo, DodgeRefreshedEvent,
-    FrameEventsState, FrameInfo, GameplayPhase, GameplayState, GoalEvent, GoalTag, GoalTagMetadata,
-    LivePlayState, PlayerFrameState, PlayerStatEvent, PlayerStatEventKind, ProcessorView,
-    TouchEvent, boost_amount_to_percent, car_hitbox_for_body_id,
+    DodgeResetEvent, FrameEventsState, FrameInfo, GameplayPhase, GameplayState, GoalEvent, GoalTag,
+    GoalTagMetadata, LivePlayState, PlayerFrameState, PlayerStatEvent, PlayerStatEventKind,
+    ProcessorView, TouchEvent, boost_amount_to_percent, car_hitbox_for_body_id,
 };
 #[cfg(test)]
 use subtr_actor_live::LiveProcessorView;
@@ -97,6 +97,7 @@ pub struct SaEngine {
 
 pub struct SaReplayAnnotations {
     events: Vec<SaMechanicEvent>,
+    annotations: Vec<SaReplayAnnotation>,
     frames: Vec<ReplayStatsFrame>,
     players: Vec<SaReplayPlayerInfo>,
     _player_names: Vec<CString>,
