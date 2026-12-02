@@ -722,6 +722,7 @@ fn kickoff_classifies_support_players_as_cheating_or_going_for_boost() {
     calculator
         .update_with_speed_flips(KickoffUpdateContext {
             first_touch_credit: None,
+            reported_contacts: &[],
             frame: &frame(5, 0.5),
             gameplay: &GameplayState {
                 ball_has_been_hit: Some(false),
@@ -864,6 +865,7 @@ fn kickoff_support_boost_gain_without_boost_route_is_other() {
         first_touch_time: None,
         first_touch_frame: None,
         first_touch_contact: None,
+        first_reported_contact: None,
         approach_trace: KickoffApproachTrace {
             min_boost: Some(85.0),
             last_position: Some([2100.0, 2200.0, 17.0]),
@@ -891,6 +893,7 @@ fn kickoff_support_go_for_boost_requires_immediate_own_back_big() {
         first_touch_time: None,
         first_touch_frame: None,
         first_touch_contact: None,
+        first_reported_contact: None,
         approach_trace: KickoffApproachTrace::default(),
     };
     let movement_start_time = 10.0;
@@ -1225,6 +1228,7 @@ fn kickoff_taker_tracks_time_to_ball_and_approach_boost_totals() {
     calculator
         .update_with_speed_flips(KickoffUpdateContext {
             first_touch_credit: None,
+            reported_contacts: &[],
             frame: &frame(35, 3.5),
             gameplay: &GameplayState {
                 ball_has_been_hit: Some(true),
@@ -2007,6 +2011,7 @@ fn kickoff_uses_speed_flip_events_as_approach_source_of_truth() {
     calculator
         .update_with_speed_flips(KickoffUpdateContext {
             first_touch_credit: None,
+            reported_contacts: &[],
             frame: &frame(0, 0.0),
             gameplay: &GameplayState {
                 ball_has_been_hit: Some(false),
@@ -2039,6 +2044,7 @@ fn kickoff_uses_speed_flip_events_as_approach_source_of_truth() {
     calculator
         .update_with_speed_flips(KickoffUpdateContext {
             first_touch_credit: None,
+            reported_contacts: &[],
             frame: &frame(10, 1.0),
             gameplay: &GameplayState {
                 ball_has_been_hit: Some(true),
@@ -2059,6 +2065,7 @@ fn kickoff_uses_speed_flip_events_as_approach_source_of_truth() {
     calculator
         .update_with_speed_flips(KickoffUpdateContext {
             first_touch_credit: None,
+            reported_contacts: &[],
             frame: &frame(35, 3.1),
             gameplay: &GameplayState {
                 ball_has_been_hit: Some(true),
@@ -2096,6 +2103,7 @@ fn kickoff_classifies_known_taker_approaches() {
         first_touch_time: Some(1.0),
         first_touch_frame: Some(10),
         first_touch_contact: None,
+        first_reported_contact: None,
         approach_trace: KickoffApproachTrace {
             boost_active_sample_count: 3,
             first_dodge_time: Some(0.35),
@@ -2445,6 +2453,7 @@ fn kickoff_tie_breaks_expected_taker_by_actual_touch_then_left_goes() {
                 first_touch_time: None,
                 first_touch_frame: None,
                 first_touch_contact: None,
+                first_reported_contact: None,
                 approach_trace: KickoffApproachTrace::default(),
             },
             KickoffPlayerSnapshot {
@@ -2457,6 +2466,7 @@ fn kickoff_tie_breaks_expected_taker_by_actual_touch_then_left_goes() {
                 first_touch_time: None,
                 first_touch_frame: None,
                 first_touch_contact: None,
+                first_reported_contact: None,
                 approach_trace: KickoffApproachTrace::default(),
             },
         ],
@@ -2464,6 +2474,33 @@ fn kickoff_tie_breaks_expected_taker_by_actual_touch_then_left_goes() {
         None,
     );
     assert_eq!(left_goes_index, Some(0));
+}
+
+#[test]
+fn equally_timed_confirmed_takers_use_the_team_relative_spawn_side() {
+    let candidate = |id, x| {
+        let mut snapshot = KickoffCalculator::kickoff_player_snapshot(&player(
+            PlayerId::Steam(id),
+            false,
+            glam::vec3(x, 2560.0, 17.0),
+            85.0,
+        ))
+        .unwrap();
+        snapshot.first_touch_time = Some(2.0);
+        snapshot.first_touch_frame = Some(60);
+        snapshot.first_reported_contact = Some(2.03);
+        snapshot
+    };
+    let mut players = [candidate(1, -2048.0), candidate(2, 2048.0)];
+    assert_eq!(
+        KickoffCalculator::expected_taker_by_team(&players, false, None),
+        Some(1)
+    );
+    players.swap(0, 1);
+    assert_eq!(
+        KickoffCalculator::expected_taker_by_team(&players, false, None),
+        Some(0)
+    );
 }
 
 #[test]
@@ -2493,6 +2530,7 @@ fn kickoff_taker_prefers_ball_committer_when_no_touch() {
             first_touch_time: None,
             first_touch_frame: None,
             first_touch_contact: None,
+            first_reported_contact: None,
             approach_trace: KickoffApproachTrace {
                 min_boost: Some(85.0),
                 last_position: Some([1900.0, 2400.0, 17.0]),
@@ -2509,6 +2547,7 @@ fn kickoff_taker_prefers_ball_committer_when_no_touch() {
             first_touch_time: None,
             first_touch_frame: None,
             first_touch_contact: None,
+            first_reported_contact: None,
             approach_trace: KickoffApproachTrace {
                 min_boost: Some(0.0),
                 last_position: Some([-300.0, 700.0, 17.0]),

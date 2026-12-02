@@ -48,11 +48,13 @@ impl AnalysisNode for KickoffNode {
     }
 
     fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
+        let input = ctx.get::<FrameInput>()?;
         let speed_flip = ctx.get::<SpeedFlipCalculator>()?;
         let boost = ctx.get::<BoostCalculator>()?;
         self.calculator
             .update_with_speed_flips(KickoffUpdateContext {
-                first_touch_credit: ctx.get::<FrameInput>()?.kickoff_touch_credit.as_ref(),
+                first_touch_credit: input.kickoff_touch_credit.as_ref(),
+                reported_contacts: &input.reported_ball_contacts,
                 frame: ctx.get::<FrameInfo>()?,
                 gameplay: ctx.get::<GameplayState>()?,
                 ball: ctx.get::<BallFrameState>()?,

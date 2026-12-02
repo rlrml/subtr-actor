@@ -55,7 +55,16 @@ struct KickoffPlayerSnapshot {
     first_touch_time: Option<f32>,
     first_touch_frame: Option<usize>,
     first_touch_contact: Option<KickoffContactSnapshot>,
+    first_reported_contact: Option<f32>,
     approach_trace: KickoffApproachTrace,
+}
+
+impl KickoffPlayerSnapshot {
+    fn confirmed_first_touch(&self) -> Option<f32> {
+        let first = self.first_touch_time?;
+        self.first_reported_contact
+            .filter(|time| (first - time).abs() <= KICKOFF_TOUCH_CLUSTER_MAX_GAP_SECONDS)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -345,6 +354,7 @@ pub struct KickoffCalculator {
 
 pub(crate) struct KickoffUpdateContext<'a> {
     pub first_touch_credit: Option<&'a KickoffTouchCredit>,
+    pub reported_contacts: &'a [(PlayerId, f32)],
     pub frame: &'a FrameInfo,
     pub gameplay: &'a GameplayState,
     pub ball: &'a BallFrameState,
@@ -652,6 +662,7 @@ impl KickoffCalculator {
             first_touch_time: None,
             first_touch_frame: None,
             first_touch_contact: None,
+            first_reported_contact: None,
             approach_trace: KickoffApproachTrace::default(),
         })
     }
@@ -982,6 +993,13 @@ impl KickoffCalculator {
         {
             active.first_touch_credit = Some(credit.clone());
         }
+        for (id, time) in ctx.reported_contacts {
+            if *time >= active.start_time
+                && let Some(player) = active.players.iter_mut().find(|p| p.player == *id)
+            {
+                player.first_reported_contact.get_or_insert(*time);
+            }
+        }
         let mut touches = chronological_touch_events(&ctx.touch_state.touch_events);
         // Keep the inferred primary when only a secondary touch has a timestamp.
         let use_reports = active.first_touch_time.is_none()
@@ -1184,6 +1202,15 @@ impl KickoffCalculator {
                     .then_with(|| {
                         (first_touch_player == Some(&right.player))
                             .cmp(&(first_touch_player == Some(&left.player)))
+                    })
+                    .then_with(|| {
+                        match (left.confirmed_first_touch(), right.confirmed_first_touch()) {
+                            (Some(a), Some(b)) => a.total_cmp(&b).then_with(|| {
+                                Self::relative_left_value(left)
+                                    .total_cmp(&Self::relative_left_value(right))
+                            }),
+                            (left, right) => right.is_some().cmp(&left.is_some()),
+                        }
                     })
             })
             .or_else(|| {
@@ -2040,6 +2067,7 @@ impl KickoffCalculator {
     ) -> SubtrActorResult<()> {
         self.update_with_speed_flips(KickoffUpdateContext {
             first_touch_credit: None,
+            reported_contacts: &[],
             frame,
             gameplay,
             ball,
