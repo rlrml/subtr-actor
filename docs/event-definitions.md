@@ -958,6 +958,7 @@ A same-team touch sequence where one player sends the ball to a different teamma
 
 - Track the last attributed touch in live play and compare it to each new touch.
 - Emit when a different teammate touches the ball within the pass window after the ball has traveled far enough.
+- Require the passer's car to have moved the ball: a ball velocity change while the car was at the ball, around the passer's touch, and a car that was not parked.
 - Classify the pass as direct, backboard, fifty-fifty, or fifty-fifty backboard using intervening backboard-bounce and fifty-fifty state.
 
 **Limitations**
