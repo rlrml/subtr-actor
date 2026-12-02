@@ -56,12 +56,14 @@ Built-in presets:
 
 Saved presets are plain files, one `event=route` per line, in BakkesMod's data
 folder: `bakkesmod/data/subtr-actor/presets/<name>.cfg`. Names may use letters,
-digits, `_`, and `-`. Applying a preset writes every event's route into
-`subtr_actor_hud_routes`; `subtr_actor_hud_preset_name` remembers which preset
-that was, and becomes `custom` once a single route is changed.
+digits, `_`, and `-`, up to 48 characters; any other name is rejected.
+Applying a preset writes every event's route into `subtr_actor_hud_routes`;
+`subtr_actor_hud_preset_name` remembers which preset that was, and becomes
+`custom` once a single route is changed.
 
-`subtr_actor_overlay_event_types` and the per-category switches still apply
-on top of the routing: an event they exclude is not shown anywhere.
+`subtr_actor_overlay_event_types` and the per-category switches are older
+filters that only apply to the [workbench](#workbench) windows; the HUD, the
+timeline, and the stats panel ignore them.
 
 While a replay plays, the plugin analyses the replay file in the background and
 shows the full offline detections, so they stay correct when you pause, seek,
@@ -87,7 +89,7 @@ cvars:
 | `subtr_actor_overlay_scale` | `1` | HUD scale |
 | `subtr_actor_overlay_message_seconds` | `3` | How long an event stays in the feed |
 | `subtr_actor_overlay_max_messages` | `8` | Most feed lines at once |
-| `subtr_actor_overlay_event_types` | `all` | Comma-separated filter (see `subtr_actor_overlay_options`) |
+| `subtr_actor_overlay_event_types` | `all` | Comma-separated filter for the workbench windows (see `subtr_actor_overlay_options`) |
 | `subtr_actor_stats_style` | `table` | Stats panel view: `table` or `bars` |
 | `subtr_actor_stats_timeline_events` | (empty) | Per-event timeline filter, see [Timeline](#timeline) |
 
@@ -103,8 +105,8 @@ to the current playback time; `subtr_actor_stats_scope` switches to full-match
 totals.
 
 When a live match ends, the panel opens by itself with full-match totals over
-the game's post-game screen, and closes again when you leave the match or
-the next one starts. `subtr_actor_stats_auto_show 0` turns this off. Live
+the game's post-game screen. When you leave the match or the next one starts,
+it goes back to how you had it (closed, or open in the scope you chose). `subtr_actor_stats_auto_show 0` turns this off. Live
 analysis stops at the end of the match, so the bots driving around on the
 post-game screen do not add to the totals.
 
@@ -117,7 +119,7 @@ paired with monospaced values.
 The **Timeline** page plots one lane per player against a playhead. Events
 routed to the callout are gold diamonds, every other shown event is a tick,
 goals are rings, and timed spans are translucent gold bars. Each lane ends with
-the number of marks it currently shows. It respects `subtr_actor_stats_scope`.
+the number of events it shows; only the most recent 400 are drawn. It respects `subtr_actor_stats_scope`.
 
 Under the lanes, a key lists every event kind that has happened so far, with
 its count, in wrapped rows. Shown kinds are lit and hidden kinds are dim. One
@@ -156,7 +158,8 @@ logs what the HUD has received.
 
 `subtr_actor_open_ui` opens the older mouse-driven windows (event playlist,
 graph inspector, stats windows that mirror the web stats player). They are
-development tools and stay closed unless asked for.
+development tools and stay closed unless asked for. `subtr_actor_close_ui`, or
+closing the BakkesMod menu, closes them again; the HUD stays.
 
 ## Structure
 

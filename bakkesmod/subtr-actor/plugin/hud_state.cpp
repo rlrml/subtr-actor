@@ -269,16 +269,9 @@ std::optional<float> SubtrActorPlugin::hudNowSeconds() {
 }
 
 bool SubtrActorPlugin::hudKindEnabled(SaMechanicKind kind) {
-  if (!hudGoalTagKind(kind) && hudRouteFor(kind) == HudRoute::Off) {
-    return false;
-  }
-  if (corePlayerStatMechanicKind(kind) || kind == SaMechanicKindGoal || hudGoalTagKind(kind)) {
-    return eventFilterAllows(
-        cvarString("subtr_actor_overlay_event_types", "all"),
-        "core",
-        mechanicToken(kind));
-  }
-  return overlayMechanicEnabled(kind);
+  // Routing alone decides the passive HUD; the legacy overlay filters only
+  // apply to the workbench windows.
+  return hudGoalTagKind(kind) || hudRouteFor(kind) != HudRoute::Off;
 }
 
 void SubtrActorPlugin::setHudStatus(std::string text, bool busy, float holdSeconds) {
@@ -537,7 +530,8 @@ void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapp
 
   std::unordered_map<std::string, Vector> carLocations;
   ArrayWrapper<CarWrapper> cars = server.GetCars();
-  for (int index = 0; index < cars.Count(); index += 1) {
+  const int carCount = cars.IsNull() ? 0 : cars.Count();
+  for (int index = 0; index < carCount; index += 1) {
     CarWrapper car = cars.Get(index);
     if (car.IsNull()) {
       continue;
@@ -775,7 +769,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
     timeline.isReplay = hudEventsAreReplay;
     timeline.lanes.reserve(panel.columns.size());
     for (const HudStatsColumn &column : panel.columns) {
-      timeline.lanes.push_back(HudTimelineLane{column.name, column.isTeam0, {}});
+      timeline.lanes.push_back(HudTimelineLane{column.name, column.isTeam0, {}, 0});
     }
     if (hudEvents.empty()) {
       statsTimelineKeyKinds.clear();
@@ -854,6 +848,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
       timeline.lanes[column->second].marks.push_back(mark);
     }
     for (HudTimelineLane &lane : timeline.lanes) {
+      lane.markTotal = lane.marks.size();
       if (lane.marks.size() > HUD_TIMELINE_MAX_MARKS_PER_LANE) {
         lane.marks.erase(
             lane.marks.begin(),

@@ -455,6 +455,11 @@ void SubtrActorPlugin::onLoad() {
       "Toggles the subtr-actor in-game launcher window.",
       PERMISSION_ALL);
   cvarManager->registerNotifier(
+      "subtr_actor_close_ui",
+      [this](std::vector<std::string>) { closeWorkbench(); },
+      "Closes the subtr-actor workbench windows; the passive HUD stays.",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
       "subtr_actor_apply_ui_config",
       [this](std::vector<std::string> params) { applyUiConfigParams(std::move(params)); },
       "Applies a subtr-actor UI config. Usage: subtr_actor_apply_ui_config <json|cfg|url>",
@@ -603,6 +608,19 @@ void SubtrActorPlugin::OnClose() {
   std::lock_guard<std::recursive_mutex> lock(stateMutex);
   hudMenuOpen = false;
   uiWindowOpen = false;
+  // The passive HUD reopens the menu by itself; that must not bring the
+  // workbench back.
+  closeWorkbench();
+}
+
+void SubtrActorPlugin::closeWorkbench() {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
+  if (!workbenchRequested) {
+    return;
+  }
+  hideLauncherWindow();
+  workbenchRequested = false;
+  saveUiConfig();
 }
 
 void SubtrActorPlugin::hookGameEvents() {
@@ -620,7 +638,7 @@ void SubtrActorPlugin::hookGameEvents() {
       BALL_TOUCH_EVENT,
       [this](BallWrapper, void *params, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
-        if (!liveProcessingEnabled()) {
+        if (!liveHookEventsAccepted(false)) {
           return;
         }
         if (!params) {
@@ -634,7 +652,7 @@ void SubtrActorPlugin::hookGameEvents() {
       BOOST_PICKED_UP_EVENT,
       [this](ActorWrapper pickup, void *, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
-        if (!liveProcessingEnabled()) {
+        if (!liveHookEventsAccepted(false)) {
           return;
         }
         recordBoostPadEvent(pickup, SaBoostPadEventKindPickedUp);
@@ -643,7 +661,7 @@ void SubtrActorPlugin::hookGameEvents() {
       BOOST_SPAWNED_EVENT,
       [this](ActorWrapper pickup, void *, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
-        if (!liveProcessingEnabled()) {
+        if (!liveHookEventsAccepted(false)) {
           return;
         }
         recordBoostPadEvent(pickup, SaBoostPadEventKindAvailable);
@@ -653,7 +671,7 @@ void SubtrActorPlugin::hookGameEvents() {
       GOAL_SCORED_EVENT,
       [this](ServerWrapper server, void *params, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
-        if (!liveProcessingEnabled()) {
+        if (!liveHookEventsAccepted(true)) {
           return;
         }
         auto goal = GoalWrapper(0);
@@ -670,7 +688,7 @@ void SubtrActorPlugin::hookGameEvents() {
       CAR_DEMOLISHED_EVENT,
       [this](CarWrapper victim, void *params, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
-        if (!liveProcessingEnabled()) {
+        if (!liveHookEventsAccepted(false)) {
           return;
         }
         if (!params) {
@@ -892,9 +910,12 @@ void SubtrActorPlugin::frameTick() {
     return;
   }
   ensureHudMenuOpen();
+  if (inputScriptSessionChanged()) {
+    cvarManager->log("subtr-actor: input script cancelled; the game session changed");
+    stopInputScript();
+  }
   if (inputScriptFinished) {
     stopInputScript();
-    inputScriptFinished = false;
   }
   tick("");
   const bool replayPolling = replayAnnotationsEnabled() && gameWrapper->IsInReplay();
