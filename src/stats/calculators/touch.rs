@@ -926,11 +926,11 @@ impl TouchCalculator {
             (0.0, -advance_distance)
         };
         let movement = TouchBallMovement {
-            start_time: event.resolve_time,
-            start_frame: event.resolve_frame,
+            start_time: event.start_time,
+            start_frame: event.start_frame,
             end_time: event.resolve_time,
             end_frame: event.resolve_frame,
-            duration: 0.0,
+            duration: (event.resolve_time - event.start_time).max(0.0),
             travel_distance: pending.travel_distance,
             advance_distance,
             retreat_distance,
