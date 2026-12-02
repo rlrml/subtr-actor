@@ -87,3 +87,26 @@ fn opening_live_play_starts_at_the_first_touch() {
         "the kickoff touch is not a live-play race to the ball"
     );
 }
+
+#[test]
+#[allow(clippy::result_large_err)]
+fn dropshot_opening_ball_remains_unhit_during_its_vertical_launch() {
+    let replay = common::parse_replay(
+        "assets/replay-format-2026-06-19-v868-32-net11-dropshot-breakout.replay",
+    );
+    let mut processor = ReplayProcessor::new(&replay).unwrap();
+    let mut airborne_samples = 0;
+    processor
+        .process(
+            &mut |view: &dyn ProcessorView, _: &boxcars::Frame, _: usize, time: f32| {
+                if (16.5..17.5).contains(&time) {
+                    assert!(view.get_normalized_ball_rigid_body()?.location.z > 300.0);
+                    assert!(!view.get_ball_has_been_hit()?);
+                    airborne_samples += 1;
+                }
+                Ok(TimeAdvance::NextFrame)
+            },
+        )
+        .unwrap();
+    assert!(airborne_samples > 0);
+}
