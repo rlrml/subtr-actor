@@ -378,6 +378,21 @@ fn car_hitbox_distance_normalizes_scaled_car_orientation() {
 }
 
 #[test]
+fn car_hitbox_contact_normal_points_away_from_the_rotated_roof() {
+    let hitbox = default_car_hitbox();
+    let rotation = glam::Quat::from_rotation_x(0.7);
+    let car = sample_rotated_rigid_body(0.0, 0.0, 0.0, rotation);
+    let center = rotation * glam::Vec3::new(hitbox.offset, 0.0, hitbox.elevation);
+    let orientation = rotation * glam::Quat::from_rotation_y(hitbox.angle.to_radians());
+    let ball = center
+        + orientation * glam::Vec3::new(40.0, 0.0, hitbox.height / 2.0 + BALL_COLLISION_RADIUS);
+
+    let normal = car_hitbox_contact_normal(ball, &car, hitbox).unwrap();
+    assert!(normal.abs_diff_eq(orientation * glam::Vec3::Z, 0.0001));
+    assert!(car_hitbox_contact_normal(center, &car, hitbox).is_none());
+}
+
+#[test]
 fn car_hitbox_ball_contact_gap_subtracts_ball_radius() {
     let hitbox = default_car_hitbox();
     let car = sample_rotated_rigid_body(0.0, 0.0, 0.0, glam::Quat::IDENTITY);

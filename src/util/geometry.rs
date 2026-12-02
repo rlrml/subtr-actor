@@ -668,6 +668,17 @@ pub(crate) fn car_hitbox_distance(
         .map(|estimate| estimate.distance)
 }
 
+pub(crate) fn car_hitbox_contact_normal(
+    ball_position: glam::Vec3,
+    player_body: &boxcars::RigidBody,
+    hitbox: CarHitbox,
+) -> Option<glam::Vec3> {
+    let contact = car_hitbox_contact_estimate(ball_position, player_body, hitbox)?;
+    let normal = (contact.local_ball_position - contact.local_contact_point).try_normalize()?;
+    let hitbox_rotation = glam::Quat::from_rotation_y(hitbox.angle.to_radians());
+    Some(quat_to_glam(&player_body.rotation) * (hitbox_rotation * normal))
+}
+
 pub fn car_hitbox_ball_contact_gap(
     ball_position: glam::Vec3,
     player_body: &boxcars::RigidBody,
