@@ -1,0 +1,15 @@
+{
+  "saf": "possession-window.saf",
+  "replay": "possession-window.json",
+  "resample": "stride4",
+  "offset": -0.0125,
+  "window": [269.0, 274.5],
+  "expect": {
+    "touch": [
+      { "player": "Sundown", "onset": 270.08 },
+      { "player": "Imp", "onset": 270.14 },
+      { "player": "Imp", "onset": 273.16 }
+    ],
+    "possession": []
+  }
+}

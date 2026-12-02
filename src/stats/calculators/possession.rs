@@ -248,8 +248,23 @@ impl PossessionResolver {
             touched_team_one,
         );
 
-        let phase = std::mem::take(&mut self.phase);
-        self.phase = match phase {
+        let mut phase = std::mem::take(&mut self.phase);
+        if !matches!(input, TouchInput::None) {
+            // A touch arriving after a window has run out does not extend it:
+            // apply the expiry first, as a denser sample feed would have.
+            phase = self.step(time, fnum, TouchInput::None, phase);
+        }
+        self.phase = self.step(time, fnum, input, phase);
+    }
+
+    fn step(
+        &mut self,
+        time: f32,
+        fnum: usize,
+        input: TouchInput,
+        phase: ResolverPhase,
+    ) -> ResolverPhase {
+        match phase {
             ResolverPhase::Neutral => self.step_neutral(time, fnum, input),
             ResolverPhase::Acquiring {
                 team_is_team_0,
@@ -299,7 +314,7 @@ impl PossessionResolver {
                 challenger_first_frame,
                 challenger_player,
             ),
-        };
+        }
     }
 
     fn step_neutral(&mut self, time: f32, fnum: usize, input: TouchInput) -> ResolverPhase {
