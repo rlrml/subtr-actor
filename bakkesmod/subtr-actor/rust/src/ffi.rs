@@ -125,6 +125,30 @@ impl LiveEventRollbackSnapshot {
     }
 }
 
+/// Converts a game actor's location, rotator (Unreal units), velocity, and
+/// angular velocity (rad/s) into the replay rigid-body convention
+/// `subtr_actor_bakkesmod_process_frame` expects.
+#[unsafe(no_mangle)]
+pub extern "C" fn subtr_actor_bakkesmod_rigid_body_from_unreal(
+    location: SaVec3,
+    pitch: i32,
+    yaw: i32,
+    roll: i32,
+    linear_velocity: SaVec3,
+    angular_velocity: SaVec3,
+) -> SaRigidBody {
+    crate::ffi_guard(SaRigidBody::default(), || {
+        rigid_body_from_unreal(
+            location,
+            pitch,
+            yaw,
+            roll,
+            linear_velocity,
+            angular_velocity,
+        )
+    })
+}
+
 /// Creates an opaque live-analysis engine.
 ///
 /// The caller owns the returned pointer and must free it with

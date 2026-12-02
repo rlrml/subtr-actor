@@ -15,12 +15,26 @@ pub struct DoubleTapEvent {
     pub backboard_frame: usize,
 }
 
+/// A touch's impulse can reach the ball a physics tick or two after the frame
+/// the touch is reported on, so at the game's 120 Hz the follow-up frame may
+/// still show the ball's pre-touch velocity. The goal-mouth projection is
+/// retried for this long after the follow-up touch.
+const FOLLOWUP_IMPULSE_WINDOW_SECONDS: f32 = 0.05;
+
 #[derive(Debug, Clone)]
 struct PendingBackboardBounce {
     player_id: PlayerId,
     is_team_0: bool,
     time: f32,
     frame: usize,
+    followup: Option<FollowupTouch>,
+}
+
+#[derive(Debug, Clone)]
+struct FollowupTouch {
+    time: f32,
+    frame: usize,
+    player_position: Option<[f32; 3]>,
 }
 
 impl InFlightItem for PendingBackboardBounce {
@@ -48,7 +62,8 @@ impl InFlightItem for PendingBackboardBounce {
 /// 4. The same player must make the next attributed ball touch while the replay
 ///    is in live play.
 /// 5. The ball's post-touch constant-velocity trajectory must project into or
-///    close to the opponent goal mouth.
+///    close to the opponent goal mouth, on the follow-up frame or within
+///    [`FOLLOWUP_IMPULSE_WINDOW_SECONDS`] after it.
 ///
 /// The detector intentionally does not aim at the center of the goal. Near-post
 /// shots and cross-goal trajectories can be valid double taps even when their
@@ -87,6 +102,7 @@ impl DoubleTapCalculator {
                     is_team_0: event.is_team_0,
                     time: event.time,
                     frame: event.frame,
+                    followup: None,
                 },
             );
         }
@@ -116,38 +132,48 @@ impl DoubleTapCalculator {
             return;
         }
 
-        let Some(touch) = touch_state.primary_touch_event() else {
-            return;
-        };
-
+        let touch = touch_state.primary_touch_event();
         let resolved = self
             .pending_backboard_bounces
             .advance(frame.time, |_player, pending| {
-                if touch.frame < pending.frame
-                    || (touch.frame == pending.frame && touch.time < pending.time)
+                if let Some(touch) = touch
+                    && (touch.frame > pending.frame
+                        || (touch.frame == pending.frame && touch.time >= pending.time))
                 {
+                    let is_matching_followup = touch.team_is_team_0 == pending.is_team_0
+                        && touch.player.as_ref() == Some(&pending.player_id);
+                    if !is_matching_followup {
+                        return Disposition::Discard;
+                    }
+                    pending.followup.get_or_insert_with(|| FollowupTouch {
+                        time: touch.time,
+                        frame: touch.frame,
+                        player_position: touch
+                            .player_position
+                            .map(|position| vec_to_glam(&position).to_array()),
+                    });
+                }
+                let Some(followup) = &pending.followup else {
                     return Disposition::Keep;
-                }
-                let is_matching_followup = touch.team_is_team_0 == pending.is_team_0
-                    && touch.player.as_ref() == Some(&pending.player_id);
-                if !is_matching_followup {
-                    return Disposition::Discard;
-                }
+                };
                 if Self::followup_touch_projects_on_goal_mouth(ball, pending.is_team_0) {
                     Disposition::Finalize(FinalizeReason::Completed)
+                } else if frame.time - followup.time < FOLLOWUP_IMPULSE_WINDOW_SECONDS {
+                    Disposition::Keep
                 } else {
                     Disposition::Discard
                 }
             });
 
         for (_player, pending, _reason) in resolved {
+            let Some(followup) = pending.followup else {
+                continue;
+            };
             let event = DoubleTapEvent {
-                time: touch.time,
-                frame: touch.frame,
+                time: followup.time,
+                frame: followup.frame,
                 player: pending.player_id.clone(),
-                player_position: touch
-                    .player_position
-                    .map(|position| vec_to_glam(&position).to_array()),
+                player_position: followup.player_position,
                 is_team_0: pending.is_team_0,
                 backboard_time: pending.time,
                 backboard_frame: pending.frame,

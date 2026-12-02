@@ -77,26 +77,6 @@ SaVec3 toSaVec3(Vector value) {
   return SaVec3{value.X, value.Y, value.Z};
 }
 
-SaQuat rotatorToQuat(Rotator rotation) {
-  const float pitch = rotation.Pitch * UNREAL_ROTATOR_TO_RADIANS;
-  const float yaw = rotation.Yaw * UNREAL_ROTATOR_TO_RADIANS;
-  const float roll = rotation.Roll * UNREAL_ROTATOR_TO_RADIANS;
-
-  const float cy = std::cos(yaw * 0.5f);
-  const float sy = std::sin(yaw * 0.5f);
-  const float cp = std::cos(pitch * 0.5f);
-  const float sp = std::sin(pitch * 0.5f);
-  const float cr = std::cos(roll * 0.5f);
-  const float sr = std::sin(roll * 0.5f);
-
-  return SaQuat{
-      sr * cp * cy - cr * sp * sy,
-      cr * sp * cy + sr * cp * sy,
-      cr * cp * sy - sr * sp * cy,
-      cr * cp * cy + sr * sp * sy,
-  };
-}
-
 std::string mechanicLabel(SaMechanicKind kind) {
   switch (kind) {
   case SaMechanicKindAerialGoal:

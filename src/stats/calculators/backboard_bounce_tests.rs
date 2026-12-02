@@ -305,3 +305,47 @@ fn surface_contact_between_touch_and_bounce_drops_attribution() {
 
     assert!(state.bounce_events.is_empty());
 }
+
+// Ball samples the live game produced at 120 Hz: one tick lands mid-contact,
+// with the goalward speed mostly gone but not yet reversed.
+#[test]
+fn rebound_spanning_a_mid_contact_tick_counts_once() {
+    let shooter = boxcars::RemoteId::Steam(1);
+    let touch_state = TouchState {
+        touch_events: vec![touch(shooter.clone(), true, 0.0)],
+        last_touch: None,
+        last_touch_player: None,
+        last_touch_team_is_team_0: None,
+    };
+    let tick = |frame_number: usize| FrameInfo {
+        frame_number,
+        time: frame_number as f32 / 120.0,
+        dt: 1.0 / 120.0,
+        seconds_remaining: None,
+    };
+    let samples = [
+        (5015.2, 1501.9),
+        (5023.9, 62.8),
+        (5001.4, -900.1),
+        (4993.9, -899.9),
+        (4986.4, -899.7),
+    ];
+    let no_touch = TouchState::default();
+    let mut calculator = BackboardBounceCalculator::new();
+    let mut bounce_frames = Vec::new();
+    for (index, (y, velocity_y)) in samples.into_iter().enumerate() {
+        let state = calculator.update(
+            &tick(index + 1),
+            &ball(
+                glam::Vec3::new(0.0, y, 730.0),
+                glam::Vec3::new(0.0, velocity_y, -400.0),
+            ),
+            &PlayerFrameState::default(),
+            if index == 0 { &touch_state } else { &no_touch },
+            &LivePlayState::active_play(),
+        );
+        bounce_frames.extend(state.bounce_events.iter().map(|event| event.frame));
+    }
+
+    assert_eq!(bounce_frames, vec![3]);
+}
