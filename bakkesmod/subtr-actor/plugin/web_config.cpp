@@ -513,7 +513,7 @@ void SubtrActorPlugin::onLoad() {
   cvarManager->registerNotifier(
       "subtr_actor_stats_timeline_toggle",
       [this](std::vector<std::string>) { toggleStatsTimelineCursor(); },
-      "Stats timeline: show or hide the selected event (also Enter while open).",
+      "Stats timeline: show or hide the selected event (also Enter / right stick click while open).",
       PERMISSION_ALL);
   cvarManager->registerNotifier(
       "subtr_actor_stats_timeline_event",
@@ -581,6 +581,10 @@ void SubtrActorPlugin::onLoad() {
 void SubtrActorPlugin::onUnload() {
   {
     std::lock_guard<std::recursive_mutex> lock(stateMutex);
+    if (statsKeyWindow) {
+      RemoveWindowSubclass(statsKeyWindow, statsKeyMessage, reinterpret_cast<UINT_PTR>(this));
+      statsKeyWindow = nullptr;
+    }
     saveUiConfig();
     // The analysis threads run code from the Rust DLL, so they must finish
     // before it is unloaded.
@@ -657,6 +661,12 @@ void SubtrActorPlugin::closeWorkbench() {
 void SubtrActorPlugin::hookGameEvents() {
   // A frame hook rather than a SetTimeout loop: a pending timeout would call
   // into this DLL after `plugin unload` has unmapped it.
+  gameWrapper->HookEventWithCaller<ActorWrapper>(
+      "Function TAGame.GameViewportClient_TA.HandleKeyPress",
+      [this](ActorWrapper, void *params, std::string) {
+        std::lock_guard<std::recursive_mutex> lock(stateMutex);
+        handleStatsPanelKey(params);
+      });
   gameWrapper->HookEvent(VIEWPORT_TICK_EVENT, [this](std::string) { frameTick(); });
   gameWrapper->HookEvent(GOAL_REPLAY_BEGIN_EVENT, [this](std::string) {
     goalReplayActive = true;
@@ -732,6 +742,7 @@ void SubtrActorPlugin::hookGameEvents() {
 
 void SubtrActorPlugin::unhookGameEvents() {
   stopInputScript();
+  gameWrapper->UnhookEvent("Function TAGame.GameViewportClient_TA.HandleKeyPress");
   gameWrapper->UnhookEvent(VIEWPORT_TICK_EVENT);
   gameWrapper->UnhookEvent(GOAL_REPLAY_BEGIN_EVENT);
   gameWrapper->UnhookEvent(GOAL_REPLAY_END_EVENT);

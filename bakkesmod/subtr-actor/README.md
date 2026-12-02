@@ -134,9 +134,8 @@ lanes. While the panel is open on this page:
 
 - Up / Down or D-pad up / down select the previous / next entry
   (`subtr_actor_stats_timeline_prev` / `subtr_actor_stats_timeline_next`).
-- Enter shows or hides the selected kind (`subtr_actor_stats_timeline_toggle`;
-  bind it to a controller button, e.g.
-  `bind XboxTypeS_RightThumbStick subtr_actor_stats_timeline_toggle`).
+- Enter or a right-stick click (R3) shows or hides the selected kind
+  (`subtr_actor_stats_timeline_toggle`).
 - Page Up / Page Down and D-pad left / right still change pages.
 
 `subtr_actor_stats_timeline_event <event> <on|off|default>` sets one kind
@@ -144,6 +143,16 @@ directly. The choices are stored in `subtr_actor_stats_timeline_events`, a
 comma-separated list like `boost_pickup=on,ball_carry=off`; a kind it does not
 list is shown unless it is routed `off`. The settings page has a matching
 **Timeline** checkbox on each event's row.
+
+While the panel is open, the game window handles its navigation keys before
+Rocket League applies replay or chat bindings. Controller events from the
+viewport use the same navigation actions. The post-game panel uses a smaller lower-right layout to leave
+the scoreboard visible.
+
+The live engine builds the current stats frame on request. An explicit full
+historical timeline export replays the saved frame inputs and caches the
+encoded result until another frame arrives. On a long match, allow time for
+that first full export.
 
 ## Replay commands
 

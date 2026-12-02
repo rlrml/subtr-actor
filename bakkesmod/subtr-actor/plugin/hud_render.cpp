@@ -511,7 +511,7 @@ void hudDrawStatsPanel(
   std::vector<std::string> hints;
   if (panel.isTimeline) {
     hints.emplace_back(
-        "UP / DOWN  \xC2\xB7  D-PAD UP / DOWN  SELECT EVENT  \xC2\xB7  ENTER  SHOW / HIDE");
+        "UP / DOWN  \xC2\xB7  D-PAD UP / DOWN  SELECT EVENT  \xC2\xB7  ENTER / R3  SHOW / HIDE");
   }
   hints.emplace_back("PAGE UP / PAGE DOWN  \xC2\xB7  D-PAD LEFT / RIGHT");
   const float hintLineHeight = smallFont.pixels + 4.0f * scale;
@@ -519,10 +519,10 @@ void hudDrawStatsPanel(
       footerBaseHeight + static_cast<float>(hints.size() - 1) * hintLineHeight;
   const float height = titleHeight + tabsHeight + bodyHeight + footerHeight;
   const ImVec2 min{
-      std::round((display.x - width) * 0.5f),
+      panel.postGame ? std::round(display.x * 0.98f - width) : std::round((display.x - width) * 0.5f),
       // A fixed top edge keeps the tabs still while paging between pages
       // of different lengths.
-      std::round(std::max(
+      panel.postGame ? std::round(display.y * 0.97f - height) : std::round(std::max(
           display.y * 0.02f,
           std::min(display.y * 0.17f, display.y * 0.96f - height))),
   };
@@ -1004,15 +1004,20 @@ void SubtrActorPlugin::renderHud() {
   }
 
   if (frame.stats.open) {
+    const float factor = frame.stats.postGame ? std::min(1.0f, 0.56f / frame.scale) : 1.0f;
+    auto resize = [factor](HudFont font) {
+      font.pixels *= factor;
+      return font;
+    };
     hudDrawStatsPanel(
         drawList,
         frame.stats,
         display,
-        scale,
-        labelFont,
-        nameFont,
-        smallFont,
-        resolveFont(frame.valueFont, 23.0f * scale),
-        resolveFont(frame.monoFont, 14.0f * scale));
+        scale * factor,
+        resize(labelFont),
+        resize(nameFont),
+        resize(smallFont),
+        resize(resolveFont(frame.valueFont, 23.0f * scale)),
+        resize(resolveFont(frame.monoFont, 14.0f * scale)));
   }
 }

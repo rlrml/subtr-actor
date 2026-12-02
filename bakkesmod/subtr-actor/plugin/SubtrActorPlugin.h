@@ -5,12 +5,14 @@
 #include <chrono>
 #include <deque>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <initializer_list>
 #include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -128,6 +130,7 @@ public:
 
   // The browsable advanced-stats table, shown on demand.
   struct HudStatsPanel {
+    bool postGame = false;
     bool open = false;
     HudStatsStyle style = HudStatsStyle::Table;
     bool isTimeline = false;
@@ -551,7 +554,8 @@ private:
   };
   std::optional<StatsPanelView> statsPanelBeforeAutoShow;
   size_t statsPanelPage = 0;
-  std::array<bool, 9> statsPanelKeysDown{};
+  std::set<std::string, std::less<>> statsPanelHeldKeys;
+  HWND statsKeyWindow = nullptr;
   // Game-thread timeline key state: the kinds listed last frame and the
   // selected one, kept by kind so it survives entries appearing.
   std::vector<SaMechanicKind> statsTimelineKeyKinds;
@@ -704,7 +708,11 @@ private:
   void ensureHudFonts(HudFrame &frame, float pixelScale);
   void ensureHudMenuOpen();
   void buildHudStatsPanel(HudFrame &frame, float now);
-  void pollStatsPanelKeys();
+  void handleStatsPanelKey(void *params);
+  bool routeStatsKey(std::string_view key, unsigned type);
+  void attachStatsKeyWindow();
+  static LRESULT CALLBACK statsKeyMessage(HWND window, UINT message, WPARAM key, LPARAM flags,
+                                          UINT_PTR id, DWORD_PTR instance);
   void stepStatsPanelPage(int direction);
   void setHudStatus(std::string text, bool busy, float holdSeconds);
   void appendLiveHudEvent(const SaReplayAnnotation &event);

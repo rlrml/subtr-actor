@@ -720,54 +720,108 @@ void SubtrActorPlugin::toggleStatsTimelineCursor() {
   setHudTimelineEvent(*kind, !hudTimelineShows(*kind));
 }
 
-void SubtrActorPlugin::pollStatsPanelKeys() {
-  // The panel is browsed without the mouse. Its keys are polled only while it
-  // is open, so they keep their normal meaning the rest of the time.
-  enum class Action : uint8_t { NextPage, PrevPage, NextEvent, PrevEvent, ToggleEvent };
-  struct KeyAction {
-    const char *key;
-    Action action;
+void SubtrActorPlugin::handleStatsPanelKey(void *params) {
+  if (!params || (!statsPanelOpen && statsPanelHeldKeys.empty())) {
+    return;
+  }
+  struct KeyPrefix {
+    int32_t controller;
+    int32_t nameIndex;
+    int32_t nameNumber;
   };
-  constexpr auto keys = std::to_array<KeyAction>({
-      {"PageDown", Action::NextPage},
-      {"PageUp", Action::PrevPage},
-      {"XboxTypeS_DPad_Right", Action::NextPage},
-      {"XboxTypeS_DPad_Left", Action::PrevPage},
-      {"Down", Action::NextEvent},
-      {"Up", Action::PrevEvent},
-      {"XboxTypeS_DPad_Down", Action::NextEvent},
-      {"XboxTypeS_DPad_Up", Action::PrevEvent},
-      {"Enter", Action::ToggleEvent},
-  });
-  static_assert(keys.size() == std::tuple_size_v<decltype(statsPanelKeysDown)>);
-  for (size_t index = 0; index < keys.size(); index += 1) {
-    const bool timelineKey =
-        keys[index].action != Action::NextPage && keys[index].action != Action::PrevPage;
-    const bool active =
-        statsPanelOpen && (!timelineKey || statsPanelPage == hudStatPages().size());
-    const bool down =
-        active && gameWrapper->IsKeyPressed(gameWrapper->GetFNameIndexByString(keys[index].key));
-    if (down && !statsPanelKeysDown[index]) {
-      switch (keys[index].action) {
-      case Action::NextPage:
-        stepStatsPanelPage(1);
-        break;
-      case Action::PrevPage:
-        stepStatsPanelPage(-1);
-        break;
-      case Action::NextEvent:
-        stepStatsTimelineCursor(1);
-        break;
-      case Action::PrevEvent:
-        stepStatsTimelineCursor(-1);
-        break;
-      case Action::ToggleEvent:
-        toggleStatsTimelineCursor();
-        break;
+  struct KeyEvent {
+    KeyPrefix key;
+    uint8_t type;
+  };
+  const auto &event = *static_cast<const KeyEvent *>(params);
+  const auto key = gameWrapper->GetFNameByIndex(event.key.nameIndex);
+  if (routeStatsKey(key, event.type)) {
+    KeyPrefix consumed{event.key.controller, 0, 0};
+    gameWrapper->OverrideParams(&consumed, sizeof(consumed));
+  }
+}
+
+bool SubtrActorPlugin::routeStatsKey(std::string_view key, unsigned type) {
+  const bool held = statsPanelHeldKeys.contains(key);
+  if (!held && (type != 0 || !statsPanelOpen || workbenchRequested ||
+                !cvarBool("subtr_actor_overlay_enabled", true) ||
+                (!gameWrapper->IsInGame() && !gameWrapper->IsInReplay()))) {
+    return false;
+  }
+  if (!held) {
+    if (key == "PageDown" || key == "XboxTypeS_DPad_Right") {
+      stepStatsPanelPage(1);
+    } else if (key == "PageUp" || key == "XboxTypeS_DPad_Left") {
+      stepStatsPanelPage(-1);
+    } else if (statsPanelPage != hudStatPages().size()) {
+      return false;
+    } else if (key == "Up" || key == "XboxTypeS_DPad_Up") {
+      stepStatsTimelineCursor(-1);
+    } else if (key == "Down" || key == "XboxTypeS_DPad_Down") {
+      stepStatsTimelineCursor(1);
+    } else if (key == "Enter" || key == "XboxTypeS_RightThumbStick") {
+      toggleStatsTimelineCursor();
+    } else {
+      return false;
+    }
+    statsPanelHeldKeys.emplace(key);
+  } else if (type == 1) {
+    statsPanelHeldKeys.erase(statsPanelHeldKeys.find(key));
+  }
+  return true;
+}
+
+void SubtrActorPlugin::attachStatsKeyWindow() {
+  if (statsKeyWindow || !statsPanelOpen) {
+    return;
+  }
+  // The game also handles keyboard bindings outside its viewport notification.
+  HWND window = GetActiveWindow();
+  if (window && SetWindowSubclass(window, statsKeyMessage, reinterpret_cast<UINT_PTR>(this),
+                                   reinterpret_cast<DWORD_PTR>(this))) {
+    statsKeyWindow = window;
+  }
+}
+
+LRESULT CALLBACK SubtrActorPlugin::statsKeyMessage(
+    HWND window, UINT message, WPARAM key, LPARAM flags, UINT_PTR id, DWORD_PTR instance) {
+  auto &plugin = *reinterpret_cast<SubtrActorPlugin *>(instance);
+  if (message == WM_NCDESTROY) {
+    RemoveWindowSubclass(window, statsKeyMessage, id);
+    std::lock_guard<std::recursive_mutex> lock(plugin.stateMutex);
+    plugin.statsKeyWindow = nullptr;
+  } else if (message == WM_KILLFOCUS) {
+    std::lock_guard<std::recursive_mutex> lock(plugin.stateMutex);
+    plugin.statsPanelHeldKeys.clear();
+  } else if (message == WM_CHAR && key == VK_RETURN) {
+    std::lock_guard<std::recursive_mutex> lock(plugin.stateMutex);
+    if (plugin.statsPanelHeldKeys.contains("Enter")) {
+      return 0;
+    }
+  } else if (message == WM_KEYDOWN || message == WM_KEYUP) {
+    std::string_view name;
+    switch (key) {
+    case VK_PRIOR: name = "PageUp"; break;
+    case VK_NEXT: name = "PageDown"; break;
+    case VK_UP: name = "Up"; break;
+    case VK_DOWN: name = "Down"; break;
+    case VK_RETURN: name = "Enter"; break;
+    case VK_GAMEPAD_DPAD_LEFT: name = "XboxTypeS_DPad_Left"; break;
+    case VK_GAMEPAD_DPAD_RIGHT: name = "XboxTypeS_DPad_Right"; break;
+    case VK_GAMEPAD_DPAD_UP: name = "XboxTypeS_DPad_Up"; break;
+    case VK_GAMEPAD_DPAD_DOWN: name = "XboxTypeS_DPad_Down"; break;
+    case VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON: name = "XboxTypeS_RightThumbStick"; break;
+    default: break;
+    }
+    if (!name.empty()) {
+      std::lock_guard<std::recursive_mutex> lock(plugin.stateMutex);
+      const unsigned type = message == WM_KEYUP ? 1 : (flags & (1u << 30)) ? 2 : 0;
+      if (plugin.routeStatsKey(name, type)) {
+        return 0;
       }
     }
-    statsPanelKeysDown[index] = down;
   }
+  return DefSubclassProc(window, message, key, flags);
 }
 
 void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
@@ -780,6 +834,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
 
   HudStatsPanel &panel = frame.stats;
   panel.open = true;
+  panel.postGame = liveMatchEnded;
   panel.style = hudUpper(cvarString("subtr_actor_stats_style", "table")) == "BARS"
                     ? HudStatsStyle::Bars
                     : HudStatsStyle::Table;
@@ -968,6 +1023,7 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
     if (!overlayEnabled || !inSession || canvasSize.Y <= 0) {
       // Publish empty frame after releasing stateMutex to avoid lock nesting.
     } else {
+      attachStatsKeyWindow();
       frame.visible = true;
       frame.scale = overlayScale();
       auto xCvar = cvarManager->getCvar("subtr_actor_hud_x");
@@ -983,7 +1039,6 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
       refreshHudRoutes();
       refreshHudTimelineEvents();
 
-      pollStatsPanelKeys();
       if (const std::optional<HudClock> now = hudNowSeconds()) {
         buildHudToasts(frame, now->shown);
         buildHudCallout(frame, now->shown);

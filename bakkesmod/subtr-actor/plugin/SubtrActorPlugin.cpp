@@ -4,6 +4,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <commctrl.h>
 #include <cstddef>
 #include <cstdlib>
 #include <fstream>
