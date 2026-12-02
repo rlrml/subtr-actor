@@ -1039,6 +1039,80 @@ impl TouchStateCalculator {
         }
     }
 
+    fn defer_approaching_opponents(
+        &mut self,
+        frame: &FrameInfo,
+        ball: &BallFrameState,
+        players: &PlayerFrameState,
+        reports: &[(PlayerId, f32)],
+        candidates: &mut Vec<TouchEvent>,
+    ) {
+        // Fit the first strike after free flight. A recent contact can be part
+        // of the same exchange even if the current sample fits a single impulse.
+        if self.previous_active_time.is_none()
+            || reports.is_empty()
+            || candidates.len() < 2
+            || self
+                .recent_team_touches
+                .iter()
+                .any(|touch| touch.within_contest_window(frame))
+        {
+            return;
+        }
+        let Some((previous_ball, previous_time)) = self.previous_ball_rigid_body.as_ref() else {
+            return;
+        };
+        let Some(current_ball) = ball.sample() else {
+            return;
+        };
+        let reported = |touch: &TouchEvent| {
+            reports.iter().any(|(player, time)| {
+                Some(player) == touch.player.as_ref()
+                    && *time > *previous_time
+                    && *time <= frame.time
+            })
+        };
+        let Some((contact_position, direction, since_contact)) = isolated_ball_impulse(
+            previous_ball,
+            &current_ball.rigid_body,
+            frame.time - previous_time,
+        ) else {
+            return;
+        };
+        let geometry = |touch: &TouchEvent| {
+            let player = players
+                .players
+                .iter()
+                .find(|player| Some(&player.player_id) == touch.player.as_ref())?;
+            let car = apply_velocities_to_rigid_body(player.rigid_body.as_ref()?, -since_contact);
+            let gap =
+                car_hitbox_distance(contact_position, &car, player.hitbox)? - BALL_COLLISION_RADIUS;
+            let alignment =
+                direction.dot((contact_position - vec_to_glam(&car.location)).normalize_or_zero());
+            Some((gap, alignment))
+        };
+        let Some(striker) = candidates.iter().find(|touch| {
+            touch.frame == frame.frame_number
+                && reported(touch)
+                && geometry(touch).is_some_and(|(gap, alignment)| {
+                    gap <= TOUCH_SCORING.relaxed_contact_gap_threshold && alignment >= 0.85
+                })
+        }) else {
+            return;
+        };
+        let striking_team = striker.team_is_team_0;
+        candidates.retain(|touch| {
+            let approaching = touch.frame == frame.frame_number
+                && touch.team_is_team_0 != striking_team
+                && !reported(touch)
+                && geometry(touch).is_some_and(|(gap, alignment)| gap > 55.0 && alignment <= -0.55);
+            if approaching && let Some(id) = &touch.player {
+                self.recent_touch_candidates.remove(id);
+            }
+            !approaching
+        });
+    }
+
     fn update_with_reports(
         &mut self,
         frame: &FrameInfo,
@@ -1057,6 +1131,7 @@ impl TouchStateCalculator {
             self.prune_recent_touch_candidates(frame.frame_number);
             self.update_recent_touch_candidates(frame, ball, players);
             let mut candidates = self.confirmed_touch_events(frame, ball, players, events);
+            self.defer_approaching_opponents(frame, ball, players, reports, &mut candidates);
             self.add_reported_contest_contacts(frame, ball, players, reports, &mut candidates);
             candidates
         } else if live_play_state.gameplay_phase == GameplayPhase::PostGoal
@@ -1101,6 +1176,36 @@ impl TouchStateCalculator {
                 .map(|touch| touch.team_is_team_0),
         }
     }
+}
+
+fn isolated_ball_impulse(
+    previous: &boxcars::RigidBody,
+    current: &boxcars::RigidBody,
+    dt: f32,
+) -> Option<(glam::Vec3, glam::Vec3, f32)> {
+    if !(0.02..=0.04).contains(&dt) {
+        return None;
+    }
+    let gravity = glam::Vec3::Z * BALL_GRAVITY_Z;
+    let start = vec_to_glam(&previous.location);
+    let velocity = vec_to_glam(&previous.linear_velocity?);
+    let impulse = vec_to_glam(&current.linear_velocity?) - velocity - gravity * dt;
+    if impulse.length() < 1500.0 {
+        return None;
+    }
+    // For a single impulse, displacement from free flight is the impulse times
+    // the time since contact. A poor fit leaves the attribution ambiguous.
+    let free_position = |elapsed| start + (velocity + 0.5 * gravity * elapsed) * elapsed;
+    let displacement = vec_to_glam(&current.location) - free_position(dt);
+    let since_contact = (displacement.dot(impulse) / impulse.length_squared()).clamp(0.0, dt);
+    if (displacement - impulse * since_contact).length() > 2.0 {
+        return None;
+    }
+    Some((
+        free_position(dt - since_contact),
+        impulse.normalize(),
+        since_contact,
+    ))
 }
 
 #[cfg(test)]

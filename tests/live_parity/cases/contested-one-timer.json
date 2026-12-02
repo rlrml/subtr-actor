@@ -1,0 +1,12 @@
+{
+  "saf": "contested-one-timer.saf",
+  "replay": "contested-one-timer.json",
+  "resample": "period",
+  "offset": -0.0125,
+  "window": [161.55, 165.5],
+  "expect": {
+    "pass": [{ "player": "Player", "onset": 161.71, "participants": ["Player", "Chipper"] }],
+    "one_timer": [{ "player": "Chipper", "onset": 161.71, "participants": ["Player"] }],
+    "fifty_fifty": [{ "onset": 164.94, "participants": ["Chipper", "Iceman"] }]
+  }
+}
