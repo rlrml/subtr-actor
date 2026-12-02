@@ -319,7 +319,11 @@ impl ProcessorView for ReplayProcessor<'_> {
     }
 
     fn get_active_demos(&self) -> SubtrActorResult<Vec<DemolishAttribute>> {
-        ReplayProcessor::get_active_demos(self).map(Iterator::collect)
+        // The attacker car keeps its demolish attribute after the victim
+        // respawns; a victim already driving a new car is no longer demolished.
+        Ok(ReplayProcessor::get_active_demos(self)?
+            .filter(|demo| !self.demolish_victim_respawned(demo))
+            .collect())
     }
 
     fn demolishes(&self) -> &[DemolishInfo] {

@@ -1,6 +1,10 @@
 use super::*;
 
 fn rigid_body(position: glam::Vec3) -> boxcars::RigidBody {
+    moving_rigid_body(position, glam::Vec3::ZERO)
+}
+
+fn moving_rigid_body(position: glam::Vec3, velocity: glam::Vec3) -> boxcars::RigidBody {
     boxcars::RigidBody {
         sleeping: false,
         location: glam_to_vec(&position),
@@ -10,8 +14,26 @@ fn rigid_body(position: glam::Vec3) -> boxcars::RigidBody {
             z: 0.0,
             w: 1.0,
         },
-        linear_velocity: Some(glam_to_vec(&glam::Vec3::ZERO)),
+        linear_velocity: Some(glam_to_vec(&velocity)),
         angular_velocity: Some(glam_to_vec(&glam::Vec3::ZERO)),
+    }
+}
+
+fn moving_ball(position: glam::Vec3, velocity: glam::Vec3) -> BallFrameState {
+    BallFrameState::Present(BallSample {
+        rigid_body: moving_rigid_body(position, velocity),
+    })
+}
+
+fn moving_player(
+    id: u64,
+    is_team_0: bool,
+    position: glam::Vec3,
+    velocity: glam::Vec3,
+) -> PlayerSample {
+    PlayerSample {
+        rigid_body: Some(moving_rigid_body(position, velocity)),
+        ..player(id, is_team_0, position)
     }
 }
 
@@ -290,18 +312,19 @@ fn shadow_defense_detects_retreating_goal_side_defender() {
         (-2000.0, -800.0, -500.0),
         (-2100.0, -900.0, -600.0),
     ];
+    let retreat = glam::vec3(0.0, -1000.0, 0.0);
     for (frame_number, (defender_y, ball_y, attacker_y)) in samples.iter().enumerate() {
         let players = PlayerFrameState {
             players: vec![
-                player(1, true, glam::vec3(0.0, *defender_y, 0.0)),
-                player(2, false, glam::vec3(0.0, *attacker_y, 0.0)),
+                moving_player(1, true, glam::vec3(0.0, *defender_y, 0.0), retreat),
+                moving_player(2, false, glam::vec3(0.0, *attacker_y, 0.0), retreat),
             ],
         };
         calculator
             .update(
                 &frame(frame_number, frame_number as f32 * 0.1),
                 &gameplay,
-                &ball(glam::vec3(0.0, *ball_y, 0.0)),
+                &moving_ball(glam::vec3(0.0, *ball_y, 0.0), retreat),
                 &players,
                 &FrameEventsState::default(),
                 &LivePlayState::active_play(),
@@ -316,9 +339,144 @@ fn shadow_defense_detects_retreating_goal_side_defender() {
     let event = &events[0];
     assert_eq!(event.player, defender_id);
     assert_eq!(event.state, ShadowDefenseState::Shadowing);
-    assert_eq!(event.frame, 1);
+    assert_eq!(event.frame, 0);
     assert_eq!(event.end_frame, 2);
-    assert!((event.duration - 0.2).abs() < 1e-6);
+    assert!((event.duration - 0.3).abs() < 1e-6);
+}
+
+#[test]
+fn shadow_defense_reads_sampled_velocity_not_position_steps() {
+    // Replay positions often repeat or jump between samples while the car's
+    // replicated velocity stays steady; the retreat test must not follow
+    // those steps.
+    let mut calculator = PositioningCalculator::new();
+    let gameplay = active_gameplay_with_teams(1, 1);
+    let attacker_id = boxcars::RemoteId::Steam(2);
+    let retreat = glam::vec3(0.0, -700.0, 0.0);
+    let steps = [0.0, -45.0, -45.0, -95.0, -95.0, -140.0, -140.0, -190.0];
+    for (frame_number, step) in steps.iter().enumerate() {
+        let players = PlayerFrameState {
+            players: vec![
+                moving_player(1, true, glam::vec3(0.0, -2000.0 + step, 0.0), retreat),
+                moving_player(2, false, glam::vec3(0.0, -500.0 + step, 0.0), retreat),
+            ],
+        };
+        let frame = FrameInfo {
+            frame_number,
+            time: frame_number as f32 / 30.0,
+            dt: 1.0 / 30.0,
+            seconds_remaining: None,
+        };
+        calculator
+            .update(
+                &frame,
+                &gameplay,
+                &moving_ball(glam::vec3(0.0, -700.0 + step, 0.0), retreat),
+                &players,
+                &FrameEventsState::default(),
+                &LivePlayState::active_play(),
+                Some(&attacker_id),
+            )
+            .expect("positioning update should succeed");
+    }
+    calculator.flush_pending_events();
+
+    let events = calculator.shadow_defense_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].frame, 0);
+    assert_eq!(events[0].end_frame, steps.len() - 1);
+}
+
+include!("positioning_shadow_capture.rs.inc");
+
+/// Feeds the live capture, either every frame or every `stride`-th frame with
+/// the skipped frames' time folded in (as a 30 Hz replay would sample it).
+fn shadow_spans_from_capture(stride: usize) -> Vec<(f32, f32)> {
+    let mut calculator = PositioningCalculator::new();
+    let gameplay = active_gameplay_with_teams(1, 1);
+    let attacker_id = boxcars::RemoteId::Steam(2);
+    let mut time = SHADOW_CAPTURE_START_TIME;
+    let mut pending_dt = 0.0;
+    let mut output_frame = 0;
+    for (
+        index,
+        (dt, defender, defender_velocity, attacker, attacker_velocity, ball, ball_velocity),
+    ) in SHADOW_CAPTURE.iter().enumerate()
+    {
+        time += dt;
+        pending_dt += dt;
+        if (index + 1) % stride != 0 {
+            continue;
+        }
+        let players = PlayerFrameState {
+            players: vec![
+                moving_player(
+                    1,
+                    true,
+                    glam::Vec3::from_array(*defender),
+                    glam::Vec3::from_array(*defender_velocity),
+                ),
+                moving_player(
+                    2,
+                    false,
+                    glam::Vec3::from_array(*attacker),
+                    glam::Vec3::from_array(*attacker_velocity),
+                ),
+            ],
+        };
+        let frame = FrameInfo {
+            frame_number: output_frame,
+            time,
+            dt: pending_dt,
+            seconds_remaining: None,
+        };
+        calculator
+            .update(
+                &frame,
+                &gameplay,
+                &moving_ball(
+                    glam::Vec3::from_array(*ball),
+                    glam::Vec3::from_array(*ball_velocity),
+                ),
+                &players,
+                &FrameEventsState::default(),
+                &LivePlayState::active_play(),
+                Some(&attacker_id),
+            )
+            .expect("positioning update should succeed");
+        output_frame += 1;
+        pending_dt = 0.0;
+    }
+    calculator.flush_pending_events();
+    calculator
+        .shadow_defense_events()
+        .iter()
+        .map(|event| (event.time, event.duration))
+        .collect()
+}
+
+#[test]
+fn shadow_defense_agrees_between_120hz_and_30hz_samples_of_a_live_capture() {
+    let full_rate = shadow_spans_from_capture(1);
+    let replay_rate = shadow_spans_from_capture(4);
+    assert!(!full_rate.is_empty());
+    assert_eq!(
+        full_rate.len(),
+        replay_rate.len(),
+        "{full_rate:?} vs {replay_rate:?}"
+    );
+    for ((full_start, full_duration), (replay_start, replay_duration)) in
+        full_rate.iter().zip(&replay_rate)
+    {
+        assert!(
+            (full_start - replay_start).abs() <= 0.05,
+            "{full_rate:?} vs {replay_rate:?}"
+        );
+        assert!(
+            (full_duration - replay_duration).abs() <= 0.05,
+            "{full_rate:?} vs {replay_rate:?}"
+        );
+    }
 }
 
 #[test]

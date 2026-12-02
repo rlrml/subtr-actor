@@ -496,24 +496,23 @@ impl PositioningCalculator {
     fn shadow_defense_state(
         &self,
         frame: &FrameInfo,
-        defender_position: glam::Vec3,
-        defender_previous_position: glam::Vec3,
-        ball_position: glam::Vec3,
-        previous_ball_position: glam::Vec3,
-        attacker_position: glam::Vec3,
-        attacker_previous_position: glam::Vec3,
+        defender: Motion,
+        ball: Motion,
+        attacker: Motion,
         defender_is_team_0: bool,
     ) -> Option<ShadowDefenseState> {
         if frame.dt <= 0.0 {
             return None;
         }
 
-        let defender = normalized_xy(defender_is_team_0, defender_position);
-        let previous_defender = normalized_xy(defender_is_team_0, defender_previous_position);
-        let ball = normalized_xy(defender_is_team_0, ball_position);
-        let previous_ball = normalized_xy(defender_is_team_0, previous_ball_position);
-        let attacker = normalized_xy(defender_is_team_0, attacker_position);
-        let previous_attacker = normalized_xy(defender_is_team_0, attacker_previous_position);
+        let normalized_velocity_y =
+            |motion: Motion| normalized_y(defender_is_team_0, motion.velocity);
+        let defender_velocity_y = normalized_velocity_y(defender);
+        let ball_velocity_y = normalized_velocity_y(ball);
+        let attacker_velocity_y = normalized_velocity_y(attacker);
+        let defender = normalized_xy(defender_is_team_0, defender.position);
+        let ball = normalized_xy(defender_is_team_0, ball.position);
+        let attacker = normalized_xy(defender_is_team_0, attacker.position);
 
         if ball.y > self.config.shadow_defense_max_ball_y {
             return None;
@@ -542,9 +541,6 @@ impl PositioningCalculator {
             return None;
         }
 
-        let defender_velocity_y = (defender.y - previous_defender.y) / frame.dt;
-        let ball_velocity_y = (ball.y - previous_ball.y) / frame.dt;
-        let attacker_velocity_y = (attacker.y - previous_attacker.y) / frame.dt;
         let threat_velocity_y = ball_velocity_y.min(attacker_velocity_y);
         if defender_velocity_y > -self.config.shadow_defense_min_retreat_speed {
             return None;
@@ -676,12 +672,19 @@ impl PositioningCalculator {
                     .unwrap_or(attacker_position);
                 entry.shadow_defense = self.shadow_defense_state(
                     frame,
-                    position,
-                    previous_position,
-                    ball_position,
-                    previous_ball_position,
-                    attacker_position,
-                    attacker_previous_position,
+                    Motion::new(position, player.velocity(), previous_position, frame.dt),
+                    Motion::new(
+                        ball_position,
+                        ball.rigid_body.linear_velocity.as_ref().map(vec_to_glam),
+                        previous_ball_position,
+                        frame.dt,
+                    ),
+                    Motion::new(
+                        attacker_position,
+                        attacker.velocity(),
+                        attacker_previous_position,
+                        frame.dt,
+                    ),
                     player.is_team_0,
                 );
             }
@@ -983,6 +986,31 @@ impl PositioningCalculator {
 
     pub fn signals(&self) -> &HashMap<PlayerId, PositioningSignalSnapshot> {
         &self.signal
+    }
+}
+
+/// A position with its velocity. The sampled rigid-body velocity is used when
+/// present so the motion tests do not depend on the sample interval; the
+/// displacement since the previous sample is only a fallback.
+#[derive(Debug, Clone, Copy)]
+struct Motion {
+    position: glam::Vec3,
+    velocity: glam::Vec3,
+}
+
+impl Motion {
+    fn new(
+        position: glam::Vec3,
+        velocity: Option<glam::Vec3>,
+        previous_position: glam::Vec3,
+        dt: f32,
+    ) -> Self {
+        Self {
+            position,
+            velocity: velocity
+                .filter(|velocity| velocity.is_finite())
+                .unwrap_or_else(|| (position - previous_position) / dt),
+        }
     }
 }
 
