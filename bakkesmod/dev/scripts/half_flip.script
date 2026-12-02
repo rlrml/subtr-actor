@@ -1,0 +1,13 @@
+# Backflip from reverse, cancel the pitch, then air-roll onto the wheels.
+car 0 1000 17.01  0 90 0  0 -700 0
+ball 2500 0 93
+0:   throttle=-1
+12:  jump=1
+25:  jump=0
+29:  jump=1 pitch=1
+61:  jump=0 pitch=-1 throttle=0
+86:  roll=1
+108: pitch=0
+145: roll=0 throttle=1
+176: throttle=0
+200: end
