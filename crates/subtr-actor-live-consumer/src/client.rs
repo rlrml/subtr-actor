@@ -7,9 +7,10 @@
 //! so a state store observes every message including its `seq`).
 
 use std::io;
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
+use tungstenite::protocol::frame::coding::CloseCode;
 use tungstenite::{Message, WebSocket};
 
 use subtr_actor_live::{
@@ -20,6 +21,7 @@ use subtr_actor_live::{
 /// Server heartbeats default to a couple of seconds, so a much larger read
 /// timeout only trips when the connection is genuinely dead (or the server is
 /// configured with an unusually long heartbeat interval).
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -111,8 +113,9 @@ pub(crate) struct WsUrlParts {
     pub path: String,
 }
 
-/// Parses `ws://host:port[/path]`. TLS (`wss://`) is not supported; the live
-/// export server is a plain local socket.
+/// Parses `ws://host:port[/path]` (including bracketed IPv6 literals such as
+/// `ws://[::1]:49109/`). TLS (`wss://`) is not supported; the live export
+/// server is a plain local socket.
 pub(crate) fn parse_ws_url(url: &str) -> Result<WsUrlParts, ClientError> {
     let invalid = || ClientError::InvalidUrl(url.to_owned());
     let rest = url.strip_prefix("ws://").ok_or_else(invalid)?;
@@ -120,11 +123,21 @@ pub(crate) fn parse_ws_url(url: &str) -> Result<WsUrlParts, ClientError> {
         Some(index) => (&rest[..index], &rest[index..]),
         None => (rest, "/"),
     };
-    let (host, port) = authority.rsplit_once(':').ok_or_else(invalid)?;
-    if host.is_empty() {
-        return Err(invalid());
-    }
-    let port: u16 = port.parse().map_err(|_| invalid())?;
+    let (host, port_str) = if let Some(after_open) = authority.strip_prefix('[') {
+        let (ipv6_host, after_close) = after_open.split_once(']').ok_or_else(invalid)?;
+        let port_str = after_close.strip_prefix(':').ok_or_else(invalid)?;
+        if ipv6_host.is_empty() {
+            return Err(invalid());
+        }
+        (ipv6_host, port_str)
+    } else {
+        let (host, port_str) = authority.rsplit_once(':').ok_or_else(invalid)?;
+        if host.is_empty() || host.contains(':') || host.contains('[') || host.contains(']') {
+            return Err(invalid());
+        }
+        (host, port_str)
+    };
+    let port: u16 = port_str.parse().map_err(|_| invalid())?;
     Ok(WsUrlParts {
         host: host.to_owned(),
         port,
@@ -132,11 +145,35 @@ pub(crate) fn parse_ws_url(url: &str) -> Result<WsUrlParts, ClientError> {
     })
 }
 
+fn connect_tcp(host: &str, port: u16, timeout: Duration) -> io::Result<TcpStream> {
+    let addrs: Vec<_> = (host, port).to_socket_addrs()?.collect();
+    if addrs.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("could not resolve address {host}:{port}"),
+        ));
+    }
+    let mut last_error = None;
+    for addr in addrs {
+        match TcpStream::connect_timeout(&addr, timeout) {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotConnected,
+            format!("failed to connect to {host}:{port}"),
+        )
+    }))
+}
+
 /// Blocking client subscribed to a live export server.
 pub struct LiveClient {
     ws: WebSocket<TcpStream>,
     encoding: Encoding,
     server_name: String,
+    server_session_id: u64,
     server_protocol: (u16, u16),
     /// The validated `ServerInfo`, re-yielded by the first `next_message`
     /// call so consumers see the complete message stream.
@@ -154,11 +191,27 @@ impl LiveClient {
         encoding: Encoding,
         max_frame_hz: Option<f32>,
     ) -> Result<Self, ClientError> {
+        Self::connect_with_timeout(url, encoding, max_frame_hz, CONNECT_TIMEOUT)
+    }
+
+    /// Connects with an explicit TCP connect timeout, sends `Hello`, and
+    /// validates the server's `ServerInfo`.
+    pub fn connect_with_timeout(
+        url: &str,
+        encoding: Encoding,
+        max_frame_hz: Option<f32>,
+        connect_timeout: Duration,
+    ) -> Result<Self, ClientError> {
         let parts = parse_ws_url(url)?;
-        let stream = TcpStream::connect((parts.host.as_str(), parts.port))?;
+        let stream = connect_tcp(parts.host.as_str(), parts.port, connect_timeout)?;
         stream.set_read_timeout(Some(READ_TIMEOUT))?;
         stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
-        let request = format!("ws://{}:{}{}", parts.host, parts.port, parts.path);
+        let request_host = if parts.host.contains(':') {
+            format!("[{}]", parts.host)
+        } else {
+            parts.host.clone()
+        };
+        let request = format!("ws://{request_host}:{}{}", parts.port, parts.path);
         let (mut ws, _response) =
             tungstenite::client::client(request.as_str(), stream).map_err(|error| match error {
                 tungstenite::HandshakeError::Failure(error) => ClientError::from(error),
@@ -179,13 +232,14 @@ impl LiveClient {
             String::from_utf8(hello_bytes).expect("json encoding always produces utf-8");
         ws.send(Message::text(hello_text))?;
 
-        let info = read_server_message(&mut ws, encoding)?.ok_or_else(|| {
+        let info = read_server_message(&mut ws, encoding, true)?.ok_or_else(|| {
             ClientError::Rejected("connection closed before ServerInfo".to_owned())
         })?;
         let ServerMessage::ServerInfo {
             protocol_major,
             protocol_minor,
             ref server,
+            server_session_id,
             ..
         } = info
         else {
@@ -204,6 +258,7 @@ impl LiveClient {
             ws,
             encoding,
             server_name,
+            server_session_id,
             server_protocol: (protocol_major, protocol_minor),
             pending: Some(info),
         })
@@ -217,6 +272,12 @@ impl LiveClient {
     /// Server name from the validated `ServerInfo`.
     pub fn server_name(&self) -> &str {
         &self.server_name
+    }
+
+    /// Unique server session id from the validated `ServerInfo` (`0` for
+    /// legacy v1.0 JSON servers).
+    pub fn server_session_id(&self) -> u64 {
+        self.server_session_id
     }
 
     /// `(major, minor)` protocol version from the validated `ServerInfo`.
@@ -233,7 +294,7 @@ impl LiveClient {
         if let Some(pending) = self.pending.take() {
             return Ok(Some(pending));
         }
-        read_server_message(&mut self.ws, self.encoding)
+        read_server_message(&mut self.ws, self.encoding, false)
     }
 }
 
@@ -242,6 +303,7 @@ impl LiveClient {
 fn read_server_message(
     ws: &mut WebSocket<TcpStream>,
     encoding: Encoding,
+    during_handshake: bool,
 ) -> Result<Option<ServerMessage>, ClientError> {
     loop {
         let message = match ws.read() {
@@ -269,12 +331,30 @@ fn read_server_message(
                 let _ = ws.flush();
             }
             Message::Close(frame) => {
-                let reason = frame
-                    .map(|frame| frame.reason.to_string())
-                    .filter(|reason| !reason.is_empty());
-                return match reason {
-                    Some(reason) => Err(ClientError::Rejected(reason)),
+                // Flush the automatic RFC 6455 close reply so peers waiting on
+                // handshake completion do not stall.
+                let _ = ws.flush();
+                if during_handshake {
+                    let reason = frame
+                        .map(|frame| frame.reason.to_string())
+                        .filter(|reason| !reason.is_empty())
+                        .unwrap_or_else(|| "connection closed before ServerInfo".to_owned());
+                    return Err(ClientError::Rejected(reason));
+                }
+                return match frame {
                     None => Ok(None),
+                    Some(frame) if matches!(frame.code, CloseCode::Normal | CloseCode::Away) => {
+                        Ok(None)
+                    }
+                    Some(frame) => {
+                        let reason = frame.reason.to_string();
+                        let detail = if reason.is_empty() {
+                            format!("closed with code {:?}", frame.code)
+                        } else {
+                            reason
+                        };
+                        Err(ClientError::Rejected(detail))
+                    }
                 };
             }
             Message::Frame(_) => {

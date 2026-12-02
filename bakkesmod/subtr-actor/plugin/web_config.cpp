@@ -473,6 +473,11 @@ void SubtrActorPlugin::onLoad() {
       [this](std::vector<std::string>) { statsPanelFullMatch = !statsPanelFullMatch; },
       "Advanced stats panel: switch between totals so far and full-match totals.",
       PERMISSION_ALL);
+  cvarManager->registerCvar(
+      "subtr_actor_stats_style",
+      "table",
+      "Advanced stats panel style: table or bars.",
+      true);
   cvarManager->registerNotifier(
       "subtr_actor_run_script",
       [this](std::vector<std::string> params) { runInputScriptCommand(std::move(params)); },

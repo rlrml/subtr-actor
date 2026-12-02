@@ -61,6 +61,11 @@ public:
     Highlight,
   };
 
+  enum class HudStatsStyle : uint8_t {
+    Table,
+    Bars,
+  };
+
   // Where an event kind is shown.
   enum class HudRoute : uint8_t {
     Off,
@@ -76,18 +81,53 @@ public:
   struct HudStatsRow {
     std::string label;
     std::vector<std::string> values;
+    // Per column: value / row maximum in [0, 1] for bars style.
+    std::vector<float> fractions;
     // Per column: whether this is the row's leading (non-zero) value.
     std::vector<bool> best;
+  };
+
+  enum class HudTimelineMarkKind : uint8_t {
+    Standard,
+    Highlight,
+    Goal,
+  };
+
+  struct HudTimelineMark {
+    HudTimelineMarkKind kind = HudTimelineMarkKind::Standard;
+    // Normalized [0, 1] along the lane track.
+    float start = 0.0f;
+    float end = 0.0f;
+    bool hasSpan = false;
+  };
+
+  struct HudTimelineLane {
+    std::string name;
+    bool isTeam0 = true;
+    size_t highlights = 0;
+    std::vector<HudTimelineMark> marks;
+  };
+
+  struct HudStatsTimeline {
+    bool hasEvents = false;
+    bool isReplay = false;
+    float playhead = 0.0f;
+    float durationSeconds = 0.0f;
+    float nowSeconds = 0.0f;
+    std::vector<HudTimelineLane> lanes;
   };
 
   // The browsable advanced-stats table, shown on demand.
   struct HudStatsPanel {
     bool open = false;
+    HudStatsStyle style = HudStatsStyle::Table;
+    bool isTimeline = false;
     std::vector<std::string> pages;
     size_t page = 0;
     std::string scope;
     std::vector<HudStatsColumn> columns;
     std::vector<HudStatsRow> rows;
+    HudStatsTimeline timeline;
   };
 
   // The single large announcement under the scoreboard.
@@ -215,6 +255,7 @@ private:
     std::string nameFont;
     std::string smallFont;
     std::string valueFont;
+    std::string monoFont;
     HudStatsPanel stats;
   };
 
