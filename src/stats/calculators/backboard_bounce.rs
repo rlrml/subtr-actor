@@ -76,6 +76,15 @@ impl BackboardBounceCalculator {
             return None;
         }
 
+        // Another player's contact on this frame explains the rebound.
+        if touch_state
+            .touch_events
+            .iter()
+            .any(|touch| touch.player.as_ref() != Some(&player))
+        {
+            return None;
+        }
+
         if self.last_bounce_event.as_ref().is_some_and(|bounce| {
             bounce.player == player
                 && (frame.time - bounce.time).abs() < BACKBOARD_REPEAT_BOUNCE_COOLDOWN_SECONDS
