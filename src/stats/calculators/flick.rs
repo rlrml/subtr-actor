@@ -734,6 +734,17 @@ impl FlickCalculator {
         };
         let direction = impulse.normalize();
         let alignment = |offset: glam::Vec3| direction.dot(offset.normalize_or_zero());
+        let contact_alignment = |player: &PlayerSample| {
+            if !touch_events.iter().any(|touch| {
+                touch.frame == frame.frame_number
+                    && touch.player.as_ref() == Some(&player.player_id)
+            }) {
+                return None;
+            }
+            let normal =
+                car_hitbox_contact_normal(position, player.rigid_body.as_ref()?, player.hitbox)?;
+            Some(direction.dot(normal))
+        };
         for carrier in &players.players {
             let id = &carrier.player_id;
             if carrier.dodge_active
@@ -762,10 +773,25 @@ impl FlickCalculator {
                     && challenger.position().is_some_and(|challenger_position| {
                         let offset = position - challenger_position;
                         let challenger_alignment = alignment(offset);
-                        offset.length() <= FLICK_CHALLENGE_MAX_CAR_GAP
-                            && challenger_alignment >= FLICK_CHALLENGE_MIN_IMPULSE_ALIGNMENT
-                            && challenger_alignment - carrier_alignment
-                                >= FLICK_CHALLENGE_ALIGNMENT_MARGIN
+                        if offset.length() > FLICK_CHALLENGE_MAX_CAR_GAP
+                            || challenger_alignment < FLICK_CHALLENGE_MIN_IMPULSE_ALIGNMENT
+                            || challenger_alignment <= carrier_alignment
+                        {
+                            return false;
+                        }
+                        if challenger_alignment - carrier_alignment
+                            >= FLICK_CHALLENGE_ALIGNMENT_MARGIN
+                        {
+                            return true;
+                        }
+                        // For simultaneous touches, the two hitbox surfaces can
+                        // distinguish a roof carry from the car striking the ball.
+                        contact_alignment(carrier)
+                            .zip(contact_alignment(challenger))
+                            .is_some_and(|(carrier, challenger)| {
+                                challenger >= FLICK_CHALLENGE_MIN_IMPULSE_ALIGNMENT
+                                    && challenger - carrier >= FLICK_CHALLENGE_ALIGNMENT_MARGIN
+                            })
                     })
             });
             if challenged && let Some(setup) = self.active_setups.remove(id) {
