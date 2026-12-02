@@ -1569,3 +1569,39 @@ fn distance_goal_tags_require_the_scorer_touch_to_be_the_last_touch() {
         vec![GoalTagKind::LongDistanceGoal]
     );
 }
+
+// Live capture soak-1 goal at 359.91 s: orange P5 shot from (-1378, -1524) at
+// 356.83 s; 0.5 s later orange P3 bumped the idle blue P0, parked 3580 uu from
+// its goal while the ball was already nearer the goal than that.
+#[test]
+#[allow(clippy::excessive_precision)]
+fn bump_goal_rejects_a_bump_after_the_shot_on_a_car_behind_the_ball() {
+    let mut goal = goal_with_touch(false, position(-1378.463, -1524.109, 123.410), Vec::new());
+    goal.time = 359.91406;
+    goal.frame = 40949;
+    goal.ball_position = Some(position(-521.780, -5211.640, 256.050));
+    let touch = goal.scorer_last_touch.as_mut().unwrap();
+    touch.time = 356.82855;
+    touch.frame = 40611;
+    touch.player = player_id(5);
+    touch.is_team_0 = false;
+    let mut bump = bump_event(357.32608, 40666, player_id(3), player_id(0));
+    bump.initiator_is_team_0 = false;
+    bump.victim_is_team_0 = true;
+    bump.initiator_position = [-1811.766, -2159.783, 16.983];
+    bump.victim_position = [-1803.475, -2028.274, 34.658];
+
+    let calculator = BumpGoalCalculator::new();
+    assert!(
+        calculator
+            .tag_goals(&[goal.clone()], std::slice::from_ref(&bump))
+            .is_empty()
+    );
+
+    // The same bump on a defender in front of the goal could have stopped it.
+    bump.victim_position = [-300.0, -4900.0, 17.0];
+    assert_eq!(
+        tag_kinds(&calculator.tag_goals(&[goal], &[bump])),
+        vec![GoalTagKind::BumpGoal]
+    );
+}
