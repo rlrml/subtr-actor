@@ -327,7 +327,7 @@ void SubtrActorPlugin::renderEventPlaylistWindow() {
       playbackSkipKickoffs = false;
       showSingletonWindow(uiPlaybackControlsOpen, playbackControlsPlacement);
       if (hasReplayServer) {
-        replayServer.SkipToTime(seekTime);
+        requestReplaySeek(seekTime, ReplaySeekMode::Skip);
       }
     }
     if (active && eventPlaylistAutoFollow && activeEventKey != eventPlaylistLastActiveKey) {
@@ -505,7 +505,7 @@ void SubtrActorPlugin::renderMechanicsReviewWindow() {
 
     ReplayServerWrapper replayServer = replayForPlayback();
     if (!replayServer.IsNull()) {
-      replayServer.StartPlaybackAtTime(clipStart);
+      requestReplaySeek(clipStart, ReplaySeekMode::Play);
     } else {
       mechanicsReviewClipActive = false;
       playbackPlaying = false;

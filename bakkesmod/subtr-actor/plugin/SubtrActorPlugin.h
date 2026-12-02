@@ -650,6 +650,14 @@ private:
   bool renderEffectTouchEnabled = false;
   float playbackCurrentTime = 0.0f;
   bool playbackPlaying = false;
+  enum class ReplaySeekMode { Play, Pause, Skip };
+  struct ReplaySeek {
+    float time;
+    ReplaySeekMode mode;
+  };
+  // Replay transport asked for by the workbench, which runs on the render
+  // thread; the game thread applies it in tick().
+  std::optional<ReplaySeek> pendingReplaySeek;
   float playbackRate = 1.0f;
   bool playbackSkipPostGoalTransitions = true;
   bool playbackSkipKickoffs = false;
@@ -810,6 +818,8 @@ private:
   void renderEventSourceControls();
   void renderStatusWindow();
   void applyPlaybackConfigToReplay(std::string_view sourceLabel);
+  void requestReplaySeek(float time, ReplaySeekMode mode);
+  bool applyPendingReplaySeek();
   void renderPlaybackControlsWindow();
   void renderRecordingWindow();
   void renderGraphInspectorWindow();

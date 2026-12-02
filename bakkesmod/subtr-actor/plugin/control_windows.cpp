@@ -358,16 +358,35 @@ void SubtrActorPlugin::applyPlaybackConfigToReplay(std::string_view sourceLabel)
 
   mechanicsReviewClipActive = false;
   playbackCurrentTime = std::max(0.0f, playbackCurrentTime);
-  if (playbackPlaying) {
-    replayServer.StartPlaybackAtTime(playbackCurrentTime);
-    return;
-  }
+  requestReplaySeek(
+      playbackCurrentTime, playbackPlaying ? ReplaySeekMode::Play : ReplaySeekMode::Pause);
+}
 
-  replayServer.SkipToTime(playbackCurrentTime);
-  ReplayWrapper replay = replayServer.GetReplay();
-  if (!replay.IsNull()) {
-    replay.StopPlayback();
+void SubtrActorPlugin::requestReplaySeek(float time, ReplaySeekMode mode) {
+  pendingReplaySeek = ReplaySeek{std::max(0.0f, time), mode};
+}
+
+bool SubtrActorPlugin::applyPendingReplaySeek() {
+  const std::optional<ReplaySeek> seek = std::exchange(pendingReplaySeek, std::nullopt);
+  if (!seek) {
+    return false;
   }
+  ReplayServerWrapper replayServer = replayForPlayback();
+  if (replayServer.IsNull()) {
+    return false;
+  }
+  if (seek->mode == ReplaySeekMode::Play) {
+    replayServer.StartPlaybackAtTime(seek->time);
+    return true;
+  }
+  replayServer.SkipToTime(seek->time);
+  if (seek->mode == ReplaySeekMode::Pause) {
+    ReplayWrapper replay = replayServer.GetReplay();
+    if (!replay.IsNull()) {
+      replay.StopPlayback();
+    }
+  }
+  return true;
 }
 
 void SubtrActorPlugin::renderPlaybackControlsWindow() {
@@ -421,17 +440,8 @@ void SubtrActorPlugin::renderPlaybackControlsWindow() {
       return;
     }
 
-    if (shouldPlay) {
-      replayServer.StartPlaybackAtTime(playbackCurrentTime);
-      scheduleUiConfigAutosave();
-      return;
-    }
-
-    replayServer.SkipToTime(playbackCurrentTime);
-    ReplayWrapper replay = replayServer.GetReplay();
-    if (!replay.IsNull()) {
-      replay.StopPlayback();
-    }
+    requestReplaySeek(
+        playbackCurrentTime, shouldPlay ? ReplaySeekMode::Play : ReplaySeekMode::Pause);
     scheduleUiConfigAutosave();
   };
 

@@ -317,7 +317,7 @@ void SubtrActorPlugin::renderGoalsOverviewStats(UiStatsWindow &window) {
       playbackSkipKickoffs = false;
       showSingletonWindow(uiPlaybackControlsOpen, playbackControlsPlacement);
       if (hasReplayServer) {
-        replayServer.StartPlaybackAtTime(seekTime);
+        requestReplaySeek(seekTime, ReplaySeekMode::Play);
       } else {
         cvarManager->log(std::format(
           "subtr-actor: selected goal at {:.2f}s; open a replay to seek",
@@ -332,11 +332,7 @@ void SubtrActorPlugin::renderGoalsOverviewStats(UiStatsWindow &window) {
       playbackSkipKickoffs = false;
       showSingletonWindow(uiPlaybackControlsOpen, playbackControlsPlacement);
       if (hasReplayServer) {
-        replayServer.SkipToTime(seekTime);
-        ReplayWrapper replay = replayServer.GetReplay();
-        if (!replay.IsNull()) {
-          replay.StopPlayback();
-        }
+        requestReplaySeek(seekTime, ReplaySeekMode::Pause);
       } else {
         cvarManager->log(std::format(
             "subtr-actor: selected goal at {:.2f}s; open a replay to seek",
