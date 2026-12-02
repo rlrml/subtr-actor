@@ -1529,27 +1529,27 @@ impl KickoffCalculator {
             .map(|velocity| glam::Vec3::new(velocity[0], velocity[1], velocity[2]).length())
     }
 
-    fn first_follow_up_touch<'a>(
-        touches: &'a [KickoffTouchSnapshot],
-        first_touch_time: Option<f32>,
-        first_touch_frame: Option<usize>,
-        team_zero_taker_player: Option<&PlayerId>,
-        team_one_taker_player: Option<&PlayerId>,
-    ) -> Option<&'a KickoffTouchSnapshot> {
-        let (Some(first_touch_time), Some(first_touch_frame)) =
-            (first_touch_time, first_touch_frame)
-        else {
-            return None;
-        };
+    fn first_follow_up_touch(
+        active: &ActiveKickoff,
+        team_zero_taker: Option<usize>,
+        team_one_taker: Option<usize>,
+    ) -> Option<&KickoffTouchSnapshot> {
+        let first_touch_time = active.first_touch_time?;
+        let first_touch_frame = active.first_touch_frame?;
         let mut previous_touch_time = first_touch_time;
-        for touch in touches
+        for touch in active
+            .touches
             .iter()
             .filter(|touch| Self::touch_after(touch, first_touch_time, first_touch_frame))
         {
-            if Self::is_non_taker_touch(touch, team_zero_taker_player, team_one_taker_player) {
-                return Some(touch);
-            }
-            if touch.time - previous_touch_time > KICKOFF_TOUCH_CLUSTER_MAX_GAP_SECONDS {
+            let taker = if touch.team_is_team_0 {
+                team_zero_taker
+            } else {
+                team_one_taker
+            };
+            if touch.time - previous_touch_time > KICKOFF_TOUCH_CLUSTER_MAX_GAP_SECONDS
+                || Self::is_non_taker_touch(active, touch, taker, first_touch_time)
+            {
                 return Some(touch);
             }
             previous_touch_time = touch.time;
@@ -1561,31 +1561,34 @@ impl KickoffCalculator {
         let credited_player = Self::first_touch_credit(active).map(|credit| &credit.player);
         let team_zero_taker = Self::expected_taker_by_team(&active.players, true, credited_player);
         let team_one_taker = Self::expected_taker_by_team(&active.players, false, credited_player);
-        let team_zero_taker_player = team_zero_taker.map(|index| &active.players[index].player);
-        let team_one_taker_player = team_one_taker.map(|index| &active.players[index].player);
-        Self::first_follow_up_touch(
-            &active.touches,
-            active.first_touch_time,
-            active.first_touch_frame,
-            team_zero_taker_player,
-            team_one_taker_player,
-        )
+        Self::first_follow_up_touch(active, team_zero_taker, team_one_taker)
     }
 
     fn is_non_taker_touch(
+        active: &ActiveKickoff,
         touch: &KickoffTouchSnapshot,
-        team_zero_taker_player: Option<&PlayerId>,
-        team_one_taker_player: Option<&PlayerId>,
+        taker: Option<usize>,
+        first_touch_time: f32,
     ) -> bool {
-        let Some(player) = touch.player.as_ref() else {
+        let (Some(player), Some(taker)) = (&touch.player, taker) else {
             return false;
         };
-        let expected_taker = if touch.team_is_team_0 {
-            team_zero_taker_player
-        } else {
-            team_one_taker_player
-        };
-        expected_taker.is_some_and(|taker| taker != player)
+        let taker = &active.players[taker];
+        if *player == taker.player {
+            return false;
+        }
+        if touch.time - first_touch_time > KICKOFF_TOUCH_CLUSTER_MAX_GAP_SECONDS
+            || taker.confirmed_first_touch().is_none()
+        {
+            return true;
+        }
+        // A tied teammate can be credited by proximity during the taker's contact.
+        !active.players.iter().any(|other| {
+            other.player == *player
+                && other.confirmed_first_touch().is_none()
+                && (Self::kickoff_start_distance(other) - Self::kickoff_start_distance(taker)).abs()
+                    <= KICKOFF_TAKER_DISTANCE_TIE_EPSILON
+        })
     }
 
     fn touch_after(touch: &KickoffTouchSnapshot, time: f32, frame: usize) -> bool {
@@ -1861,15 +1864,8 @@ impl KickoffCalculator {
         let exit_velocity = Self::exit_velocity(resolution_ball);
         let exit_speed = Self::exit_speed(exit_velocity);
         let exit_y_velocity = exit_velocity.map(|velocity| velocity[1]);
-        let team_zero_taker_player = team_zero_taker.map(|index| &active.players[index].player);
-        let team_one_taker_player = team_one_taker.map(|index| &active.players[index].player);
-        let first_follow_up_touch = Self::first_follow_up_touch(
-            &active.touches,
-            active.first_touch_time,
-            active.first_touch_frame,
-            team_zero_taker_player,
-            team_one_taker_player,
-        );
+        let first_follow_up_touch =
+            Self::first_follow_up_touch(&active, team_zero_taker, team_one_taker);
         let first_follow_up_touch_team_is_team_0 =
             first_follow_up_touch.map(|touch| touch.team_is_team_0);
         let (mut kickoff_possession_outcome, mut kickoff_possession_team_is_team_0) =

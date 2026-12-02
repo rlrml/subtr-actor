@@ -4,6 +4,7 @@
   "resample": "stride4",
   "offset": -0.0125,
   "expect": {
+    "kickoff": [{ "player": "Imp", "onset": 135.39 }],
     "kickoff/participants": [{ "onset": 135.39 }]
   }
 }
