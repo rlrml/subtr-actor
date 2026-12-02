@@ -104,7 +104,8 @@ self.onmessage = async (event: MessageEvent<ReplayLoadRequest>) => {
     });
     const replayBuffer = new TextEncoder().encode(JSON.stringify(replay));
 
-    // Ship the raw ReplayData bytes too (already decoded above for
+    // Convert each typed-array view into an owned, tightly-sized ArrayBuffer
+    // before transferring across postMessage.
     const toOwnedArrayBuffer = (view: Uint8Array): ArrayBuffer =>
       view.byteOffset === 0 && view.byteLength === view.buffer.byteLength
         ? (view.buffer as ArrayBuffer)

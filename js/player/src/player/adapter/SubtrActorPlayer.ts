@@ -523,7 +523,7 @@ export class SubtrActorPlayer extends EventEmitter {
       this._playerFlags[name] = this._compactTimeline(timeline, compaction);
     });
     Object.entries(this._playerCameraEvents).forEach(([name, timeline]) => {
-      this._playerCameraEvents[name] = this._compactTimeline(timeline, compaction);
+      this._playerCameraEvents[name] = this._compactCameraEventTimeline(timeline, compaction);
     });
 
     this.frameTimes = this.frameTimes.map((time) => this._compactTime(time, compaction));
@@ -616,6 +616,47 @@ export class SubtrActorPlayer extends EventEmitter {
     const afterGaps = this._remapReplayGaps(timeline, compaction.gaps);
     if (compaction.prematchEndTime === null) return afterGaps;
     return this._remapPrematch(afterGaps, compaction.prematchEndTime);
+  }
+
+  private _compactCameraEventTimeline(
+    timeline: CameraEventKeyframe[],
+    compaction: TimelineCompaction,
+  ): CameraEventKeyframe[] {
+    // Sparse camera toggles only need timestamp remapping across post-goal
+    // gaps; pinning the first post-gap event to the gap boundary would flip
+    // ball-cam early to a toggle that actually occurred much later.
+    const remapped = timeline.map((entry) => ({
+      ...entry,
+      time: remapGapTime(entry.time, compaction.gaps),
+    }));
+    if (compaction.prematchEndTime === null) return remapped;
+
+    let lastPrematchEntry: CameraEventKeyframe | null = null;
+    let lastPrematchBallCam: boolean | null = null;
+    for (const entry of remapped) {
+      if (entry.time < compaction.prematchEndTime) {
+        lastPrematchEntry = entry;
+        if (entry.ballCam !== null) {
+          lastPrematchBallCam = entry.ballCam;
+        }
+      } else {
+        break;
+      }
+    }
+
+    const shifted = remapped
+      .filter((entry) => entry.time >= compaction.prematchEndTime!)
+      .map((entry) => ({ ...entry, time: entry.time - compaction.prematchEndTime! }));
+
+    if (lastPrematchEntry && (shifted.length === 0 || shifted[0]!.time > 1e-3)) {
+      shifted.unshift({
+        ...lastPrematchEntry,
+        ballCam: lastPrematchBallCam,
+        time: 0,
+      });
+    }
+
+    return shifted;
   }
 
   private _remapReplayGaps<T extends { time: number }>(timeline: T[], gaps: ReplayGap[]): T[] {

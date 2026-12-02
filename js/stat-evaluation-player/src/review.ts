@@ -212,7 +212,13 @@ export function mountReplayReview(
       return null;
     }
     if (!bundlePromise) {
-      bundlePromise = provider.getReplayBundle(makeProgressStatus(generation));
+      const pending = provider.getReplayBundle(makeProgressStatus(generation)).catch((error) => {
+        if (bundlePromise === pending) {
+          bundlePromise = null;
+        }
+        throw error;
+      });
+      bundlePromise = pending;
     }
     return bundlePromise;
   };
@@ -222,9 +228,18 @@ export function mountReplayReview(
       return null;
     }
     if (!statsTimelinePromise) {
-      statsTimelinePromise = provider.getStatsTimeline
+      const raw = provider.getStatsTimeline
         ? provider.getStatsTimeline(makeProgressStatus(generation))
         : (getBundle(generation)?.then((bundle) => bundle.statsTimeline) ?? null);
+      if (raw) {
+        const pending = raw.catch((error) => {
+          if (statsTimelinePromise === pending) {
+            statsTimelinePromise = null;
+          }
+          throw error;
+        });
+        statsTimelinePromise = pending;
+      }
     }
     return statsTimelinePromise;
   };

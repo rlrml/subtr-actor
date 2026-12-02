@@ -699,13 +699,20 @@ export class ReplayPlaylistPlayer extends EventTarget {
   }
 
   private handlePlayerState(state: ReplayPlayerState): void {
-    if (!this.currentResolvedItem || this.boundaryGuard || this.loading) {
+    if (!this.currentResolvedItem || this.boundaryGuard) {
       this.emitChange();
       return;
     }
 
     const endTime = this.currentResolvedItem.end.time;
     if (state.playing && state.currentTime >= endTime - END_TIME_EPSILON) {
+      if (this.loading) {
+        this.boundaryGuard = true;
+        this.player?.setState({ currentTime: endTime, playing: false });
+        this.boundaryGuard = false;
+        this.emitChange();
+        return;
+      }
       this.boundaryGuard = true;
       if (this.advanceMode === "auto" && this.playbackIntent) {
         const nextIndex =

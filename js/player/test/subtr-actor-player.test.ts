@@ -189,3 +189,106 @@ test("player ballCam respects event time bounds, scans past null entries, and co
   compactedAdapter.seek(4.5);
   assert.equal(compactedCar.isBallCam, true, "after compacted t=4 event (shifted from t=6)");
 });
+
+test("SubtrActorPlayer compacts sparse camera events across post-goal gaps without flipping early", () => {
+  const live = {
+    location: { x: 0, y: 0, z: 17 },
+    rotation: { x: 0, y: 0, z: 0, w: 1 },
+    boost_amount: 33,
+    boost_active: false,
+    powerslide_active: false,
+    jump_active: false,
+    double_jump_active: false,
+    dodge_active: false,
+  };
+  // Frames 0..3 at t=0.0..0.3, goal at frame 2, then a 5.0s post-goal gap
+  // between frame 3 (t=0.3) and frame 4 (t=5.3), continuing through frame 14 (t=6.3).
+  const frameTimes = [0.0, 0.1, 0.2, 0.3, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 6.0, 6.1, 6.2, 6.3];
+  const raw = {
+    meta: {
+      team_zero: [{ name: "Driver", remote_id: { Steam: "1" } }],
+      team_one: [],
+    },
+    frame_data: {
+      metadata_frames: frameTimes.map((time) => ({
+        time,
+        seconds_remaining: 300,
+        replicated_game_state_time_remaining: 0,
+      })),
+      ball_data: { frames: [] },
+      players: [[{ Steam: "1" }, { frames: frameTimes.map(() => live) }]],
+    },
+    goal_events: [{ frame: 2, time: 0.2 }],
+    player_camera_events: [
+      [
+        { Steam: "1" },
+        [
+          { frame: 0, ball_cam_active: true },
+          { frame: 14, ball_cam_active: false },
+        ],
+      ],
+    ],
+  } satisfies ConstructorParameters<typeof SubtrActorPlayer>[0];
+
+  const adapter = new SubtrActorPlayer(raw, { timelineCompaction: true });
+  const car = adapter.getPlayer("Driver")!;
+
+  // Gap of 5.0s is removed, so frame 14 (t=6.3) compacts to t=1.3.
+  // Ball cam must remain true right after the gap boundary (t=0.35, t=1.0)
+  // and only flip to false once reaching the compacted toggle time (t=1.3).
+  adapter.seek(0.2);
+  assert.equal(car.isBallCam, true);
+  adapter.seek(0.35);
+  assert.equal(car.isBallCam, true, "must not flip early at post-goal gap boundary");
+  adapter.seek(1.0);
+  assert.equal(car.isBallCam, true, "must remain true until the actual compacted toggle time");
+  adapter.seek(1.35);
+  assert.equal(car.isBallCam, false, "must flip to false after compacted toggle at t=1.3");
+});
+
+test("SubtrActorPlayer preserves last non-null prematch ballCam when final prematch event is null", () => {
+  const live = {
+    location: { x: 0, y: 0, z: 17 },
+    rotation: { x: 0, y: 0, z: 0, w: 1 },
+    boost_amount: 33,
+    boost_active: false,
+    powerslide_active: false,
+    jump_active: false,
+    double_jump_active: false,
+    dodge_active: false,
+  };
+  const raw = {
+    meta: {
+      team_zero: [{ name: "Driver", remote_id: { Steam: "1" } }],
+      team_one: [],
+    },
+    frame_data: {
+      metadata_frames: [
+        { time: 10, seconds_remaining: 300, replicated_game_state_time_remaining: 2 },
+        { time: 11, seconds_remaining: 300, replicated_game_state_time_remaining: 1 },
+        { time: 12, seconds_remaining: 300, replicated_game_state_time_remaining: 0 },
+        { time: 13, seconds_remaining: 299, replicated_game_state_time_remaining: 0 },
+      ],
+      ball_data: { frames: [] },
+      players: [[{ Steam: "1" }, { frames: Array.from({ length: 4 }, () => live) }]],
+    },
+    player_camera_events: [
+      [
+        { Steam: "1" },
+        [
+          { frame: 0, ball_cam_active: false },
+          { frame: 1, ball_cam_active: null },
+        ],
+      ],
+    ],
+  } satisfies ConstructorParameters<typeof SubtrActorPlayer>[0];
+
+  const adapter = new SubtrActorPlayer(raw, { timelineCompaction: true });
+  const car = adapter.getPlayer("Driver")!;
+  adapter.seek(0.5);
+  assert.equal(
+    car.isBallCam,
+    false,
+    "prematch compaction should retain earlier non-null ballCam when final prematch entry is null",
+  );
+});
