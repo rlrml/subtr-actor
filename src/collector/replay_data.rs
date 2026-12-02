@@ -547,9 +547,8 @@ fn parse_team_number(team_key: &str) -> Option<i32> {
         return Some(team);
     }
     let trailing_digits_start = team_key
-        .rfind(|ch: char| !ch.is_ascii_digit())
-        .map(|idx| idx + 1)
-        .unwrap_or(0);
+        .trim_end_matches(|ch: char| ch.is_ascii_digit())
+        .len();
     let suffix = &team_key[trailing_digits_start..];
     (!suffix.is_empty())
         .then(|| suffix.parse::<i32>().ok())

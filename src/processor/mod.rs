@@ -41,6 +41,50 @@ pub use view::*;
 /// replay first replicates it.
 pub(crate) type PlayerCameraToggleState = (Option<bool>, Option<bool>, Option<bool>);
 
+/// Identifying payload of a replicated ball goal explosion, used to drop
+/// keyframe re-sends at any time distance while accepting distinct goals even
+/// when team scores lag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GoalExplosionSignature {
+    pub(crate) actor: boxcars::ActorId,
+    pub(crate) location_bits: [u32; 3],
+    pub(crate) secondary_actor: Option<boxcars::ActorId>,
+}
+
+impl GoalExplosionSignature {
+    pub(crate) fn from_attribute(attribute: &boxcars::Attribute) -> Option<Self> {
+        match attribute {
+            boxcars::Attribute::Explosion(explosion) => Some(Self {
+                actor: explosion.actor,
+                location_bits: [
+                    explosion.location.x.to_bits(),
+                    explosion.location.y.to_bits(),
+                    explosion.location.z.to_bits(),
+                ],
+                secondary_actor: None,
+            }),
+            boxcars::Attribute::ExtendedExplosion(explosion) => Some(Self {
+                actor: explosion.explosion.actor,
+                location_bits: [
+                    explosion.explosion.location.x.to_bits(),
+                    explosion.explosion.location.y.to_bits(),
+                    explosion.explosion.location.z.to_bits(),
+                ],
+                secondary_actor: Some(explosion.secondary_actor),
+            }),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn matches_previous(self, previous: Self) -> bool {
+        self.actor == previous.actor
+            && self.location_bits == previous.location_bits
+            && (self.secondary_actor == previous.secondary_actor
+                || self.secondary_actor.is_none()
+                || previous.secondary_actor.is_none())
+    }
+}
+
 pub(crate) fn attribute_type_name(attribute: &boxcars::Attribute) -> &'static str {
     match attribute {
         boxcars::Attribute::Boolean(_) => "Boolean",
@@ -374,6 +418,7 @@ pub struct ReplayProcessor<'a> {
     /// All goal events observed so far in the replay.
     pub goal_events: Vec<GoalEvent>,
     current_frame_goal_events: Vec<GoalEvent>,
+    pub(crate) last_goal_explosion_signature: Option<GoalExplosionSignature>,
     /// All shot/save/assist-style stat events observed so far in the replay.
     pub player_stat_events: Vec<PlayerStatEvent>,
     current_frame_player_stat_events: Vec<PlayerStatEvent>,
@@ -497,6 +542,7 @@ impl<'a> ReplayProcessor<'a> {
             player_camera_state_last: HashMap::new(),
             goal_events: Vec::new(),
             current_frame_goal_events: Vec::new(),
+            last_goal_explosion_signature: None,
             player_stat_events: Vec::new(),
             current_frame_player_stat_events: Vec::new(),
             player_stat_counters: HashMap::new(),
@@ -527,32 +573,24 @@ impl<'a> ReplayProcessor<'a> {
     fn sync_player_order_from_known_mappings(&mut self) {
         let mut updates = Vec::new();
         for player_id in self.player_to_actor_id.keys() {
+            // Keep existing player order stable for collectors such as
+            // `NDArrayCollector` that expect a fixed column layout.
+            if self.team_zero.contains(player_id) || self.team_one.contains(player_id) {
+                continue;
+            }
             let Ok(is_team_0) = self.get_player_is_team_0(player_id) else {
                 continue;
             };
-            let already_on_expected_team = if is_team_0 {
-                self.team_zero.contains(player_id)
-            } else {
-                self.team_one.contains(player_id)
-            };
-            if !already_on_expected_team {
-                updates.push((player_id.clone(), is_team_0));
-            }
+            updates.push((player_id.clone(), is_team_0));
         }
         if updates.len() > 1 {
-            updates.sort_by(|(a, _), (b, _)| format!("{a:?}").cmp(&format!("{b:?}")));
+            updates.sort_by_cached_key(|(player_id, _)| format!("{player_id:?}"));
         }
         for (player_id, is_team_0) in updates {
             if is_team_0 {
-                self.team_one.retain(|existing| existing != &player_id);
-                if !self.team_zero.contains(&player_id) {
-                    self.team_zero.push(player_id);
-                }
+                self.team_zero.push(player_id);
             } else {
-                self.team_zero.retain(|existing| existing != &player_id);
-                if !self.team_one.contains(&player_id) {
-                    self.team_one.push(player_id);
-                }
+                self.team_one.push(player_id);
             }
         }
     }
@@ -700,22 +738,6 @@ impl<'a> ReplayProcessor<'a> {
     /// At the end of processing, it checks to make sure that no unknown players
     /// were encountered during the replay. If any unknown players are found, an
     /// error is returned.
-    fn advance_frame(&mut self, frame: &boxcars::Frame, index: usize) -> SubtrActorResult<()> {
-        self.actor_state.process_frame(frame, index)?;
-        self.update_game_type_details();
-        self.update_mappings(frame)?;
-        self.update_ball_id(frame)?;
-        self.update_boost_amounts(frame, index)?;
-        self.update_boost_pad_events(frame, index)?;
-        self.update_touch_events(frame, index)?;
-        self.update_dodge_refreshed_events(frame, index)?;
-        self.update_player_camera_events(frame, index)?;
-        self.update_goal_events(frame, index)?;
-        self.update_player_stat_events(frame, index)?;
-        self.update_demolishes(frame, index)?;
-        Ok(())
-    }
-
     pub fn process<H: Collector>(&mut self, handler: &mut H) -> SubtrActorResult<()> {
         // Initially, we set target_time to NextFrame to ensure the collector
         // will process the first frame.
@@ -768,6 +790,22 @@ impl<'a> ReplayProcessor<'a> {
         Ok(())
     }
 
+    fn advance_frame(&mut self, frame: &boxcars::Frame, index: usize) -> SubtrActorResult<()> {
+        self.actor_state.process_frame(frame, index)?;
+        self.update_game_type_details();
+        self.update_mappings(frame)?;
+        self.update_ball_id(frame)?;
+        self.update_boost_amounts(frame, index)?;
+        self.update_boost_pad_events(frame, index)?;
+        self.update_touch_events(frame, index)?;
+        self.update_dodge_refreshed_events(frame, index)?;
+        self.update_player_camera_events(frame, index)?;
+        self.update_goal_events(frame, index)?;
+        self.update_player_stat_events(frame, index)?;
+        self.update_demolishes(frame, index)?;
+        Ok(())
+    }
+
     /// Process multiple collectors simultaneously over the same replay frames.
     ///
     /// All collectors receive the same frame data for each frame. This is useful
@@ -801,22 +839,9 @@ impl<'a> ReplayProcessor<'a> {
     /// Reset the state of the [`ReplayProcessor`].
     pub fn reset(&mut self) {
         self.ball_actor_id = None;
-        // Keep bootstrapped player identity/team/loadout/camera-preset
-        // mappings (`player_to_actor_id`, `player_to_team`,
-        // `player_actor_to_loadout`, `player_actor_to_camera_settings`), because
-        // some older replays expose player identity late during bootstrap while
-        // the PRI actor ids are already valid on earlier frames. Clear
-        // ephemeral car/component/camera-actor links so frame-0 processing does
-        // not inherit actor-id links from frame 301 of the bootstrap pass.
-        self.player_to_car.clear();
-        self.car_to_player.clear();
-        self.car_to_boost.clear();
-        self.car_to_jump.clear();
-        self.car_to_double_jump.clear();
-        self.car_to_dodge.clear();
-        self.camera_settings_actor_to_player_actor.clear();
-        self.player_actor_to_camera_settings_actor.clear();
-        self.camera_settings_actor_to_settings.clear();
+        // Keep bootstrapped player/car mappings. Some old replays expose
+        // player identity late during bootstrap, but the actor ids are already
+        // valid for earlier frames once frame processing restarts.
         self.actor_state = ActorStateModeler::new();
         self.deleted_mapping_actor_ids.clear();
         self.boost_pad_events = Vec::new();
@@ -832,6 +857,7 @@ impl<'a> ReplayProcessor<'a> {
         self.player_camera_state_last = HashMap::new();
         self.goal_events = Vec::new();
         self.current_frame_goal_events = Vec::new();
+        self.last_goal_explosion_signature = None;
         self.player_stat_events = Vec::new();
         self.current_frame_player_stat_events = Vec::new();
         self.player_stat_counters = HashMap::new();

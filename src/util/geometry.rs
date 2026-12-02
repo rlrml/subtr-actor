@@ -1031,7 +1031,7 @@ fn apply_angular_velocity(rigid_body: &boxcars::RigidBody, time_delta: f32) -> b
     {
         let delta_rotation =
             glam::Quat::from_axis_angle(angular_velocity_unit_vector, magnitude * time_delta);
-        rotation = (delta_rotation * rotation).normalize();
+        rotation = (rotation * delta_rotation).normalize();
     }
 
     glam_to_quat(&rotation)

@@ -85,6 +85,15 @@ fn present_metadata_i32_is_preserved() {
 }
 
 #[test]
+fn parse_team_number_handles_multibyte_utf8_prefixes() {
+    assert_eq!(parse_team_number("0"), Some(0));
+    assert_eq!(parse_team_number("Archetypes.Teams.Team0"), Some(0));
+    assert_eq!(parse_team_number("Archetypes.Teams.Team1"), Some(1));
+    assert_eq!(parse_team_number("チーム1"), Some(1));
+    assert_eq!(parse_team_number("チーム"), None);
+}
+
+#[test]
 fn player_stat_events_with_shot_saves_links_opponent_save_to_latest_pending_shot() {
     let first_shot = player_stat_event(PlayerStatEventKind::Shot, 1, true, 10);
     let second_shot = player_stat_event(PlayerStatEventKind::Shot, 2, true, 11);
