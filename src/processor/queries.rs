@@ -1,5 +1,7 @@
 use super::*;
 
+const PARKED_HORIZONTAL_SPEED: f32 = 1.0;
+
 impl<'a> ReplayProcessor<'a> {
     /// Searches for an actor property update within the actor's current lifetime.
     pub fn find_update_in_direction(
@@ -271,7 +273,22 @@ impl<'a> ReplayProcessor<'a> {
                     SubtrActorErrorVariant::NoUpdateAfterFrame { .. }
                 ) =>
             {
-                return self.velocities_applied_rigid_body(frame_body, *frame_index, time);
+                let last = self.normalize_rigid_body(frame_body);
+                let mut predicted = apply_velocities_to_rigid_body(&last, time - frame_time);
+                if time > frame_time
+                    && self.car_to_player.contains_key(actor_id)
+                    && let Some(v) = last.linear_velocity
+                    && v.x.hypot(v.y) <= PARKED_HORIZONTAL_SPEED
+                    && v.z > 0.0
+                {
+                    // Suspension rebound cannot lift a stationary car beyond its ballistic apex.
+                    let apex =
+                        last.location.z + v.z * v.z / (-2.0 * crate::STANDARD_BALL_GRAVITY_Z);
+                    if apex <= crate::stats::calculators::PLAYER_GROUND_Z_THRESHOLD {
+                        predicted.location.z = predicted.location.z.min(apex);
+                    }
+                }
+                return Ok(predicted);
             }
             Err(error) => return Err(error),
         };
@@ -295,7 +312,7 @@ impl<'a> ReplayProcessor<'a> {
             && self.car_to_player.contains_key(actor_id)
             && start_body
                 .linear_velocity
-                .is_none_or(|v| v.x.hypot(v.y) <= 1.0)
+                .is_none_or(|v| v.x.hypot(v.y) <= PARKED_HORIZONTAL_SPEED)
             && (end_body.location.x - start_body.location.x)
                 .hypot(end_body.location.y - start_body.location.y)
                 > crate::stats::common::CAR_MAX_SPEED * (end_time - start_time)

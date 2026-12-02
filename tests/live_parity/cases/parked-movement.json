@@ -1,0 +1,13 @@
+{
+  "saf": "client-kickoff-respawn.saf",
+  "replay": "client-kickoff-respawn.json",
+  "resample": "period",
+  "offset": -1.2602,
+  "window": [43.2, 44.0],
+  "expect": {
+    "movement": [
+      { "player": "Armstrong", "onset": 43.31 },
+      { "player": "Swabbie", "onset": 43.31 }
+    ]
+  }
+}
