@@ -1425,7 +1425,8 @@ ul.tight li { margin: .15rem 0; }
 <p class="summary">A goal where the scorer&#39;s last touch started from deep enough in the attacking team&#39;s half-space.</p>
 <div class="section-label">Approach</div>
 <ul class="tight">
-<li>Use the scorer-last-touch ball position from goal context.</li>
+<li>Use the scorer-last-touch ball position and time from goal context.</li>
+<li>Require that touch to be the last touch on the ball by anyone before the goal, within the touch-to-goal window.</li>
 <li>Normalize field direction by scoring team and compare the touch y-position to the long-distance threshold.</li>
 <li>Attach goal-context and last-touch evidence to the goal tag metadata.</li>
 </ul>
@@ -1436,7 +1437,8 @@ ul.tight li { margin: .15rem 0; }
 <div class="section-label">Approach</div>
 <ul class="tight">
 <li>Use the scorer-last-touch ball position and time from goal context.</li>
-<li>Require the touch to be in the scoring team&#39;s own half and within the own-half touch-to-goal window.</li>
+<li>Require that touch to be the last touch on the ball by anyone before the goal, within the touch-to-goal window.</li>
+<li>Require the touch to be in the scoring team&#39;s own half.</li>
 <li>Allow the long-distance goal tag to also apply when both distance thresholds are met.</li>
 </ul>
 </div>

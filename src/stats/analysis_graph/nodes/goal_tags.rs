@@ -119,12 +119,20 @@ macro_rules! mechanic_goal_tag_node {
 }
 
 goal_tag_node!(AerialGoalNode, AerialGoalCalculator, "aerial_goal");
-goal_tag_node!(
+mechanic_goal_tag_node!(
     LongDistanceGoalNode,
     LongDistanceGoalCalculator,
-    "long_distance_goal"
+    "long_distance_goal",
+    touch_dependency,
+    TouchCalculator
 );
-goal_tag_node!(OwnHalfGoalNode, OwnHalfGoalCalculator, "own_half_goal");
+mechanic_goal_tag_node!(
+    OwnHalfGoalNode,
+    OwnHalfGoalCalculator,
+    "own_half_goal",
+    touch_dependency,
+    TouchCalculator
+);
 goal_tag_node!(EmptyNetGoalNode, EmptyNetGoalCalculator, "empty_net_goal");
 goal_tag_node!(
     CounterAttackGoalNode,

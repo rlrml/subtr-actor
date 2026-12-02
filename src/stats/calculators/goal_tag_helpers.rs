@@ -137,16 +137,14 @@ fn possession_touch_matches_goal(
         && touch.frame <= goal.frame
 }
 
-pub(super) fn tag_goals_by_attacking_y(
+/// Tags goals whose scoring touch was the last touch on the ball by anyone,
+/// from its ball position. A later touch by another player (a redirect, a
+/// failed clear into the own net) makes that touch, not the scorer's, the one
+/// the goal came from. Touches within the scoring-touch match tolerance count as
+/// the same contact (a 50/50 sampled a frame apart).
+pub(super) fn tag_goals_by_final_touch_attacking_y(
     goals: &[GoalContextEvent],
-    kind: GoalTagKind,
-    max_attacking_y: f32,
-) -> Vec<GoalTagAssignment> {
-    tag_goals_by_recent_attacking_y(goals, kind, max_attacking_y, f32::INFINITY)
-}
-
-pub(super) fn tag_goals_by_recent_attacking_y(
-    goals: &[GoalContextEvent],
+    touch_events: &[TouchClassificationEvent],
     kind: GoalTagKind,
     max_attacking_y: f32,
     max_touch_to_goal_seconds: f32,
@@ -157,6 +155,13 @@ pub(super) fn tag_goals_by_recent_attacking_y(
             continue;
         };
         if goal.time - touch.time > max_touch_to_goal_seconds {
+            continue;
+        }
+        if touch_events.iter().any(|later| {
+            later.frame > touch.frame
+                && later.time - touch.time > SCORING_TOUCH_MATCH_EPSILON_SECONDS
+                && later.time <= goal.time
+        }) {
             continue;
         }
         let Some(ball_position) = touch.ball_position else {

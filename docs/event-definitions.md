@@ -1507,7 +1507,8 @@ A goal where the scorer's last touch started from deep enough in the attacking t
 
 **Approach**
 
-- Use the scorer-last-touch ball position from goal context.
+- Use the scorer-last-touch ball position and time from goal context.
+- Require that touch to be the last touch on the ball by anyone before the goal, within the touch-to-goal window.
 - Normalize field direction by scoring team and compare the touch y-position to the long-distance threshold.
 - Attach goal-context and last-touch evidence to the goal tag metadata.
 
@@ -1521,7 +1522,8 @@ A long-distance goal where the scorer's last touch came from their own half and 
 **Approach**
 
 - Use the scorer-last-touch ball position and time from goal context.
-- Require the touch to be in the scoring team's own half and within the own-half touch-to-goal window.
+- Require that touch to be the last touch on the ball by anyone before the goal, within the touch-to-goal window.
+- Require the touch to be in the scoring team's own half.
 - Allow the long-distance goal tag to also apply when both distance thresholds are met.
 
 ### Empty Net Goal (`empty_net_goal`)
