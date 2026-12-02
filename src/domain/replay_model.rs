@@ -1046,22 +1046,63 @@ fn season_for_date(date: (i32, u32, u32)) -> Option<ReplaySeason> {
 /// Parses the replay `Date` header as a UTC `(year, month, day, hour, minute)` tuple.
 ///
 /// The timezone-less format `"YYYY-MM-DD HH-MM-SS"` is assumed to be US Eastern
-/// Standard Time (UTC−5). The RFC3339 format `"YYYY-MM-DDTHH:MM:SS±HH:MM"` uses
-/// the provided UTC offset. Returns `None` if the time component is absent or
+/// Standard Time (UTC−5). The RFC3339 format `"YYYY-MM-DDTHH:MM:SS[.frac](Z|±HH:MM)"`
+/// uses the provided UTC offset. Returns `None` if the time component is absent or
 /// unparseable; callers should fall back to [`parse_header_date`] in that case.
 fn parse_header_datetime_utc(value: &str) -> Option<(i32, u32, u32, u32, u32)> {
     let s = value.trim();
-    if let Some(t_pos) = s.find('T') {
-        // RFC3339: "2026-04-17T15:01:25-07:00"
+    if let Some(t_pos) = s.find(['T', 't']) {
+        // RFC3339: e.g. "2026-04-17T15:01:25-07:00", "2026-04-17T15:01:25.123Z"
         let (year, month, day) = parse_header_date(&s[..t_pos])?;
         let rest = s.get(t_pos + 1..)?;
+        if rest.len() < 9 || rest.as_bytes()[2] != b':' || rest.as_bytes()[5] != b':' {
+            return None;
+        }
         let hour: u32 = rest.get(..2)?.parse().ok()?;
         let minute: u32 = rest.get(3..5)?.parse().ok()?;
-        // Offset starts after "HH:MM:SS" (8 chars)
-        let offset = rest.get(8..)?;
-        let sign: i32 = if offset.starts_with('-') { -1 } else { 1 };
-        let off_h: i32 = offset.get(1..3)?.parse().ok()?;
-        let utc_mins = hour as i32 * 60 + minute as i32 - sign * off_h * 60;
+        let second: u32 = rest.get(6..8)?.parse().ok()?;
+        if hour > 23 || minute > 59 || second > 60 {
+            return None;
+        }
+        let mut offset = rest.get(8..)?;
+        if let Some(after_dot) = offset.strip_prefix('.') {
+            let frac_len = after_dot
+                .bytes()
+                .take_while(|byte| byte.is_ascii_digit())
+                .count();
+            if frac_len == 0 {
+                return None;
+            }
+            offset = after_dot.get(frac_len..)?;
+        }
+        let offset_mins = if offset == "Z" || offset == "z" {
+            0
+        } else {
+            let (sign, digits) = if let Some(digits) = offset.strip_prefix('+') {
+                (1, digits)
+            } else {
+                let digits = offset.strip_prefix('-')?;
+                (-1, digits)
+            };
+            let (off_h, off_m) = if digits.len() == 5 && digits.as_bytes()[2] == b':' {
+                (
+                    digits.get(..2)?.parse::<i32>().ok()?,
+                    digits.get(3..5)?.parse::<i32>().ok()?,
+                )
+            } else if digits.len() == 4 {
+                (
+                    digits.get(..2)?.parse::<i32>().ok()?,
+                    digits.get(2..4)?.parse::<i32>().ok()?,
+                )
+            } else {
+                return None;
+            };
+            if !(0..=23).contains(&off_h) || !(0..=59).contains(&off_m) {
+                return None;
+            }
+            sign * (off_h * 60 + off_m)
+        };
+        let utc_mins = hour as i32 * 60 + minute as i32 - offset_mins;
         return normalize_utc_datetime(year, month, day, utc_mins);
     }
     // Plain format: "2026-04-28 14-30-00", assume US Eastern Standard Time (UTC-5).
@@ -1070,12 +1111,75 @@ fn parse_header_datetime_utc(value: &str) -> Option<(i32, u32, u32, u32, u32)> {
     let mut tp = time_part.split('-');
     let hour: u32 = tp.next()?.parse().ok()?;
     let minute: u32 = tp.next()?.parse().ok()?;
+    if let Some(second_str) = tp.next() {
+        let second: u32 = second_str.parse().ok()?;
+        if second > 60 {
+            return None;
+        }
+    }
+    if tp.next().is_some() || hour > 23 || minute > 59 {
+        return None;
+    }
     normalize_utc_datetime(year, month, day, hour as i32 * 60 + minute as i32 + 5 * 60)
 }
 
+fn is_leap_year(year: i32) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+fn days_in_month(year: i32, month: u32) -> Option<u32> {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => Some(31),
+        4 | 6 | 9 | 11 => Some(30),
+        2 => Some(if is_leap_year(year) { 29 } else { 28 }),
+        _ => None,
+    }
+}
+
+fn add_calendar_days(
+    mut year: i32,
+    mut month: u32,
+    mut day: u32,
+    mut delta_days: i32,
+) -> Option<(i32, u32, u32)> {
+    let max_day = days_in_month(year, month)?;
+    if day == 0 || day > max_day {
+        return None;
+    }
+    while delta_days > 0 {
+        let dim = days_in_month(year, month)?;
+        if day < dim {
+            day += 1;
+        } else {
+            day = 1;
+            if month == 12 {
+                month = 1;
+                year = year.checked_add(1)?;
+            } else {
+                month += 1;
+            }
+        }
+        delta_days -= 1;
+    }
+    while delta_days < 0 {
+        if day > 1 {
+            day -= 1;
+        } else {
+            if month == 1 {
+                month = 12;
+                year = year.checked_sub(1)?;
+            } else {
+                month -= 1;
+            }
+            day = days_in_month(year, month)?;
+        }
+        delta_days += 1;
+    }
+    Some((year, month, day))
+}
+
 /// Converts `(year, month, day)` + total UTC minutes into a `(year, month, day,
-/// hour, minute)` tuple, carrying over into the next day as needed. Month/year
-/// overflow is not handled — no season boundaries fall on the last day of a month.
+/// hour, minute)` tuple, handling day, month, and year rollovers/underflows.
 fn normalize_utc_datetime(
     year: i32,
     month: u32,
@@ -1084,13 +1188,8 @@ fn normalize_utc_datetime(
 ) -> Option<(i32, u32, u32, u32, u32)> {
     let extra_days = utc_mins.div_euclid(24 * 60);
     let mins = utc_mins.rem_euclid(24 * 60);
-    Some((
-        year,
-        month,
-        (day as i32 + extra_days) as u32,
-        (mins / 60) as u32,
-        (mins % 60) as u32,
-    ))
+    let (year, month, day) = add_calendar_days(year, month, day, extra_days)?;
+    Some((year, month, day, (mins / 60) as u32, (mins % 60) as u32))
 }
 
 /// Parses the leading calendar date (`YYYY-MM-DD`) from a replay `Date` header.
@@ -1098,12 +1197,16 @@ fn normalize_utc_datetime(
 /// Replay dates appear as `"2026-04-28 14-30-00"` or RFC3339
 /// `"2026-04-17T15:01:25-07:00"`; both begin with the calendar date.
 fn parse_header_date(value: &str) -> Option<(i32, u32, u32)> {
-    let date = value.trim().split(['T', ' ']).next()?;
+    let date = value.trim().split(['T', 't', ' ']).next()?;
     let mut parts = date.split('-');
     let year: i32 = parts.next()?.parse().ok()?;
     let month: u32 = parts.next()?.parse().ok()?;
     let day: u32 = parts.next()?.parse().ok()?;
-    if (1..=12).contains(&month) && (1..=31).contains(&day) {
+    if parts.next().is_some() {
+        return None;
+    }
+    let max_day = days_in_month(year, month)?;
+    if (1..=max_day).contains(&day) {
         Some((year, month, day))
     } else {
         None

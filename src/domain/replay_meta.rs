@@ -9,21 +9,31 @@ use std::collections::HashMap;
 
 use boxcars::{HeaderProp, RemoteId};
 
+#[allow(clippy::ptr_arg)]
 pub fn find_player_stats(
     player_id: &RemoteId,
     name: &String,
     all_player_stats: &Vec<Vec<(String, HeaderProp)>>,
 ) -> Result<HashMap<String, HeaderProp>, String> {
-    Ok(all_player_stats
-        .iter()
-        .find(|player_stats| matches_stats(player_id, name, player_stats))
+    Ok(find_player_stats_slice(player_id, name, all_player_stats)
         .ok_or_else(|| format!("Player not found {player_id:?} {all_player_stats:?}"))?
         .iter()
         .cloned()
         .collect())
 }
 
-fn matches_stats(player_id: &RemoteId, name: &String, props: &Vec<(String, HeaderProp)>) -> bool {
+pub(crate) fn find_player_stats_slice<'a>(
+    player_id: &RemoteId,
+    name: &str,
+    all_player_stats: &'a [Vec<(String, HeaderProp)>],
+) -> Option<&'a [(String, HeaderProp)]> {
+    all_player_stats
+        .iter()
+        .find(|player_stats| matches_stats(player_id, name, player_stats))
+        .map(Vec::as_slice)
+}
+
+fn matches_stats(player_id: &RemoteId, name: &str, props: &[(String, HeaderProp)]) -> bool {
     if platform_matches(player_id, props) != Ok(true) {
         return false;
     }
@@ -38,9 +48,9 @@ fn matches_stats(player_id: &RemoteId, name: &String, props: &Vec<(String, Heade
     }
 }
 
-fn name_matches(name: &String, props: &[(String, HeaderProp)]) -> bool {
+fn name_matches(name: &str, props: &[(String, HeaderProp)]) -> bool {
     if let Ok((_, HeaderProp::Str(stat_name))) = get_prop("Name", props) {
-        *name == stat_name
+        name == stat_name
     } else {
         false
     }
@@ -48,16 +58,13 @@ fn name_matches(name: &String, props: &[(String, HeaderProp)]) -> bool {
 
 fn online_id_matches(id: u64, props: &[(String, HeaderProp)]) -> bool {
     if let Ok((_, HeaderProp::QWord(props_id))) = get_prop("OnlineID", props) {
-        id == props_id
+        id == *props_id
     } else {
         false
     }
 }
 
-fn platform_matches(
-    player_id: &RemoteId,
-    props: &Vec<(String, HeaderProp)>,
-) -> Result<bool, String> {
+fn platform_matches(player_id: &RemoteId, props: &[(String, HeaderProp)]) -> Result<bool, String> {
     if let (
         _,
         HeaderProp::Byte {
@@ -72,8 +79,7 @@ fn platform_matches(
             (RemoteId::Epic(_), "OnlinePlatform_Epic") => true,
             (RemoteId::PsyNet(_), "OnlinePlatform_PS4") => true,
             (RemoteId::Xbox(_), "OnlinePlatform_Dingo") => true,
-            // XXX: not sure if this is right.
-            (RemoteId::Switch(_), "OnlinePlatform_Switch") => true,
+            (RemoteId::Switch(_), "OnlinePlatform_NNX" | "OnlinePlatform_Switch") => true,
             // TODO: There are still a few cases remaining.
             _ => false,
         })
@@ -82,10 +88,16 @@ fn platform_matches(
     }
 }
 
-fn get_prop(prop: &str, props: &[(String, HeaderProp)]) -> Result<(String, HeaderProp), String> {
+fn get_prop<'a>(
+    prop: &str,
+    props: &'a [(String, HeaderProp)],
+) -> Result<&'a (String, HeaderProp), String> {
     props
         .iter()
         .find(|(attr, _)| attr == prop)
-        .ok_or("Coudn't find name property".to_string())
-        .cloned()
+        .ok_or_else(|| format!("Couldn't find {prop} property"))
 }
+
+#[cfg(test)]
+#[path = "replay_meta_tests.rs"]
+mod tests;

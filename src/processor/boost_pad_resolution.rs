@@ -3,12 +3,12 @@ use crate::boost_pad_locations::{
     standard_soccar_boost_pad_layout,
 };
 use crate::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct BoostPadResolutionState {
     observed_pad_positions: HashMap<String, PadPositionEstimate>,
-    known_pad_indices: HashMap<String, usize>,
+    known_pad_indices: BTreeMap<String, usize>,
 }
 
 impl BoostPadResolutionState {
@@ -17,10 +17,6 @@ impl BoostPadResolutionState {
             .entry(pad_id.to_owned())
             .or_default()
             .observe(observed_position);
-
-        if self.known_pad_indices.contains_key(pad_id) {
-            return;
-        }
 
         if let Some((index, _)) = self.infer_pad_details_from_position(pad_id, observed_position) {
             self.known_pad_indices.insert(pad_id.to_owned(), index);
@@ -68,11 +64,6 @@ impl BoostPadResolutionState {
         pad_id: &str,
         observed_position: glam::Vec3,
     ) -> Option<(usize, BoostPadSize)> {
-        if let Some(index) = self.known_pad_indices.get(pad_id).copied() {
-            let (_, size) = standard_soccar_boost_pad_layout().get(index)?;
-            return Some((index, *size));
-        }
-
         let observed_position = self
             .estimated_pad_position(pad_id)
             .unwrap_or(observed_position);
@@ -80,7 +71,12 @@ impl BoostPadResolutionState {
             return None;
         }
         let layout = standard_soccar_boost_pad_layout();
-        let used_indices: HashSet<usize> = self.known_pad_indices.values().copied().collect();
+        let used_indices: HashSet<usize> = self
+            .known_pad_indices
+            .iter()
+            .filter(|(known_pad_id, _)| known_pad_id.as_str() != pad_id)
+            .map(|(_, index)| *index)
+            .collect();
         let observed_positions = self.observed_pad_positions(pad_id);
         let best_candidate = |allow_used: bool| {
             layout
@@ -125,6 +121,7 @@ impl BoostPadResolutionState {
                         .then_with(|| right.3.total_cmp(&left.3))
                         .then_with(|| right.4.total_cmp(&left.4))
                         .then_with(|| right.5.total_cmp(&left.5))
+                        .then_with(|| right.0.cmp(&left.0))
                 })
                 .map(|(index, size, _, _, _, _)| (index, size))
         };
@@ -132,3 +129,7 @@ impl BoostPadResolutionState {
         best_candidate(false).or_else(|| best_candidate(true))
     }
 }
+
+#[cfg(test)]
+#[path = "boost_pad_resolution_tests.rs"]
+mod tests;

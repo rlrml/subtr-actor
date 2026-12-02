@@ -1501,7 +1501,7 @@ pub(crate) fn builtin_snapshot_frame_json(
         }
         "touch" => {
             let projection = projected_stats(graph, module_name)?;
-            let player_stats = projection
+            let mut player_stats: Vec<_> = projection
                 .touch
                 .player_stats()
                 .iter()
@@ -1510,6 +1510,9 @@ pub(crate) fn builtin_snapshot_frame_json(
                     stats: stats.clone().with_complete_labeled_touch_counts(),
                 })
                 .collect();
+            player_stats.sort_by(|left, right| {
+                format!("{:?}", left.player_id).cmp(&format!("{:?}", right.player_id))
+            });
             serialize_to_json_value(&OwnedPlayerStatsExport { player_stats })?
         }
         "whiff" => {
@@ -1606,7 +1609,7 @@ pub(crate) fn builtin_snapshot_frame_json(
         }
         "movement" => {
             let projection = projected_stats(graph, module_name)?;
-            let player_stats = projection
+            let mut player_stats: Vec<_> = projection
                 .movement
                 .player_stats()
                 .iter()
@@ -1615,6 +1618,9 @@ pub(crate) fn builtin_snapshot_frame_json(
                     stats: stats.clone().with_complete_labeled_tracked_time(),
                 })
                 .collect();
+            player_stats.sort_by(|left, right| {
+                format!("{:?}", left.player_id).cmp(&format!("{:?}", right.player_id))
+            });
             serialize_to_json_value(&TeamOwnedPlayerStatsExport {
                 team_zero: projection.movement.team_zero_stats(),
                 team_one: projection.movement.team_one_stats(),
@@ -1666,6 +1672,13 @@ pub(crate) fn builtin_snapshot_config_json(
                 "level_ball_depth_margin": calculator.config().level_ball_depth_margin,
                 "closest_to_ball_switch_margin": calculator.config().closest_to_ball_switch_margin,
                 "closest_to_ball_switch_min_seconds": calculator.config().closest_to_ball_switch_min_seconds,
+                "shadow_defense_max_ball_y": calculator.config().shadow_defense_max_ball_y,
+                "shadow_defense_min_goal_side_y": calculator.config().shadow_defense_min_goal_side_y,
+                "shadow_defense_min_gap": calculator.config().shadow_defense_min_gap,
+                "shadow_defense_max_gap": calculator.config().shadow_defense_max_gap,
+                "shadow_defense_max_lateral_gap": calculator.config().shadow_defense_max_lateral_gap,
+                "shadow_defense_min_retreat_speed": calculator.config().shadow_defense_min_retreat_speed,
+                "shadow_defense_max_speed_delta": calculator.config().shadow_defense_max_speed_delta,
             }))?)
         }
         "ball_half" => {
@@ -1696,6 +1709,7 @@ pub(crate) fn builtin_snapshot_config_json(
                 "role_depth_margin": calculator.config().role_depth_margin,
                 "first_man_ambiguity_margin": calculator.config().first_man_ambiguity_margin,
                 "first_man_debounce_seconds": calculator.config().first_man_debounce_seconds,
+                "first_man_stint_end_grace_seconds": calculator.config().first_man_stint_end_grace_seconds,
             }))?)
         }
         "rush" => {

@@ -29,8 +29,7 @@ where
         .unwrap_or_else(or_zero_boxcars_3f);
     let rotation = rigid_body.rotation;
     let location = rigid_body.location;
-    let (rx, ry, rz) =
-        glam::quat(rotation.x, rotation.y, rotation.z, rotation.w).to_euler(glam::EulerRot::XYZ);
+    let (rx, ry, rz) = quat_to_glam(&rotation).to_euler(glam::EulerRot::XYZ);
     convert_all_floats!(
         location.x,
         location.y,
@@ -94,7 +93,7 @@ where
         .unwrap_or_else(or_zero_boxcars_3f);
     let rotation = rigid_body.rotation;
     let location = rigid_body.location;
-    let quat = glam::quat(rotation.x, rotation.y, rotation.z, rotation.w);
+    let quat = quat_to_glam(&rotation);
     let forward = quat.mul_vec3(glam::Vec3::X);
     let up = quat.mul_vec3(glam::Vec3::Z);
     convert_all_floats!(
@@ -173,7 +172,7 @@ fn default_rb_state_no_velocities<F: TryFrom<f32>>() -> SubtrActorResult<[F; 7]>
 where
     <F as TryFrom<f32>>::Error: std::fmt::Debug,
 {
-    convert_all_floats!(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,)
+    convert_all_floats!(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0,)
 }
 
 build_global_feature_adder!(
@@ -497,13 +496,7 @@ build_player_feature_adder!(
             .ok()
             .zip(processor.get_normalized_ball_rigid_body().ok())
             .map(|(player_rigid_body, ball_rigid_body)| {
-                let player_rotation = player_rigid_body.rotation;
-                let player_quat = glam::quat(
-                    player_rotation.x,
-                    player_rotation.y,
-                    player_rotation.z,
-                    player_rotation.w,
-                );
+                let player_quat = quat_to_glam(&player_rigid_body.rotation);
                 let world_relative_position = vec_to_glam(&ball_rigid_body.location)
                     - vec_to_glam(&player_rigid_body.location);
                 player_quat.inverse().mul_vec3(world_relative_position)
@@ -528,13 +521,7 @@ build_player_feature_adder!(
             .ok()
             .zip(processor.get_normalized_ball_rigid_body().ok())
             .map(|(player_rigid_body, ball_rigid_body)| {
-                let player_rotation = player_rigid_body.rotation;
-                let player_quat = glam::quat(
-                    player_rotation.x,
-                    player_rotation.y,
-                    player_rotation.z,
-                    player_rotation.w,
-                );
+                let player_quat = quat_to_glam(&player_rigid_body.rotation);
                 let world_relative_velocity = vec_to_glam(
                     &ball_rigid_body
                         .linear_velocity
