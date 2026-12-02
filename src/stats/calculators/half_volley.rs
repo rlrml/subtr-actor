@@ -5,6 +5,11 @@ const DEFAULT_HALF_VOLLEY_MIN_BALL_SPEED: f32 = 1000.0;
 const HALF_VOLLEY_FLOOR_BOUNCE_MAX_BALL_Z: f32 = BALL_RADIUS_Z + 45.0;
 const HALF_VOLLEY_FLOOR_BOUNCE_MIN_APPROACH_SPEED_Z: f32 = 250.0;
 const HALF_VOLLEY_FLOOR_BOUNCE_MIN_REBOUND_SPEED_Z: f32 = 150.0;
+/// At high sample rates the floor contact spans several samples: the approach
+/// speed is already shed on the last falling sample, or the first rising one
+/// carries only part of the rebound. The approach is read from the previous
+/// sample and from any sample this recent since the last touch or bounce.
+const HALF_VOLLEY_FLOOR_CONTACT_WINDOW_SECONDS: f32 = 0.05;
 const HALF_VOLLEY_MAX_DODGE_TO_TOUCH_SECONDS: f32 = 0.35;
 const HALF_VOLLEY_MAX_GROUND_TO_DODGE_SECONDS: f32 = 0.45;
 const HALF_VOLLEY_GOAL_CENTER_Y: f32 = 5120.0;
@@ -75,6 +80,9 @@ pub struct HalfVolleyCalculator {
     last_ground_contacts: HashMap<PlayerId, GroundContact>,
     recent_dodge_starts: HashMap<PlayerId, DodgeStart>,
     previous_dodge_active: HashMap<PlayerId, bool>,
+    /// `(time, vertical velocity)` ball samples since the last touch or bounce,
+    /// within [`HALF_VOLLEY_FLOOR_CONTACT_WINDOW_SECONDS`].
+    recent_ball_velocities_z: VecDeque<(f32, f32)>,
     previous_ball_velocity: Option<glam::Vec3>,
 }
 
@@ -103,25 +111,28 @@ impl HalfVolleyCalculator {
     }
 
     fn detect_floor_bounce(
+        &self,
         frame: &FrameInfo,
         ball: Option<&BallSample>,
-        previous_ball_velocity: Option<glam::Vec3>,
         touch_events: &[TouchEvent],
     ) -> Option<FloorBounce> {
         if !touch_events.is_empty() {
             return None;
         }
         let ball = ball?;
-        let previous_ball_velocity = previous_ball_velocity?;
-        let ball_position = ball.position();
-        let ball_velocity = ball.velocity();
-        if ball_position.z > HALF_VOLLEY_FLOOR_BOUNCE_MAX_BALL_Z {
+        if ball.position().z > HALF_VOLLEY_FLOOR_BOUNCE_MAX_BALL_Z {
             return None;
         }
-        if previous_ball_velocity.z > -HALF_VOLLEY_FLOOR_BOUNCE_MIN_APPROACH_SPEED_Z {
+        let approach_velocity_z = self
+            .recent_ball_velocities_z
+            .iter()
+            .filter(|(time, _)| frame.time - time <= HALF_VOLLEY_FLOOR_CONTACT_WINDOW_SECONDS)
+            .map(|(_, velocity_z)| *velocity_z)
+            .fold(self.previous_ball_velocity?.z, f32::min);
+        if approach_velocity_z > -HALF_VOLLEY_FLOOR_BOUNCE_MIN_APPROACH_SPEED_Z {
             return None;
         }
-        if ball_velocity.z < HALF_VOLLEY_FLOOR_BOUNCE_MIN_REBOUND_SPEED_Z {
+        if ball.velocity().z < HALF_VOLLEY_FLOOR_BOUNCE_MIN_REBOUND_SPEED_Z {
             return None;
         }
 
@@ -130,6 +141,24 @@ impl HalfVolleyCalculator {
             frame: frame.frame_number,
             first_contact: None,
         })
+    }
+
+    fn record_ball_velocity(&mut self, frame: &FrameInfo, ball: &BallFrameState, cleared: bool) {
+        self.previous_ball_velocity = ball.velocity();
+        if cleared {
+            self.recent_ball_velocities_z.clear();
+        }
+        if let Some(velocity) = ball.velocity() {
+            self.recent_ball_velocities_z
+                .push_back((frame.time, velocity.z));
+        }
+        while self
+            .recent_ball_velocities_z
+            .front()
+            .is_some_and(|(time, _)| frame.time - time > HALF_VOLLEY_FLOOR_CONTACT_WINDOW_SECONDS)
+        {
+            self.recent_ball_velocities_z.pop_front();
+        }
     }
 
     fn event_for_touch(
@@ -253,19 +282,16 @@ impl HalfVolleyCalculator {
             self.last_ground_contacts.clear();
             self.recent_dodge_starts.clear();
             self.previous_dodge_active.clear();
-            self.previous_ball_velocity = ball.velocity();
+            self.record_ball_velocity(frame, ball, true);
             return Ok(());
         }
 
         self.update_player_movement_state(frame, players);
 
-        if let Some(bounce) = Self::detect_floor_bounce(
-            frame,
-            ball.sample(),
-            self.previous_ball_velocity,
-            &touch_state.touch_events,
-        ) {
-            self.last_floor_bounce = Some(bounce);
+        let bounce = self.detect_floor_bounce(frame, ball.sample(), &touch_state.touch_events);
+        let bounced = bounce.is_some();
+        if bounce.is_some() {
+            self.last_floor_bounce = bounce;
         }
 
         for touch in chronological_touch_events(&touch_state.touch_events) {
@@ -282,7 +308,7 @@ impl HalfVolleyCalculator {
             }
         }
 
-        self.previous_ball_velocity = ball.velocity();
+        self.record_ball_velocity(frame, ball, bounced || !touch_state.touch_events.is_empty());
 
         Ok(())
     }
