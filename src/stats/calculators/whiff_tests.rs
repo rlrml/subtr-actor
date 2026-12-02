@@ -93,20 +93,26 @@ fn drive_by_x(time: f32) -> f32 {
 struct Scenario {
     calculator: WhiffCalculator,
     frame: usize,
+    fps: f32,
 }
 
 impl Scenario {
     fn new(classifier: WhiffClassifier) -> Self {
+        Self::at_rate(classifier, FPS)
+    }
+
+    fn at_rate(classifier: WhiffClassifier, fps: f32) -> Self {
         let mut calculator = WhiffCalculator::with_classifier(classifier);
         calculator.enable_candidate_recording();
         Self {
             calculator,
             frame: 0,
+            fps,
         }
     }
 
     fn time(&self) -> f32 {
-        self.frame as f32 / FPS
+        self.frame as f32 / self.fps
     }
 
     fn step_with(&mut self, x: f32, touches: &TouchState, live: bool) {
@@ -133,7 +139,7 @@ impl Scenario {
                 &FrameInfo {
                     frame_number: self.frame,
                     time,
-                    dt: 1.0 / FPS,
+                    dt: 1.0 / self.fps,
                     seconds_remaining: None,
                 },
                 &ball(),
@@ -319,4 +325,45 @@ fn whiff_stats_keep_clean_breakdown_and_disrupted_counts_separate() {
         stats.whiff_count_with_labels(&[StatLabel::new("vertical_state", "aerial")]),
         1
     );
+}
+
+#[test]
+fn live_rate_feed_yields_the_replay_rate_candidate() {
+    let features = |fps| {
+        let mut scenario = Scenario::at_rate(clean, fps);
+        scenario.run_until(2.5, drive_by_x);
+        let [candidate] = scenario.calculator.candidates() else {
+            panic!("expected one candidate at {fps} Hz");
+        };
+        (candidate.anchor_time, candidate.features)
+    };
+    let (replay_anchor, replay) = features(FPS);
+    let (live_anchor, live) = features(4.0 * FPS);
+    assert!((replay_anchor - live_anchor).abs() < 1e-4);
+    for (name, (a, b)) in WHIFF_FEATURE_NAMES
+        .iter()
+        .zip(replay.iter().zip(live.iter()))
+    {
+        assert!(
+            (a.is_nan() && b.is_nan()) || (a - b).abs() <= 1e-3 * a.abs().max(1.0),
+            "{name}: {a} at 30 Hz, {b} at 120 Hz"
+        );
+    }
+}
+
+#[test]
+fn touch_on_a_skipped_live_frame_is_credited_to_the_next_sample() {
+    let mut scenario = Scenario::at_rate(disrupted, 4.0 * FPS);
+    scenario.run_until(0.9, drive_by_x);
+    while scenario.frame.is_multiple_of(4) {
+        scenario.step_with(drive_by_x(scenario.time()), &TouchState::default(), true);
+    }
+    let touches = touch(scenario.frame, scenario.time(), 2, false);
+    scenario.step_with(drive_by_x(scenario.time()), &touches, true);
+    scenario.run_until(2.5, drive_by_x);
+
+    let [event] = scenario.calculator.events() else {
+        panic!("expected one disrupted attempt");
+    };
+    assert_eq!(event.disrupted_by, Some(boxcars::RemoteId::Steam(2)));
 }

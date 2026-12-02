@@ -257,7 +257,7 @@ impl WhiffHistory {
         ball: &BallFrameState,
         players: &PlayerFrameState,
         controls: &PlayerControlState,
-        touch_state: &TouchState,
+        touch_players: &[PlayerId],
         live: bool,
     ) {
         let ball_sample = ball.sample();
@@ -304,10 +304,8 @@ impl WhiffHistory {
                 local_ball,
             });
         }
-        let touch_slots = touch_state
-            .touch_events
+        let touch_slots = touch_players
             .iter()
-            .filter_map(|touch| touch.player.as_ref())
             .filter_map(|player_id| self.slots.iter().position(|(id, _)| id == player_id))
             .collect();
         let time = f64::from(frame.time);

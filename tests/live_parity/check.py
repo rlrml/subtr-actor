@@ -169,6 +169,36 @@ def check_geometric_contest(dumper, tmp):
             raise SystemExit(f"geometric contest at stride {stride}: {players}")
 
 
+def check_whiff_clips(dumper, audit, tmp):
+    for clip, required, forbidden in (
+        ("whiff-rate", None, "Storm"),
+        ("whiff-control", ("Dude", "whiff"), None),
+    ):
+        for mode, command in (
+            ("120", [dumper, tmp / f"{clip}.saf"]),
+            ("30", [dumper, tmp / f"{clip}.saf"]),
+            ("replay", [audit, tmp / f"{clip}.json"]),
+        ):
+            output = tmp / f"{clip}-{mode}"
+            command.append(output)
+            if mode == "30":
+                command.extend(["--stride", "4"])
+            subprocess.run(command, check=True)
+            names = roster(output)
+            whiffs = [
+                (
+                    names[player_key(event["payload"]["payload"]["player"])],
+                    event["payload"]["payload"]["kind"],
+                )
+                for event in json.loads((output / "events.json").read_bytes())["events"]
+                if event["meta"]["stream"] == "whiff"
+            ]
+            if (required and required not in whiffs) or any(
+                player == forbidden for player, _ in whiffs
+            ):
+                raise SystemExit(f"{clip} whiffs in {mode}: {whiffs}")
+
+
 def check_contested_kickoff(dumper, audit, tmp):
     for mode, command in (
         ("120", [dumper, tmp / "contested-kickoff.saf"]),
@@ -236,6 +266,8 @@ def run():
         for name in (
             "match-start.saf", "match.replay", "geometric-contest.saf",
             "contested-kickoff.saf", "contested-kickoff.json",
+            "whiff-rate.saf", "whiff-rate.json",
+            "whiff-control.saf", "whiff-control.json",
         ):
             with (
                 lzma.open(FIXTURE / (name + ".xz")) as source,
@@ -276,6 +308,7 @@ def run():
         check(measure(*groups))
         check_geometric_contest(dumper, tmp)
         check_contested_kickoff(dumper, release / "examples/audit_dump", tmp)
+        check_whiff_clips(dumper, release / "examples/audit_dump", tmp)
 
 
 if __name__ == "__main__":

@@ -74,3 +74,24 @@ cargo run --release -p subtr-actor-tools --bin extract_clip -- "$pair/match-1.re
   --start-time 41.016 --end-time 46.033 --lead-in 0 --tail 0 --compact -o /tmp/contested-kickoff.json
 xz -6c /tmp/contested-kickoff.json > tests/live_parity/contested-kickoff.json.xz
 ```
+
+The whiff classifier was fit on 30 Hz replays, so the whiff detector samples a
+denser feed at that rate. Two three-second clips check it at both capture rates
+and in the saved replay. In match 1, the ball rebounds 0.09 s before Storm's
+closest approach at 179.64 s. The classifier reads ball impulses from three
+samples before that approach: 0.1 s at 30 Hz, but only 25 ms at 120 Hz, which
+missed the rebound and credited Storm with a whiff that neither 30 Hz input
+reports. In match 4, Dude's clean whiff at 420.10 s is the control and must
+remain at every rate.
+
+```sh
+pairs="$HOME/.cache/subtr-actor/demo/followups/flip-false-positives/pairs"
+{ head -c 8 "$pairs/1/match-1.saf"; dd if="$pairs/1/match-1.saf" bs=1 skip=16897635 count=270782 status=none; } | xz -6 > tests/live_parity/whiff-rate.saf.xz
+{ head -c 8 "$pairs/4/match-4.saf"; dd if="$pairs/4/match-4.saf" bs=1 skip=39058904 count=296781 status=none; } | xz -6 > tests/live_parity/whiff-control.saf.xz
+cargo run --release -p subtr-actor-tools --bin extract_clip -- "$pairs/1/match-1.replay" \
+  --start-time 177.308 --end-time 180.308 --lead-in 0 --tail 0 --compact -o /tmp/whiff-rate.json
+cargo run --release -p subtr-actor-tools --bin extract_clip -- "$pairs/4/match-4.replay" \
+  --start-time 417.8125 --end-time 420.8125 --lead-in 0 --tail 0 --compact -o /tmp/whiff-control.json
+xz -6c /tmp/whiff-rate.json > tests/live_parity/whiff-rate.json.xz
+xz -6c /tmp/whiff-control.json > tests/live_parity/whiff-control.json.xz
+```

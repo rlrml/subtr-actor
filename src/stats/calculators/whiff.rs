@@ -8,6 +8,12 @@ use super::*;
 /// Candidates of one player closer together than this are one interaction.
 const WHIFF_MIN_CANDIDATE_SPACING_SECONDS: f64 = 0.25;
 
+/// Minimum spacing of the frames the detector samples. The classifier's
+/// features were fit on 30 Hz replays, so a denser feed is thinned to that
+/// rate, carrying the touches of the frames it skips into the next sample.
+/// Replay frames are 1/30 s apart and are all sampled.
+const WHIFF_MIN_SAMPLE_SPACING_SECONDS: f64 = 1.0 / 36.0;
+
 /// Outcome carried by whiff events.
 ///
 /// Detection emits clean whiffs and disrupted attempts as separate kinds. The
@@ -170,6 +176,8 @@ struct SlotScan {
 #[derive(Debug, Clone)]
 pub struct WhiffCalculator {
     history: WhiffHistory,
+    /// Touching players of skipped frames, credited to the next sample.
+    skipped_touches: Vec<PlayerId>,
     scans: Vec<SlotScan>,
     pending: Vec<PendingCandidate>,
     classifier: WhiffClassifier,
@@ -192,6 +200,7 @@ impl WhiffCalculator {
     pub fn with_classifier(classifier: WhiffClassifier) -> Self {
         Self {
             history: WhiffHistory::default(),
+            skipped_touches: Vec::new(),
             scans: Vec::new(),
             pending: Vec::new(),
             classifier,
@@ -392,13 +401,34 @@ impl WhiffCalculator {
             // restart the history.
             self.resolve_pending(true);
             self.history.clear();
+            self.skipped_touches.clear();
         }
+        for player in touch_state
+            .touch_events
+            .iter()
+            .filter_map(|touch| touch.player.as_ref())
+        {
+            if !self.skipped_touches.contains(player) {
+                self.skipped_touches.push(player.clone());
+            }
+        }
+        if self
+            .history
+            .last_seq()
+            .and_then(|seq| self.history.frame(seq))
+            .is_some_and(|last| {
+                f64::from(frame.time) - last.time < WHIFF_MIN_SAMPLE_SPACING_SECONDS
+            })
+        {
+            return Ok(());
+        }
+        let touch_players = std::mem::take(&mut self.skipped_touches);
         self.history.push(
             frame,
             ball,
             players,
             controls,
-            touch_state,
+            &touch_players,
             live_play_state.is_live_play,
         );
         self.scan_candidates();
