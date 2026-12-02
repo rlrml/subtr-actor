@@ -6,12 +6,14 @@ macro_rules! goal_tag_node {
     ($node:ident, $calculator:ident, $name:literal) => {
         pub struct $node {
             calculator: $calculator,
+            initialized: bool,
         }
 
         impl $node {
             pub fn new() -> Self {
                 Self {
                     calculator: $calculator::new(),
+                    initialized: false,
                 }
             }
         }
@@ -34,7 +36,14 @@ macro_rules! goal_tag_node {
             }
 
             fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-                self.calculator.update(ctx.get::<MatchStatsCalculator>()?)
+                let goals = ctx.get::<MatchStatsCalculator>()?;
+                if self.initialized && !goals.goal_contexts_changed() {
+                    self.calculator.begin_update();
+                    return Ok(());
+                }
+                self.calculator.update(goals)?;
+                self.initialized = true;
+                Ok(())
             }
 
             fn state(&self) -> &Self::State {
@@ -55,12 +64,14 @@ macro_rules! mechanic_goal_tag_node {
     ) => {
         pub struct $node {
             calculator: $calculator,
+            initialized: bool,
         }
 
         impl $node {
             pub fn new() -> Self {
                 Self {
                     calculator: $calculator::new(),
+                    initialized: false,
                 }
             }
         }
@@ -87,11 +98,17 @@ macro_rules! mechanic_goal_tag_node {
             }
 
             fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-                self.calculator.update(
-                    ctx.get::<MatchStatsCalculator>()?,
-                    ctx.get::<$dependency_type>()?,
-                    $(ctx.get::<$extra_dependency_type>()?,)?
-                )
+                let goals = ctx.get::<MatchStatsCalculator>()?;
+                let mechanics = ctx.get::<$dependency_type>()?;
+                if self.initialized && !goals.goal_contexts_changed() && !mechanics.events_changed()
+                    $(&& !ctx.get::<$extra_dependency_type>()?.events_changed())?
+                {
+                    self.calculator.begin_update();
+                    return Ok(());
+                }
+                self.calculator.update(goals, mechanics, $(ctx.get::<$extra_dependency_type>()?,)?)?;
+                self.initialized = true;
+                Ok(())
             }
 
             fn state(&self) -> &Self::State {
@@ -407,3 +424,7 @@ pub(crate) fn boxed_demo_goal() -> Box<dyn AnalysisNodeDyn> {
 pub(crate) fn boxed_half_volley_goal() -> Box<dyn AnalysisNodeDyn> {
     Box::new(HalfVolleyGoalNode::new())
 }
+
+#[cfg(test)]
+#[path = "goal_tags_tests.rs"]
+mod tests;

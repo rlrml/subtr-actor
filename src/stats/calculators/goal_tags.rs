@@ -899,8 +899,27 @@ pub struct KickoffGoalCalculator {
     events: EventStream<GoalTagAssignment>,
 }
 
+pub(crate) trait GoalTagEvents {
+    fn begin_update(&mut self);
+}
+
+macro_rules! impl_goal_tag_events {
+    ($($ty:ty),+) => { $(
+        impl GoalTagEvents for $ty {
+            fn begin_update(&mut self) { self.events.begin_update(); }
+        }
+    )+ };
+}
+
+impl_goal_tag_events!(
+    CounterAttackGoalCalculator,
+    SustainedPressureGoalCalculator,
+    KickoffGoalCalculator
+);
+
 macro_rules! impl_goal_tag_calculator {
     ($calculator:ident, $config:ident) => {
+        impl_goal_tag_events!($calculator);
         impl Default for $calculator {
             fn default() -> Self {
                 Self::new()
@@ -1069,16 +1088,16 @@ impl HighAerialGoalCalculator {
         self.events.replace_all_assuming_append_only(self.tag_goals(
             match_stats.goal_context_events(),
             touch.events(),
-            &possession.projected_events(),
+            possession.projected_event_iter(),
         ));
         Ok(())
     }
 
-    fn tag_goals(
+    fn tag_goals<'a>(
         &self,
         goals: &[GoalContextEvent],
         touch_events: &[TouchClassificationEvent],
-        possession_events: &[PossessionEvent],
+        possession_events: impl DoubleEndedIterator<Item = &'a PossessionEvent> + Clone,
     ) -> Vec<GoalTagAssignment> {
         tag_goals_by_possession_touch_height(
             goals,

@@ -133,7 +133,8 @@ fn all_goal_tag_events(goals: &[GoalContextEvent]) -> Vec<GoalTagAssignment> {
         .map(|goal| possession_event(scoring_state(goal.scoring_team_is_team_0), 0, goal.frame))
         .collect();
     let aerial_events = aerial.tag_goals(goals);
-    let high_aerial_events = high_aerial.tag_goals(goals, &scoring_touches, &possession_events);
+    let high_aerial_events =
+        high_aerial.tag_goals(goals, &scoring_touches, possession_events.iter());
     let long_distance_events = long_distance.tag_goals(goals);
     let own_half_events = own_half.tag_goals(goals);
     let empty_net_events = empty_net.tag_goals(goals);
@@ -456,9 +457,9 @@ fn high_aerial_goal_tags_high_touch_earlier_in_the_scoring_possession() {
         aerial_touch(8.0, 80, player_id(2), true, 800.0),
         aerial_touch(9.5, 95, player_id(1), true, 100.0),
     ];
-    let possessions = vec![possession_event("team_zero", 70, 100)];
+    let possessions = [possession_event("team_zero", 70, 100)];
 
-    let events = HighAerialGoalCalculator::new().tag_goals(&[goal], &touches, &possessions);
+    let events = HighAerialGoalCalculator::new().tag_goals(&[goal], &touches, possessions.iter());
 
     assert_eq!(tag_kinds(&events), vec![GoalTagKind::HighAerialGoal]);
     // The high touch was a teammate's, not the scorer's finishing touch.
@@ -479,12 +480,12 @@ fn high_aerial_goal_ignores_high_touch_from_before_the_possession() {
     // High touch, but it happened in an earlier possession the opponent then
     // took over before the scoring team won the ball back at frame 86.
     let touches = vec![aerial_touch(2.0, 20, player_id(1), true, 800.0)];
-    let possessions = vec![
+    let possessions = [
         possession_event("team_one", 25, 85),
         possession_event("team_zero", 86, 100),
     ];
 
-    let events = HighAerialGoalCalculator::new().tag_goals(&[goal], &touches, &possessions);
+    let events = HighAerialGoalCalculator::new().tag_goals(&[goal], &touches, possessions.iter());
 
     assert!(events.is_empty());
 }
@@ -500,13 +501,13 @@ fn high_aerial_goal_ignores_high_touch_when_scoring_possession_does_not_reach_go
         aerial_touch(2.0, 20, player_id(1), true, 800.0),
         aerial_touch(9.5, 95, player_id(1), true, 100.0),
     ];
-    let possessions = vec![
+    let possessions = [
         possession_event("team_zero", 10, 30),
         possession_event("team_one", 40, 95),
         possession_event("neutral", 96, 100),
     ];
 
-    let events = HighAerialGoalCalculator::new().tag_goals(&[goal], &touches, &possessions);
+    let events = HighAerialGoalCalculator::new().tag_goals(&[goal], &touches, possessions.iter());
 
     assert!(events.is_empty());
 }
@@ -516,9 +517,9 @@ fn high_aerial_goal_ignores_defending_team_high_touch() {
     let goal = goal_with_touch(true, position(0.0, 1500.0, 100.0), Vec::new());
     // High touch in the possession window, but by the defending team.
     let touches = vec![aerial_touch(9.0, 90, player_id(5), false, 800.0)];
-    let possessions = vec![possession_event("team_zero", 0, 100)];
+    let possessions = [possession_event("team_zero", 0, 100)];
 
-    let events = HighAerialGoalCalculator::new().tag_goals(&[goal], &touches, &possessions);
+    let events = HighAerialGoalCalculator::new().tag_goals(&[goal], &touches, possessions.iter());
 
     assert!(events.is_empty());
 }

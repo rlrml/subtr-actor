@@ -138,9 +138,8 @@ void SubtrActorPlugin::runInputScriptCommand(std::vector<std::string> params) {
 
 bool SubtrActorPlugin::inputScriptAllowed() {
   // Only where this game instance is the server, so the teleports stick.
-  return gameWrapper->IsInFreeplay() ||
-         (!gameWrapper->IsInOnlineGame() && !gameWrapper->IsInReplay() &&
-          !gameWrapper->GetGameEventAsServer().IsNull());
+  return !gameWrapper->IsInOnlineGame() && !gameWrapper->IsInReplay() &&
+         (gameWrapper->IsInFreeplay() || !gameWrapper->GetGameEventAsServer().IsNull());
 }
 
 void SubtrActorPlugin::stopInputScript() {
@@ -253,6 +252,17 @@ void SubtrActorPlugin::tickInputScript(CarWrapper car, ControllerInput *input) {
               script.tick, time,
               position.X, position.Y, position.Z, velocity.X, velocity.Y, velocity.Z));
         }
+      } else if (name == "clear_bots" && value != 0.0f && !server.IsNull()) {
+        auto cars = server.GetCars();
+        for (int i = 0; !cars.IsNull() && i < cars.Count(); ++i) {
+          auto other = cars.Get(i);
+          auto pri = other.IsNull() ? PriWrapper(0) : other.GetPRI();
+          if (!pri.IsNull() && pri.GetbBot()) {
+            other.SetLocation(Vector{-3000.0f + 500.0f * (i % 12), -4200.0f, 25.0f});
+            other.SetVelocity(Vector{0, 0, 0});
+            other.SetAngularVelocity(Vector{0, 0, 0}, false);
+          }
+        }
       } else if (name == "boost_amount") {
         BoostWrapper boost = car.GetBoostComponent();
         if (!boost.IsNull()) {
@@ -312,4 +322,52 @@ void SubtrActorPlugin::logHudEventsCommand(std::vector<std::string> params) {
         event.end_time,
         event.confidence));
   }
+}
+
+void SubtrActorPlugin::offlineJoinCommand(std::vector<std::string> params) {
+  if (params.size() != 3 || gameWrapper->IsInOnlineGame()) {
+    return;
+  }
+  auto server = gameWrapper->GetGameEventAsServer();
+  if (params[1] == "prepare") {
+    joinPreviousServer = server.memory_address;
+    joinPreviousGuid = server.IsNull() ? "" : server.GetMatchGUID();
+    joinRequest = params[2];
+    cvarManager->log("subtr-actor: join " + params[2] + " prepared");
+    return;
+  }
+  if (params[1] != "blue" || params[2] != joinRequest || gameWrapper->IsInReplay() ||
+      gameWrapper->IsInFreeplay() || server.IsNull() || server.GetbMatchEnded() ||
+      (server.memory_address == joinPreviousServer && server.GetMatchGUID() == joinPreviousGuid)) {
+    return;
+  }
+  auto controller = gameWrapper->GetPlayerController();
+  if (controller.IsNull()) {
+    return;
+  }
+  auto car = gameWrapper->GetLocalCar();
+  auto pri = car.IsNull() ? PriWrapper(0) : car.GetPRI();
+  if (!pri.IsNull() && pri.GetTeamNum() == 0 && !pri.IsSpectator()) {
+    cvarManager->log("subtr-actor: join " + params[2] + " confirmed blue");
+    joinRequest.clear();
+  } else {
+    controller.ChangeTeam(0);
+  }
+}
+
+void SubtrActorPlugin::logHudStatus() {
+  std::lock_guard lock(hudMutex);
+  const auto &panel = hudFrame.stats;
+  const auto &timeline = panel.timeline;
+  size_t marks = 0;
+  for (const auto &lane : timeline.lanes) {
+    marks += lane.markTotal;
+  }
+  const auto kind = statsTimelineCursorKind();
+  cvarManager->log(std::format(
+      "subtr-actor: hud status open={} full={} page={} ended={} frame={} unusable={} "
+      "now={:.3f} end={:.3f} selected={} kinds={} marks={}",
+      statsPanelOpen, statsPanelFullMatch, statsPanelPage, liveMatchEnded, frameNumber,
+      liveEngineUnusable, timeline.nowSeconds, timeline.durationSeconds,
+      kind ? mechanicToken(*kind) : "-", timeline.key.size(), marks));
 }

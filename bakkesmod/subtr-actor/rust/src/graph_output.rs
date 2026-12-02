@@ -6,44 +6,112 @@ pub(crate) fn current_timeline_frame(graph: &AnalysisGraph) -> Option<ReplayStat
         .and_then(|state| state.frame.clone())
 }
 
-const TIMELINE_FRAME_CHUNK_LEN: usize = 1024;
+enum TimelineInput {
+    Roster(Box<ReplayMeta>),
+    Frame(Box<FrameInput>),
+    Finish,
+}
 
-/// Every recorded timeline frame, in fixed-size chunks so that recording one
-/// never moves the earlier ones (reallocating a whole match's frames stalls a
-/// live frame for milliseconds).
+/// Keep compact inputs during play. Only the full-timeline export needs historical stats DTOs.
 #[derive(Default)]
 pub(crate) struct TimelineFrames {
-    chunks: Vec<Vec<ReplayStatsFrame>>,
+    inputs: Vec<TimelineInput>,
+    snapshot_current: bool,
+    encoded: std::sync::OnceLock<Vec<u8>>,
 }
 
 impl TimelineFrames {
-    pub(crate) fn record(&mut self, frame: ReplayStatsFrame) {
-        if self
-            .chunks
-            .last()
-            .is_none_or(|chunk| chunk.len() == TIMELINE_FRAME_CHUNK_LEN)
-            && !self.ends_with_frame(frame.frame_number)
-        {
-            self.chunks
-                .push(Vec::with_capacity(TIMELINE_FRAME_CHUNK_LEN));
-        }
-        if let Some(chunk) = self.chunks.last_mut() {
-            record_timeline_frame(chunk, frame);
-        }
+    pub(crate) fn roster(&mut self, meta: &ReplayMeta) {
+        self.encoded.take();
+        self.snapshot_current = false;
+        self.inputs
+            .push(TimelineInput::Roster(Box::new(meta.clone())));
     }
 
-    fn ends_with_frame(&self, frame_number: usize) -> bool {
-        self.chunks
-            .last()
-            .and_then(|chunk| chunk.last())
-            .is_some_and(|last| last.frame_number == frame_number)
+    pub(crate) fn record(&mut self, frame: FrameInput) {
+        self.encoded.take();
+        self.snapshot_current = true;
+        self.inputs.push(TimelineInput::Frame(Box::new(frame)));
     }
 
-    pub(crate) fn to_vec(&self) -> Vec<ReplayStatsFrame> {
-        self.chunks.iter().flatten().cloned().collect()
+    pub(crate) fn finish(&mut self) {
+        self.encoded.take();
+        self.snapshot_current = true;
+        self.inputs.push(TimelineInput::Finish);
+    }
+
+    pub(crate) fn frame_rejected(&mut self) {
+        self.snapshot_current = false;
+    }
+
+    pub(crate) fn frames(&self) -> impl Iterator<Item = SubtrActorResult<ReplayStatsFrame>> + '_ {
+        let mut graph = graph_with_all_analysis_nodes();
+        let mut inputs = self.inputs.iter();
+        let mut pending: Option<ReplayStatsFrame> = None;
+        std::iter::from_fn(move || {
+            loop {
+                let Some(input) = inputs.next() else {
+                    return pending.take().map(Ok);
+                };
+                let result = match input {
+                    TimelineInput::Roster(meta) => graph.on_replay_meta(meta),
+                    TimelineInput::Frame(frame) => graph.evaluate_with_state(frame.as_ref()),
+                    TimelineInput::Finish => graph.finish(),
+                };
+                if let Err(error) = result {
+                    return Some(Err(error));
+                }
+                if matches!(input, TimelineInput::Roster(_)) {
+                    continue;
+                }
+                if let Some(frame) = current_timeline_frame(&graph) {
+                    let number = frame.frame_number;
+                    // Finishing or resampling can replace the most recent frame.
+                    if let Some(previous) = pending.replace(frame)
+                        && previous.frame_number != number
+                    {
+                        return Some(Ok(previous));
+                    }
+                }
+            }
+        })
     }
 }
 
+impl serde::Serialize for TimelineFrames {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{Error, SerializeSeq};
+        let mut sequence = serializer.serialize_seq(None)?;
+        for frame in self.frames() {
+            let frame = frame.map_err(|error| S::Error::custom(format!("{:?}", error.variant)))?;
+            sequence.serialize_element(&frame)?;
+        }
+        sequence.end()
+    }
+}
+
+#[derive(serde::Serialize)]
+struct LiveTimelineExport<'a> {
+    config: subtr_actor::StatsTimelineConfig,
+    replay_meta: &'a ReplayMeta,
+    events: ReplayStatsTimelineEvents,
+    frames: &'a TimelineFrames,
+}
+
+fn live_snapshot(engine: &SaEngine) -> Option<ReplayStatsFrame> {
+    let meta = engine.live_replay_meta.as_ref()?;
+    if !engine.timeline_frames.snapshot_current {
+        return engine
+            .timeline_frames
+            .frames()
+            .try_fold(None, |_, frame| frame.map(Some))
+            .ok()
+            .flatten();
+    }
+    StatsTimelineFrameNode::current_snapshot(&engine.graph, meta)
+}
+
+#[cfg(test)]
 pub(crate) fn record_timeline_frame(frames: &mut Vec<ReplayStatsFrame>, frame: ReplayStatsFrame) {
     if let Some(last_frame) = frames.last_mut()
         && last_frame.frame_number == frame.frame_number
@@ -54,6 +122,7 @@ pub(crate) fn record_timeline_frame(frames: &mut Vec<ReplayStatsFrame>, frame: R
     frames.push(frame);
 }
 
+#[cfg(test)]
 pub(crate) fn serialize_live_timeline(
     replay_meta: Option<&ReplayMeta>,
     events: ReplayStatsTimelineEvents,
@@ -113,6 +182,18 @@ fn live_analysis_node_json(
                 error.to_string(),
             ))
         });
+    }
+    if node_name == "stats_timeline_frame" {
+        return Ok(live_snapshot(engine)
+            .as_ref()
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|error| {
+                SubtrActorError::new(SubtrActorErrorVariant::StatsSerializationError(
+                    error.to_string(),
+                ))
+            })?
+            .unwrap_or_default());
     }
     builtin_analysis_node_json(node_name, &engine.graph)
 }
@@ -262,25 +343,41 @@ pub(crate) fn current_timeline_events(graph: &AnalysisGraph) -> Option<ReplaySta
         })
 }
 
-pub(crate) fn serialize_live_graph_output(engine: &SaEngine, output_name: &str) -> Option<Vec<u8>> {
+pub(crate) fn serialize_live_graph_output<'a>(
+    engine: &'a SaEngine,
+    output_name: &str,
+) -> Option<std::borrow::Cow<'a, [u8]>> {
+    if output_name == "timeline" {
+        let bytes = engine.timeline_frames.encoded.get_or_init(|| {
+            let Some(events) = live_timeline_events(engine) else {
+                return Vec::new();
+            };
+            let Some(replay_meta) = engine.live_replay_meta.as_ref() else {
+                return Vec::new();
+            };
+            serde_json::to_vec(&LiveTimelineExport {
+                config: default_stats_timeline_config(),
+                replay_meta,
+                events,
+                frames: &engine.timeline_frames,
+            })
+            .unwrap_or_default()
+        });
+        return Some(std::borrow::Cow::Borrowed(bytes));
+    }
     match output_name {
         "events" => live_timeline_events(engine)
             .map(|events| serde_json::to_vec(&events).unwrap_or_default()),
-        "frame" => current_timeline_frame(&engine.graph)
-            .map(|frame| serde_json::to_vec(&frame).unwrap_or_default()),
-        "timeline" => live_timeline_events(engine).map(|events| {
-            serialize_live_timeline(
-                engine.live_replay_meta.as_ref(),
-                events,
-                engine.timeline_frames.to_vec(),
-            )
-        }),
+        "frame" => {
+            live_snapshot(engine).map(|frame| serde_json::to_vec(&frame).unwrap_or_default())
+        }
         "stats" => Some(serialize_stats_graph_snapshot(engine)),
         "analysis_nodes" => Some(serialize_analysis_nodes_snapshot(engine)),
         "event_history" => Some(serialize_live_event_history(engine)),
-        "graph_info" => Some(engine.graph_info_json.clone()),
+        "graph_info" => return Some(std::borrow::Cow::Borrowed(&engine.graph_info_json)),
         _ => None,
     }
+    .map(std::borrow::Cow::Owned)
 }
 
 pub(crate) const MAX_STATS_PLAYER_CONFIG_DECOMPRESSED_BYTES: usize = 1024 * 1024;

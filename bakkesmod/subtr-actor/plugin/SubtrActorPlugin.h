@@ -5,12 +5,14 @@
 #include <chrono>
 #include <deque>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <initializer_list>
 #include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -128,6 +130,9 @@ public:
 
   // The browsable advanced-stats table, shown on demand.
   struct HudStatsPanel {
+    // Replaces the game's post-game scoreboard.
+    bool postGame = false;
+    std::optional<std::pair<int, int>> finalScore;
     bool open = false;
     HudStatsStyle style = HudStatsStyle::Table;
     bool isTimeline = false;
@@ -530,9 +535,14 @@ private:
   std::chrono::steady_clock::time_point nextHudMenuOpenAttempt =
       std::chrono::steady_clock::time_point{};
   std::optional<InputScript> inputScript;
+  uintptr_t joinPreviousServer = 0;
+  std::string joinPreviousGuid;
+  std::string joinRequest;
+  bool rejectNextLiveFrame = false;
   bool inputScriptFinished = false;
   bool statsPanelOpen = false;
   bool statsPanelFullMatch = false;
+  std::ofstream liveCapture;
   bool liveMatchEnded = false;
   bool liveMatchFinished = false;
   // Set when the engine reports itself unusable; cleared by resetLiveState.
@@ -543,10 +553,12 @@ private:
   struct StatsPanelView {
     bool open = false;
     bool fullMatch = false;
+    size_t page = 0;
   };
   std::optional<StatsPanelView> statsPanelBeforeAutoShow;
   size_t statsPanelPage = 0;
-  std::array<bool, 9> statsPanelKeysDown{};
+  std::set<std::string, std::less<>> statsPanelHeldKeys;
+  HWND statsKeyWindow = nullptr;
   // Game-thread timeline key state: the kinds listed last frame and the
   // selected one, kept by kind so it survives entries appearing.
   std::vector<SaMechanicKind> statsTimelineKeyKinds;
@@ -699,8 +711,13 @@ private:
   void ensureHudFonts(HudFrame &frame, float pixelScale);
   void ensureHudMenuOpen();
   void buildHudStatsPanel(HudFrame &frame, float now);
-  void pollStatsPanelKeys();
+  void handleStatsPanelKey(void *params);
+  bool routeStatsKey(std::string_view key, unsigned type);
+  void attachStatsKeyWindow();
+  static LRESULT CALLBACK statsKeyMessage(HWND window, UINT message, WPARAM key, LPARAM flags,
+                                          UINT_PTR id, DWORD_PTR instance);
   void stepStatsPanelPage(int direction);
+  size_t statsPanelScoringPage() const;
   void setHudStatus(std::string text, bool busy, float holdSeconds);
   void appendLiveHudEvent(const SaReplayAnnotation &event);
   std::string engineLastErrorText() const;
@@ -958,6 +975,8 @@ private:
   void verifyGraphRuntime(std::vector<std::string> params);
   void selfTestGraphRuntime(std::vector<std::string> params);
   void runInputScriptCommand(std::vector<std::string> params);
+  void offlineJoinCommand(std::vector<std::string> params);
+  void logHudStatus();
   bool inputScriptAllowed();
   void tickPostGameStatsPanel();
   bool processLiveSample();

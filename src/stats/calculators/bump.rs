@@ -61,6 +61,10 @@ impl BumpCalculator {
         self.events.all()
     }
 
+    pub(crate) fn events_changed(&self) -> bool {
+        self.events.changed()
+    }
+
     pub fn new_events(&self) -> &[BumpEvent] {
         self.events.new_events()
     }
@@ -186,18 +190,6 @@ impl BumpCalculator {
         let left_position = vec_to_glam(&left_body.location);
         let right_position = vec_to_glam(&right_body.location);
 
-        let contact_distance = swept_car_hitbox_contact_gap(
-            previous_left_body,
-            left_body,
-            left.hitbox,
-            previous_right_body,
-            right_body,
-            right.hitbox,
-        )?;
-        if contact_distance > BUMP_MAX_CONTACT_GAP {
-            return None;
-        }
-
         let normal_left_to_right = contact_normal(
             left_previous_position,
             left_position,
@@ -245,6 +237,18 @@ impl BumpCalculator {
             || candidate.closing_speed < BUMP_MIN_CLOSING_SPEED
             || candidate.victim_impulse < BUMP_MIN_VICTIM_IMPULSE
         {
+            return None;
+        }
+
+        let contact_distance = swept_car_hitbox_contact_gap(
+            previous_left_body,
+            left_body,
+            left.hitbox,
+            previous_right_body,
+            right_body,
+            right.hitbox,
+        )?;
+        if contact_distance > BUMP_MAX_CONTACT_GAP {
             return None;
         }
 

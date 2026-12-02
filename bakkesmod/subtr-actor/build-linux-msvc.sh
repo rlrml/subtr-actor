@@ -136,6 +136,10 @@ PY
 fi
 
 export XWIN_SYSROOT="$xwin_sysroot"
+export CXX_x86_64_pc_windows_msvc="${CXX_x86_64_pc_windows_msvc:-clang-cl}"
+export AR_x86_64_pc_windows_msvc="${AR_x86_64_pc_windows_msvc:-llvm-lib}"
+export CC_SHELL_ESCAPED_FLAGS=1
+export CXXFLAGS_x86_64_pc_windows_msvc="${CXXFLAGS_x86_64_pc_windows_msvc:-} --target=x86_64-pc-windows-msvc '/winsysroot$xwin_sysroot'"
 export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="${CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER:-lld-link}"
 unit_separator=$'\x1f'
 rust_link_flags=(
@@ -151,13 +155,18 @@ else
 fi
 
 pushd "$repo_root" >/dev/null
-cargo build -p subtr-actor-bakkesmod --release --target "$target"
+cargo_features=()
+if [[ "${SUBTR_ACTOR_TESTBED:-OFF}" == ON ]]; then
+  cargo_features=(--features testbed)
+fi
+cargo build -p subtr-actor-bakkesmod --release --target "$target" "${cargo_features[@]}"
 popd >/dev/null
 
 cmake_args=(
   -S "$script_dir"
   -B "$build_dir"
   -G Ninja
+  -DSUBTR_ACTOR_TESTBED="${SUBTR_ACTOR_TESTBED:-OFF}"
   -DCMAKE_BUILD_TYPE="$configuration"
   -DCMAKE_TOOLCHAIN_FILE="$toolchain_file"
   -DXWIN_SYSROOT="$xwin_sysroot"

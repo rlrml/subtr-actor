@@ -565,7 +565,10 @@ struct ReferenceLiveEngine {
 impl ReferenceLiveEngine {
     fn new() -> Self {
         Self {
-            engine: SaEngine::default(),
+            engine: SaEngine {
+                graph: graph_with_all_analysis_nodes(),
+                ..SaEngine::default()
+            },
             last_projection: None,
             timeline_frames: Vec::new(),
         }
@@ -575,7 +578,7 @@ impl ReferenceLiveEngine {
         let engine = &mut self.engine;
         let players = live_frame_players(frame);
         let explicit_events = unsafe { frame_event_slices(frame) }.unwrap();
-        sync_live_replay_meta(engine, players).unwrap();
+        sync_live_replay_meta(engine, &live_player_frames(players)).unwrap();
         let frame_input = frame_input(engine, frame, players, &explicit_events);
         engine.graph.evaluate_with_state(&frame_input).unwrap();
         self.record_timeline_frame();
@@ -684,7 +687,11 @@ fn live_engine_matches_full_projection_reference() {
         live_perf_graph_output(engine, "events"),
         reference.events_json()
     );
-    let recorded_frames = unsafe { &*engine }.timeline_frames.to_vec();
+    let recorded_frames = unsafe { &*engine }
+        .timeline_frames
+        .frames()
+        .collect::<SubtrActorResult<Vec<_>>>()
+        .unwrap();
     assert!(recorded_frames.len() > 1024, "should span several frame chunks");
     assert!(recorded_frames == reference.timeline_frames);
     unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };

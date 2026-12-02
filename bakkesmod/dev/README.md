@@ -29,7 +29,7 @@ bakkesmod/dev/rl-testbed seek 115
 bakkesmod/dev/rl-testbed shot /tmp/hud.png
 bakkesmod/dev/rl-testbed record 20 /tmp/hud.mp4
 bakkesmod/dev/rl-testbed rcon subtr_actor_stats_toggle
-bakkesmod/dev/rl-testbed key key Next    # xdotool arguments; Page Down
+bakkesmod/dev/rl-testbed key keydown Next sleep 0.15 keyup Next  # Page Down
 bakkesmod/dev/rl-testbed stop --all    # game, compositor, null sink
 ```
 
@@ -79,17 +79,61 @@ bakkesmod/dev/rl-testbed script score_carry  # during active play: a goal for bl
 
 `match [team_size] [map]` starts an offline Soccar match through
 `unreal_command "start <map>?Game=TAGame.GameInfo_Soccar_TA?GameTags=BotsHard?NumBots=<team_size>?Offline"`
-and clicks "Join blue" on the team menu; `NumBots` is the size of each team,
-counting the local player. The match is a normal 5-minute game with goal
-replays and a post-game screen, so it exercises kickoffs, goals, replays, and
+and asks the locally hosted server to join blue. It returns after the local car
+has a non-spectating player on blue in the new match. Slow loads are retried
+for up to 60 seconds. Set `RL_TESTBED_MATCH_TIMEOUT_SECONDS` for a different
+deadline. If the join command is unavailable, run `allow-rcon` and `reload`.
+`NumBots` is the size of each team, counting the local player. The match is a normal
+5-minute game with goal replays and a post-game screen, so it exercises kickoffs, goals, replays, and
 the end of a match. There is no kickoff countdown in these matches: the
 countdown state begins and ends on the same frame.
 
 Scripts also run in a match this game hosts (never online). They teleport the
 local car and the ball, so run them during active play, not during a goal
-replay. `score_carry` holds the ball on the roof until it is in the orange
-goal, so it always scores; `score_flick` flicks it in from a carry, which the
-bots sometimes save.
+replay. Both scoring scripts set up a physical nose touch for local goal
+credit. The `clear_bots=1` directive moves bots to the other end of the field
+once per directive. The flick clears the approach again after the dodge.
+After eight physics ticks the carry starts. `score_carry` follows the
+car into the orange net, while `score_flick` releases the ball for a dodge.
+
+The test-bed build also accepts these commands through `rl-testbed rcon`:
+
+- `subtr_actor_offline_clock 2` puts two seconds on the regulation clock.
+  Use it in active play at a tied score to set up overtime.
+- `subtr_actor_offline_reject` exercises the engine's fatal error on the next
+  local sample. A new match resets the engine.
+- `subtr_actor_hud_status` logs the panel's page and scope, selected event,
+  visible mark count, and the timeline's current time and right edge.
+
+## Benchmarking captured live input
+
+In the test-bed build, set `subtr_actor_record_frames 1` after reloading and
+before starting the match. The plugin writes one `frames-*.saf` file per
+session under BakkesMod's `data/subtr-actor/` and logs the path. A capture
+includes player names, the ball, cars, clock and all six explicit event arrays.
+Recording defaults to off and requires a local offline game. Set
+`subtr_actor_profile_enabled 1` and `subtr_actor_profile_log_every 600` for
+batch timings. The `process` measurement excludes capture I/O and event drains.
+
+From the repository root, in a development shell:
+
+```sh
+cargo build --release -p subtr-actor-bakkesmod
+c++ -std=c++20 -O2 -I bakkesmod/subtr-actor/rust/include \
+  bakkesmod/dev/bench-capture.cpp -Ltarget/release -lsubtr_actor_bakkesmod \
+  -Wl,-rpath,"$PWD/target/release" -o /tmp/bench-capture
+/tmp/bench-capture /path/to/frames.saf
+```
+
+The runner prints per-minute FFI processing means to stdout and a fingerprint
+of all four drained event queues to stderr. Compare fingerprints for the same
+capture, platform and floating-point target across builds. `--paced` submits
+frames at the recorded timestamps, including idle time between calls.
+`--regulation` groups a five-minute match by its regulation clock, including
+stoppages in the corresponding minute and overtime in the final bucket.
+The default uses elapsed server time. For a Windows measurement, build the
+same C++ runner against the Rust DLL's import library and place the DLL beside
+the executable.
 
 ## Why it is built this way
 

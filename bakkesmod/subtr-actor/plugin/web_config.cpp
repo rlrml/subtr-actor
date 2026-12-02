@@ -329,6 +329,11 @@ void SubtrActorPlugin::onLoad() {
       1,
       true,
       1000);
+#ifdef SUBTR_ACTOR_TESTBED
+  cvarManager->registerCvar(
+      "subtr_actor_record_frames", "0", "Capture offline live frames for benchmarking.", true,
+      true, 0, true, 1, false);
+#endif
   cvarManager->registerCvar(
       "subtr_actor_profile_enabled",
       "0",
@@ -508,7 +513,7 @@ void SubtrActorPlugin::onLoad() {
   cvarManager->registerNotifier(
       "subtr_actor_stats_timeline_toggle",
       [this](std::vector<std::string>) { toggleStatsTimelineCursor(); },
-      "Stats timeline: show or hide the selected event (also Enter while open).",
+      "Stats timeline: show or hide the selected event (also Enter / right stick click while open).",
       PERMISSION_ALL);
   cvarManager->registerNotifier(
       "subtr_actor_stats_timeline_event",
@@ -516,6 +521,32 @@ void SubtrActorPlugin::onLoad() {
       "Shows or hides one event on the stats timeline. "
       "Usage: subtr_actor_stats_timeline_event <event> <on|off|default>",
       PERMISSION_ALL);
+#ifdef SUBTR_ACTOR_TESTBED
+  cvarManager->registerNotifier(
+      "subtr_actor_offline_join", [this](auto params) { offlineJoinCommand(std::move(params)); },
+      "Request or confirm the blue team in a new locally hosted bot match.", PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_offline_clock", [this](std::vector<std::string> params) {
+        if (params.size() != 2 || !inputScriptAllowed()) {
+          return;
+        }
+        auto server = gameWrapper->GetGameEventAsServer();
+        const int seconds = std::atoi(params[1].c_str());
+        if (!server.IsNull() && seconds > 0 && seconds <= 300) {
+          server.SetGameTimeRemaining(static_cast<float>(seconds));
+          server.SetSecondsRemaining(seconds);
+        }
+      }, "Set remaining regulation seconds in a locally hosted match.", PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_offline_reject", [this](auto) {
+        if (inputScriptAllowed() && wasInGame) {
+          rejectNextLiveFrame = true;
+        }
+      }, "Exercise the fatal engine error path on the next offline sample.", PERMISSION_ALL);
+#endif
+  cvarManager->registerNotifier(
+      "subtr_actor_hud_status", [this](auto) { logHudStatus(); },
+      "Log stats panel scope, clock, timeline selection and visible marks.", PERMISSION_ALL);
   cvarManager->registerNotifier(
       "subtr_actor_run_script",
       [this](std::vector<std::string> params) { runInputScriptCommand(std::move(params)); },
@@ -550,6 +581,10 @@ void SubtrActorPlugin::onLoad() {
 void SubtrActorPlugin::onUnload() {
   {
     std::lock_guard<std::recursive_mutex> lock(stateMutex);
+    if (statsKeyWindow) {
+      RemoveWindowSubclass(statsKeyWindow, statsKeyMessage, reinterpret_cast<UINT_PTR>(this));
+      statsKeyWindow = nullptr;
+    }
     saveUiConfig();
     // The analysis threads run code from the Rust DLL, so they must finish
     // before it is unloaded.
@@ -626,6 +661,12 @@ void SubtrActorPlugin::closeWorkbench() {
 void SubtrActorPlugin::hookGameEvents() {
   // A frame hook rather than a SetTimeout loop: a pending timeout would call
   // into this DLL after `plugin unload` has unmapped it.
+  gameWrapper->HookEventWithCaller<ActorWrapper>(
+      "Function TAGame.GameViewportClient_TA.HandleKeyPress",
+      [this](ActorWrapper, void *params, std::string) {
+        std::lock_guard<std::recursive_mutex> lock(stateMutex);
+        handleStatsPanelKey(params);
+      });
   gameWrapper->HookEvent(VIEWPORT_TICK_EVENT, [this](std::string) { frameTick(); });
   gameWrapper->HookEvent(GOAL_REPLAY_BEGIN_EVENT, [this](std::string) {
     goalReplayActive = true;
@@ -701,6 +742,7 @@ void SubtrActorPlugin::hookGameEvents() {
 
 void SubtrActorPlugin::unhookGameEvents() {
   stopInputScript();
+  gameWrapper->UnhookEvent("Function TAGame.GameViewportClient_TA.HandleKeyPress");
   gameWrapper->UnhookEvent(VIEWPORT_TICK_EVENT);
   gameWrapper->UnhookEvent(GOAL_REPLAY_BEGIN_EVENT);
   gameWrapper->UnhookEvent(GOAL_REPLAY_END_EVENT);

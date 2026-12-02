@@ -4,6 +4,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <commctrl.h>
 #include <cstddef>
 #include <cstdlib>
 #include <fstream>
@@ -36,6 +37,7 @@ BAKKESMOD_PLUGIN(
 #include "web_config.cpp"
 #include "apply_ui_config.cpp"
 #include "ui_config_io.cpp"
+#include "live_capture.h"
 #include "live_tick.cpp"
 #include "live_sampling.cpp"
 #include "graph_dump_commands.cpp"

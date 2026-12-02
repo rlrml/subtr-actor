@@ -1,6 +1,6 @@
 // Included by SubtrActorPlugin.cpp; shares the plugin translation unit.
 bool SubtrActorPlugin::finishAndDrainPendingEvents(std::string_view context) {
-  if (!engine || !engineFinish) {
+  if (!engine || !engineFinish || liveEngineUnusable) {
     return false;
   }
 

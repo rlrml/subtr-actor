@@ -58,7 +58,19 @@ sway_wayland() {
 sway_msg() {
   SWAYSOCK="$XDG_RUNTIME_DIR/sway-ipc.$(id -u).$(sway_pid).sock" "$(nix_path sway)/bin/swaymsg" "$@"
 }
-game_running() { pgrep -f 'RocketLeague[.]exe -AUTH' >/dev/null; }
+game_pid() {
+  local pid wine_prefix
+  while read -r pid; do
+    [[ -r "/proc/$pid/environ" && -e "/proc/$pid/exe" ]] || continue
+    wine_prefix="$(tr '\0' '\n' <"/proc/$pid/environ" | sed -n 's/^WINEPREFIX=//p')"
+    if [[ "${wine_prefix%/}" == "$prefix/pfx" ]]; then
+      echo "$pid"
+      return 0
+    fi
+  done < <(pgrep -x 'RocketLeague[.]ex')
+  return 1
+}
+game_running() { game_pid >/dev/null; }
 rcon_listening() { ss -ltn 2>/dev/null | grep -q ':9002'; }
 rcon() { python3 "$script_dir/rcon.py" "$bakkesmod_dir" "$@"; }
 
@@ -189,13 +201,17 @@ case "$cmd" in
     "$0" status
     ;;
   stop)
-    for pattern in 'RocketLeague[.]exe -AUTH' 'files/bin/wineserve[r]' 'rl-testbed __sessio[n]'; do
-      pgrep -f "$pattern" | xargs -r kill 2>/dev/null
-      sleep 1
-    done
-    sleep 2
-    pgrep -f 'files/bin/wineserve[r]' | xargs -r kill -9 2>/dev/null
-    rm -f "$fifo"
+    if [[ -p "$fifo" ]]; then
+      # The FIFO belongs to the test bed's private Wine socket namespace.
+      timeout 5 bash -c 'printf "%s\n" "$2" quit >"$1"' _ "$fifo" '"${WINE%/*}/wineserver" -k' ||
+        die "test-bed command session did not respond to shutdown"
+      for _ in $(seq 1 30); do
+        game_running || break
+        sleep 0.25
+      done
+      game_running && die "the test-bed game did not stop"
+      rm -f "$fifo"
+    fi
     if [[ "${1:-}" == "--all" ]]; then
       pid="$(sway_pid)"
       [[ -n "$pid" ]] && kill "$pid"
@@ -217,7 +233,7 @@ case "$cmd" in
     ;;
   build)
     # Build the subtr-actor plugin and copy it into the BakkesMod tree.
-    (cd "$repo_root" && XWIN_SYSROOT="${XWIN_SYSROOT:-$cache_dir/xwin-msvc}" \
+    (cd "$repo_root" && SUBTR_ACTOR_TESTBED=ON XWIN_SYSROOT="${XWIN_SYSROOT:-$cache_dir/xwin-msvc}" \
       nix develop .#bakkesmod -c bash bakkesmod/subtr-actor/build-linux-msvc.sh) \
       >"$state_dir/build.log" 2>&1 || {
       grep -nE '\berror\b' "$state_dir/build.log" | head -30
@@ -248,21 +264,32 @@ case "$cmd" in
     rcon load_freeplay "subtr_actor_enabled 1" >/dev/null
     ;;
   match)
-    # rl-testbed match [team_size] [map]: an offline match against bots
-    # with live analysis on. The local player joins blue by clicking the
-    # team menu's first button.
     team_size="${1:-3}"
     map="${2:-Stadium_P}"
+    [[ "$team_size" =~ ^[1-9][0-9]?$ && "$map" =~ ^[[:alnum:]_]+$ ]] ||
+      die "usage: rl-testbed match [team_size] [map]"
+    request="$$-$RANDOM"
+    log="$bakkesmod_dir/bakkesmod.log"
+    timeout_seconds="${RL_TESTBED_MATCH_TIMEOUT_SECONDS:-60}"
+    [[ "$timeout_seconds" =~ ^[1-9][0-9]*$ ]] || die "match timeout must be a positive integer"
+    deadline=$((SECONDS + timeout_seconds))
+    rcon "subtr_actor_offline_join prepare $request" >/dev/null || die "RCON unavailable"
+    until tail -n 200 "$log" | grep -F "join $request prepared" >/dev/null; do
+      (( SECONDS < deadline )) || die "offline join unavailable; run rl-testbed allow-rcon and reload"
+      sleep 0.25
+    done
     rcon "subtr_actor_enabled 1" \
       "unreal_command \"start $map?Game=TAGame.GameInfo_Soccar_TA?GameTags=BotsHard?NumBots=$team_size?Offline\"" \
-      >/dev/null
-    sleep "${RL_TESTBED_MATCH_LOAD_SECONDS:-14}"
-    width="${RL_TESTBED_RESOLUTION:-1920x1080}"
-    height="${width#*x}"
-    width="${width%x*}"
-    "$0" key mousemove $((width * 340 / 1920)) $((height * 280 / 1080)) mousedown 1
-    sleep 0.15
-    "$0" key mouseup 1
+      >/dev/null || die "match launch failed"
+    while (( SECONDS < deadline )); do
+      rcon "subtr_actor_offline_join blue $request" >/dev/null || die "lost RCON during match load"
+      if tail -n 200 "$log" | grep -F "join $request confirmed blue" >/dev/null; then
+        echo "local player joined blue on $map"
+        exit 0
+      fi
+      sleep 0.5
+    done
+    die "timed out waiting for a local blue car on $map; see rl-testbed log"
     ;;
   script)
     # rl-testbed script <name in bakkesmod/dev/scripts | absolute path>
@@ -273,10 +300,27 @@ case "$cmd" in
     ;;
   events)
     # Events the HUD has seen, most recent last.
-    rcon "subtr_actor_hud_events ${1:-20}" >/dev/null
-    sleep 0.5
-    grep 'subtr-actor: hud event' "$bakkesmod_dir/bakkesmod.log" | tail -n "$((${1:-20} + 1))" |
-      sed 's/^.*subtr-actor: //'
+    count="${1:-20}"
+    [[ "$count" =~ ^[0-9]+$ ]] || die "event count must be a non-negative integer"
+    log="$bakkesmod_dir/bakkesmod.log"
+    offset=$(stat -c %s "$log") || die "cannot read the game log"
+    rcon "subtr_actor_hud_events $count" >/dev/null || die "RCON unavailable"
+    deadline=$((SECONDS + 5))
+    until snapshot=$(tail -c "+$((offset + 1))" "$log" | awk -v count="$count" '
+      /subtr-actor: hud events: / {
+        sub(/^.*subtr-actor: /, ""); total = $3 + 0
+        expected = total < count ? total : count
+        header = $0; events = ""; seen = 0
+      }
+      /subtr-actor: hud event: / && header {
+        sub(/^.*subtr-actor: /, ""); events = events "\n" $0; seen++
+      }
+      END { if (!header || seen != expected) exit 1; print header events }
+    '); do
+      (( SECONDS < deadline )) || die "timed out waiting for the HUD event list"
+      sleep 0.1
+    done
+    printf '%s\n' "$snapshot"
     ;;
   shot)
     out="${1:?usage: rl-testbed shot <file.png>}"
@@ -295,7 +339,7 @@ case "$cmd" in
     # rl-testbed key <xdotool args...>, e.g. `rl-testbed key key F6`.
     # XTEST on the game's Xwayland display; virtual-keyboard input from the
     # Wayland side does not reach the game.
-    game_pid="$(pgrep -f 'RocketLeague[.]exe -AUTH' | tail -1)"
+    game_pid="$(game_pid)"
     [[ -n "$game_pid" ]] || die "the game is not running"
     DISPLAY="$(tr '\0' '\n' <"/proc/$game_pid/environ" | sed -n 's/^DISPLAY=//p')" xdotool "$@"
     ;;

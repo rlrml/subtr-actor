@@ -57,28 +57,41 @@ pub(crate) fn frame_input(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn live_replay_meta_signature(
     players: &[SaPlayerFrame],
 ) -> Vec<(RemoteId, bool, Option<String>)> {
     LiveMatchMeta::from_player_frames(&live_player_frames(players)).signature()
 }
 
+#[cfg(test)]
 pub(crate) fn live_replay_meta(players: &[SaPlayerFrame]) -> ReplayMeta {
     LiveMatchMeta::from_player_frames(&live_player_frames(players)).replay_meta()
 }
 
 pub(crate) fn sync_live_replay_meta(
     engine: &mut SaEngine,
-    players: &[SaPlayerFrame],
+    players: &[LivePlayerFrame],
 ) -> subtr_actor::SubtrActorResult<()> {
-    let signature = live_replay_meta_signature(players);
-    if engine.live_replay_meta_initialized && engine.live_replay_meta_signature == signature {
+    if engine.live_replay_meta_initialized
+        && players.len() == engine.live_replay_meta_signature.len()
+        && players.iter().zip(&engine.live_replay_meta_signature).all(
+            |(player, (id, team, name))| {
+                player.canonical_player_id() == *id
+                    && player.is_team_0 == *team
+                    && player.name == *name
+            },
+        )
+    {
         return Ok(());
     }
 
-    let replay_meta = live_replay_meta(players);
+    let roster = LiveMatchMeta::from_player_frames(players);
+    let signature = roster.signature();
+    let replay_meta = roster.replay_meta();
     engine.graph.on_replay_meta(&replay_meta)?;
     engine.live_replay_meta_initialized = true;
+    engine.timeline_frames.roster(&replay_meta);
     engine.live_replay_meta = Some(replay_meta);
     engine.live_replay_meta_signature = signature;
     Ok(())

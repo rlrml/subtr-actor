@@ -71,9 +71,11 @@ target_link_directories(SubtrActorPlugin PRIVATE
   "${BAKKESMOD_SDK_DIR}/lib"
 )
 
-target_link_libraries(SubtrActorPlugin PRIVATE pluginsdk.lib)
+target_link_libraries(SubtrActorPlugin PRIVATE pluginsdk.lib comctl32.lib)
 
+option(SUBTR_ACTOR_TESTBED "Enable offline test-bed diagnostics and match controls" OFF)
 target_compile_definitions(SubtrActorPlugin PRIVATE
+  $<$<BOOL:${SUBTR_ACTOR_TESTBED}>:SUBTR_ACTOR_TESTBED>
   WIN32_LEAN_AND_MEAN
   NOMINMAX
 )

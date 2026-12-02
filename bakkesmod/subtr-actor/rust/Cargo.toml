@@ -11,11 +11,18 @@ description = "C ABI for feeding BakkesMod live Rocket League samples into subtr
 [lib]
 crate-type = ["cdylib", "staticlib"]
 
+[features]
+testbed = []
+
 [dependencies]
 base64 = "0.23.1"
 boxcars.workspace = true
 flate2 = "1.1.2"
 glam = "0.34.1"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.140"
 subtr-actor = { path = "../../.." }
 subtr-actor-live = { path = "../../../crates/subtr-actor-live" }
+
+[target.'cfg(windows)'.dependencies]
+mimalloc = "0.1.52"

@@ -3,10 +3,17 @@ use std::ops::{Deref, DerefMut};
 use serde::{Serialize, Serializer};
 
 /// Append-only buffer of emitted events exposing all events and newly added ones.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct EventStream<E> {
     events: Vec<E>,
     update_start: usize,
+    modified: bool,
+}
+
+impl<E: PartialEq> PartialEq for EventStream<E> {
+    fn eq(&self, other: &Self) -> bool {
+        self.events == other.events && self.update_start == other.update_start
+    }
 }
 
 impl<E> Default for EventStream<E> {
@@ -14,6 +21,7 @@ impl<E> Default for EventStream<E> {
         Self {
             events: Vec::new(),
             update_start: 0,
+            modified: false,
         }
     }
 }
@@ -26,12 +34,14 @@ impl<E> EventStream<E> {
     pub fn from_vec(events: Vec<E>) -> Self {
         Self {
             update_start: 0,
+            modified: !events.is_empty(),
             events,
         }
     }
 
     pub fn begin_update(&mut self) {
         self.update_start = self.events.len();
+        self.modified = false;
     }
 
     pub fn push(&mut self, event: E) {
@@ -44,7 +54,13 @@ impl<E> EventStream<E> {
 
     pub fn replace_all_assuming_append_only(&mut self, events: Vec<E>) {
         self.update_start = self.events.len().min(events.len());
+        self.modified = true;
         self.events = events;
+    }
+
+    /// Includes in-place edits to previously emitted events.
+    pub(crate) fn changed(&self) -> bool {
+        self.modified || self.update_start != self.events.len()
     }
 
     pub fn all(&self) -> &[E] {
@@ -94,6 +110,7 @@ impl<E> Deref for EventStream<E> {
 
 impl<E> DerefMut for EventStream<E> {
     fn deref_mut(&mut self) -> &mut Self::Target {
+        self.modified = true;
         &mut self.events
     }
 }

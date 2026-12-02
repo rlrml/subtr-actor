@@ -42,6 +42,10 @@ impl DemoCalculator {
         self.timeline.all()
     }
 
+    pub(crate) fn events_changed(&self) -> bool {
+        self.timeline.changed()
+    }
+
     pub fn new_events(&self) -> &[DemolitionEvent] {
         self.timeline.new_events()
     }
