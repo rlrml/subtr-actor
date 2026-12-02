@@ -503,6 +503,9 @@ private:
   bool wasInGame = false;
   bool goalReplayActive = false;
 #ifdef SUBTR_ACTOR_TESTBED
+  std::function<void(const char *, ActorWrapper, void *, bool)> padProbe;
+#endif
+#ifdef SUBTR_ACTOR_TESTBED
   std::array<uint64_t, 8> observedHooks{};
 #endif
   std::vector<SaPlayerFrame> sampledPlayers;

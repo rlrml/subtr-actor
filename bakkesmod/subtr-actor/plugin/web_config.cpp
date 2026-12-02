@@ -738,7 +738,7 @@ void SubtrActorPlugin::hookGameEvents() {
 #ifdef SUBTR_ACTOR_TESTBED
   // Probe: which car the game hands Pickup(Car), and how that call is ordered
   // against EventPickedUp. Logged only while subtr_actor_pad_probe is 1.
-  const auto padProbe = [this](const char *stage, ActorWrapper pickup, void *params, bool carParam) {
+  padProbe = [this](const char *stage, ActorWrapper pickup, void *params, bool carParam) {
     if (!cvarBool("subtr_actor_pad_probe", false) || pickup.IsNull()) {
       return;
     }
@@ -766,28 +766,22 @@ void SubtrActorPlugin::hookGameEvents() {
   };
   cvarManager->registerCvar("subtr_actor_pad_probe", "0", "Log boost pad pickup hooks.", true, true, 0, true, 1);
   gameWrapper->HookEventWithCaller<ActorWrapper>(
-      PAD_PROBE_PICKUP_EVENT, [padProbe](ActorWrapper pickup, void *params, std::string) {
+      PAD_PROBE_PICKUP_EVENT, [this](ActorWrapper pickup, void *params, std::string) {
         padProbe("Pickup:pre", pickup, params, true);
       });
   gameWrapper->HookEventWithCallerPost<ActorWrapper>(
-      PAD_PROBE_PICKUP_EVENT, [padProbe](ActorWrapper pickup, void *params, std::string) {
+      PAD_PROBE_PICKUP_EVENT, [this](ActorWrapper pickup, void *params, std::string) {
         padProbe("Pickup:post", pickup, params, true);
-      });
-  gameWrapper->HookEventWithCaller<ActorWrapper>(
-      BOOST_PICKED_UP_EVENT, [padProbe](ActorWrapper pickup, void *params, std::string) {
-        padProbe("EventPickedUp:pre", pickup, params, false);
-      });
-  gameWrapper->HookEventWithCallerPost<ActorWrapper>(
-      BOOST_PICKED_UP_EVENT, [padProbe](ActorWrapper pickup, void *params, std::string) {
-        padProbe("EventPickedUp:post", pickup, params, false);
       });
 #endif
   gameWrapper->HookEventWithCallerPost<ActorWrapper>(
       BOOST_PICKED_UP_EVENT,
-      [this](ActorWrapper pickup, void *, std::string) {
+      [this](ActorWrapper pickup, void *params, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
 #ifdef SUBTR_ACTOR_TESTBED
         ++observedHooks[1];
+        // A second hook on this function would replace this one.
+        padProbe("EventPickedUp:post", pickup, params, false);
 #endif
         if (!liveHookEventsAccepted(false)) {
           return;
@@ -857,7 +851,6 @@ void SubtrActorPlugin::unhookGameEvents() {
   gameWrapper->UnhookEventPost(BALL_TOUCH_EVENT);
   gameWrapper->UnhookEventPost(BOOST_PICKED_UP_EVENT);
 #ifdef SUBTR_ACTOR_TESTBED
-  gameWrapper->UnhookEvent(BOOST_PICKED_UP_EVENT);
   gameWrapper->UnhookEvent(PAD_PROBE_PICKUP_EVENT);
   gameWrapper->UnhookEventPost(PAD_PROBE_PICKUP_EVENT);
 #endif
