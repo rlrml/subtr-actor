@@ -15,6 +15,8 @@ test("bump event derivation can populate compacted player and team stats", () =>
         {
           time: 2,
           frame: 20,
+          resolved_time: 2,
+          resolved_frame: 20,
           initiator: bluePlayer,
           victim: orangePlayer,
           initiator_is_team_0: true,
@@ -31,6 +33,8 @@ test("bump event derivation can populate compacted player and team stats", () =>
         {
           time: 3,
           frame: 30,
+          resolved_time: 3,
+          resolved_frame: 30,
           initiator: bluePlayer,
           victim: blueTeammate,
           initiator_is_team_0: true,
@@ -97,4 +101,59 @@ test("bump event derivation can populate compacted player and team stats", () =>
   assert.equal(timeline.frames[1]?.players[0]?.bump.max_bump_strength, 900);
   assert.equal(timeline.frames[1]?.players[0]?.bump.cumulative_bump_strength, 1600);
   assert.equal(timeline.frames[1]?.players[1]?.bump.team_bumps_taken, 1);
+});
+
+test("bump event derivation applies delayed commits on resolved_frame while preserving contact time/frame", () => {
+  const timeline = createStatsTimeline({
+    events: {
+      bump: [
+        {
+          time: 1.95,
+          frame: 20,
+          resolved_time: 2.05,
+          resolved_frame: 23,
+          initiator: bluePlayer,
+          victim: orangePlayer,
+          initiator_is_team_0: true,
+          victim_is_team_0: false,
+          is_team_bump: false,
+          strength: 820,
+          confidence: 0.85,
+          contact_distance: 2.5,
+          closing_speed: 900,
+          victim_impulse: 520,
+          initiator_position: [0, 0, 17],
+          victim_position: [120, 0, 17],
+        },
+      ],
+    },
+    frames: [
+      createStatsFrame({
+        frame_number: 20,
+        time: 2.0,
+        players: [
+          { player_id: bluePlayer, is_team_0: true },
+          { player_id: orangePlayer, is_team_0: false },
+        ],
+      }),
+      createStatsFrame({
+        frame_number: 23,
+        time: 2.05,
+        players: [
+          { player_id: bluePlayer, is_team_0: true },
+          { player_id: orangePlayer, is_team_0: false },
+        ],
+      }),
+    ],
+  });
+
+  applyBumpEventDerivedStats(timeline);
+
+  assert.equal(timeline.frames[0]?.team_zero.bump.bumps_inflicted, 0);
+  assert.equal(timeline.frames[0]?.players[0]?.bump.bumps_inflicted, 0);
+  assert.equal(timeline.frames[1]?.team_zero.bump.bumps_inflicted, 1);
+  assert.equal(timeline.frames[1]?.players[0]?.bump.bumps_inflicted, 1);
+  assert.equal(timeline.frames[1]?.players[0]?.bump.last_bump_frame, 20);
+  assert.equal(timeline.frames[1]?.players[0]?.bump.last_bump_time, 1.95);
+  assert.equal(timeline.frames[1]?.players[1]?.bump.bumps_taken, 1);
 });

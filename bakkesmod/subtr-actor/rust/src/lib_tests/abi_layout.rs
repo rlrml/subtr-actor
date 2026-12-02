@@ -483,6 +483,8 @@ fn bump_event(frame: usize, time: f32, confidence: f32) -> BumpEvent {
     BumpEvent {
         time,
         frame,
+        resolved_time: time,
+        resolved_frame: frame,
         initiator: RemoteId::SplitScreen(0),
         victim: RemoteId::SplitScreen(1),
         initiator_is_team_0: true,

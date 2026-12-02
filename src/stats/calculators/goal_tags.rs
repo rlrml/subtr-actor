@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "goal_tag_helpers.rs"]
 mod goal_tag_helpers;
+#[cfg(test)]
+pub(crate) use goal_tag_helpers::bump_event_matches_goal;
 use goal_tag_helpers::*;
 
 const DEFAULT_AERIAL_GOAL_MIN_BALL_Z: f32 = 600.0;
