@@ -2,6 +2,7 @@
 void SubtrActorPlugin::applyUiConfigJson(
     const std::string &json,
     std::string_view sourceLabel) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   const size_t firstJsonByte = json.find_first_not_of(" \t\r\n");
   if (firstJsonByte == std::string::npos || json[firstJsonByte] != '{' ||
       json.find("\"version\"") == std::string::npos) {

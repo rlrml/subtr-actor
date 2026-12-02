@@ -185,7 +185,8 @@ void SubtrActorPlugin::renderGoalsOverviewStats(UiStatsWindow &window) {
     } else if (const size_t percent = event.details.find('%');
                percent != std::string::npos) {
       const size_t start = event.details.rfind(' ', percent);
-      confidence = event.details.substr(start == std::string::npos ? 0 : start + 1, percent + 1);
+      const size_t tokenStart = start == std::string::npos ? 0 : start + 1;
+      confidence = event.details.substr(tokenStart, percent - tokenStart + 1);
     }
     try {
       confidenceValue = std::clamp(std::stof(confidence) / 100.0f, 0.0f, 1.0f);

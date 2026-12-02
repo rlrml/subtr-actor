@@ -106,17 +106,18 @@ fn live_dodge_refreshed_event(event: &SaDodgeRefreshedEvent) -> LiveDodgeRefresh
     }
 }
 
-fn live_boost_pad_event(event: &SaBoostPadEvent) -> LiveBoostPadEvent {
-    LiveBoostPadEvent {
+fn live_boost_pad_event(event: &SaBoostPadEvent) -> Result<LiveBoostPadEvent, ()> {
+    let kind = match SaBoostPadEventKind::from_raw(event.kind).ok_or(())? {
+        SaBoostPadEventKind::PickedUp => LiveBoostPadEventKind::PickedUp,
+        SaBoostPadEventKind::Available => LiveBoostPadEventKind::Available,
+    };
+    Ok(LiveBoostPadEvent {
         timing: live_event_timing(event.timing),
         pad_id: event.pad_id.to_string(),
-        kind: match event.kind {
-            SaBoostPadEventKind::PickedUp => LiveBoostPadEventKind::PickedUp,
-            SaBoostPadEventKind::Available => LiveBoostPadEventKind::Available,
-        },
+        kind,
         sequence: event.sequence,
         player: (event.has_player != 0).then(|| player_id(event.player_index)),
-    }
+    })
 }
 
 fn live_goal_event(event: &SaGoalEvent) -> LiveGoalEvent {
@@ -129,19 +130,20 @@ fn live_goal_event(event: &SaGoalEvent) -> LiveGoalEvent {
     }
 }
 
-fn live_player_stat_event(event: &SaPlayerStatEvent) -> LivePlayerStatEvent {
-    LivePlayerStatEvent {
+fn live_player_stat_event(event: &SaPlayerStatEvent) -> Result<LivePlayerStatEvent, ()> {
+    let kind = match SaPlayerStatEventKind::from_raw(event.kind).ok_or(())? {
+        SaPlayerStatEventKind::Shot => LivePlayerStatEventKind::Shot,
+        SaPlayerStatEventKind::Save => LivePlayerStatEventKind::Save,
+        SaPlayerStatEventKind::Assist => LivePlayerStatEventKind::Assist,
+    };
+    Ok(LivePlayerStatEvent {
         timing: live_event_timing(event.timing),
         player: player_id(event.player_index),
         is_team_0: event.is_team_0 != 0,
-        kind: match event.kind {
-            SaPlayerStatEventKind::Shot => LivePlayerStatEventKind::Shot,
-            SaPlayerStatEventKind::Save => LivePlayerStatEventKind::Save,
-            SaPlayerStatEventKind::Assist => LivePlayerStatEventKind::Assist,
-        },
+        kind,
         shot_ball: (event.has_shot_ball != 0).then(|| rigid_body(event.shot_ball)),
         shot_player: (event.has_shot_player != 0).then(|| rigid_body(event.shot_player)),
-    }
+    })
 }
 
 pub(crate) fn live_demolish_event(event: &SaDemolishEvent) -> LiveDemolishEvent {
@@ -156,8 +158,10 @@ pub(crate) fn live_demolish_event(event: &SaDemolishEvent) -> LiveDemolishEvent 
     }
 }
 
-pub(crate) fn live_explicit_events(events: &SaFrameEventSlices<'_>) -> LiveExplicitEvents {
-    LiveExplicitEvents {
+pub(crate) fn live_explicit_events(
+    events: &SaFrameEventSlices<'_>,
+) -> Result<LiveExplicitEvents, ()> {
+    Ok(LiveExplicitEvents {
         touches: events.touches.iter().map(live_touch_event).collect(),
         dodge_refreshes: events
             .dodge_refreshes
@@ -168,15 +172,15 @@ pub(crate) fn live_explicit_events(events: &SaFrameEventSlices<'_>) -> LiveExpli
             .boost_pad_events
             .iter()
             .map(live_boost_pad_event)
-            .collect(),
+            .collect::<Result<Vec<_>, ()>>()?,
         goals: events.goals.iter().map(live_goal_event).collect(),
         player_stat_events: events
             .player_stat_events
             .iter()
             .map(live_player_stat_event)
-            .collect(),
+            .collect::<Result<Vec<_>, ()>>()?,
         demolishes: events.demolishes.iter().map(live_demolish_event).collect(),
-    }
+    })
 }
 
 pub(crate) fn live_frame_data(frame: &SaLiveFrame) -> LiveFrame {
@@ -207,10 +211,10 @@ pub(crate) fn live_frame_from_abi(
     frame: &SaLiveFrame,
     players: &[SaPlayerFrame],
     explicit_events: &SaFrameEventSlices<'_>,
-) -> LiveFrame {
-    LiveFrame {
+) -> Result<LiveFrame, ()> {
+    Ok(LiveFrame {
         players: live_player_frames(players),
-        events: live_explicit_events(explicit_events),
+        events: live_explicit_events(explicit_events)?,
         ..live_frame_data(frame)
-    }
+    })
 }

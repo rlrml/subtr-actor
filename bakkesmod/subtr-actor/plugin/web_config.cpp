@@ -427,9 +427,12 @@ void SubtrActorPlugin::onLoad() {
   cvarManager->registerNotifier(
       "subtr_actor_open_ui",
       [this](std::vector<std::string>) {
-        workbenchRequested = true;
-        uiWindowOpen = true;
-        showLauncherWindow();
+        {
+          std::lock_guard<std::recursive_mutex> lock(stateMutex);
+          workbenchRequested = true;
+          uiWindowOpen = true;
+          showLauncherWindow();
+        }
         cvarManager->executeCommand("openmenu " + GetMenuName(), false);
       },
       "Opens the subtr-actor in-game launcher window.",
@@ -437,12 +440,15 @@ void SubtrActorPlugin::onLoad() {
   cvarManager->registerNotifier(
       "subtr_actor_toggle_ui",
       [this](std::vector<std::string>) {
-        workbenchRequested = true;
-        uiWindowOpen = true;
-        if (uiLauncherOpen) {
-          hideLauncherWindow();
-        } else {
-          showLauncherWindow();
+        {
+          std::lock_guard<std::recursive_mutex> lock(stateMutex);
+          workbenchRequested = true;
+          uiWindowOpen = true;
+          if (uiLauncherOpen) {
+            hideLauncherWindow();
+          } else {
+            showLauncherWindow();
+          }
         }
         cvarManager->executeCommand("openmenu " + GetMenuName(), false);
       },
@@ -505,15 +511,21 @@ void SubtrActorPlugin::onLoad() {
 }
 
 void SubtrActorPlugin::onUnload() {
-  saveUiConfig();
-  // The analysis threads run code from the Rust DLL, so they must finish
-  // before it is unloaded.
-  resetReplayAnnotations();
-  reapAbandonedReplayAnnotationJobs(true);
+  {
+    std::lock_guard<std::recursive_mutex> lock(stateMutex);
+    saveUiConfig();
+    // The analysis threads run code from the Rust DLL, so they must finish
+    // before it is unloaded.
+    resetReplayAnnotations();
+    reapAbandonedReplayAnnotationJobs(true);
+  }
   publishHudFrame(HudFrame{});
   gameWrapper->UnregisterDrawables();
   unhookGameEvents();
-  unloadRustLibrary();
+  {
+    std::lock_guard<std::recursive_mutex> lock(stateMutex);
+    unloadRustLibrary();
+  }
 }
 
 void SubtrActorPlugin::SetImGuiContext(uintptr_t ctx) {
@@ -547,6 +559,7 @@ bool SubtrActorPlugin::IsActiveOverlay() {
 }
 
 void SubtrActorPlugin::OnOpen() {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   hudMenuOpen = true;
   uiWindowOpen = true;
   if (workbenchRequested) {
@@ -555,6 +568,7 @@ void SubtrActorPlugin::OnOpen() {
 }
 
 void SubtrActorPlugin::OnClose() {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   hudMenuOpen = false;
   uiWindowOpen = false;
 }
@@ -573,6 +587,7 @@ void SubtrActorPlugin::hookGameEvents() {
   gameWrapper->HookEventWithCallerPost<BallWrapper>(
       BALL_TOUCH_EVENT,
       [this](BallWrapper, void *params, std::string) {
+        std::lock_guard<std::recursive_mutex> lock(stateMutex);
         if (!liveProcessingEnabled()) {
           return;
         }
@@ -586,6 +601,7 @@ void SubtrActorPlugin::hookGameEvents() {
   gameWrapper->HookEventWithCallerPost<ActorWrapper>(
       BOOST_PICKED_UP_EVENT,
       [this](ActorWrapper pickup, void *, std::string) {
+        std::lock_guard<std::recursive_mutex> lock(stateMutex);
         if (!liveProcessingEnabled()) {
           return;
         }
@@ -594,6 +610,7 @@ void SubtrActorPlugin::hookGameEvents() {
   gameWrapper->HookEventWithCallerPost<ActorWrapper>(
       BOOST_SPAWNED_EVENT,
       [this](ActorWrapper pickup, void *, std::string) {
+        std::lock_guard<std::recursive_mutex> lock(stateMutex);
         if (!liveProcessingEnabled()) {
           return;
         }
@@ -603,6 +620,7 @@ void SubtrActorPlugin::hookGameEvents() {
   gameWrapper->HookEventWithCallerPost<ServerWrapper>(
       GOAL_SCORED_EVENT,
       [this](ServerWrapper server, void *params, std::string) {
+        std::lock_guard<std::recursive_mutex> lock(stateMutex);
         if (!liveProcessingEnabled()) {
           return;
         }
@@ -619,6 +637,7 @@ void SubtrActorPlugin::hookGameEvents() {
   gameWrapper->HookEventWithCallerPost<CarWrapper>(
       CAR_DEMOLISHED_EVENT,
       [this](CarWrapper victim, void *params, std::string) {
+        std::lock_guard<std::recursive_mutex> lock(stateMutex);
         if (!liveProcessingEnabled()) {
           return;
         }
@@ -930,8 +949,11 @@ void SubtrActorPlugin::applyUiConfigParams(std::vector<std::string> params) {
   const std::string configText = joinStrings(configParts, " ");
   if (const std::optional<std::string> configJson =
           statsPlayerCfgJsonFromClipboard(configText)) {
-    applyUiConfigJson(*configJson, "console");
-    saveUiConfig();
+    {
+      std::lock_guard<std::recursive_mutex> lock(stateMutex);
+      applyUiConfigJson(*configJson, "console");
+      saveUiConfig();
+    }
     cvarManager->log("subtr-actor: applied UI config from console");
     return;
   }

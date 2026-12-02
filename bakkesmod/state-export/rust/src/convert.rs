@@ -198,10 +198,17 @@ pub(crate) unsafe fn live_player_frames(players: &[SePlayerFrame]) -> Vec<LivePl
         .collect()
 }
 
-fn live_touch_event(event: &SeTouchEvent) -> LiveTouchEvent {
+fn resolve_player_id(index: u32, player_ids: &HashMap<u32, RemoteId>) -> RemoteId {
+    player_ids
+        .get(&index)
+        .cloned()
+        .unwrap_or_else(|| player_id(index))
+}
+
+fn live_touch_event(event: &SeTouchEvent, player_ids: &HashMap<u32, RemoteId>) -> LiveTouchEvent {
     LiveTouchEvent {
         timing: live_event_timing(event.timing),
-        player: (event.has_player != 0).then(|| player_id(event.player_index)),
+        player: (event.has_player != 0).then(|| resolve_player_id(event.player_index, player_ids)),
         is_team_0: event.is_team_0 != 0,
         closest_approach_distance: (event.has_closest_approach_distance != 0)
             .then_some(event.closest_approach_distance)
@@ -209,58 +216,72 @@ fn live_touch_event(event: &SeTouchEvent) -> LiveTouchEvent {
     }
 }
 
-fn live_dodge_refreshed_event(event: &SeDodgeRefreshedEvent) -> LiveDodgeRefreshedEvent {
+fn live_dodge_refreshed_event(
+    event: &SeDodgeRefreshedEvent,
+    player_ids: &HashMap<u32, RemoteId>,
+) -> LiveDodgeRefreshedEvent {
     LiveDodgeRefreshedEvent {
         timing: live_event_timing(event.timing),
-        player: player_id(event.player_index),
+        player: resolve_player_id(event.player_index, player_ids),
         is_team_0: event.is_team_0 != 0,
         counter_value: event.counter_value,
     }
 }
 
-fn live_boost_pad_event(event: &SeBoostPadEvent) -> LiveBoostPadEvent {
-    LiveBoostPadEvent {
+fn live_boost_pad_event(
+    event: &SeBoostPadEvent,
+    player_ids: &HashMap<u32, RemoteId>,
+) -> Result<LiveBoostPadEvent, ()> {
+    let kind = match SeBoostPadEventKind::from_raw(event.kind).ok_or(())? {
+        SeBoostPadEventKind::PickedUp => LiveBoostPadEventKind::PickedUp,
+        SeBoostPadEventKind::Available => LiveBoostPadEventKind::Available,
+    };
+    Ok(LiveBoostPadEvent {
         timing: live_event_timing(event.timing),
         pad_id: event.pad_id.to_string(),
-        kind: match event.kind {
-            SeBoostPadEventKind::PickedUp => LiveBoostPadEventKind::PickedUp,
-            SeBoostPadEventKind::Available => LiveBoostPadEventKind::Available,
-        },
+        kind,
         sequence: event.sequence,
-        player: (event.has_player != 0).then(|| player_id(event.player_index)),
-    }
+        player: (event.has_player != 0).then(|| resolve_player_id(event.player_index, player_ids)),
+    })
 }
 
-fn live_goal_event(event: &SeGoalEvent) -> LiveGoalEvent {
+fn live_goal_event(event: &SeGoalEvent, player_ids: &HashMap<u32, RemoteId>) -> LiveGoalEvent {
     LiveGoalEvent {
         timing: live_event_timing(event.timing),
         scoring_team_is_team_0: event.scoring_team_is_team_0 != 0,
-        player: (event.has_player != 0).then(|| player_id(event.player_index)),
+        player: (event.has_player != 0).then(|| resolve_player_id(event.player_index, player_ids)),
         team_zero_score: (event.has_team_zero_score != 0).then_some(event.team_zero_score),
         team_one_score: (event.has_team_one_score != 0).then_some(event.team_one_score),
     }
 }
 
-fn live_player_stat_event(event: &SePlayerStatEvent) -> LivePlayerStatEvent {
-    LivePlayerStatEvent {
+fn live_player_stat_event(
+    event: &SePlayerStatEvent,
+    player_ids: &HashMap<u32, RemoteId>,
+) -> Result<LivePlayerStatEvent, ()> {
+    let kind = match SePlayerStatEventKind::from_raw(event.kind).ok_or(())? {
+        SePlayerStatEventKind::Shot => LivePlayerStatEventKind::Shot,
+        SePlayerStatEventKind::Save => LivePlayerStatEventKind::Save,
+        SePlayerStatEventKind::Assist => LivePlayerStatEventKind::Assist,
+    };
+    Ok(LivePlayerStatEvent {
         timing: live_event_timing(event.timing),
-        player: player_id(event.player_index),
+        player: resolve_player_id(event.player_index, player_ids),
         is_team_0: event.is_team_0 != 0,
-        kind: match event.kind {
-            SePlayerStatEventKind::Shot => LivePlayerStatEventKind::Shot,
-            SePlayerStatEventKind::Save => LivePlayerStatEventKind::Save,
-            SePlayerStatEventKind::Assist => LivePlayerStatEventKind::Assist,
-        },
+        kind,
         shot_ball: (event.has_shot_ball != 0).then(|| rigid_body(event.shot_ball)),
         shot_player: (event.has_shot_player != 0).then(|| rigid_body(event.shot_player)),
-    }
+    })
 }
 
-fn live_demolish_event(event: &SeDemolishEvent) -> LiveDemolishEvent {
+fn live_demolish_event(
+    event: &SeDemolishEvent,
+    player_ids: &HashMap<u32, RemoteId>,
+) -> LiveDemolishEvent {
     LiveDemolishEvent {
         timing: live_event_timing(event.timing),
-        attacker: player_id(event.attacker_index),
-        victim: player_id(event.victim_index),
+        attacker: resolve_player_id(event.attacker_index, player_ids),
+        victim: resolve_player_id(event.victim_index, player_ids),
         attacker_velocity: vec3(event.attacker_velocity),
         victim_velocity: vec3(event.victim_velocity),
         victim_location: vec3(event.victim_location),
@@ -296,27 +317,42 @@ pub(crate) unsafe fn frame_event_slices(frame: &SeFrame) -> Result<SeFrameEventS
     }
 }
 
-pub(crate) fn live_explicit_events(events: &SeFrameEventSlices<'_>) -> LiveExplicitEvents {
-    LiveExplicitEvents {
-        touches: events.touches.iter().map(live_touch_event).collect(),
+pub(crate) fn live_explicit_events(
+    events: &SeFrameEventSlices<'_>,
+    player_ids: &HashMap<u32, RemoteId>,
+) -> Result<LiveExplicitEvents, ()> {
+    Ok(LiveExplicitEvents {
+        touches: events
+            .touches
+            .iter()
+            .map(|event| live_touch_event(event, player_ids))
+            .collect(),
         dodge_refreshes: events
             .dodge_refreshes
             .iter()
-            .map(live_dodge_refreshed_event)
+            .map(|event| live_dodge_refreshed_event(event, player_ids))
             .collect(),
         boost_pad_events: events
             .boost_pad_events
             .iter()
-            .map(live_boost_pad_event)
+            .map(|event| live_boost_pad_event(event, player_ids))
+            .collect::<Result<Vec<_>, ()>>()?,
+        goals: events
+            .goals
+            .iter()
+            .map(|event| live_goal_event(event, player_ids))
             .collect(),
-        goals: events.goals.iter().map(live_goal_event).collect(),
         player_stat_events: events
             .player_stat_events
             .iter()
-            .map(live_player_stat_event)
+            .map(|event| live_player_stat_event(event, player_ids))
+            .collect::<Result<Vec<_>, ()>>()?,
+        demolishes: events
+            .demolishes
+            .iter()
+            .map(|event| live_demolish_event(event, player_ids))
             .collect(),
-        demolishes: events.demolishes.iter().map(live_demolish_event).collect(),
-    }
+    })
 }
 
 pub(crate) fn live_frame_data(frame: &SeFrame) -> LiveFrame {
@@ -343,17 +379,29 @@ pub(crate) fn live_frame_data(frame: &SeFrame) -> LiveFrame {
     }
 }
 
-/// Full [`SeFrame`] -> [`LiveFrame`] conversion. Fails (`Err`) only on
-/// malformed slices: a null array pointer paired with a nonzero count.
+/// Full [`SeFrame`] -> [`LiveFrame`] conversion. Fails (`Err`) on malformed
+/// slices (null array pointer paired with a nonzero count), duplicate
+/// `player_index` values, or invalid explicit-event kind discriminants.
 pub(crate) unsafe fn live_frame_from_abi(frame: &SeFrame) -> Result<LiveFrame, ()> {
     // SAFETY: Forwarding the caller's pointer validity guarantees.
     let players = unsafe { checked_slice(frame.players, frame.player_count) }?;
     // SAFETY: Forwarding the caller's pointer validity guarantees.
     let events = unsafe { frame_event_slices(frame) }?;
+    // SAFETY: Forwarding the caller's pointer validity guarantees.
+    let converted_players = unsafe { live_player_frames(players) };
+    let mut player_ids = HashMap::with_capacity(converted_players.len());
+    for player in &converted_players {
+        if player_ids
+            .insert(player.player_index, player.canonical_player_id())
+            .is_some()
+        {
+            return Err(());
+        }
+    }
+    let converted_events = live_explicit_events(&events, &player_ids)?;
     Ok(LiveFrame {
-        // SAFETY: Forwarding the caller's pointer validity guarantees.
-        players: unsafe { live_player_frames(players) },
-        events: live_explicit_events(&events),
+        players: converted_players,
+        events: converted_events,
         ..live_frame_data(frame)
     })
 }

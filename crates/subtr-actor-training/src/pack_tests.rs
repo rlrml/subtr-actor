@@ -214,3 +214,28 @@ fn unknown_properties_survive_typed_edits() {
     assert!(data.get("FutureStruct").is_some());
     assert_eq!(reparsed.pack().unwrap().name.as_deref(), Some("edited"));
 }
+
+#[test]
+fn rounds_mut_clears_stale_declared_length_so_edits_roundtrip() {
+    let mut file = TrainingFile::from_pack(&sample_pack()).unwrap();
+    // Simulate a parsed pack whose Rounds property carried a stale declared_length.
+    file.training_data_mut()
+        .unwrap()
+        .get_mut("Rounds")
+        .unwrap()
+        .declared_length = Some(1);
+
+    file.add_round(&round(9.0, "{\"extra\":true}")).unwrap();
+    assert_eq!(
+        file.training_data()
+            .unwrap()
+            .get("Rounds")
+            .unwrap()
+            .declared_length,
+        None
+    );
+
+    let bytes = file.to_bytes().unwrap();
+    let reparsed = TrainingFile::from_bytes(&bytes).unwrap();
+    assert_eq!(reparsed.rounds().unwrap().len(), 3);
+}

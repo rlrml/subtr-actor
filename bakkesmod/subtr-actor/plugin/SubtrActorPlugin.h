@@ -355,6 +355,11 @@ private:
     uint8_t is_team_0 = 1;
   };
 
+  // Guards engine, replayAnnotations, sampledPlayers, recentUiEvents,
+  // playerNamesByIndex, cachedStatsJson, and related UI/live state shared
+  // between the game thread (tick/hooks/notifiers) and render thread
+  // (Render/RenderSettings/render).
+  mutable std::recursive_mutex stateMutex;
   HMODULE rustLibrary = nullptr;
   SaEngine *engine = nullptr;
   EngineCreate engineCreate = nullptr;

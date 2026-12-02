@@ -92,6 +92,7 @@ bool paramsContain(const std::vector<std::string> &params, std::string_view need
 } // namespace
 
 void SubtrActorPlugin::dumpGraphJson(std::vector<std::string> params) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!loaded || !engine) {
     cvarManager->log("subtr-actor: graph dump requested before engine was loaded");
     return;
@@ -186,6 +187,7 @@ void SubtrActorPlugin::dumpGraphJson(std::vector<std::string> params) {
 }
 
 void SubtrActorPlugin::dumpStatsModuleJson(std::vector<std::string> params) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!loaded || !engine) {
     cvarManager->log("subtr-actor: stats module dump requested before engine was loaded");
     return;
@@ -250,6 +252,7 @@ void SubtrActorPlugin::dumpStatsModuleJson(std::vector<std::string> params) {
 }
 
 void SubtrActorPlugin::dumpStatsModuleFrameJson(std::vector<std::string> params) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!loaded || !engine) {
     cvarManager->log("subtr-actor: stats module frame dump requested before engine was loaded");
     return;
@@ -319,6 +322,7 @@ void SubtrActorPlugin::dumpStatsModuleFrameJson(std::vector<std::string> params)
 }
 
 void SubtrActorPlugin::dumpStatsModuleConfigJson(std::vector<std::string> params) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!loaded || !engine) {
     cvarManager->log("subtr-actor: stats module config dump requested before engine was loaded");
     return;
@@ -388,6 +392,7 @@ void SubtrActorPlugin::dumpStatsModuleConfigJson(std::vector<std::string> params
 }
 
 void SubtrActorPlugin::dumpGraphOutputJson(std::vector<std::string> params) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!loaded || !engine) {
     cvarManager->log("subtr-actor: graph output dump requested before engine was loaded");
     return;
@@ -452,6 +457,7 @@ void SubtrActorPlugin::dumpGraphOutputJson(std::vector<std::string> params) {
 }
 
 void SubtrActorPlugin::dumpAnalysisNodeJson(std::vector<std::string> params) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!loaded || !engine) {
     cvarManager->log("subtr-actor: analysis node dump requested before engine was loaded");
     return;

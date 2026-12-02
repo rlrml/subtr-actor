@@ -38,7 +38,7 @@ fn process_frame_accepts_explicit_live_event_arrays_for_graph_input() {
     let boost_pad_events = [SaBoostPadEvent {
         timing: SaEventTiming::default(),
         pad_id: 34,
-        kind: SaBoostPadEventKind::PickedUp,
+        kind: SaBoostPadEventKind::PickedUp as u32,
         sequence: 2,
         player_index: 0,
         has_player: 1,
@@ -57,7 +57,7 @@ fn process_frame_accepts_explicit_live_event_arrays_for_graph_input() {
         timing: SaEventTiming::default(),
         player_index: 0,
         is_team_0: 1,
-        kind: SaPlayerStatEventKind::Shot,
+        kind: SaPlayerStatEventKind::Shot as u32,
         has_shot_ball: 1,
         shot_ball: rigid_body(
             SaVec3 {
@@ -442,7 +442,7 @@ fn duplicate_explicit_live_boost_pickup_sequences_are_suppressed_for_graph_input
         SaBoostPadEvent {
             timing: SaEventTiming::default(),
             pad_id: 34,
-            kind: SaBoostPadEventKind::PickedUp,
+            kind: SaBoostPadEventKind::PickedUp as u32,
             sequence: 7,
             player_index: 0,
             has_player: 1,
@@ -450,7 +450,7 @@ fn duplicate_explicit_live_boost_pickup_sequences_are_suppressed_for_graph_input
         SaBoostPadEvent {
             timing: SaEventTiming::default(),
             pad_id: 34,
-            kind: SaBoostPadEventKind::PickedUp,
+            kind: SaBoostPadEventKind::PickedUp as u32,
             sequence: 7,
             player_index: 0,
             has_player: 1,
@@ -686,7 +686,7 @@ fn explicit_live_boost_pickup_sequence_can_repeat_after_respawn_window() {
     let first_boost_pad_events = [SaBoostPadEvent {
         timing: SaEventTiming::default(),
         pad_id: 34,
-        kind: SaBoostPadEventKind::PickedUp,
+        kind: SaBoostPadEventKind::PickedUp as u32,
         sequence: 7,
         player_index: 0,
         has_player: 1,
@@ -719,7 +719,7 @@ fn explicit_live_boost_pickup_sequence_can_repeat_after_respawn_window() {
             has_seconds_remaining: 1,
         },
         pad_id: 34,
-        kind: SaBoostPadEventKind::PickedUp,
+        kind: SaBoostPadEventKind::PickedUp as u32,
         sequence: 7,
         player_index: 0,
         has_player: 1,

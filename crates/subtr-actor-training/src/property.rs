@@ -33,6 +33,10 @@ const SPECIAL_STRUCT_TYPES: [&str; 3] = ["Guid", "Vector", "Rotator"];
 
 const OBJ_HEADER: u32 = 0xFFFF_FFFF;
 
+/// Maximum nesting depth permitted while parsing recursive struct/array
+/// property lists, preventing crafted files from overflowing the stack.
+pub(crate) const MAX_PROPERTY_DEPTH: usize = 64;
+
 /// An ordered list of tagged properties. Duplicate names are allowed (fixed
 /// size arrays repeat the property name with different value indexes).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -82,20 +86,27 @@ impl PropertyList {
     /// Parse a tagged-property list up to and including its `None`
     /// terminator.
     pub fn parse(reader: &mut Reader) -> Result<PropertyList> {
+        Self::parse_with_depth(reader, 0)
+    }
+
+    fn parse_with_depth(reader: &mut Reader, depth: usize) -> Result<PropertyList> {
+        if depth > MAX_PROPERTY_DEPTH {
+            return Err(Error::MaxDepthExceeded(MAX_PROPERTY_DEPTH));
+        }
         let mut properties = Vec::new();
         loop {
             let (name, name_value) = reader.ue_string_non_null()?;
             if name_value == "None" {
                 return Ok(PropertyList { properties });
             }
-            properties.push(Property::parse_after_name(reader, name)?);
+            properties.push(Property::parse_after_name(reader, name, depth)?);
         }
     }
 
     /// Parse a byte slice that must contain exactly one property list.
-    fn parse_exact(data: &[u8]) -> Result<PropertyList> {
+    fn parse_exact_with_depth(data: &[u8], depth: usize) -> Result<PropertyList> {
         let mut reader = Reader::new(data);
-        let list = PropertyList::parse(&mut reader)?;
+        let list = PropertyList::parse_with_depth(&mut reader, depth)?;
         if !reader.is_empty() {
             return Err(Error::TrailingGarbage(reader.remaining()));
         }
@@ -108,12 +119,6 @@ impl PropertyList {
             property.serialize(writer)?;
         }
         writer.str("None")
-    }
-
-    fn serialized_bytes(&self) -> Result<Vec<u8>> {
-        let mut writer = Writer::new();
-        self.serialize(&mut writer)?;
-        Ok(writer.into_bytes())
     }
 }
 
@@ -231,7 +236,7 @@ pub struct UnknownValue {
 }
 
 impl Property {
-    fn parse_after_name(reader: &mut Reader, name: UeString) -> Result<Property> {
+    fn parse_after_name(reader: &mut Reader, name: UeString, depth: usize) -> Result<Property> {
         let (type_tag, type_name) = reader.ue_string_non_null()?;
         let declared = reader.i32()?;
         let index = reader.i32()?;
@@ -269,8 +274,9 @@ impl Property {
                 {
                     StructBody::Raw(body_bytes.to_vec())
                 } else {
-                    match PropertyList::parse_exact(body_bytes) {
+                    match PropertyList::parse_exact_with_depth(body_bytes, depth + 1) {
                         Ok(list) => StructBody::Properties(list),
+                        Err(err @ Error::MaxDepthExceeded(_)) => return Err(err),
                         Err(_) => StructBody::Raw(body_bytes.to_vec()),
                     }
                 };
@@ -278,7 +284,7 @@ impl Property {
             }
             "ArrayProperty" => {
                 let payload = reader.bytes(declared_usize)?;
-                PropertyValue::Array(parse_array(&name, payload)?)
+                PropertyValue::Array(parse_array(&name, payload, depth + 1)?)
             }
             _ => {
                 let data = reader.bytes(declared_usize)?.to_vec();
@@ -289,7 +295,14 @@ impl Property {
             }
         };
 
-        let computed = value.computed_length()?;
+        let computed = match &value {
+            // StructProperty and ArrayProperty bodies were just read as an exact
+            // slice of `declared_usize` bytes; for known-shape nested trees the
+            // computed length equals the parsed byte length, avoiding O(2^d)
+            // re-serialization during recursive parsing.
+            PropertyValue::Struct(_) | PropertyValue::Array(_) => declared,
+            _ => value.computed_length()?,
+        };
         let declared_length = (declared != computed).then_some(declared);
         Ok(Property {
             name,
@@ -302,12 +315,14 @@ impl Property {
     fn serialize(&self, writer: &mut Writer) -> Result<()> {
         writer.ue_string(&self.name)?;
         writer.str(self.value.type_tag())?;
-        writer.i32(
-            self.declared_length
-                .map_or_else(|| self.value.computed_length(), Ok)?,
-        );
+        let length_offset = writer.len();
+        writer.i32(self.declared_length.unwrap_or(0));
         writer.i32(self.index);
-        self.value.serialize_body(writer)
+        let computed = self.value.serialize_body(writer)?;
+        if self.declared_length.is_none() {
+            writer.patch_u32(length_offset, computed as u32);
+        }
+        Ok(())
     }
 }
 
@@ -329,8 +344,8 @@ impl PropertyValue {
         }
     }
 
-    /// The declared value length this value would be written with, honoring
-    /// the reference implementation's quirks.
+    /// The declared value length for scalar/leaf property values, honoring the
+    /// reference implementation's quirks.
     fn computed_length(&self) -> Result<i32> {
         let length = match self {
             PropertyValue::Bool(_) => 0,
@@ -342,45 +357,88 @@ impl PropertyValue {
             PropertyValue::Byte(ByteValue::Enum { value, .. }) => value.serialized_len(),
             PropertyValue::Struct(value) => match &value.body {
                 StructBody::Raw(data) => data.len(),
-                StructBody::Properties(list) => list.serialized_bytes()?.len(),
+                StructBody::Properties(list) => {
+                    let mut tmp = Writer::new();
+                    list.serialize(&mut tmp)?;
+                    tmp.len()
+                }
             },
-            PropertyValue::Array(value) => value.serialized_bytes()?.len(),
+            PropertyValue::Array(value) => {
+                let mut tmp = Writer::new();
+                value.serialize_into(&mut tmp)?;
+                tmp.len()
+            }
             PropertyValue::Unknown(unknown) => unknown.data.len(),
         };
-        Ok(i32::try_from(length).expect("property value length fits in i32"))
+        i32::try_from(length).map_err(|_| Error::LengthOverflow {
+            field: "property value length (i32)",
+            value: length,
+        })
     }
 
-    fn serialize_body(&self, writer: &mut Writer) -> Result<()> {
-        match self {
-            PropertyValue::Bool(value) => writer.u8(*value),
-            PropertyValue::Int(value) => writer.i32(*value),
-            PropertyValue::QWord(value) => writer.u64(*value),
-            PropertyValue::Float(value) => writer.f32(*value),
+    /// Writes the property body into `writer` in a single pass and returns the
+    /// computed declared-length value for the header.
+    fn serialize_body(&self, writer: &mut Writer) -> Result<i32> {
+        let length = match self {
+            PropertyValue::Bool(value) => {
+                writer.u8(*value);
+                0
+            }
+            PropertyValue::Int(value) => {
+                writer.i32(*value);
+                4
+            }
+            PropertyValue::QWord(value) => {
+                writer.u64(*value);
+                8
+            }
+            PropertyValue::Float(value) => {
+                writer.f32(*value);
+                4
+            }
             PropertyValue::Str(value) | PropertyValue::Name(value) => {
+                let start = writer.len();
                 writer.ue_string(value)?;
+                writer.len() - start
             }
             PropertyValue::Byte(ByteValue::Raw(value)) => {
                 writer.str("None")?;
                 writer.u8(*value);
+                1
             }
             PropertyValue::Byte(ByteValue::Enum { enum_type, value }) => {
                 writer.ue_string(enum_type)?;
+                let start = writer.len();
                 writer.ue_string(value)?;
+                writer.len() - start
             }
-            PropertyValue::Object(value) => writer.i32(*value),
+            PropertyValue::Object(value) => {
+                writer.i32(*value);
+                4
+            }
             PropertyValue::Struct(value) => {
                 writer.ue_string(&value.struct_type)?;
+                let start = writer.len();
                 match &value.body {
                     StructBody::Raw(data) => writer.bytes(data),
                     StructBody::Properties(list) => list.serialize(writer)?,
                 }
+                writer.len() - start
             }
             PropertyValue::Array(value) => {
-                writer.bytes(&value.serialized_bytes()?);
+                let start = writer.len();
+                value.serialize_into(writer)?;
+                writer.len() - start
             }
-            PropertyValue::Unknown(unknown) => writer.bytes(&unknown.data),
-        }
-        Ok(())
+            PropertyValue::Unknown(unknown) => {
+                writer.bytes(&unknown.data);
+                unknown.data.len()
+            }
+        };
+        i32::try_from(length).map_err(|_| Error::LengthOverflow {
+            field: "property value length (i32)",
+            value: length,
+        })
     }
 }
 
@@ -399,33 +457,38 @@ impl ArrayValue {
         self.len() == 0
     }
 
-    fn serialized_bytes(&self) -> Result<Vec<u8>> {
-        let mut writer = Writer::new();
+    fn serialize_into(&self, writer: &mut Writer) -> Result<()> {
+        let checked_count = |len: usize| -> Result<i32> {
+            i32::try_from(len).map_err(|_| Error::LengthOverflow {
+                field: "array item count (i32)",
+                value: len,
+            })
+        };
         match self {
             ArrayValue::Ints(items) => {
-                writer.i32(i32::try_from(items.len()).unwrap());
+                writer.i32(checked_count(items.len())?);
                 for item in items {
                     writer.i32(*item);
                 }
             }
             ArrayValue::Strings(items) => {
-                writer.i32(i32::try_from(items.len()).unwrap());
+                writer.i32(checked_count(items.len())?);
                 for item in items {
                     writer.ue_string(item)?;
                 }
             }
             ArrayValue::Structs(items) => {
-                writer.i32(i32::try_from(items.len()).unwrap());
+                writer.i32(checked_count(items.len())?);
                 for item in items {
-                    item.serialize(&mut writer)?;
+                    item.serialize(writer)?;
                 }
             }
             ArrayValue::Objects(items) => {
-                writer.i32(i32::try_from(items.len()).unwrap());
+                writer.i32(checked_count(items.len())?);
                 for item in items {
                     writer.ue_string(&item.class)?;
                     writer.u32(OBJ_HEADER);
-                    item.properties.serialize(&mut writer)?;
+                    item.properties.serialize(writer)?;
                 }
             }
             ArrayValue::Raw { count, data } => {
@@ -433,7 +496,7 @@ impl ArrayValue {
                 writer.bytes(data);
             }
         }
-        Ok(writer.into_bytes())
+        Ok(())
     }
 }
 
@@ -460,7 +523,10 @@ enum ArrayKind {
     Objects,
 }
 
-fn parse_array(name: &UeString, payload: &[u8]) -> Result<ArrayValue> {
+fn parse_array(name: &UeString, payload: &[u8], depth: usize) -> Result<ArrayValue> {
+    if depth > MAX_PROPERTY_DEPTH {
+        return Err(Error::MaxDepthExceeded(MAX_PROPERTY_DEPTH));
+    }
     let mut reader = Reader::new(payload);
     let count = reader.i32()?;
     let elements = &payload[4..];
@@ -484,7 +550,7 @@ fn parse_array(name: &UeString, payload: &[u8]) -> Result<ArrayValue> {
     };
 
     for kind in candidates {
-        if let Some(value) = try_parse_elements(kind, count_usize, elements) {
+        if let Some(value) = try_parse_elements(kind, count_usize, elements, depth)? {
             return Ok(value);
         }
     }
@@ -495,9 +561,15 @@ fn parse_array(name: &UeString, payload: &[u8]) -> Result<ArrayValue> {
     })
 }
 
-/// Attempt to parse `data` as exactly `count` elements of `kind`; `None` if
-/// the bytes do not fit that interpretation exactly.
-fn try_parse_elements(kind: ArrayKind, count: usize, data: &[u8]) -> Option<ArrayValue> {
+/// Attempt to parse `data` as exactly `count` elements of `kind`; `Ok(None)` if
+/// the bytes do not fit that interpretation exactly, or `Err(MaxDepthExceeded)`
+/// if recursive nesting exceeds `MAX_PROPERTY_DEPTH`.
+fn try_parse_elements(
+    kind: ArrayKind,
+    count: usize,
+    data: &[u8],
+    depth: usize,
+) -> Result<Option<ArrayValue>> {
     let mut reader = Reader::new(data);
     // Every element kind occupies at least 4 bytes, so an untrusted count
     // can't be allowed to size the allocation on its own.
@@ -506,41 +578,57 @@ fn try_parse_elements(kind: ArrayKind, count: usize, data: &[u8]) -> Option<Arra
         ArrayKind::Ints => {
             let mut items = Vec::with_capacity(capacity);
             for _ in 0..count {
-                items.push(reader.i32().ok()?);
+                let Ok(value) = reader.i32() else {
+                    return Ok(None);
+                };
+                items.push(value);
             }
             ArrayValue::Ints(items)
         }
         ArrayKind::Strings => {
             let mut items = Vec::with_capacity(capacity);
             for _ in 0..count {
-                items.push(reader.ue_string().ok()?);
+                let Ok(value) = reader.ue_string() else {
+                    return Ok(None);
+                };
+                items.push(value);
             }
             ArrayValue::Strings(items)
         }
         ArrayKind::Structs => {
             let mut items = Vec::with_capacity(capacity);
             for _ in 0..count {
-                items.push(PropertyList::parse(&mut reader).ok()?);
+                match PropertyList::parse_with_depth(&mut reader, depth) {
+                    Ok(list) => items.push(list),
+                    Err(err @ Error::MaxDepthExceeded(_)) => return Err(err),
+                    Err(_) => return Ok(None),
+                }
             }
             ArrayValue::Structs(items)
         }
         ArrayKind::Objects => {
             let mut items = Vec::with_capacity(capacity);
             for _ in 0..count {
-                let class = reader.ue_string().ok()?;
-                class.as_str()?;
-                if reader.u32().ok()? != OBJ_HEADER {
-                    return None;
+                let Ok(class) = reader.ue_string() else {
+                    return Ok(None);
+                };
+                if class.as_str().is_none() {
+                    return Ok(None);
                 }
-                items.push(ArrayObject {
-                    class,
-                    properties: PropertyList::parse(&mut reader).ok()?,
-                });
+                if reader.u32().ok() != Some(OBJ_HEADER) {
+                    return Ok(None);
+                }
+                let properties = match PropertyList::parse_with_depth(&mut reader, depth) {
+                    Ok(list) => list,
+                    Err(err @ Error::MaxDepthExceeded(_)) => return Err(err),
+                    Err(_) => return Ok(None),
+                };
+                items.push(ArrayObject { class, properties });
             }
             ArrayValue::Objects(items)
         }
     };
-    reader.is_empty().then_some(value)
+    Ok(reader.is_empty().then_some(value))
 }
 
 /// Serde helper: `Vec<u8>` as a lowercase hex string.

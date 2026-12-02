@@ -98,6 +98,7 @@ std::vector<std::string> ReplayToTrainingPlugin::discoverTargets(
 }
 
 void ReplayToTrainingPlugin::clearTarget() {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   activeTargetPath.clear();
   std::snprintf(targetBuffer.data(), targetBuffer.size(), "%s", "");
   setCvarString("replay_to_training_target_save_name", "");
@@ -115,6 +116,7 @@ void ReplayToTrainingPlugin::clearTarget() {
 // with the qualified `<account>\MyTraining\<stem>` candidates, which are
 // also accepted here directly.
 void ReplayToTrainingPlugin::setTarget(const std::string &requested) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!resolveTarget) {
     setStatus("rust library not loaded");
     return;
@@ -138,24 +140,33 @@ void ReplayToTrainingPlugin::setTarget(const std::string &requested) {
   }
   resolvedBuffer.resize(static_cast<size_t>(outcome));
   const std::filesystem::path resolved(resolvedBuffer);
-  std::snprintf(targetBuffer.data(), targetBuffer.size(), "%s",
-                sanitized.c_str());
-  setCvarString("replay_to_training_target_save_name", sanitized);
 
   std::error_code ec;
   if (std::filesystem::exists(resolved, ec)) {
     // openPackFromPath swaps the in-memory pack to the opened file and, on
     // the Rust side, records it as `loaded_from` so a later save recognizes
-    // it as this pack (append, not clobber).
-    openPackFromPath(resolved.string());
+    // it as this pack (append, not clobber). Do not bind activeTargetPath or
+    // overwrite the persisted target cvar if opening fails.
+    if (!openPackFromPath(resolved.string())) {
+      return;
+    }
     activeTargetPath = resolved;
+    std::snprintf(targetBuffer.data(), targetBuffer.size(), "%s",
+                  sanitized.c_str());
+    setCvarString("replay_to_training_target_save_name", sanitized);
     setStatus(std::format("target {} ({} shots; captures append here)",
                           sanitized, packShotCount ? packShotCount(pack) : 0));
   } else {
-    // No file yet: start clean but remember the bound path so the first save
-    // creates it there.
-    newPack();
+    // No file yet: start clean without clearing the bound target, then bind
+    // the path and UI/cvar state so the first save creates it there.
+    newPack(/*clearBoundTarget=*/false);
+    if (!pack) {
+      return;
+    }
     activeTargetPath = resolved;
+    std::snprintf(targetBuffer.data(), targetBuffer.size(), "%s",
+                  sanitized.c_str());
+    setCvarString("replay_to_training_target_save_name", sanitized);
     setStatus(std::format(
         "target {} (new; first save creates it)", sanitized));
   }
@@ -163,6 +174,7 @@ void ReplayToTrainingPlugin::setTarget(const std::string &requested) {
 
 void ReplayToTrainingPlugin::targetCommand(
     const std::vector<std::string> &args) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (args.size() >= 2) {
     std::string requested;
     for (size_t index = 1; index < args.size(); ++index) {
@@ -184,6 +196,7 @@ void ReplayToTrainingPlugin::targetCommand(
 }
 
 void ReplayToTrainingPlugin::listTargetsCommand() {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   std::string error;
   const std::vector<std::string> targets = discoverTargets(error);
   cvarManager->log(std::format("replay-to-training targets under {}",

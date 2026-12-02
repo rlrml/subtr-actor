@@ -218,3 +218,56 @@ fn default_save_dir_falls_back_to_root_otherwise() {
     two.dir("AccountA/MyTraining").dir("AccountB/Downloaded");
     assert_eq!(default_save_dir(&two.root), two.root);
 }
+
+#[test]
+fn sanitize_handles_multibyte_utf8_without_panicking() {
+    assert_eq!(sanitize_target_name("🔥a"), "🔥a");
+    assert_eq!(sanitize_target_name("🔥a.tem"), "🔥a");
+    assert_eq!(
+        sanitize_target_name("MyTraining/🔥a.TEM"),
+        "MyTraining\\🔥a"
+    );
+}
+
+#[test]
+fn sanitize_and_resolve_reject_path_traversal_components() {
+    let layout = Layout::new("resolve-traversal");
+    for bad in [
+        "../../outside",
+        "..\\..\\outside",
+        "../MyTraining/Shots",
+        "MyTraining/..",
+        "MyTraining/.",
+        "./Shots",
+        "a/./b",
+        "C:\\outside",
+    ] {
+        assert_eq!(
+            sanitize_target_name(bad),
+            "",
+            "sanitize_target_name should reject {bad:?}"
+        );
+        assert!(
+            resolve_target_path(&layout.root, bad).is_err(),
+            "resolve_target_path should reject {bad:?}"
+        );
+    }
+}
+
+#[test]
+fn resolve_matches_tem_extension_case_insensitively() {
+    let layout = Layout::new("resolve-case-ext");
+    layout.tem("0000000000000000/MyTraining/Lowercase.tem");
+    assert_eq!(
+        discover_targets(&layout.root),
+        vec!["MyTraining\\Lowercase".to_string()]
+    );
+    assert_eq!(
+        resolve_target_path(&layout.root, "MyTraining\\Lowercase").unwrap(),
+        ResolvedTarget::Path(layout.path("0000000000000000/MyTraining/Lowercase.tem"))
+    );
+    assert_eq!(
+        resolve_target_path(&layout.root, "0000000000000000\\MyTraining\\Lowercase").unwrap(),
+        ResolvedTarget::Path(layout.path("0000000000000000/MyTraining/Lowercase.tem"))
+    );
+}

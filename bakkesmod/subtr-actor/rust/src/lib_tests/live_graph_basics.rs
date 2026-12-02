@@ -200,7 +200,7 @@ fn process_frame_does_not_commit_live_event_history_when_graph_evaluation_fails(
     let boost_pad_events = [SaBoostPadEvent {
         timing: SaEventTiming::default(),
         pad_id: 34,
-        kind: SaBoostPadEventKind::PickedUp,
+        kind: SaBoostPadEventKind::PickedUp as u32,
         sequence: 2,
         player_index: 0,
         has_player: 1,
@@ -219,7 +219,7 @@ fn process_frame_does_not_commit_live_event_history_when_graph_evaluation_fails(
         timing: SaEventTiming::default(),
         player_index: 0,
         is_team_0: 1,
-        kind: SaPlayerStatEventKind::Shot,
+        kind: SaPlayerStatEventKind::Shot as u32,
         has_shot_ball: 0,
         shot_ball: SaRigidBody::default(),
         has_shot_player: 0,
@@ -254,6 +254,12 @@ fn process_frame_does_not_commit_live_event_history_when_graph_evaluation_fails(
         ),
         &players,
     );
+    frame.has_live_play = 1;
+    frame.live_play = 1;
+    frame.has_game_state = 1;
+    frame.game_state = 1;
+    frame.has_ball_has_been_hit = 1;
+    frame.ball_has_been_hit = 1;
     frame.touches = touches.as_ptr();
     frame.touch_count = touches.len();
     frame.dodge_refreshes = dodge_refreshes.as_ptr();
@@ -321,7 +327,43 @@ fn process_frame_does_not_commit_live_event_history_when_graph_evaluation_fails(
     assert_eq!(engine_ref.pending_events.len(), 0);
     assert!(engine_ref.pending_team_events.is_empty());
     assert!(engine_ref.pending_goal_context_events.is_empty());
-    unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
+
+    // Restoring a valid graph and retrying the same frame must produce the exact
+    // same touch history as a fresh engine fed only that frame (proving private
+    // LiveEventGenerator touch/live-play state rolled back cleanly too).
+    let engine_mut = unsafe { engine.as_mut().expect("engine should be valid") };
+    engine_mut.graph = live_analysis_graph();
+    engine_mut.live_replay_meta_initialized = false;
+    assert_eq!(
+        unsafe { subtr_actor_bakkesmod_process_frame(engine, &frame) },
+        0
+    );
+
+    let fresh = subtr_actor_bakkesmod_engine_create();
+    assert_eq!(
+        unsafe { subtr_actor_bakkesmod_process_frame(fresh, &frame) },
+        0
+    );
+    let retried_ref = unsafe { engine.as_ref().expect("engine should be valid") };
+    let fresh_ref = unsafe { fresh.as_ref().expect("fresh engine should be valid") };
+    assert_eq!(
+        retried_ref.live_event_history.touch_events,
+        fresh_ref.live_event_history.touch_events
+    );
+    assert!(
+        !retried_ref.live_event_history.touch_events.is_empty(),
+        "retried frame should record its touch event"
+    );
+    assert_eq!(
+        retried_ref.live_event_history.touch_events[0].touch_id,
+        Some(0),
+        "live play should exercise TouchStateCalculator and roll back its touch_id/cooldown state"
+    );
+
+    unsafe {
+        subtr_actor_bakkesmod_engine_destroy(fresh);
+        subtr_actor_bakkesmod_engine_destroy(engine);
+    }
 }
 
 #[test]

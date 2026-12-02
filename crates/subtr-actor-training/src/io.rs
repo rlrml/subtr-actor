@@ -34,11 +34,17 @@ pub enum UeString {
     Utf16(String),
 }
 
+fn is_windows_1252_ansi_encodable(value: &str) -> bool {
+    !encoding_rs::WINDOWS_1252.encode(value).2
+}
+
 impl UeString {
     /// Build a string, choosing the encoding the way the game's writer does:
-    /// UTF-16 iff any UTF-16 code unit is greater than `0xFF`.
+    /// UTF-16 if any UTF-16 code unit is greater than `0xFF` or cannot be
+    /// cleanly represented in windows-1252 (including C1 control characters
+    /// `U+0080..=U+009F`).
     pub fn new(value: &str) -> UeString {
-        if value.encode_utf16().any(|unit| unit > 0xFF) {
+        if value.encode_utf16().any(|unit| unit > 0xFF) || !is_windows_1252_ansi_encodable(value) {
             UeString::Utf16(value.to_string())
         } else {
             UeString::Ansi(value.to_string())
@@ -114,11 +120,10 @@ impl<'de> Deserialize<'de> for UeString {
         Ok(match Repr::deserialize(deserializer)? {
             Repr::Null => UeString::Null,
             Repr::Plain(value) => {
-                // Reject plain strings that would not round-trip as ANSI so
-                // JSON edits cannot silently change meaning.
-                if value.encode_utf16().any(|unit| unit > 0xFF)
-                    && encoding_rs::WINDOWS_1252.encode(&value).2
-                {
+                // Reject plain strings that would not round-trip as ANSI
+                // (including C1 control chars U+0080..=U+009F) so JSON edits
+                // cannot silently change meaning or fail on `to_bytes()`.
+                if !is_windows_1252_ansi_encodable(&value) {
                     return Err(D::Error::custom(format!(
                         "string {value:?} is not windows-1252 encodable; use {{\"utf16\": ...}}"
                     )));
@@ -299,13 +304,30 @@ impl Writer {
                 }
                 // encoding_rs produces one byte per char for windows-1252, so
                 // the char count is the byte count.
-                self.i32(i32::try_from(encoded.len() + 1).unwrap());
+                let length = encoded
+                    .len()
+                    .checked_add(1)
+                    .and_then(|n| i32::try_from(n).ok())
+                    .ok_or(Error::LengthOverflow {
+                        field: "ANSI string length (i32)",
+                        value: encoded.len(),
+                    })?;
+                self.i32(length);
                 self.bytes(&encoded);
                 self.u8(0);
             }
             UeString::Utf16(value) => {
                 let units: Vec<u16> = value.encode_utf16().collect();
-                self.i32(-i32::try_from(units.len() + 1).unwrap());
+                let neg_length = units
+                    .len()
+                    .checked_add(1)
+                    .and_then(|n| i32::try_from(n).ok())
+                    .and_then(|n| n.checked_neg())
+                    .ok_or(Error::LengthOverflow {
+                        field: "UTF-16 string length (i32)",
+                        value: units.len(),
+                    })?;
+                self.i32(neg_length);
                 for unit in &units {
                     self.bytes(&unit.to_le_bytes());
                 }

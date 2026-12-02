@@ -646,7 +646,10 @@ impl TrainingFile {
             property.declared_length = None;
         }
         match &mut property.value {
-            PropertyValue::Array(ArrayValue::Structs(items)) => Ok(items),
+            PropertyValue::Array(ArrayValue::Structs(items)) => {
+                property.declared_length = None;
+                Ok(items)
+            }
             _ => Err(Error::UnexpectedPropertyShape {
                 name: "Rounds".to_string(),
                 reason: "not an array of structs".to_string(),

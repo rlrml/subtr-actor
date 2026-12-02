@@ -191,11 +191,17 @@ void ReplayToTrainingPlugin::renderTargetControls() {
   if (ImGui::Button("Refresh target list")) {
     gameWrapper->Execute([this](GameWrapper *) {
       std::string error;
-      discoveredTargets = discoverTargets(error);
+      std::vector<std::string> targets = discoverTargets(error);
+      size_t count = 0;
+      {
+        std::lock_guard<std::recursive_mutex> lock(stateMutex);
+        discoveredTargets = std::move(targets);
+        count = discoveredTargets.size();
+      }
       if (!error.empty()) {
         setStatus(error);
       } else {
-        setStatus(std::format("found {} target(s)", discoveredTargets.size()));
+        setStatus(std::format("found {} target(s)", count));
       }
     });
   }
@@ -291,6 +297,7 @@ void ReplayToTrainingPlugin::renderStatusLine() {
 // --- F2 > Plugins settings page ---
 
 void ReplayToTrainingPlugin::RenderSettings() {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (imguiContext != 0) {
     ImGui::SetCurrentContext(reinterpret_cast<ImGuiContext *>(imguiContext));
   }

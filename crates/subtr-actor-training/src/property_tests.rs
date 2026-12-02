@@ -469,10 +469,10 @@ fn oversized_array_count_does_not_preallocate() {
         ArrayKind::Structs,
         ArrayKind::Objects,
     ] {
-        assert_eq!(
-            super::try_parse_elements(kind, i32::MAX as usize, &[0; 4]),
-            None
-        );
+        assert!(matches!(
+            super::try_parse_elements(kind, i32::MAX as usize, &[0; 4], 0),
+            Ok(None)
+        ));
     }
 }
 
@@ -480,4 +480,31 @@ fn oversized_array_count_does_not_preallocate() {
 fn non_ascii_hex_is_rejected() {
     let error = serde_json::from_str::<StructBody>(r#"{"Raw":"a\u00e9a"}"#).unwrap_err();
     assert!(error.to_string().contains("non-ASCII"), "{error}");
+}
+
+#[test]
+fn deeply_nested_structs_exceeding_max_depth_return_error() {
+    let mut inner = PropertyList::default();
+    for _ in 0..=(super::MAX_PROPERTY_DEPTH + 1) {
+        let mut outer = PropertyList::default();
+        outer.set(
+            "Nested",
+            PropertyValue::Struct(StructValue {
+                struct_type: UeString::new("DeepStruct"),
+                body: StructBody::Properties(inner),
+            }),
+        );
+        inner = outer;
+    }
+
+    let mut writer = Writer::new();
+    inner.serialize(&mut writer).unwrap();
+    let bytes = writer.into_bytes();
+
+    let mut reader = Reader::new(&bytes);
+    let err = PropertyList::parse(&mut reader).unwrap_err();
+    assert!(
+        matches!(err, crate::error::Error::MaxDepthExceeded(_)),
+        "expected MaxDepthExceeded, got {err:?}"
+    );
 }
