@@ -250,7 +250,7 @@ test("speed flip renderer shows quality distributions, averages, sub-scores, and
   const html = renderSpeedFlipStats(speedFlip);
 
   assert.match(html, /Attempts.*4/s);
-  assert.match(html, /Clean.*2 \(50\.0%\)/s);
+  assert.match(html, /Clean.*2 \(50%\)/s);
   assert.match(html, /Elite \/ Solid \/ Rough.*2 \/ 1 \/ 1/s);
   assert.match(html, /Boosted \/ boostless.*3 \/ 1/s);
   assert.match(html, /Last \/ Avg \/ Best.*88% \/ 80% \/ 94%/s);
