@@ -1,0 +1,10 @@
+{
+  "saf": "real-client-boost-pickup.saf",
+  "replay": "real-client-boost-pickup.json",
+  "resample": "period",
+  "offset": -0.4166,
+  "window": [30.36, 31.16],
+  "expect": {
+    "boost_pickups": [{ "player": "Buzz", "onset": 30.76, "labels": ["big"] }]
+  }
+}
