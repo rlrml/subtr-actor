@@ -66,3 +66,43 @@ fn wheel_contact_source_rejects_a_captured_ground_ball_challenge() {
         unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
     }
 }
+
+#[test]
+fn verified_wheels_credit_a_reset_below_the_estimated_height_cutoff() {
+    let engine = subtr_actor_bakkesmod_engine_create();
+    let car = player_at_index(
+        3,
+        false,
+        SaVec3 {
+            x: 107.20,
+            y: 108.15,
+            z: 93.84,
+        },
+    );
+    let players = [car];
+    let ball = rigid_body(
+        SaVec3 {
+            x: 128.83,
+            y: 14.79,
+            z: 99.71,
+        },
+        SaVec3::default(),
+    );
+    let mut frame = live_frame(22_331, ball, &players);
+    frame.time = 190.73;
+    let refresh = SaDodgeRefreshedEvent {
+        player_index: 3,
+        counter_value: 1,
+        ..Default::default()
+    };
+    frame.dodge_refreshes = &refresh;
+    frame.dodge_refresh_count = 1;
+    assert_eq!(
+        unsafe { subtr_actor_bakkesmod_process_wheel_contact_frame(engine, &frame) },
+        0
+    );
+    assert_eq!(unsafe { subtr_actor_bakkesmod_finish(engine) }, 0);
+    let result = live_analysis_node_json_value(engine, "dodge_reset");
+    assert_eq!(result["events"][0]["on_ball"], true);
+    unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
+}

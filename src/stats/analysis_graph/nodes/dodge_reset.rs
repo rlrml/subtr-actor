@@ -45,9 +45,17 @@ impl AnalysisNode for DodgeResetNode {
     }
 
     fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-        self.calculator.update(
+        let contact = if ctx
+            .maybe_get::<FrameInput>()
+            .is_some_and(|input| input.wheel_verified_dodge_refreshes)
+        {
+            RefreshBallContact::WheelVerified
+        } else {
+            RefreshBallContact::Estimate(ctx.get::<BallFrameState>()?)
+        };
+        self.calculator.update_with_contact_source(
             ctx.get::<FrameInfo>()?,
-            ctx.get::<BallFrameState>()?,
+            contact,
             ctx.get::<PlayerFrameState>()?,
             ctx.get::<FrameEventsState>()?,
             ctx.get::<TouchState>()?,

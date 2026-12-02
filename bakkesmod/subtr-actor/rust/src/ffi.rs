@@ -678,7 +678,7 @@ unsafe fn process_frame(
                 live_frame,
             );
             if wheel_contacts_available {
-                frame_input.mark_dodge_refresh_source_available();
+                frame_input.mark_wheel_verified_dodge_refreshes();
             }
             if let Err(error) = engine.graph.evaluate_with_state(&frame_input) {
                 rollback.rollback(engine);
