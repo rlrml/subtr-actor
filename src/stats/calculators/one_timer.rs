@@ -16,12 +16,6 @@ const ONE_TIMER_MAX_TIME_TO_GOAL_SECONDS: f32 = 4.0;
 /// shot gates read the ball sample that follows the largest velocity change
 /// from the touch frame through this long after it.
 pub(crate) const ONE_TIMER_IMPULSE_WINDOW_SECONDS: f32 = 0.05;
-/// One contact's impulse can land over consecutive physics ticks, which a
-/// 120 Hz capture sees as separate steps and a 30 Hz sample can split when it
-/// falls between them. The velocity change is measured across up to this many
-/// sample steps, extending back while each step points the same way as the
-/// one after it.
-const ONE_TIMER_CONTACT_MAX_STEPS: usize = 3;
 /// A spread contact keeps pushing the ball the same way (consecutive steps of
 /// one strike align at cosine ~1.0), while a separate contact such as a block
 /// turns it (cosine ~0 or below).
@@ -206,18 +200,30 @@ impl OneTimerCalculator {
         live_play_state: &LivePlayState,
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
-        let contact_impulse = ball
-            .sample()
-            .map(|sample| self.contact_impulse(frame.time, sample.velocity()));
-        match ball.sample() {
-            Some(sample) => {
-                self.recent_balls.push_back((frame.time, sample.velocity()));
-                while self.recent_balls.len() > ONE_TIMER_CONTACT_MAX_STEPS {
-                    self.recent_balls.pop_front();
-                }
+        let contact_impulse = if let Some(sample) = ball.sample() {
+            if self
+                .recent_balls
+                .back()
+                .is_some_and(|(time, _)| *time >= frame.time)
+            {
+                self.recent_balls.clear();
             }
-            None => self.recent_balls.clear(),
-        }
+            // Retain the sample preceding the first step inside the strike window.
+            while self
+                .recent_balls
+                .get(1)
+                .is_some_and(|(time, _)| frame.time - time > ONE_TIMER_IMPULSE_WINDOW_SECONDS)
+            {
+                self.recent_balls.pop_front();
+            }
+            let velocity = sample.velocity();
+            let impulse = self.contact_impulse(frame.time, velocity);
+            self.recent_balls.push_back((frame.time, velocity));
+            Some(impulse)
+        } else {
+            self.recent_balls.clear();
+            None
+        };
         if !live_play_state.is_live_play {
             self.processed_pass_events = pass_calculator.events().len();
             for candidate in std::mem::take(&mut self.pending_passes) {
