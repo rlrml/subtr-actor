@@ -151,7 +151,9 @@ void SubtrActorPlugin::importReplayAnnotationPlayers(float replayTime) {
     return;
   }
 
-  if (writeReplayAnnotationFramePlayers) {
+  // Per-frame player stats make the Rust side build its full stats timeline
+  // (seconds of work); only the workbench windows show them.
+  if (workbenchRequested && writeReplayAnnotationFramePlayers) {
     std::vector<SaPlayerFrame> framePlayers(playerCount);
     const size_t copiedFramePlayers = writeReplayAnnotationFramePlayers(
         replayAnnotations,

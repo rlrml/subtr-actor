@@ -29,36 +29,47 @@ pub extern "C" fn subtr_actor_bakkesmod_engine_create() -> *mut SaEngine {
     })
 }
 
+fn parse_replay_bytes(bytes: &[u8]) -> SubtrActorResult<boxcars::Replay> {
+    ParserBuilder::new(bytes)
+        .must_parse_network_data()
+        .on_error_check_crc()
+        .parse()
+        .map_err(|error| {
+            SubtrActorError::new(SubtrActorErrorVariant::CallbackError(format!(
+                "could not parse replay: {error}"
+            )))
+        })
+}
+
+pub(crate) fn replay_stats_frames(bytes: &[u8]) -> SubtrActorResult<Vec<ReplayStatsFrame>> {
+    let replay = parse_replay_bytes(bytes)?;
+    Ok(StatsTimelineCollector::new()
+        .get_legacy_replay_stats_timeline(&replay)?
+        .frames)
+}
+
 pub(crate) fn build_replay_annotations(path: &CStr) -> SubtrActorResult<SaReplayAnnotations> {
     let path = path.to_str().map_err(|error| {
         SubtrActorError::new(SubtrActorErrorVariant::CallbackError(format!(
             "invalid replay path utf-8: {error}"
         )))
     })?;
-    let bytes = std::fs::read(path).map_err(|error| {
+    let replay_bytes = std::fs::read(path).map_err(|error| {
         SubtrActorError::new(SubtrActorErrorVariant::CallbackError(format!(
             "could not read replay file {path}: {error}"
         )))
     })?;
-    let replay = ParserBuilder::new(&bytes)
-        .must_parse_network_data()
-        .on_error_check_crc()
-        .parse()
-        .map_err(|error| {
-            SubtrActorError::new(SubtrActorErrorVariant::CallbackError(format!(
-                "could not parse replay file {path}: {error}"
-            )))
-        })?;
+    let replay = parse_replay_bytes(&replay_bytes)?;
     let timeline =
         StatsTimelineEventCollector::new().get_replay_stats_timeline_scaffold(&replay)?;
-    let score_timeline = StatsTimelineCollector::new().get_legacy_replay_stats_timeline(&replay)?;
     let annotations = replay_annotations_from_timeline(&timeline.replay_meta, &timeline.events);
     let events = replay_annotation_mechanic_events(&annotations);
     let (player_names, players) = replay_annotation_players(&timeline.replay_meta);
     Ok(SaReplayAnnotations {
         events,
         annotations,
-        frames: score_timeline.frames,
+        replay_bytes,
+        frames: std::sync::OnceLock::new(),
         players,
         _player_names: player_names,
         cursor: 0,
