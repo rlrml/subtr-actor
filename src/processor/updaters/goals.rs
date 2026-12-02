@@ -58,10 +58,15 @@ impl<'a> ReplayProcessor<'a> {
             let Some(scoring_team_is_team_0) = scoring_team_is_team_0 else {
                 continue;
             };
-            let (team_zero_score, team_one_score) = observed_scores.map_or_else(
-                || self.derived_goal_score_tuple(scoring_team_is_team_0),
-                |(team_zero, team_one)| (Some(team_zero), Some(team_one)),
-            );
+            let (team_zero_score, team_one_score) = observed_scores
+                .filter(|&(team_zero, team_one)| {
+                    let (prev_zero, prev_one) = self.last_known_goal_score_tuple();
+                    team_zero + team_one > prev_zero + prev_one
+                })
+                .map_or_else(
+                    || self.derived_goal_score_tuple(scoring_team_is_team_0),
+                    |(team_zero, team_one)| (Some(team_zero), Some(team_one)),
+                );
 
             let event = GoalEvent {
                 time: frame.time,
@@ -91,6 +96,11 @@ impl<'a> ReplayProcessor<'a> {
         self.goal_events
             .last()
             .map(|event| {
+                let within_window =
+                    (frame_time - event.time).abs() <= GOAL_EVENT_DEDUPE_WINDOW_SECONDS;
+                if !within_window {
+                    return false;
+                }
                 match (
                     team_zero_score,
                     team_one_score,
@@ -102,11 +112,8 @@ impl<'a> ReplayProcessor<'a> {
                         Some(team_one),
                         Some(prev_team_zero),
                         Some(prev_team_one),
-                    ) => team_zero == prev_team_zero && team_one == prev_team_one,
-                    _ => {
-                        event.scoring_team_is_team_0 == scoring_team_is_team_0
-                            && (frame_time - event.time).abs() <= GOAL_EVENT_DEDUPE_WINDOW_SECONDS
-                    }
+                    ) => team_zero + team_one <= prev_team_zero + prev_team_one,
+                    _ => event.scoring_team_is_team_0 == scoring_team_is_team_0,
                 }
             })
             .unwrap_or(false)

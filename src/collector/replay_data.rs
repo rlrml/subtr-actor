@@ -257,11 +257,15 @@ impl PlayerFrame {
 
         // Extract player identity information
         let player_name = processor.get_player_name(player_id).ok();
-        let team = processor
-            .get_player_team_key(player_id)
-            .ok()
-            .and_then(|team_key| team_key.parse::<i32>().ok());
         let is_team_0 = processor.get_player_is_team_0(player_id).ok();
+        let team = is_team_0
+            .map(|is_team_0| if is_team_0 { 0 } else { 1 })
+            .or_else(|| {
+                processor
+                    .get_player_team_key(player_id)
+                    .ok()
+                    .and_then(|team_key| parse_team_number(&team_key))
+            });
 
         Ok(Self::from_data(
             rigid_body,
@@ -369,7 +373,7 @@ impl PlayerData {
     /// * `frame_index` - The index at which to insert the frame
     /// * `frame` - The [`PlayerFrame`] to add
     fn add_frame(&mut self, frame_index: usize, frame: PlayerFrame) {
-        let empty_frames_to_add = frame_index - self.frames.len();
+        let empty_frames_to_add = frame_index.saturating_sub(self.frames.len());
         if empty_frames_to_add > 0 {
             for _ in 0..empty_frames_to_add {
                 self.frames.push(PlayerFrame::Empty)
@@ -432,7 +436,7 @@ impl BallData {
     /// * `frame_index` - The index at which to insert the frame
     /// * `frame` - The [`BallFrame`] to add
     fn add_frame(&mut self, frame_index: usize, frame: BallFrame) {
-        let empty_frames_to_add = frame_index - self.frames.len();
+        let empty_frames_to_add = frame_index.saturating_sub(self.frames.len());
         if empty_frames_to_add > 0 {
             for _ in 0..empty_frames_to_add {
                 self.frames.push(BallFrame::Empty)
@@ -536,6 +540,20 @@ impl MetadataFrame {
             replicated_game_state_time_remaining,
         }
     }
+}
+
+fn parse_team_number(team_key: &str) -> Option<i32> {
+    if let Ok(team) = team_key.parse::<i32>() {
+        return Some(team);
+    }
+    let trailing_digits_start = team_key
+        .rfind(|ch: char| !ch.is_ascii_digit())
+        .map(|idx| idx + 1)
+        .unwrap_or(0);
+    let suffix = &team_key[trailing_digits_start..];
+    (!suffix.is_empty())
+        .then(|| suffix.parse::<i32>().ok())
+        .flatten()
 }
 
 fn metadata_i32_or_default(value: SubtrActorResult<i32>) -> i32 {
@@ -674,10 +692,11 @@ impl ReplayData {
     }
 }
 
-fn replay_tick_marks(
-    replay: &boxcars::Replay,
-    metadata_frames: &[MetadataFrame],
-) -> Vec<ReplayTickMark> {
+fn replay_tick_marks(replay: &boxcars::Replay) -> Vec<ReplayTickMark> {
+    let network_frames = replay
+        .network_frames
+        .as_ref()
+        .map(|network_frames| network_frames.frames.as_slice());
     replay
         .tick_marks
         .iter()
@@ -686,7 +705,7 @@ fn replay_tick_marks(
             frame: tick_mark.frame,
             time: usize::try_from(tick_mark.frame)
                 .ok()
-                .and_then(|frame| metadata_frames.get(frame))
+                .and_then(|frame| network_frames?.get(frame))
                 .map(|frame| frame.time),
         })
         .collect()
@@ -867,6 +886,38 @@ fn estimate_saved_shot_goal_line_crossing(
         })
 }
 
+fn saved_shot_estimation_start_index(
+    frame_data: &FrameData,
+    prediction_window: SavedShotPredictionWindow,
+) -> Option<usize> {
+    const FLOAT_EPSILON: f32 = 0.0001;
+
+    let frame_count = frame_data
+        .ball_data
+        .frames
+        .len()
+        .min(frame_data.metadata_frames.len());
+    if frame_count == 0 {
+        return None;
+    }
+    let metadata_frames = &frame_data.metadata_frames[..frame_count];
+    let upper_bound = if prediction_window.has_save_touch && prediction_window.estimation_frame > 0
+    {
+        metadata_frames.partition_point(|metadata| {
+            metadata.time < prediction_window.estimation_time - FLOAT_EPSILON
+        })
+    } else {
+        metadata_frames.partition_point(|metadata| {
+            metadata.time <= prediction_window.estimation_time + FLOAT_EPSILON
+        })
+    };
+    if upper_bound > 0 {
+        Some(upper_bound - 1)
+    } else {
+        (metadata_frames[0].time <= prediction_window.estimation_time + FLOAT_EPSILON).then_some(0)
+    }
+}
+
 fn estimate_saved_shot_goal_line_crossing_in_window(
     shot_event: &PlayerStatEvent,
     frame_data: &FrameData,
@@ -879,9 +930,7 @@ fn estimate_saved_shot_goal_line_crossing_in_window(
     shot_event.shot.as_ref()?;
 
     let target_direction = if shot_event.is_team_0 { 1.0 } else { -1.0 };
-    let estimation_frame = prediction_window
-        .estimation_frame
-        .min(frame_data.ball_data.frames.len().saturating_sub(1));
+    let estimation_frame = saved_shot_estimation_start_index(frame_data, prediction_window)?;
     let mut fallback_crossing = None;
     for frame_index in (0..=estimation_frame).rev() {
         let Some(metadata) = frame_data.metadata_frames.get(frame_index) else {
@@ -973,9 +1022,10 @@ fn saved_shot_goal_line_crossing_unavailable_reason_in_window(
     const FLOAT_EPSILON: f32 = 0.0001;
 
     let target_direction = if shot_event.is_team_0 { 1.0 } else { -1.0 };
-    let estimation_frame = prediction_window
-        .estimation_frame
-        .min(frame_data.ball_data.frames.len().saturating_sub(1));
+    let Some(estimation_frame) = saved_shot_estimation_start_index(frame_data, prediction_window)
+    else {
+        return ShotGoalLineCrossingUnavailableReason::NoBallVelocity;
+    };
     let mut saw_velocity = false;
     let mut inbound_frame_count = 0;
     let mut projected_inbound_frame_count = 0;
@@ -1385,7 +1435,7 @@ impl ReplayDataCollector {
                 Some(processor.touch_events()),
             ),
             goal_events: processor.goal_events().to_vec(),
-            replay_tick_marks: replay_tick_marks(processor.replay, &frame_data.metadata_frames),
+            replay_tick_marks: replay_tick_marks(processor.replay),
             frame_data,
         })
     }

@@ -156,29 +156,43 @@ impl<'a> ReplayProcessor<'a> {
             })
     }
 
-    fn player_header_stats(
+    fn player_header_stats_slice(
         &self,
         player_id: &PlayerId,
-    ) -> Option<std::collections::HashMap<String, boxcars::HeaderProp>> {
+    ) -> Option<&[(String, boxcars::HeaderProp)]> {
         let player_stats = self.player_stats_headers()?;
-        let fallback_name = String::new();
-        self.get_player_name(player_id)
+        let player_name = self
+            .get_player_actor_id(player_id)
             .ok()
-            .and_then(|name| {
-                crate::replay_meta::find_player_stats(player_id, &name, player_stats).ok()
+            .and_then(|actor_id| {
+                get_actor_attribute_matching!(
+                    self,
+                    &actor_id,
+                    PLAYER_NAME_KEY,
+                    boxcars::Attribute::String
+                )
+                .ok()
             })
-            .or_else(|| {
-                crate::replay_meta::find_player_stats(player_id, &fallback_name, player_stats).ok()
+            .map(String::as_str);
+        player_name
+            .and_then(|name| {
+                crate::replay_meta::find_player_stats_slice(player_id, name, player_stats)
+            })
+            .or_else(|| crate::replay_meta::find_player_stats_slice(player_id, "", player_stats))
+    }
+
+    fn player_loadout_body_name_ref(&self, player_id: &PlayerId) -> Option<&str> {
+        self.player_header_stats_slice(player_id)?
+            .iter()
+            .find_map(|(key, property)| match (key.as_str(), property) {
+                ("LoadoutBody", boxcars::HeaderProp::Str(body_name)) => Some(body_name.as_str()),
+                _ => None,
             })
     }
 
     pub(crate) fn get_player_loadout_body_name(&self, player_id: &PlayerId) -> Option<String> {
-        self.player_header_stats(player_id)?
-            .get("LoadoutBody")
-            .and_then(|property| match property {
-                boxcars::HeaderProp::Str(body_name) => Some(body_name.clone()),
-                _ => None,
-            })
+        self.player_loadout_body_name_ref(player_id)
+            .map(ToOwned::to_owned)
     }
 
     pub(crate) fn get_player_loadout_body_id(&self, player_id: &PlayerId) -> Option<u32> {
@@ -206,11 +220,14 @@ impl<'a> ReplayProcessor<'a> {
     }
 
     pub(crate) fn get_player_car_hitbox(&self, player_id: &PlayerId) -> CarHitbox {
-        car_hitbox_for_body_id_or_name(
-            self.get_player_loadout_body_id(player_id),
-            self.get_player_loadout_body_name(player_id).as_deref(),
-        )
-        .unwrap_or_else(default_car_hitbox)
+        if let Some(body_id) = self.get_player_loadout_body_id(player_id)
+            && let Some(hitbox) = car_hitbox_for_body_id(body_id)
+        {
+            return hitbox;
+        }
+        self.player_loadout_body_name_ref(player_id)
+            .and_then(car_hitbox_for_body_name)
+            .unwrap_or_else(default_car_hitbox)
     }
 
     fn get_player_int_stat(
@@ -250,16 +267,17 @@ impl<'a> ReplayProcessor<'a> {
 
     /// Returns whether the player belongs to team 0.
     pub fn get_player_is_team_0(&self, player_id: &PlayerId) -> SubtrActorResult<bool> {
-        Ok(self
-            .get_player_team_key(player_id)?
-            .chars()
-            .last()
-            .ok_or_else(|| {
-                SubtrActorError::new(SubtrActorErrorVariant::EmptyTeamName {
-                    player_id: player_id.clone(),
-                })
-            })?
-            == '0')
+        let team_key = self.get_player_team_key(player_id)?;
+        match team_key.chars().last() {
+            Some('0') => Ok(true),
+            Some('1') => Ok(false),
+            None => SubtrActorError::new_result(SubtrActorErrorVariant::EmptyTeamName {
+                player_id: player_id.clone(),
+            }),
+            Some(_) => SubtrActorError::new_result(SubtrActorErrorVariant::UnknownPlayerTeam {
+                player_id: player_id.clone(),
+            }),
+        }
     }
 
     /// Returns the team actor id for the requested side.
@@ -267,22 +285,53 @@ impl<'a> ReplayProcessor<'a> {
         &self,
         is_team_0: bool,
     ) -> SubtrActorResult<boxcars::ActorId> {
-        let player_id = if is_team_0 {
-            self.team_zero.first()
+        let team_players = if is_team_0 {
+            &self.team_zero
         } else {
-            self.team_one.first()
-        }
-        .ok_or_else(|| SubtrActorError::new(SubtrActorErrorVariant::NoGameActor))?;
+            &self.team_one
+        };
+        let expected_digit = if is_team_0 { '0' } else { '1' };
 
-        self.player_to_team
-            .get(&self.get_player_actor_id(player_id)?)
-            .copied()
-            .ok_or_else(|| {
-                SubtrActorError::new(SubtrActorErrorVariant::ActorNotFound {
+        for player_id in team_players {
+            if let Ok(player_actor_id) = self.get_player_actor_id(player_id)
+                && let Some(&team_actor_id) = self.player_to_team.get(&player_actor_id)
+                && let Ok(team_state) = self.get_actor_state(&team_actor_id)
+                && self
+                    .object_id_to_name
+                    .get(&team_state.object_id)
+                    .is_some_and(|name| name.ends_with(expected_digit))
+            {
+                return Ok(team_actor_id);
+            }
+        }
+
+        let expected_suffix = if is_team_0 { "Team0" } else { "Team1" };
+        if let Some(team_actor_id) = self
+            .actor_state
+            .actor_ids_by_type
+            .iter()
+            .filter(|(object_id, _)| {
+                self.object_id_to_name
+                    .get(object_id)
+                    .is_some_and(|name| name.ends_with(expected_suffix))
+            })
+            .flat_map(|(_, actor_ids)| actor_ids.iter().copied())
+            .filter(|actor_id| self.actor_state.actor_states.contains_key(actor_id))
+            .min()
+        {
+            return Ok(team_actor_id);
+        }
+
+        match team_players.first() {
+            Some(player_id) => {
+                self.get_player_actor_id(player_id)?;
+                SubtrActorError::new_result(SubtrActorErrorVariant::ActorNotFound {
                     name: "Team",
                     player_id: player_id.clone(),
                 })
-            })
+            }
+            None => SubtrActorError::new_result(SubtrActorErrorVariant::NoGameActor),
+        }
     }
 
     /// Returns the score for the requested team side.

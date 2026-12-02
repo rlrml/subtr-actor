@@ -35,7 +35,9 @@ fn replicated_counter_updates_are_clamped_without_replaying_the_backlog() {
     processor
         .player_stat_counters
         .insert((player.clone(), PlayerStatEventKind::Shot), i32::MIN);
-    processor.dodge_refreshed_counters.insert(player, i32::MIN);
+    processor
+        .dodge_refreshed_counters
+        .insert((player, car_actor), i32::MIN);
     let mut frame = boxcars::Frame {
         time: 20.0,
         delta: 0.1,

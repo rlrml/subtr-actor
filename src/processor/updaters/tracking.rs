@@ -59,6 +59,10 @@ impl<'a> ReplayProcessor<'a> {
         frame_index: usize,
     ) -> SubtrActorResult<()> {
         self.current_frame_dodge_refreshed_events.clear();
+        if !frame.deleted_actors.is_empty() {
+            self.dodge_refreshed_counters
+                .retain(|(_, actor_id), _| !frame.deleted_actors.contains(actor_id));
+        }
         let dodges_refreshed_counter_key = self.cached_object_ids.dodges_refreshed_counter;
 
         let Some(dodges_refreshed_counter_key) = dodges_refreshed_counter_key else {
@@ -75,14 +79,24 @@ impl<'a> ReplayProcessor<'a> {
             let Some(player_id) = self.get_player_id_from_car_id(&update.actor_id).ok() else {
                 continue;
             };
-            let previous_value = self
-                .dodge_refreshed_counters
-                .get(&player_id)
-                .copied()
-                .unwrap_or(counter_value);
+            let counter_key = (player_id.clone(), update.actor_id);
+            let previous_value = self.dodge_refreshed_counters.get(&counter_key).copied();
             self.dodge_refreshed_counters
-                .insert(player_id.clone(), counter_value);
-            let delta = bounded_counter_delta(previous_value, counter_value);
+                .insert(counter_key, counter_value);
+            // Mirror `update_player_stat_events`: if the counter replicates in
+            // the same frame its car actor spawns (e.g. a clip synthetic
+            // keyframe carrying a pre-existing total, or an initial 0), seed
+            // the baseline instead of emitting phantom events. When a car
+            // spawns without replicating the default 0 and later replicates 1,
+            // `actor_spawned_this_frame` is false and the first refresh emits.
+            let actor_spawned_this_frame = frame
+                .new_actors
+                .iter()
+                .any(|new_actor| new_actor.actor_id == update.actor_id);
+            if previous_value.is_none() && actor_spawned_this_frame {
+                continue;
+            }
+            let delta = bounded_counter_delta(previous_value.unwrap_or(0), counter_value);
             if delta <= 0 {
                 continue;
             }

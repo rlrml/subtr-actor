@@ -348,6 +348,10 @@ impl ProcessorView for ReplayProcessor<'_> {
         &self.goal_events
     }
 
+    fn current_frame_demolish_events(&self) -> &[DemolishInfo] {
+        ReplayProcessor::current_frame_demolish_events(self)
+    }
+
     fn current_frame_boost_pad_events(&self) -> &[BoostPadEvent] {
         ReplayProcessor::current_frame_boost_pad_events(self)
     }

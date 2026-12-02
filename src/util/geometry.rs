@@ -1023,30 +1023,18 @@ fn apply_angular_velocity(rigid_body: &boxcars::RigidBody, time_delta: f32) -> b
     let magnitude = angular_velocity.length();
     let angular_velocity_unit_vector = angular_velocity.normalize_or_zero();
 
-    let mut rotation = glam::Quat::from_xyzw(
-        rigid_body.rotation.x,
-        rigid_body.rotation.y,
-        rigid_body.rotation.z,
-        rigid_body.rotation.w,
-    );
+    let mut rotation = quat_to_glam(&rigid_body.rotation);
 
-    if angular_velocity_unit_vector.length() != 0.0 {
+    if magnitude.is_finite()
+        && time_delta.is_finite()
+        && angular_velocity_unit_vector.length_squared() > 0.0
+    {
         let delta_rotation =
             glam::Quat::from_axis_angle(angular_velocity_unit_vector, magnitude * time_delta);
-        rotation *= delta_rotation;
+        rotation = (delta_rotation * rotation).normalize();
     }
-    rotation = if rotation.length_squared() > 0.0 {
-        rotation.normalize()
-    } else {
-        glam::Quat::IDENTITY
-    };
 
-    boxcars::Quaternion {
-        x: rotation.x,
-        y: rotation.y,
-        z: rotation.z,
-        w: rotation.w,
-    }
+    glam_to_quat(&rotation)
 }
 
 /// Interpolates between two [`boxcars::RigidBody`] states based on the provided time.

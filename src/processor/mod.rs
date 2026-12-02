@@ -191,17 +191,6 @@ macro_rules! get_derived_attribute {
     };
 }
 
-fn get_actor_id_from_active_actor<T>(
-    _: T,
-    active_actor: &boxcars::ActiveActor,
-) -> boxcars::ActorId {
-    active_actor.actor
-}
-
-fn use_update_actor<T>(id: boxcars::ActorId, _: T) -> boxcars::ActorId {
-    id
-}
-
 #[derive(Clone, Default)]
 struct CachedObjectIds {
     player_types: Vec<boxcars::ObjectId>,
@@ -374,7 +363,7 @@ pub struct ReplayProcessor<'a> {
     /// All dodge-refresh events observed so far in the replay.
     pub dodge_refreshed_events: Vec<DodgeRefreshedEvent>,
     current_frame_dodge_refreshed_events: Vec<DodgeRefreshedEvent>,
-    dodge_refreshed_counters: HashMap<PlayerId, i32>,
+    dodge_refreshed_counters: HashMap<(PlayerId, boxcars::ActorId), i32>,
     /// Coalesced camera/vehicle-toggle changes (ball cam, behind-view, driving)
     /// paired with the player they belong to, in frame order. Appended only when
     /// a toggle changes; grouped by player when assembled into `ReplayData`.
@@ -391,6 +380,7 @@ pub struct ReplayProcessor<'a> {
     player_stat_counters: HashMap<(PlayerId, PlayerStatEventKind), i32>,
     /// All demolishes observed so far in the replay.
     pub demolishes: Vec<DemolishInfo>,
+    current_frame_demolishes: Vec<DemolishInfo>,
     failed_demolishes: Vec<FailedDemolish>,
     deleted_mapping_actor_ids: std::collections::HashSet<boxcars::ActorId>,
     demolish_format: Option<DemolishFormat>,
@@ -511,6 +501,7 @@ impl<'a> ReplayProcessor<'a> {
             current_frame_player_stat_events: Vec::new(),
             player_stat_counters: HashMap::new(),
             demolishes: Vec::new(),
+            current_frame_demolishes: Vec::new(),
             failed_demolishes: Vec::new(),
             deleted_mapping_actor_ids: Default::default(),
             demolish_format: None,
@@ -534,21 +525,34 @@ impl<'a> ReplayProcessor<'a> {
     }
 
     fn sync_player_order_from_known_mappings(&mut self) {
-        let player_ids: Vec<_> = self.player_to_actor_id.keys().cloned().collect();
-        for player_id in player_ids {
-            let already_ordered =
-                self.team_zero.contains(&player_id) || self.team_one.contains(&player_id);
-            if already_ordered {
-                continue;
-            }
-
-            let Ok(is_team_0) = self.get_player_is_team_0(&player_id) else {
+        let mut updates = Vec::new();
+        for player_id in self.player_to_actor_id.keys() {
+            let Ok(is_team_0) = self.get_player_is_team_0(player_id) else {
                 continue;
             };
-            if is_team_0 {
-                self.team_zero.push(player_id);
+            let already_on_expected_team = if is_team_0 {
+                self.team_zero.contains(player_id)
             } else {
-                self.team_one.push(player_id);
+                self.team_one.contains(player_id)
+            };
+            if !already_on_expected_team {
+                updates.push((player_id.clone(), is_team_0));
+            }
+        }
+        if updates.len() > 1 {
+            updates.sort_by(|(a, _), (b, _)| format!("{a:?}").cmp(&format!("{b:?}")));
+        }
+        for (player_id, is_team_0) in updates {
+            if is_team_0 {
+                self.team_one.retain(|existing| existing != &player_id);
+                if !self.team_zero.contains(&player_id) {
+                    self.team_zero.push(player_id);
+                }
+            } else {
+                self.team_zero.retain(|existing| existing != &player_id);
+                if !self.team_one.contains(&player_id) {
+                    self.team_one.push(player_id);
+                }
             }
         }
     }
@@ -696,6 +700,22 @@ impl<'a> ReplayProcessor<'a> {
     /// At the end of processing, it checks to make sure that no unknown players
     /// were encountered during the replay. If any unknown players are found, an
     /// error is returned.
+    fn advance_frame(&mut self, frame: &boxcars::Frame, index: usize) -> SubtrActorResult<()> {
+        self.actor_state.process_frame(frame, index)?;
+        self.update_game_type_details();
+        self.update_mappings(frame)?;
+        self.update_ball_id(frame)?;
+        self.update_boost_amounts(frame, index)?;
+        self.update_boost_pad_events(frame, index)?;
+        self.update_touch_events(frame, index)?;
+        self.update_dodge_refreshed_events(frame, index)?;
+        self.update_player_camera_events(frame, index)?;
+        self.update_goal_events(frame, index)?;
+        self.update_player_stat_events(frame, index)?;
+        self.update_demolishes(frame, index)?;
+        Ok(())
+    }
+
     pub fn process<H: Collector>(&mut self, handler: &mut H) -> SubtrActorResult<()> {
         // Initially, we set target_time to NextFrame to ensure the collector
         // will process the first frame.
@@ -710,18 +730,7 @@ impl<'a> ReplayProcessor<'a> {
             .enumerate()
         {
             // Update the internal state of the processor based on the current frame
-            self.actor_state.process_frame(frame, index)?;
-            self.update_game_type_details();
-            self.update_mappings(frame)?;
-            self.update_ball_id(frame)?;
-            self.update_boost_amounts(frame, index)?;
-            self.update_boost_pad_events(frame, index)?;
-            self.update_touch_events(frame, index)?;
-            self.update_dodge_refreshed_events(frame, index)?;
-            self.update_player_camera_events(frame, index)?;
-            self.update_goal_events(frame, index)?;
-            self.update_player_stat_events(frame, index)?;
-            self.update_demolishes(frame, index)?;
+            self.advance_frame(frame, index)?;
 
             // Get the time to process for this frame. If target_time is set to
             // NextFrame, we use the time of the current frame.
@@ -777,18 +786,7 @@ impl<'a> ReplayProcessor<'a> {
             .iter()
             .enumerate()
         {
-            self.actor_state.process_frame(frame, index)?;
-            self.update_game_type_details();
-            self.update_mappings(frame)?;
-            self.update_ball_id(frame)?;
-            self.update_boost_amounts(frame, index)?;
-            self.update_boost_pad_events(frame, index)?;
-            self.update_touch_events(frame, index)?;
-            self.update_dodge_refreshed_events(frame, index)?;
-            self.update_player_camera_events(frame, index)?;
-            self.update_goal_events(frame, index)?;
-            self.update_player_stat_events(frame, index)?;
-            self.update_demolishes(frame, index)?;
+            self.advance_frame(frame, index)?;
 
             for collector in collectors.iter_mut() {
                 collector.process_frame(self, frame, index, frame.time)?;
@@ -803,9 +801,22 @@ impl<'a> ReplayProcessor<'a> {
     /// Reset the state of the [`ReplayProcessor`].
     pub fn reset(&mut self) {
         self.ball_actor_id = None;
-        // Keep bootstrapped player/car mappings. Some old replays expose
-        // player identity late during bootstrap, but the actor ids are already
-        // valid for earlier frames once frame processing restarts.
+        // Keep bootstrapped player identity/team/loadout/camera-preset
+        // mappings (`player_to_actor_id`, `player_to_team`,
+        // `player_actor_to_loadout`, `player_actor_to_camera_settings`), because
+        // some older replays expose player identity late during bootstrap while
+        // the PRI actor ids are already valid on earlier frames. Clear
+        // ephemeral car/component/camera-actor links so frame-0 processing does
+        // not inherit actor-id links from frame 301 of the bootstrap pass.
+        self.player_to_car.clear();
+        self.car_to_player.clear();
+        self.car_to_boost.clear();
+        self.car_to_jump.clear();
+        self.car_to_double_jump.clear();
+        self.car_to_dodge.clear();
+        self.camera_settings_actor_to_player_actor.clear();
+        self.player_actor_to_camera_settings_actor.clear();
+        self.camera_settings_actor_to_settings.clear();
         self.actor_state = ActorStateModeler::new();
         self.deleted_mapping_actor_ids.clear();
         self.boost_pad_events = Vec::new();
@@ -825,6 +836,7 @@ impl<'a> ReplayProcessor<'a> {
         self.current_frame_player_stat_events = Vec::new();
         self.player_stat_counters = HashMap::new();
         self.demolishes = Vec::new();
+        self.current_frame_demolishes = Vec::new();
         self.failed_demolishes.clear();
         self.demolish_format = None;
         self.kickoff_phase_active_last_frame = false;
