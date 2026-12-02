@@ -182,8 +182,7 @@ fn duplicate_explicit_touches_are_suppressed_within_one_frame() {
 }
 
 #[test]
-fn dodge_refresh_synthesizes_touch_when_no_touch_events_exist() {
-    let mut generator = LiveEventGenerator::default();
+fn dodge_refresh_synthesizes_touch_with_sampled_dodge_state() {
     let mut frame = live_frame(
         1,
         test_rigid_body(vec3(0.0, 3000.0, 800.0), vec3(0.0, 0.0, 0.0)),
@@ -195,16 +194,20 @@ fn dodge_refresh_synthesizes_touch_when_no_touch_events_exist() {
     frame.ball_has_been_hit = Some(false);
     frame.events.dodge_refreshes = vec![dodge_refresh_event(0, 7)];
 
-    let (frame_events, live_play) = generator.frame_events(&frame);
+    for active in [false, true] {
+        let mut generator = LiveEventGenerator::default();
+        frame.players[0].dodge_active = u8::from(active);
+        let (frame_events, live_play) = generator.frame_events(&frame);
 
-    assert!(live_play.is_live_play);
-    assert_eq!(frame_events.dodge_refreshed_events.len(), 1);
-    assert_eq!(frame_events.touch_events.len(), 1);
-    assert!(frame_events.touch_events[0].dodge_contact);
-    assert_eq!(
-        frame_events.touch_events[0].player,
-        Some(RemoteId::SplitScreen(0))
-    );
+        assert!(live_play.is_live_play);
+        assert_eq!(frame_events.dodge_refreshed_events.len(), 1);
+        assert_eq!(frame_events.touch_events.len(), 1);
+        assert_eq!(frame_events.touch_events[0].dodge_contact, active);
+        assert_eq!(
+            frame_events.touch_events[0].player,
+            Some(RemoteId::SplitScreen(0))
+        );
+    }
 }
 
 #[test]

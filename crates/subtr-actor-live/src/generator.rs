@@ -643,7 +643,9 @@ impl LiveEventGenerator {
                     contact_local_ball_position: None,
                     contact_local_hitbox_point: None,
                     contact_world_hitbox_point: None,
-                    dodge_contact: true,
+                    dodge_contact: players
+                        .player(&event.player)
+                        .is_some_and(|player| player.dodge_active),
                 })
                 .collect();
         }
