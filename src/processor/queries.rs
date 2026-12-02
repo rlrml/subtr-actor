@@ -202,6 +202,14 @@ impl<'a> ReplayProcessor<'a> {
             }))
     }
 
+    /// Whether the victim of `demolish` has since been linked to a new car.
+    pub(crate) fn demolish_victim_respawned(&self, demolish: &DemolishAttribute) -> bool {
+        let victim_car = demolish.victim_actor_id();
+        self.get_player_id_from_car_id(&victim_car)
+            .and_then(|victim| self.get_car_actor_id(&victim))
+            .is_ok_and(|car| car != victim_car)
+    }
+
     fn get_frame(&self, frame_index: usize) -> SubtrActorResult<&boxcars::Frame> {
         self.replay
             .network_frames
