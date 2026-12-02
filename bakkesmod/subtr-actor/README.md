@@ -187,6 +187,9 @@ ticker notification can confirm it. A replicated pickup notification, a change
 in a standard pad's picked-up bit or a nearby car's boost gain identifies a
 pickup. Where none of these sources is visible, the client estimates pickups from cars entering standard pad
 locations, with separate cooldowns for large and small pads. Remote boost
+comes from the boost component's current amount, scaled to 0–255. A missing
+component or unreadable meter yields an unknown amount. In captures recorded
+with the older sampler, which read the replicated byte instead, remote boost
 stays unknown until the component supplies a nonzero replicated value. Remote
 cars supply jump, double-jump and dodge component activity. Dodge torque supplies
 flip and flick directions. After a car's initial dodge-refresh notification,
