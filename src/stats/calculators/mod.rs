@@ -204,6 +204,22 @@ const BALL_CARRY_MIN_DURATION: f32 = 1.0;
 const WALL_CONTACT_MIN_PLAYER_Z: f32 = 120.0;
 const SIDE_WALL_CONTACT_ABS_X: f32 = 3600.0;
 const BACK_WALL_CONTACT_ABS_Y: f32 = 5000.0;
+/// Corner counterpart of the side/back wall contact bands, as a distance from
+/// the corner wall surface. Cars riding a corner keep their pivot ~17uu off it.
+const CORNER_WALL_CONTACT_MAX_DISTANCE: f32 = 120.0;
+/// Standard Soccar walls: flat side walls at `|x| = 4096` and end walls at
+/// `|y| = 5120`, joined by flat 45° corner walls on the plane
+/// `|x| + |y| = 8064`. Each corner wall blends into the flat walls through a
+/// rounded fillet; the radius is fitted to recorded wall rides (car pivots
+/// ~17uu off the surface all the way round).
+const SIDE_WALL_SURFACE_ABS_X: f32 = 4096.0;
+const BACK_WALL_SURFACE_ABS_Y: f32 = 5120.0;
+const CORNER_WALL_SURFACE_ABS_SUM: f32 = 8064.0;
+const CORNER_WALL_FILLET_RADIUS: f32 = 900.0;
+/// `tan(22.5°)`: a fillet normal within 22.5° of an axis belongs to that flat
+/// wall, otherwise to the corner.
+const CORNER_WALL_FILLET_AXIS_RATIO: f32 = 0.414_213_57;
+
 const BACK_WALL_GOAL_MOUTH_HALF_WIDTH_X: f32 = 900.0;
 const FIELD_ZONE_BOUNDARY_Y: f32 = BOOST_PAD_SIDE_LANE_Y;
 const DEFAULT_MOST_BACK_FORWARD_THRESHOLD_Y: f32 = 236.0;
@@ -221,12 +237,92 @@ fn is_enemy_side(is_team_0: bool, position: glam::Vec3) -> bool {
     normalized_y(is_team_0, position) > BOOST_PAD_MIDFIELD_TOLERANCE_Y
 }
 
+/// Which of the standard Soccar wall surfaces is nearest a position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArenaWall {
+    Side,
+    Back,
+    Corner,
+}
+
+/// The wall surface nearest `position`, its horizontal outward normal, and the
+/// distance to it. The distance is negative past the wall (e.g. inside a goal).
+pub(crate) fn nearest_arena_wall(position: glam::Vec3) -> (ArenaWall, glam::Vec3, f32) {
+    let folded = glam::Vec2::new(position.x.abs(), position.y.abs());
+    let unfold = |normal: glam::Vec2| {
+        glam::Vec3::new(
+            normal.x * position.x.signum(),
+            normal.y * position.y.signum(),
+            0.0,
+        )
+    };
+    let fillet_inset = (std::f32::consts::SQRT_2 - 1.0) * CORNER_WALL_FILLET_RADIUS;
+    let side_fillet_center = glam::Vec2::new(
+        SIDE_WALL_SURFACE_ABS_X - CORNER_WALL_FILLET_RADIUS,
+        CORNER_WALL_SURFACE_ABS_SUM - SIDE_WALL_SURFACE_ABS_X - fillet_inset,
+    );
+    let back_fillet_center = glam::Vec2::new(
+        CORNER_WALL_SURFACE_ABS_SUM - BACK_WALL_SURFACE_ABS_Y - fillet_inset,
+        BACK_WALL_SURFACE_ABS_Y - CORNER_WALL_FILLET_RADIUS,
+    );
+    for (center, toward_side) in [(side_fillet_center, true), (back_fillet_center, false)] {
+        let offset = folded - center;
+        let in_sector = if toward_side {
+            offset.y >= 0.0 && offset.y <= offset.x
+        } else {
+            offset.x >= 0.0 && offset.x <= offset.y
+        };
+        let length = offset.length();
+        if !in_sector || length <= f32::EPSILON {
+            continue;
+        }
+        let normal = offset / length;
+        let wall = if normal.y <= normal.x * CORNER_WALL_FILLET_AXIS_RATIO {
+            ArenaWall::Side
+        } else if normal.x <= normal.y * CORNER_WALL_FILLET_AXIS_RATIO {
+            ArenaWall::Back
+        } else {
+            ArenaWall::Corner
+        };
+        return (wall, unfold(normal), CORNER_WALL_FILLET_RADIUS - length);
+    }
+
+    let side_distance = SIDE_WALL_SURFACE_ABS_X - folded.x;
+    let back_distance = BACK_WALL_SURFACE_ABS_Y - folded.y;
+    let corner_distance =
+        (CORNER_WALL_SURFACE_ABS_SUM - folded.x - folded.y) * std::f32::consts::FRAC_1_SQRT_2;
+    if corner_distance < side_distance && corner_distance < back_distance {
+        (
+            ArenaWall::Corner,
+            unfold(glam::Vec2::splat(std::f32::consts::FRAC_1_SQRT_2)),
+            corner_distance,
+        )
+    } else if side_distance <= back_distance {
+        (ArenaWall::Side, unfold(glam::Vec2::X), side_distance)
+    } else {
+        (ArenaWall::Back, unfold(glam::Vec2::Y), back_distance)
+    }
+}
+
+/// Horizontal outward wall normal and distance from `position` to the nearest
+/// wall surface (see [`nearest_arena_wall`]).
+pub fn wall_outward_normal_and_distance(position: glam::Vec3) -> (glam::Vec3, f32) {
+    let (_, outward, distance) = nearest_arena_wall(position);
+    (outward, distance)
+}
+
+fn position_is_in_corner_wall_band(position: glam::Vec3) -> bool {
+    let (wall, _, distance) = nearest_arena_wall(position);
+    wall == ArenaWall::Corner && distance <= CORNER_WALL_CONTACT_MAX_DISTANCE
+}
+
 fn player_is_on_wall(position: glam::Vec3) -> bool {
     let is_side_wall = position.x.abs() >= SIDE_WALL_CONTACT_ABS_X;
     let is_back_wall = position.y.abs() >= BACK_WALL_CONTACT_ABS_Y
         && position.x.abs() > BACK_WALL_GOAL_MOUTH_HALF_WIDTH_X;
 
-    position.z >= WALL_CONTACT_MIN_PLAYER_Z && (is_side_wall || is_back_wall)
+    position.z >= WALL_CONTACT_MIN_PLAYER_Z
+        && (is_side_wall || is_back_wall || position_is_in_corner_wall_band(position))
 }
 
 fn player_is_on_ceiling(position: glam::Vec3) -> bool {

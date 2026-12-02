@@ -413,7 +413,7 @@ test("buildPassTimelineEvents maps serialized passes to timeline markers", () =>
         duration: 0.4,
         ball_travel_distance: 1234.4,
         ball_advance_distance: 900,
-        pass_kind: "fifty_fifty_backboard",
+        pass_kind: "backboard",
       },
     ],
   });
@@ -424,7 +424,7 @@ test("buildPassTimelineEvents maps serialized passes to timeline markers", () =>
       time: 1.5,
       frame: 1,
       kind: "pass",
-      label: "Passer to Receiver fifty fifty backboard pass | 1234uu",
+      label: "Passer to Receiver backboard pass | 1234uu",
       shortLabel: "P",
       playerId: "Steam:passer-id",
       playerName: "Passer",

@@ -5,6 +5,6 @@
  *
  * `Front`/`Back` are the end walls (the opponent's net side vs. the player's
  * own net side); `Left`/`Right` are the side walls; the `*Left`/`*Right`
- * variants are the rounded corners where a side wall meets an end wall.
+ * variants are the 45° corner walls where a side wall meets an end wall.
  */
 export type WallAerialWall = "left" | "right" | "front" | "back" | "front_left" | "front_right" | "back_left" | "back_right";

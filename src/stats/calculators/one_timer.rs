@@ -9,6 +9,11 @@ const GOAL_MOUTH_TRAJECTORY_MARGIN: f32 = BALL_RADIUS_Z * 1.5;
 /// seconds for the touch to read as a one-timer (i.e. it must actually be on
 /// net, not merely aimed in the goal's general direction).
 const ONE_TIMER_MAX_TIME_TO_GOAL_SECONDS: f32 = 4.0;
+/// The receiver's impulse can land a few ticks after the frame its touch is
+/// reported on (and replay touch frames can precede it by a sample), so the
+/// shot gates read the ball sample that follows the largest velocity change
+/// from the touch frame through this long after it.
+pub(crate) const ONE_TIMER_IMPULSE_WINDOW_SECONDS: f32 = 0.05;
 
 /// A first-touch shot taken off an incoming pass without trapping the ball.
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
@@ -39,6 +44,14 @@ pub struct OneTimerEvent {
 pub struct OneTimerCalculator {
     events: EventStream<OneTimerEvent>,
     processed_pass_events: usize,
+    pending_passes: Vec<PendingOneTimer>,
+    previous_ball: Option<(f32, glam::Vec3)>,
+}
+
+#[derive(Debug, Clone)]
+struct PendingOneTimer {
+    pass: PassEvent,
+    post_impulse_ball: Option<(f32, BallSample)>,
 }
 
 impl OneTimerCalculator {
@@ -58,19 +71,15 @@ impl OneTimerCalculator {
         self.events.new_events()
     }
 
-    fn one_timer_event_for_pass(pass: &PassEvent, ball: &BallFrameState) -> Option<OneTimerEvent> {
+    fn one_timer_event_for_pass(pass: &PassEvent, ball: &BallSample) -> Option<OneTimerEvent> {
         // A one-timer is a direct first-touch redirect of a pass. If the ball
         // bounced off the backboard between the passer's touch and the
         // receiver's finish, that is a double tap / backboard play, not a
         // one-timer, so exclude the backboard pass kinds here.
-        if matches!(
-            pass.pass_kind,
-            PassKind::Backboard | PassKind::FiftyFiftyBackboard
-        ) {
+        if pass.pass_kind == PassKind::Backboard {
             return None;
         }
 
-        let ball = ball.sample()?;
         let ball_position = ball.position();
         let ball_velocity = ball.velocity();
         let ball_speed = ball_velocity.length();
@@ -133,6 +142,16 @@ impl OneTimerCalculator {
             && projected.z <= GOAL_MOUTH_HEIGHT_Z + GOAL_MOUTH_TRAJECTORY_MARGIN
     }
 
+    fn resolve(&mut self, frame: &FrameInfo, candidate: &PendingOneTimer) {
+        if let Some(event) = candidate
+            .post_impulse_ball
+            .as_ref()
+            .and_then(|(_, ball)| Self::one_timer_event_for_pass(&candidate.pass, ball))
+        {
+            self.record_one_timer(frame, event);
+        }
+    }
+
     fn record_one_timer(&mut self, _frame: &FrameInfo, event: OneTimerEvent) {
         self.events.push(event);
     }
@@ -142,23 +161,66 @@ impl OneTimerCalculator {
         frame: &FrameInfo,
         ball: &BallFrameState,
         pass_calculator: &PassCalculator,
+        touch_state: &TouchState,
         live_play_state: &LivePlayState,
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
+        let step_impulse = ball.sample().and_then(|sample| {
+            let (previous_time, previous_velocity) = self.previous_ball?;
+            let expected_delta = glam::Vec3::new(
+                0.0,
+                0.0,
+                STANDARD_BALL_GRAVITY_Z * (frame.time - previous_time).max(0.0),
+            );
+            Some((sample.velocity() - previous_velocity - expected_delta).length())
+        });
+        self.previous_ball = ball.sample().map(|sample| (frame.time, sample.velocity()));
         if !live_play_state.is_live_play {
             self.processed_pass_events = pass_calculator.events().len();
+            for candidate in std::mem::take(&mut self.pending_passes) {
+                self.resolve(frame, &candidate);
+            }
             return Ok(());
         }
 
-        for pass in &pass_calculator.events()[self.processed_pass_events..] {
-            if pass.frame != frame.frame_number {
-                continue;
-            }
-            if let Some(event) = Self::one_timer_event_for_pass(pass, ball) {
-                self.record_one_timer(frame, event);
-            }
-        }
+        self.pending_passes.extend(
+            pass_calculator.events()[self.processed_pass_events..]
+                .iter()
+                .filter(|pass| pass.frame == frame.frame_number)
+                .map(|pass| PendingOneTimer {
+                    pass: pass.clone(),
+                    post_impulse_ball: None,
+                }),
+        );
         self.processed_pass_events = pass_calculator.events().len();
+
+        let mut pending = std::mem::take(&mut self.pending_passes);
+        pending.retain_mut(|candidate| {
+            let elapsed = frame.time - candidate.pass.time;
+            let interrupted = touch_state
+                .touch_events
+                .iter()
+                .any(|touch| touch.time > candidate.pass.time);
+            if !interrupted
+                && elapsed <= ONE_TIMER_IMPULSE_WINDOW_SECONDS
+                && let Some(sample) = ball.sample()
+            {
+                let impulse = step_impulse.unwrap_or(0.0);
+                if candidate
+                    .post_impulse_ball
+                    .as_ref()
+                    .is_none_or(|(best, _)| impulse > *best)
+                {
+                    candidate.post_impulse_ball = Some((impulse, sample.clone()));
+                }
+            }
+            if !interrupted && elapsed < ONE_TIMER_IMPULSE_WINDOW_SECONDS {
+                return true;
+            }
+            self.resolve(frame, candidate);
+            false
+        });
+        self.pending_passes = pending;
 
         Ok(())
     }

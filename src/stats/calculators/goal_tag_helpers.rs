@@ -137,16 +137,14 @@ fn possession_touch_matches_goal(
         && touch.frame <= goal.frame
 }
 
-pub(super) fn tag_goals_by_attacking_y(
+/// Tags goals whose scoring touch was the last touch on the ball by anyone,
+/// from its ball position. A later touch by another player (a redirect, a
+/// failed clear into the own net) makes that touch, not the scorer's, the one
+/// the goal came from. Touches within the scoring-touch match tolerance count as
+/// the same contact (a 50/50 sampled a frame apart).
+pub(super) fn tag_goals_by_final_touch_attacking_y(
     goals: &[GoalContextEvent],
-    kind: GoalTagKind,
-    max_attacking_y: f32,
-) -> Vec<GoalTagAssignment> {
-    tag_goals_by_recent_attacking_y(goals, kind, max_attacking_y, f32::INFINITY)
-}
-
-pub(super) fn tag_goals_by_recent_attacking_y(
-    goals: &[GoalContextEvent],
+    touch_events: &[TouchClassificationEvent],
     kind: GoalTagKind,
     max_attacking_y: f32,
     max_touch_to_goal_seconds: f32,
@@ -157,6 +155,13 @@ pub(super) fn tag_goals_by_recent_attacking_y(
             continue;
         };
         if goal.time - touch.time > max_touch_to_goal_seconds {
+            continue;
+        }
+        if touch_events.iter().any(|later| {
+            later.frame > touch.frame
+                && later.time - touch.time > SCORING_TOUCH_MATCH_EPSILON_SECONDS
+                && later.time <= goal.time
+        }) {
             continue;
         }
         let Some(ball_position) = touch.ball_position else {
@@ -365,11 +370,33 @@ pub(super) fn pass_event_matches_goal(event: &PassEvent, goal: &GoalContextEvent
     event.is_team_0 == goal.scoring_team_is_team_0
         && event_time_is_in_goal_play(event.time, goal)
         && event.frame <= goal.frame
-        && goal.scorer.as_ref() == Some(&event.receiver)
+        && is_scoring_touch(&event.receiver, event.frame, goal)
+}
+
+/// Whether `player`'s touch on `frame` is the goal scorer's final touch.
+pub(super) fn is_scoring_touch(player: &PlayerId, frame: usize, goal: &GoalContextEvent) -> bool {
+    goal.scorer.as_ref() == Some(player)
         && goal
             .scorer_last_touch
             .as_ref()
-            .is_some_and(|touch| touch.player == event.receiver && touch.frame == event.frame)
+            .is_some_and(|touch| &touch.player == player && touch.frame == frame)
+}
+
+/// Tags goals scored by the point mechanic's own touch: the event must be the
+/// scorer's final touch.
+pub(super) fn tag_goals_by_scoring_touch_event<E: GoalMechanicPointEvent>(
+    goals: &[GoalContextEvent],
+    events: &[E],
+    kind: GoalTagKind,
+    max_event_to_goal_seconds: f32,
+) -> Vec<GoalTagAssignment> {
+    tag_goals_by_point_mechanic_event_matching(
+        goals,
+        events,
+        kind,
+        max_event_to_goal_seconds,
+        |event, goal| is_scoring_touch(event.event_player(), event.event_frame(), goal),
+    )
 }
 
 pub(super) fn tag_goals_by_air_dribble_event(
@@ -426,8 +453,39 @@ pub(super) fn air_dribble_event_matches_goal(
 pub(crate) fn bump_event_matches_goal(event: &BumpEvent, goal: &GoalContextEvent) -> bool {
     !event.is_team_bump
         && event.initiator_is_team_0 == goal.scoring_team_is_team_0
+        && event.victim_is_team_0 != goal.scoring_team_is_team_0
         && event_time_is_in_goal_play(event.time, goal)
         && event.frame <= goal.frame
+        && bump_precedes_or_clears_scoring_touch(event, goal)
+}
+
+const SOCCAR_GOAL_LINE_Y: f32 = 5120.0;
+
+/// A bump can only have enabled the goal if it came before the scoring touch,
+/// or, after it, took out a defender nearer the goal than the ball was. The
+/// ball between the scoring touch and the goal is taken on the straight line
+/// from its touch position to its goal position.
+fn bump_precedes_or_clears_scoring_touch(event: &BumpEvent, goal: &GoalContextEvent) -> bool {
+    let Some(touch) = goal.scorer_last_touch.as_ref() else {
+        return false;
+    };
+    if event.time <= touch.time + SCORING_TOUCH_MATCH_EPSILON_SECONDS {
+        return true;
+    }
+    let (Some(touch_ball), Some(goal_ball)) = (touch.ball_position, goal.ball_position) else {
+        return false;
+    };
+    let flight = (goal.time - touch.time).max(f32::EPSILON);
+    let progress = ((event.time - touch.time) / flight).clamp(0.0, 1.0);
+    let ball = position_to_vec(touch_ball).lerp(position_to_vec(goal_ball), progress);
+    let distance_to_goal = |position: glam::Vec3| {
+        glam::Vec2::new(
+            position.x,
+            SOCCAR_GOAL_LINE_Y - normalized_y(goal.scoring_team_is_team_0, position),
+        )
+        .length()
+    };
+    distance_to_goal(glam::Vec3::from_array(event.victim_position)) < distance_to_goal(ball)
 }
 
 pub(super) fn demo_event_matches_goal(event: &DemolitionEvent, goal: &GoalContextEvent) -> bool {

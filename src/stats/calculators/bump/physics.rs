@@ -13,9 +13,8 @@ use super::{
     BUMP_ONE_SIDED_POP_MIN_VICTIM_PUSH, BUMP_ONE_SIDED_POP_MIN_Z, BumpEvent,
     CAR_FLOOR_LANDING_MAX_Z, CAR_GRAVITY_Z, EvaluatedBumpCandidate, PendingBumpContact,
 };
-use crate::stats::calculators::wall_aerial::{
-    wall_aerial_surface_contact, wall_outward_normal_and_distance,
-};
+use crate::stats::calculators::wall_aerial::wall_aerial_surface_contact;
+use crate::stats::calculators::wall_outward_normal_and_distance;
 use crate::{CarHitbox, car_hitbox_min_world_z, quat_to_glam, vec_to_glam};
 
 // Arena geometry constants (standard Soccar field in Unreal units).
@@ -287,6 +286,16 @@ fn score_synchronized_pair(
         attribution_margin_a_to_b > 0.0
     } else {
         true
+    };
+
+    // The initiator is the car that was driving into the other one; in a
+    // head-on where both were, the faster-approaching one. The impulse terms
+    // above cannot tell a rear-ending car's deceleration from being hit.
+    let a_is_initiator = match pending.pre_contact_approaches {
+        Some((approach_a, approach_b)) if (approach_a - approach_b).abs() >= 1e-3 => {
+            approach_a > approach_b
+        }
+        _ => a_is_initiator,
     };
 
     let (

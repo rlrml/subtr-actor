@@ -50,6 +50,10 @@ impl AnalysisNode for TouchNode {
 
     fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
         let touch_state = ctx.get::<TouchState>()?;
+        if let Some(input) = ctx.maybe_get::<FrameInput>() {
+            self.calculator
+                .set_dodge_active_lags_contact(input.dodge_active_lags_contact);
+        }
         self.calculator.update(
             ctx.get::<FrameInfo>()?,
             ctx.get::<BallFrameState>()?,

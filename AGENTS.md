@@ -52,7 +52,10 @@ The same core pipeline is exposed through Python and JavaScript bindings.
   touch is first detected. So flick detection measures the ball's *peak*
   velocity change over a short window after the dodge-touch, and gates on real
   carry evidence (ball moving with the car), rather than a single-frame delta.
-  See `FLICK_IMPULSE_WINDOW_SECONDS` / `FLICK_MAX_CARRY_REL_HORIZONTAL_SPEED` in
+  When the touch leads the dodge byte, the ball must also gain the impulse from
+  just before the dodge, so a jump that pops the ball followed by a dodge that
+  misses it is not a flick. See `FLICK_IMPULSE_WINDOW_SECONDS` /
+  `FLICK_MAX_CARRY_REL_HORIZONTAL_SPEED` / `FLICK_DODGE_IMPULSE_LEAD_SECONDS` in
   `src/stats/calculators/flick.rs`.
 
 ## Agent Workspace

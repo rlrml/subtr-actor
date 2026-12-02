@@ -927,7 +927,8 @@ A fast receiver touch from a completed pass that is immediately directed toward 
 **Approach**
 
 - Consume newly completed pass events on the frame they are recorded.
-- Require the current ball speed after the receiver's touch to exceed the one-timer speed threshold.
+- Read the ball sample that follows the largest velocity change within a short window from the receiver's touch frame, since the impulse can land after the frame the touch is reported on.
+- Require that ball speed to exceed the one-timer speed threshold.
 - Require the post-touch ball velocity to align with the opponent goal center direction.
 
 **Limitations**
@@ -958,7 +959,9 @@ A same-team touch sequence where one player sends the ball to a different teamma
 
 - Track the last attributed touch in live play and compare it to each new touch.
 - Emit when a different teammate touches the ball within the pass window after the ball has traveled far enough.
-- Classify the pass as direct, backboard, fifty-fifty, or fifty-fifty backboard using intervening backboard-bounce and fifty-fifty state.
+- Require the passer's car to have moved the ball: a ball velocity change while the car was at the ball, around the passer's touch, and a car that was not parked.
+- Skip a touch that was part of a 50/50: the ball popping out of it was not passed.
+- Classify the pass as direct or backboard using intervening backboard-bounce state.
 
 **Limitations**
 
@@ -1394,14 +1397,14 @@ _None documented._
 
 **Summary**
 
-A shot credited to a player shortly after taking off from a wall.
+A shot whose shooting touch came in the air shortly after the shooter took off from a wall.
 
 **Approach**
 
 - Track recent wall contact for each player and arm a candidate when the player leaves the wall while still above the ground threshold.
 - Classify the takeoff wall relative to the player's attack direction (left/right side, front/back end, or a corner) from the car's surface normal at the last wall contact.
-- Match a subsequent shot stat event by that player within the takeoff-to-shot window.
-- Require the shot touch to occur off the wall with sufficient player and ball height, then score confidence from timing, height, goal alignment, and ball speed.
+- At each touch within the takeoff-to-touch window, require the player off the wall with sufficient player and ball height.
+- Resolve a later shot stat credit to the shooter's last touch, provided no teammate touched after it, and emit at that touch when it qualified; score confidence from timing, height, goal alignment, and ball speed at the touch.
 
 **Limitations**
 
@@ -1508,7 +1511,8 @@ A goal where the scorer's last touch started from deep enough in the attacking t
 
 **Approach**
 
-- Use the scorer-last-touch ball position from goal context.
+- Use the scorer-last-touch ball position and time from goal context.
+- Require that touch to be the last touch on the ball by anyone before the goal, within the touch-to-goal window.
 - Normalize field direction by scoring team and compare the touch y-position to the long-distance threshold.
 - Attach goal-context and last-touch evidence to the goal tag metadata.
 
@@ -1522,7 +1526,8 @@ A long-distance goal where the scorer's last touch came from their own half and 
 **Approach**
 
 - Use the scorer-last-touch ball position and time from goal context.
-- Require the touch to be in the scoring team's own half and within the own-half touch-to-goal window.
+- Require that touch to be the last touch on the ball by anyone before the goal, within the touch-to-goal window.
+- Require the touch to be in the scoring team's own half.
 - Allow the long-distance goal tag to also apply when both distance thresholds are met.
 
 ### Empty Net Goal (`empty_net_goal`)
@@ -1608,13 +1613,13 @@ A goal linked to a recent double-tap event.
 
 **Summary**
 
-A goal linked to a recent one-timer event.
+A goal scored by a one-timer.
 
 **Approach**
 
 - Compare recent one-timer events against each goal's scorer-last-touch context.
 - Require the one timer to fall within the configured event-to-goal window.
-- Prefer by-scorer evidence when the one-timer receiver matches the scorer's last touch.
+- Require the one-timer to be the scorer's final touch.
 
 ### Passing Goal (`passing_goal`)
 
@@ -1678,7 +1683,8 @@ A goal linked to a recent scoring-team bump on an opponent.
 **Approach**
 
 - Compare non-team bump events against each goal's timing and scoring team.
-- Require the bump initiator to be on the scoring team and within the configured event-to-goal window.
+- Require the bump initiator to be on the scoring team, the victim on the defending team, and the bump within the configured event-to-goal window.
+- Require the bump to come before the scorer's last touch, or after it on a defender nearer the goal than the ball (ball taken on the line from the touch to the goal).
 - Attach a related bump-event reference and bump evidence, even when the initiator is not the scorer.
 
 ### Demo Goal (`demo_goal`)

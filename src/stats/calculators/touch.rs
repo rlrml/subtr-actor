@@ -14,6 +14,13 @@ const AERIAL_TOUCH_MIN_PLAYER_Z: f32 = AIR_DRIBBLE_MIN_PLAYER_Z;
 /// confirmation via [`DODGE_ACTIVE_BYTE_LAG_TOLERANCE_SECONDS`].
 const DODGE_LAG_TOLERANCE_SECONDS: f32 = DODGE_ACTIVE_BYTE_LAG_TOLERANCE_SECONDS;
 
+/// On input whose dodge flag is sampled directly each physics tick, a dodge
+/// that powered the contact is active on the touch frame or within a tick or
+/// two of it. The time cap keeps low-rate input, whose next sample is already
+/// past that, from getting any post-touch allowance.
+const LAG_FREE_DODGE_START_MAX_FRAMES: usize = 2;
+const LAG_FREE_DODGE_START_MAX_SECONDS: f32 = 0.025;
+
 /// How long after a touch a replay-reported shot/save stat event may land and
 /// still be attributed to that touch. The counter increment routinely
 /// replicates a fraction of a second after the touch that caused it.
@@ -257,6 +264,7 @@ struct PendingDodgeUpgrade {
     touch_index: usize,
     player_id: PlayerId,
     touch_time: f32,
+    touch_sample_frame: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -296,6 +304,7 @@ pub struct TouchCalculator {
     previous_ball_position: Option<glam::Vec3>,
     pending_fifty_fifty_movement: Option<PendingFiftyFiftyMovement>,
     pending_dodge_upgrades: Vec<PendingDodgeUpgrade>,
+    dodge_active_lag_free: bool,
     intention_classifier: TouchIntentionClassifier,
     control_follow: ControlFollowTracker,
     shot_projection: ShotProjectionTracker,
@@ -321,6 +330,11 @@ fn action_rank(action: Option<&str>) -> u8 {
 impl TouchCalculator {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// See [`crate::ProcessorView::dodge_active_lags_contact`].
+    pub fn set_dodge_active_lags_contact(&mut self, lags: bool) {
+        self.dodge_active_lag_free = !lags;
     }
 
     pub fn events(&self) -> &[TouchClassificationEvent] {
@@ -616,6 +630,7 @@ impl TouchCalculator {
                     touch_index,
                     player_id: player_id.clone(),
                     touch_time: touch_event.time,
+                    touch_sample_frame: frame.frame_number,
                 });
             }
             // Watch the possession outcome for the looser, recoverable touches —
@@ -742,18 +757,38 @@ impl TouchCalculator {
     /// after the ball-hit it caused, so a flip-into-ball contact can be sampled
     /// on the one frame where the flag has not yet flipped on. Any pending touch
     /// whose toucher is now dodging within [`DODGE_LAG_TOLERANCE_SECONDS`] is
-    /// upgraded to a dodge contact; entries that age out are dropped.
-    fn advance_dodge_upgrades(&mut self, frame: &FrameInfo, players: &PlayerFrameState) {
+    /// upgraded to a dodge contact; entries that age out are dropped. On
+    /// lag-free input the dodge must instead appear within a tick or two of the
+    /// touch with the car still against the ball.
+    fn advance_dodge_upgrades(
+        &mut self,
+        frame: &FrameInfo,
+        ball: &BallFrameState,
+        players: &PlayerFrameState,
+    ) {
         if self.pending_dodge_upgrades.is_empty() {
             return;
         }
+        let lag_free = self.dodge_active_lag_free;
         let mut resolved = Vec::new();
         self.pending_dodge_upgrades.retain(|pending| {
-            if frame.time - pending.touch_time > DODGE_LAG_TOLERANCE_SECONDS {
+            let elapsed = frame.time - pending.touch_time;
+            let in_window = if lag_free {
+                frame
+                    .frame_number
+                    .saturating_sub(pending.touch_sample_frame)
+                    <= LAG_FREE_DODGE_START_MAX_FRAMES
+                    && elapsed <= LAG_FREE_DODGE_START_MAX_SECONDS
+            } else {
+                elapsed <= DODGE_LAG_TOLERANCE_SECONDS
+            };
+            if !in_window {
                 return false;
             }
             if Self::player_dodge_active(players, &pending.player_id) {
-                resolved.push(pending.touch_index);
+                if !lag_free || Self::player_in_ball_contact(ball, players, &pending.player_id) {
+                    resolved.push(pending.touch_index);
+                }
                 return false;
             }
             true
@@ -763,6 +798,25 @@ impl TouchCalculator {
                 event.set_tag("dodge_state", TouchDodgeState::Dodge.as_label_value());
             }
         }
+    }
+
+    fn player_in_ball_contact(
+        ball: &BallFrameState,
+        players: &PlayerFrameState,
+        player_id: &PlayerId,
+    ) -> bool {
+        let Some(ball_position) = ball.position() else {
+            return false;
+        };
+        players
+            .players
+            .iter()
+            .find(|player| &player.player_id == player_id)
+            .and_then(|player| {
+                let body = player.rigid_body.as_ref()?;
+                car_hitbox_ball_contact_gap(ball_position, body, player.hitbox)
+            })
+            .is_some_and(|gap| gap <= TouchCandidateScoring::DEFAULT.relaxed_contact_gap_threshold)
     }
 
     /// Feed this frame's ball and toucher samples to any open control-follow
@@ -807,7 +861,6 @@ impl TouchCalculator {
         duration: f32,
         player_id: &PlayerId,
         team_is_team_0: bool,
-        player_position: Option<[f32; 3]>,
         delta: glam::Vec3,
         travel_distance: f32,
     ) {
@@ -829,15 +882,10 @@ impl TouchCalculator {
             retreat_distance,
             finalized: false,
         };
-        self.record_ball_movement_credit(player_id, player_position, movement);
+        self.record_ball_movement_credit(player_id, movement);
     }
 
-    fn record_ball_movement_credit(
-        &mut self,
-        player_id: &PlayerId,
-        player_position: Option<[f32; 3]>,
-        movement: TouchBallMovement,
-    ) {
+    fn record_ball_movement_credit(&mut self, player_id: &PlayerId, movement: TouchBallMovement) {
         let Some(&touch_index) = self.active_touch_index_by_player.get(player_id) else {
             return;
         };
@@ -859,7 +907,6 @@ impl TouchCalculator {
                 pending.movement.clone()
             };
             if let Some(event) = self.events.get_mut(touch_index) {
-                event.player_position = player_position.or(event.player_position);
                 event.ball_movement = Some(merged);
             }
             return;
@@ -872,7 +919,6 @@ impl TouchCalculator {
             self.write_finalized_ball_movement(finalized);
         }
         if let Some(event) = self.events.get_mut(touch_index) {
-            event.player_position = player_position.or(event.player_position);
             event.ball_movement = Some(movement.clone());
         }
         self.ball_movement.arm(PendingTouchBallMovementCredit {
@@ -934,26 +980,18 @@ impl TouchCalculator {
             (0.0, -advance_distance)
         };
         let movement = TouchBallMovement {
-            start_time: event.resolve_time,
-            start_frame: event.resolve_frame,
+            start_time: event.start_time,
+            start_frame: event.start_frame,
             end_time: event.resolve_time,
             end_frame: event.resolve_frame,
-            duration: 0.0,
+            duration: (event.resolve_time - event.start_time).max(0.0),
             travel_distance: pending.travel_distance,
             advance_distance,
             retreat_distance,
             finalized: false,
         };
         self.flush_pending_ball_movement_credit();
-        self.record_ball_movement_credit(
-            player_id,
-            if team_is_team_0 {
-                Some(event.team_zero_position)
-            } else {
-                Some(event.team_one_position)
-            },
-            movement,
-        );
+        self.record_ball_movement_credit(player_id, movement);
         self.flush_pending_ball_movement_credit();
     }
 
@@ -961,7 +999,6 @@ impl TouchCalculator {
         &mut self,
         frame: &FrameInfo,
         ball: &BallFrameState,
-        players: &PlayerFrameState,
         possession_state: &PossessionState,
         fifty_fifty_state: &FiftyFiftyState,
         live_play_state: &LivePlayState,
@@ -1020,7 +1057,6 @@ impl TouchCalculator {
             frame.dt,
             player_id,
             team_is_team_0,
-            players.player_position(player_id),
             delta,
             travel_distance,
         );
@@ -1072,13 +1108,12 @@ impl TouchCalculator {
         // Replay shot/save stat events that land after their touch (the common
         // case) are attached here; the classifier handles ones that precede it.
         self.confirm_stat_event_actions(events_state);
-        self.advance_dodge_upgrades(frame, players);
+        self.advance_dodge_upgrades(frame, ball, players);
         self.advance_control_follow(frame, ball, players);
         self.advance_shot_projection(frame, ball);
         self.credit_ball_movement(
             frame,
             ball,
-            players,
             possession_state,
             fifty_fifty_state,
             live_play_state,

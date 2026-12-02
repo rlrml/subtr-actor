@@ -3,7 +3,7 @@ use crate::stats::calculators::*;
 use crate::stats::timeline::projection::{EventAssembler, span};
 use crate::*;
 
-/// Detects wall-aerial shots from player frame state and frame events during live play.
+/// Detects wall-aerial shots from player, ball and touch state and shot credits during live play.
 pub struct WallAerialShotNode {
     calculator: WallAerialShotCalculator,
 }
@@ -36,7 +36,9 @@ impl AnalysisNode for WallAerialShotNode {
     fn dependencies(&self) -> NodeDependencies {
         vec![
             frame_info_dependency(),
+            ball_frame_state_dependency(),
             player_frame_state_dependency(),
+            touch_state_dependency(),
             frame_events_state_dependency(),
             live_play_dependency(),
         ]
@@ -44,11 +46,19 @@ impl AnalysisNode for WallAerialShotNode {
 
     fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
         let frame = ctx.get::<FrameInfo>()?;
+        let ball = ctx.get::<BallFrameState>()?;
         let players = ctx.get::<PlayerFrameState>()?;
+        let touch_state = ctx.get::<TouchState>()?;
         let frame_events = ctx.get::<FrameEventsState>()?;
         let live_play_state = ctx.get::<LivePlayState>()?;
-        self.calculator
-            .update(frame, players, frame_events, live_play_state)
+        self.calculator.update(
+            frame,
+            ball,
+            players,
+            touch_state,
+            frame_events,
+            live_play_state,
+        )
     }
 
     fn project_events(&self, _ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<Vec<Event>> {

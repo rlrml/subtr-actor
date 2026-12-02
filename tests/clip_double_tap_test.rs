@@ -55,14 +55,19 @@ fn assert_clip_detects_double_tap_goal(case: &DoubleTapCase) -> ReplayStatsTimel
             event.meta.stream == "double_tap"
                 && match event.meta.timing {
                     EventTiming::Span {
+                        start_frame,
+                        end_frame,
                         start_time,
                         end_time,
-                        ..
                     } => {
-                        (start_time - case.backboard_time).abs() < 0.05
+                        start_frame < end_frame
+                            && (start_time - case.backboard_time).abs() < 0.05
                             && (end_time - case.touch_time).abs() < 0.05
                     }
-                    EventTiming::Moment { .. } => false,
+                    EventTiming::Moment { time, .. } => {
+                        case.backboard_time == case.touch_time
+                            && (time - case.touch_time).abs() < 0.05
+                    }
                 }
         }),
         "expected event stream to include the double tap"

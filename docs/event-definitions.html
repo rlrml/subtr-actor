@@ -129,7 +129,7 @@ ul.tight li { margin: .15rem 0; }
 <tr data-search="one timer one_timer mechanic a fast receiver touch from a completed pass that is immediately directed toward goal."><td><a href="#event-one_timer">One Timer</a></td><td><code>one_timer</code></td><td class="summary">A fast receiver touch from a completed pass that is immediately directed toward goal.</td></tr>
 <tr data-search="speed flip speed_flip mechanic a ground-initiated forward-diagonal dodge whose pitch rotation is rapidly and sustainably cancelled into a clean longitudinal roll."><td><a href="#event-speed_flip">Speed Flip</a></td><td><code>speed_flip</code></td><td class="summary">A ground-initiated forward-diagonal dodge whose pitch rotation is rapidly and sustainably cancelled into a clean longitudinal roll.</td></tr>
 <tr data-search="wall aerial wall_aerial mechanic an aerial launched off a side, end, or corner wall, whether or not the player is carrying the ball."><td><a href="#event-wall_aerial">Wall Aerial</a></td><td><code>wall_aerial</code></td><td class="summary">An aerial launched off a side, end, or corner wall, whether or not the player is carrying the ball.</td></tr>
-<tr data-search="wall shot wall_aerial_shot mechanic a shot credited to a player shortly after taking off from a wall."><td><a href="#event-wall_aerial_shot">Wall Shot</a></td><td><code>wall_aerial_shot</code></td><td class="summary">A shot credited to a player shortly after taking off from a wall.</td></tr>
+<tr data-search="wall shot wall_aerial_shot mechanic a shot whose shooting touch came in the air shortly after the shooter took off from a wall."><td><a href="#event-wall_aerial_shot">Wall Shot</a></td><td><code>wall_aerial_shot</code></td><td class="summary">A shot whose shooting touch came in the air shortly after the shooter took off from a wall.</td></tr>
 <tr data-search="wavedash wavedash mechanic a low airborne dodge that lands quickly and converts the dodge into ground speed."><td><a href="#event-wavedash">Wavedash</a></td><td><code>wavedash</code></td><td class="summary">A low airborne dodge that lands quickly and converts the dodge into ground speed.</td></tr>
 </tbody></table></div>
 <div class="cat-group" data-group><div class="cat-head">Other</div>
@@ -310,7 +310,9 @@ ul.tight li { margin: .15rem 0; }
 <ul class="tight">
 <li>Track the last attributed touch in live play and compare it to each new touch.</li>
 <li>Emit when a different teammate touches the ball within the pass window after the ball has traveled far enough.</li>
-<li>Classify the pass as direct, backboard, fifty-fifty, or fifty-fifty backboard using intervening backboard-bounce and fifty-fifty state.</li>
+<li>Require the passer&#39;s car to have moved the ball: a ball velocity change while the car was at the ball, around the passer&#39;s touch, and a car that was not parked.</li>
+<li>Skip a touch that was part of a 50/50: the ball popping out of it was not passed.</li>
+<li>Classify the pass as direct or backboard using intervening backboard-bounce state.</li>
 </ul>
 <div class="section-label">Limitations</div>
 <p class="muted">None documented.</p>
@@ -670,7 +672,8 @@ ul.tight li { margin: .15rem 0; }
 <div class="section-label">Approach</div>
 <ul class="tight">
 <li>Consume newly completed pass events on the frame they are recorded.</li>
-<li>Require the current ball speed after the receiver&#39;s touch to exceed the one-timer speed threshold.</li>
+<li>Read the ball sample that follows the largest velocity change within a short window from the receiver&#39;s touch frame, since the impulse can land after the frame the touch is reported on.</li>
+<li>Require that ball speed to exceed the one-timer speed threshold.</li>
 <li>Require the post-touch ball velocity to align with the opponent goal center direction.</li>
 </ul>
 <div class="section-label">Limitations</div>
@@ -735,9 +738,9 @@ ul.tight li { margin: .15rem 0; }
 <li><code>wall_aerial</code> via <code>WallAerialNode</code> / <code>WallAerialCalculator</code></li>
 </ul>
 </div>
-<div class="event" id="event-wall_aerial_shot" data-search="wall shot wall_aerial_shot mechanic a shot credited to a player shortly after taking off from a wall.">
+<div class="event" id="event-wall_aerial_shot" data-search="wall shot wall_aerial_shot mechanic a shot whose shooting touch came in the air shortly after the shooter took off from a wall.">
 <div class="head"><h3>Wall Shot</h3><code class="id">wall_aerial_shot</code><span class="badge">Mechanic</span><a class="toplink" href="#contents">top ↑</a></div>
-<p class="summary">A shot credited to a player shortly after taking off from a wall.</p>
+<p class="summary">A shot whose shooting touch came in the air shortly after the shooter took off from a wall.</p>
 <div class="section-label">Confidence</div>
 <div class="conf">
 <span class="badge">Approach <b>Unknown</b></span>
@@ -750,8 +753,8 @@ ul.tight li { margin: .15rem 0; }
 <ul class="tight">
 <li>Track recent wall contact for each player and arm a candidate when the player leaves the wall while still above the ground threshold.</li>
 <li>Classify the takeoff wall relative to the player&#39;s attack direction (left/right side, front/back end, or a corner) from the car&#39;s surface normal at the last wall contact.</li>
-<li>Match a subsequent shot stat event by that player within the takeoff-to-shot window.</li>
-<li>Require the shot touch to occur off the wall with sufficient player and ball height, then score confidence from timing, height, goal alignment, and ball speed.</li>
+<li>At each touch within the takeoff-to-touch window, require the player off the wall with sufficient player and ball height.</li>
+<li>Resolve a later shot stat credit to the shooter&#39;s last touch, provided no teammate touched after it, and emit at that touch when it qualified; score confidence from timing, height, goal alignment, and ball speed at the touch.</li>
 </ul>
 <div class="section-label">Limitations</div>
 <p class="muted">None documented.</p>
@@ -1426,7 +1429,8 @@ ul.tight li { margin: .15rem 0; }
 <p class="summary">A goal where the scorer&#39;s last touch started from deep enough in the attacking team&#39;s half-space.</p>
 <div class="section-label">Approach</div>
 <ul class="tight">
-<li>Use the scorer-last-touch ball position from goal context.</li>
+<li>Use the scorer-last-touch ball position and time from goal context.</li>
+<li>Require that touch to be the last touch on the ball by anyone before the goal, within the touch-to-goal window.</li>
 <li>Normalize field direction by scoring team and compare the touch y-position to the long-distance threshold.</li>
 <li>Attach goal-context and last-touch evidence to the goal tag metadata.</li>
 </ul>
@@ -1437,7 +1441,8 @@ ul.tight li { margin: .15rem 0; }
 <div class="section-label">Approach</div>
 <ul class="tight">
 <li>Use the scorer-last-touch ball position and time from goal context.</li>
-<li>Require the touch to be in the scoring team&#39;s own half and within the own-half touch-to-goal window.</li>
+<li>Require that touch to be the last touch on the ball by anyone before the goal, within the touch-to-goal window.</li>
+<li>Require the touch to be in the scoring team&#39;s own half.</li>
 <li>Allow the long-distance goal tag to also apply when both distance thresholds are met.</li>
 </ul>
 </div>
@@ -1501,14 +1506,14 @@ ul.tight li { margin: .15rem 0; }
 <li>Attach a related-event reference and mechanic evidence to the goal tag metadata.</li>
 </ul>
 </div>
-<div class="event" id="goal-one_timer_goal" data-search="one-timer goal one_timer_goal a goal linked to a recent one-timer event.">
+<div class="event" id="goal-one_timer_goal" data-search="one-timer goal one_timer_goal a goal scored by a one-timer.">
 <div class="head"><h3>One-Timer Goal</h3><code class="id">one_timer_goal</code><a class="toplink" href="#contents">top ↑</a></div>
-<p class="summary">A goal linked to a recent one-timer event.</p>
+<p class="summary">A goal scored by a one-timer.</p>
 <div class="section-label">Approach</div>
 <ul class="tight">
 <li>Compare recent one-timer events against each goal&#39;s scorer-last-touch context.</li>
 <li>Require the one timer to fall within the configured event-to-goal window.</li>
-<li>Prefer by-scorer evidence when the one-timer receiver matches the scorer&#39;s last touch.</li>
+<li>Require the one-timer to be the scorer&#39;s final touch.</li>
 </ul>
 </div>
 <div class="event" id="goal-passing_goal" data-search="passing goal passing_goal a goal where a completed pass is linked to the scoring touch.">
@@ -1557,7 +1562,8 @@ ul.tight li { margin: .15rem 0; }
 <div class="section-label">Approach</div>
 <ul class="tight">
 <li>Compare non-team bump events against each goal&#39;s timing and scoring team.</li>
-<li>Require the bump initiator to be on the scoring team and within the configured event-to-goal window.</li>
+<li>Require the bump initiator to be on the scoring team, the victim on the defending team, and the bump within the configured event-to-goal window.</li>
+<li>Require the bump to come before the scorer&#39;s last touch, or after it on a defender nearer the goal than the ball (ball taken on the line from the touch to the goal).</li>
 <li>Attach a related bump-event reference and bump evidence, even when the initiator is not the scorer.</li>
 </ul>
 </div>

@@ -10,8 +10,8 @@ const DEFAULT_AERIAL_GOAL_MIN_BALL_Z: f32 = 600.0;
 const DEFAULT_HIGH_AERIAL_GOAL_MIN_BALL_Z: f32 = 700.0;
 const DEFAULT_LONG_DISTANCE_GOAL_MAX_ATTACKING_Y: f32 = 1024.0;
 const DEFAULT_OWN_HALF_GOAL_MAX_ATTACKING_Y: f32 = 0.0;
-// Avoid labeling long delayed clears as own-half goals solely from replay goal credit.
-const OWN_HALF_GOAL_MAX_TOUCH_TO_GOAL_SECONDS: f32 = 8.0;
+// Avoid labeling long delayed clears as distance goals solely from replay goal credit.
+const DISTANCE_GOAL_MAX_TOUCH_TO_GOAL_SECONDS: f32 = 8.0;
 const DEFAULT_EMPTY_NET_MIN_DEFENDER_Y_MARGIN: f32 = 700.0;
 const DEFAULT_EMPTY_NET_MIN_DEFENDER_DISTANCE: f32 = 1000.0;
 const DEFAULT_EMPTY_NET_MAX_TOUCH_ATTACKING_Y: f32 = 3600.0;
@@ -255,7 +255,8 @@ pub const ALL_GOAL_TAG_DEFINITIONS: &[GoalTagDefinition] = &[
         "Long-Distance Goal",
         "A goal where the scorer's last touch started from deep enough in the attacking team's half-space.",
         &[
-            "Use the scorer-last-touch ball position from goal context.",
+            "Use the scorer-last-touch ball position and time from goal context.",
+            "Require that touch to be the last touch on the ball by anyone before the goal, within the touch-to-goal window.",
             "Normalize field direction by scoring team and compare the touch y-position to the long-distance threshold.",
             "Attach goal-context and last-touch evidence to the goal tag metadata.",
         ],
@@ -267,7 +268,8 @@ pub const ALL_GOAL_TAG_DEFINITIONS: &[GoalTagDefinition] = &[
         "A long-distance goal where the scorer's last touch came from their own half and close enough in time to the goal.",
         &[
             "Use the scorer-last-touch ball position and time from goal context.",
-            "Require the touch to be in the scoring team's own half and within the own-half touch-to-goal window.",
+            "Require that touch to be the last touch on the ball by anyone before the goal, within the touch-to-goal window.",
+            "Require the touch to be in the scoring team's own half.",
             "Allow the long-distance goal tag to also apply when both distance thresholds are met.",
         ],
     ),
@@ -341,11 +343,11 @@ pub const ALL_GOAL_TAG_DEFINITIONS: &[GoalTagDefinition] = &[
         GoalTagKind::OneTimerGoal,
         "one_timer_goal",
         "One-Timer Goal",
-        "A goal linked to a recent one-timer event.",
+        "A goal scored by a one-timer.",
         &[
             "Compare recent one-timer events against each goal's scorer-last-touch context.",
             "Require the one timer to fall within the configured event-to-goal window.",
-            "Prefer by-scorer evidence when the one-timer receiver matches the scorer's last touch.",
+            "Require the one-timer to be the scorer's final touch.",
         ],
     ),
     goal_tag_definition(
@@ -399,7 +401,8 @@ pub const ALL_GOAL_TAG_DEFINITIONS: &[GoalTagDefinition] = &[
         "A goal linked to a recent scoring-team bump on an opponent.",
         &[
             "Compare non-team bump events against each goal's timing and scoring team.",
-            "Require the bump initiator to be on the scoring team and within the configured event-to-goal window.",
+            "Require the bump initiator to be on the scoring team, the victim on the defending team, and the bump within the configured event-to-goal window.",
+            "Require the bump to come before the scorer's last touch, or after it on a defender nearer the goal than the ball (ball taken on the line from the touch to the goal).",
             "Attach a related bump-event reference and bump evidence, even when the initiator is not the scorer.",
         ],
     ),
@@ -1112,34 +1115,55 @@ impl HighAerialGoalCalculator {
 }
 
 impl LongDistanceGoalCalculator {
-    pub fn update(&mut self, match_stats: &MatchStatsCalculator) -> SubtrActorResult<()> {
-        self.events
-            .replace_all_assuming_append_only(self.tag_goals(match_stats.goal_context_events()));
+    pub fn update(
+        &mut self,
+        match_stats: &MatchStatsCalculator,
+        touches: &TouchCalculator,
+    ) -> SubtrActorResult<()> {
+        self.events.replace_all_assuming_append_only(
+            self.tag_goals(match_stats.goal_context_events(), touches.events()),
+        );
         Ok(())
     }
 
-    fn tag_goals(&self, goals: &[GoalContextEvent]) -> Vec<GoalTagAssignment> {
-        tag_goals_by_attacking_y(
+    fn tag_goals(
+        &self,
+        goals: &[GoalContextEvent],
+        touch_events: &[TouchClassificationEvent],
+    ) -> Vec<GoalTagAssignment> {
+        tag_goals_by_final_touch_attacking_y(
             goals,
+            touch_events,
             GoalTagKind::LongDistanceGoal,
             self.config.max_attacking_y,
+            DISTANCE_GOAL_MAX_TOUCH_TO_GOAL_SECONDS,
         )
     }
 }
 
 impl OwnHalfGoalCalculator {
-    pub fn update(&mut self, match_stats: &MatchStatsCalculator) -> SubtrActorResult<()> {
-        self.events
-            .replace_all_assuming_append_only(self.tag_goals(match_stats.goal_context_events()));
+    pub fn update(
+        &mut self,
+        match_stats: &MatchStatsCalculator,
+        touches: &TouchCalculator,
+    ) -> SubtrActorResult<()> {
+        self.events.replace_all_assuming_append_only(
+            self.tag_goals(match_stats.goal_context_events(), touches.events()),
+        );
         Ok(())
     }
 
-    fn tag_goals(&self, goals: &[GoalContextEvent]) -> Vec<GoalTagAssignment> {
-        tag_goals_by_recent_attacking_y(
+    fn tag_goals(
+        &self,
+        goals: &[GoalContextEvent],
+        touch_events: &[TouchClassificationEvent],
+    ) -> Vec<GoalTagAssignment> {
+        tag_goals_by_final_touch_attacking_y(
             goals,
+            touch_events,
             GoalTagKind::OwnHalfGoal,
             self.config.max_attacking_y,
-            OWN_HALF_GOAL_MAX_TOUCH_TO_GOAL_SECONDS,
+            DISTANCE_GOAL_MAX_TOUCH_TO_GOAL_SECONDS,
         )
     }
 }
@@ -1326,13 +1350,10 @@ impl OneTimerGoalCalculator {
         &mut self,
         match_stats: &MatchStatsCalculator,
         one_timer: &OneTimerCalculator,
-        touch: &TouchCalculator,
     ) -> SubtrActorResult<()> {
-        self.events.replace_all_assuming_append_only(self.tag_goals(
-            match_stats.goal_context_events(),
-            one_timer.events(),
-            touch.events(),
-        ));
+        self.events.replace_all_assuming_append_only(
+            self.tag_goals(match_stats.goal_context_events(), one_timer.events()),
+        );
         Ok(())
     }
 
@@ -1340,12 +1361,12 @@ impl OneTimerGoalCalculator {
         &self,
         goals: &[GoalContextEvent],
         events: &[OneTimerEvent],
-        touch_events: &[TouchClassificationEvent],
     ) -> Vec<GoalTagAssignment> {
-        tag_goals_by_point_mechanic_event(
+        // The one-timer must be the goal itself, not an earlier shot a
+        // teammate followed up.
+        tag_goals_by_scoring_touch_event(
             goals,
             events,
-            touch_events,
             GoalTagKind::OneTimerGoal,
             self.config.max_event_to_goal_seconds,
         )

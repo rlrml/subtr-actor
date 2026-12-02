@@ -673,12 +673,12 @@ define_stats_event!(
     "wall_aerial_shot",
     "Wall Shot",
     EventCategory::Mechanic,
-    summary = "A shot credited to a player shortly after taking off from a wall.",
+    summary = "A shot whose shooting touch came in the air shortly after the shooter took off from a wall.",
     approach = [
         "Track recent wall contact for each player and arm a candidate when the player leaves the wall while still above the ground threshold.",
         "Classify the takeoff wall relative to the player's attack direction (left/right side, front/back end, or a corner) from the car's surface normal at the last wall contact.",
-        "Match a subsequent shot stat event by that player within the takeoff-to-shot window.",
-        "Require the shot touch to occur off the wall with sufficient player and ball height, then score confidence from timing, height, goal alignment, and ball speed.",
+        "At each touch within the takeoff-to-touch window, require the player off the wall with sufficient player and ball height.",
+        "Resolve a later shot stat credit to the shooter's last touch, provided no teammate touched after it, and emit at that touch when it qualified; score confidence from timing, height, goal alignment, and ball speed at the touch.",
     ],
     scope = EventScope::Player
 );
@@ -752,7 +752,8 @@ define_stats_event!(
         "A fast receiver touch from a completed pass that is immediately directed toward goal.",
     approach = [
         "Consume newly completed pass events on the frame they are recorded.",
-        "Require the current ball speed after the receiver's touch to exceed the one-timer speed threshold.",
+        "Read the ball sample that follows the largest velocity change within a short window from the receiver's touch frame, since the impulse can land after the frame the touch is reported on.",
+        "Require that ball speed to exceed the one-timer speed threshold.",
         "Require the post-touch ball velocity to align with the opponent goal center direction.",
     ],
     scope = EventScope::Player
@@ -767,7 +768,9 @@ define_stats_event!(
     approach = [
         "Track the last attributed touch in live play and compare it to each new touch.",
         "Emit when a different teammate touches the ball within the pass window after the ball has traveled far enough.",
-        "Classify the pass as direct, backboard, fifty-fifty, or fifty-fifty backboard using intervening backboard-bounce and fifty-fifty state.",
+        "Require the passer's car to have moved the ball: a ball velocity change while the car was at the ball, around the passer's touch, and a car that was not parked.",
+        "Skip a touch that was part of a 50/50: the ball popping out of it was not passed.",
+        "Classify the pass as direct or backboard using intervening backboard-bounce state.",
     ],
     scope = EventScope::Player
 );
@@ -1282,7 +1285,9 @@ pub(crate) const WALL_AERIAL_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
 pub(crate) const WALL_AERIAL_SHOT_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
     &WALL_AERIAL_SHOT_EVENT_DEFINITION,
     "wall_aerial_shot",
-    FinalizationHorizon::EndPlus(0.0),
+    // The event ends at the shooting touch but commits when the shot credit
+    // replicates, which has no fixed bound; pending touches drop at stoppages.
+    FinalizationHorizon::NextStoppage,
     "wall_aerial_shot",
     "WallAerialShotNode",
     "WallAerialShotCalculator",
@@ -1340,9 +1345,10 @@ pub(crate) const DOUBLE_TAP_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
 )];
 
 pub(crate) const ONE_TIMER_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
+    // Resolved once the post-touch impulse window closes.
     &ONE_TIMER_EVENT_DEFINITION,
     "one_timer",
-    FinalizationHorizon::EndPlus(0.0),
+    FinalizationHorizon::EndPlus(super::ONE_TIMER_IMPULSE_WINDOW_SECONDS),
     "one_timer",
     "OneTimerNode",
     "OneTimerCalculator",

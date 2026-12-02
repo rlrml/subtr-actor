@@ -135,8 +135,8 @@ fn all_goal_tag_events(goals: &[GoalContextEvent]) -> Vec<GoalTagAssignment> {
     let aerial_events = aerial.tag_goals(goals);
     let high_aerial_events =
         high_aerial.tag_goals(goals, &scoring_touches, possession_events.iter());
-    let long_distance_events = long_distance.tag_goals(goals);
-    let own_half_events = own_half.tag_goals(goals);
+    let long_distance_events = long_distance.tag_goals(goals, &scoring_touches);
+    let own_half_events = own_half.tag_goals(goals, &scoring_touches);
     let empty_net_events = empty_net.tag_goals(goals);
     let counter_attack_events = counter_attack.tag_goals(goals);
     let sustained_pressure_events = sustained_pressure.tag_goals(goals);
@@ -539,18 +539,15 @@ fn own_half_goal_also_gets_long_distance_goal_tag() {
 }
 
 #[test]
-fn own_half_goal_rejects_stale_scorer_touch() {
+fn distance_goal_tags_reject_stale_scorer_touch() {
     let mut goal = goal_with_touch(true, position(0.0, -100.0, 120.0), Vec::new());
     goal.scorer_last_touch.as_mut().unwrap().time = 1.0;
 
-    let own_half_events = OwnHalfGoalCalculator::new().tag_goals(&[goal.clone()]);
-    let long_distance_events = LongDistanceGoalCalculator::new().tag_goals(&[goal]);
+    let own_half_events = OwnHalfGoalCalculator::new().tag_goals(&[goal.clone()], &[]);
+    let long_distance_events = LongDistanceGoalCalculator::new().tag_goals(&[goal], &[]);
 
     assert!(own_half_events.is_empty());
-    assert_eq!(
-        tag_kinds(&long_distance_events),
-        vec![GoalTagKind::LongDistanceGoal]
-    );
+    assert!(long_distance_events.is_empty());
 }
 
 #[test]
@@ -563,15 +560,23 @@ fn own_half_goal_uses_scoring_team_orientation() {
     let calculator = OwnHalfGoalCalculator::new();
 
     assert_eq!(
-        tag_kinds(&calculator.tag_goals(&[team_zero_own_half])),
+        tag_kinds(&calculator.tag_goals(&[team_zero_own_half], &[])),
         vec![GoalTagKind::OwnHalfGoal]
     );
-    assert!(calculator.tag_goals(&[team_zero_opposing_half]).is_empty());
+    assert!(
+        calculator
+            .tag_goals(&[team_zero_opposing_half], &[])
+            .is_empty()
+    );
     assert_eq!(
-        tag_kinds(&calculator.tag_goals(&[team_one_own_half])),
+        tag_kinds(&calculator.tag_goals(&[team_one_own_half], &[])),
         vec![GoalTagKind::OwnHalfGoal]
     );
-    assert!(calculator.tag_goals(&[team_one_opposing_half]).is_empty());
+    assert!(
+        calculator
+            .tag_goals(&[team_one_opposing_half], &[])
+            .is_empty()
+    );
 }
 
 #[test]
@@ -903,13 +908,10 @@ fn flick_goal_allows_opponent_touch_after_final_scoring_touch() {
 }
 
 #[test]
-fn one_timer_goal_tags_matching_one_timer_before_last_touch() {
+fn one_timer_goal_tags_one_timer_on_the_scorers_last_touch() {
     let goal = goal_with_touch(true, position(0.0, 2000.0, 120.0), Vec::new());
-    let events = OneTimerGoalCalculator::new().tag_goals(
-        &[goal],
-        &[one_timer_event(9.4, 94, player_id(1))],
-        &[],
-    );
+    let events =
+        OneTimerGoalCalculator::new().tag_goals(&[goal], &[one_timer_event(9.5, 95, player_id(1))]);
 
     assert_eq!(tag_kinds(&events), vec![GoalTagKind::OneTimerGoal]);
     assert_eq!(performer(&events[0]), Some(GoalTagPerformer::Scorer));
@@ -921,6 +923,26 @@ fn one_timer_goal_tags_matching_one_timer_before_last_touch() {
             .evidence
             .iter()
             .any(|evidence| evidence.kind == GoalTagEvidenceKind::OneTimer)
+    );
+}
+
+#[test]
+fn one_timer_goal_rejects_one_timer_that_is_not_the_scoring_touch() {
+    let goal = goal_with_touch(true, position(0.0, 2000.0, 120.0), Vec::new());
+    let calculator = OneTimerGoalCalculator::new();
+
+    assert!(
+        calculator
+            .tag_goals(
+                std::slice::from_ref(&goal),
+                &[one_timer_event(9.4, 94, player_id(1))]
+            )
+            .is_empty()
+    );
+    assert!(
+        calculator
+            .tag_goals(&[goal], &[one_timer_event(9.5, 95, player_id(2))])
+            .is_empty()
     );
 }
 
@@ -1524,4 +1546,79 @@ fn goal_tag_definitions_are_unique_and_documented() {
             definition.id
         );
     }
+}
+
+// Live capture soak-3 goal at 202.85 s: orange P5's last touch was a clear from
+// their own half 5.8 s earlier; blue P4 then put the ball into their own net
+// from the goal mouth.
+#[test]
+fn distance_goal_tags_require_the_scorer_touch_to_be_the_last_touch() {
+    let mut goal = goal_with_touch(false, position(3061.933, 1075.383, 96.792), Vec::new());
+    goal.time = 202.85252;
+    goal.frame = 23756;
+    let scorer_touch = goal.scorer_last_touch.as_mut().unwrap();
+    scorer_touch.time = 197.05351;
+    scorer_touch.frame = 23075;
+    scorer_touch.player = player_id(5);
+    scorer_touch.is_team_0 = false;
+    let mut defender_touch = touch_from_goal_context(scorer_touch);
+    defender_touch.time = 202.69006;
+    defender_touch.frame = 23736;
+    defender_touch.sample_time = defender_touch.time;
+    defender_touch.sample_frame = defender_touch.frame;
+    defender_touch.player = player_id(4);
+    defender_touch.is_team_0 = true;
+    defender_touch.ball_position = Some([696.955, -5018.817, 139.669]);
+    let touches = [touch_from_goal_context(scorer_touch), defender_touch];
+
+    assert!(
+        LongDistanceGoalCalculator::new()
+            .tag_goals(&[goal.clone()], &touches)
+            .is_empty()
+    );
+    assert!(
+        OwnHalfGoalCalculator::new()
+            .tag_goals(&[goal.clone()], &touches)
+            .is_empty()
+    );
+    assert_eq!(
+        tag_kinds(&LongDistanceGoalCalculator::new().tag_goals(&[goal], &touches[..1])),
+        vec![GoalTagKind::LongDistanceGoal]
+    );
+}
+
+// Live capture soak-1 goal at 359.91 s: orange P5 shot from (-1378, -1524) at
+// 356.83 s; 0.5 s later orange P3 bumped the idle blue P0, parked 3580 uu from
+// its goal while the ball was already nearer the goal than that.
+#[test]
+#[allow(clippy::excessive_precision)]
+fn bump_goal_rejects_a_bump_after_the_shot_on_a_car_behind_the_ball() {
+    let mut goal = goal_with_touch(false, position(-1378.463, -1524.109, 123.410), Vec::new());
+    goal.time = 359.91406;
+    goal.frame = 40949;
+    goal.ball_position = Some(position(-521.780, -5211.640, 256.050));
+    let touch = goal.scorer_last_touch.as_mut().unwrap();
+    touch.time = 356.82855;
+    touch.frame = 40611;
+    touch.player = player_id(5);
+    touch.is_team_0 = false;
+    let mut bump = bump_event(357.32608, 40666, player_id(3), player_id(0));
+    bump.initiator_is_team_0 = false;
+    bump.victim_is_team_0 = true;
+    bump.initiator_position = [-1811.766, -2159.783, 16.983];
+    bump.victim_position = [-1803.475, -2028.274, 34.658];
+
+    let calculator = BumpGoalCalculator::new();
+    assert!(
+        calculator
+            .tag_goals(&[goal.clone()], std::slice::from_ref(&bump))
+            .is_empty()
+    );
+
+    // The same bump on a defender in front of the goal could have stopped it.
+    bump.victim_position = [-300.0, -4900.0, 17.0];
+    assert_eq!(
+        tag_kinds(&calculator.tag_goals(&[goal], &[bump])),
+        vec![GoalTagKind::BumpGoal]
+    );
 }
