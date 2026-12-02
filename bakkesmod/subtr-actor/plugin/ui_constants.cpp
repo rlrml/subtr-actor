@@ -24,6 +24,8 @@ constexpr std::array<const char *, 4> PAD_STATE_EVENTS{
 constexpr char BOOST_PICKUP_EVENT[] = "Function TAGame.VehiclePickup_TA.Pickup";
 constexpr char BOOST_SPAWNED_EVENT[] = "Function TAGame.VehiclePickup_TA.EventSpawned";
 constexpr char GOAL_SCORED_EVENT[] = "Function TAGame.GameEvent_Soccar_TA.EventGoalScored";
+constexpr char BALL_REPLICATED_EVENT[] = "Function TAGame.Ball_TA.ReplicatedEvent";
+constexpr char CAR_REPLICATED_EVENT[] = "Function TAGame.Car_TA.ReplicatedEvent";
 constexpr char CAR_DEMOLISHED_EVENT[] = "Function TAGame.Car_TA.Demolish";
 constexpr char GOAL_REPLAY_BEGIN_EVENT[] =
     "Function GameEvent_Soccar_TA.ReplayPlayback.BeginState";

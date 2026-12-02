@@ -247,7 +247,7 @@ impl ClientSample {
     }
 
     /// Returns the baseline to commit only after the graph accepts the frame.
-    pub(crate) fn derive(&self, frame: &mut LiveFrame, local_index: u32) -> Self {
+    pub(crate) fn derive(&self, frame: &mut LiveFrame, controls_local_to: Option<u32>) -> Self {
         let mut next = Self {
             scores: frame.team_zero_score.zip(frame.team_one_score),
             pickup_sequence: self.pickup_sequence,
@@ -270,7 +270,9 @@ impl ClientSample {
             }
         });
         self.collect_demos(frame, &mut next);
-        if let Some(touch) = self.contest_touch(frame) {
+        if frame.events.touches.is_empty()
+            && let Some(touch) = self.contest_touch(frame)
+        {
             frame.events.touches.push(touch);
         }
         let mut pads = std::mem::take(&mut frame.events.boost_pad_events);
@@ -312,7 +314,7 @@ impl ClientSample {
                     }
                 }
             }
-            if player.player_index != local_index {
+            if controls_local_to.is_some_and(|local| player.player_index != local) {
                 player.jump_active = 0;
                 player.double_jump_active = 0;
                 player.dodge_active = 0;

@@ -52,6 +52,9 @@ impl AnalysisNode for TouchNode {
         let touch_state = ctx.get::<TouchState>()?;
         if let Some(input) = ctx.maybe_get::<FrameInput>() {
             self.calculator
+                .locally_simulated_dodge_player
+                .clone_from(&input.locally_simulated_dodge_player);
+            self.calculator
                 .set_dodge_active_lags_contact(input.dodge_active_lags_contact);
         }
         self.calculator.update(

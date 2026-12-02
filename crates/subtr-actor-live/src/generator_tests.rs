@@ -194,9 +194,9 @@ fn dodge_refresh_synthesizes_touch_with_sampled_dodge_state() {
     frame.ball_has_been_hit = Some(false);
     frame.events.dodge_refreshes = vec![dodge_refresh_event(0, 7)];
 
-    for active in [false, true] {
+    for (byte, active) in [(0, false), (1, true), (3, true), (4, false)] {
         let mut generator = LiveEventGenerator::default();
-        frame.players[0].dodge_active = u8::from(active);
+        frame.players[0].dodge_active = byte;
         let (frame_events, live_play) = generator.frame_events(&frame);
 
         assert!(live_play.is_live_play);

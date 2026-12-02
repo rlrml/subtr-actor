@@ -1,0 +1,22 @@
+{
+  "saf": "real-client-mechanics.saf",
+  "replay": "real-client-mechanics.json",
+  "resample": "period",
+  "offset": -0.41247,
+  "window": [49, 56.6],
+  "label_fields": {
+    "dodge": ["dodge_physics.mechanic_kind", "dodge_torque"],
+    "flick": ["kind", "direction", "dodge_torque"]
+  },
+  "expect": {
+    "flick": [
+      { "player": "Storm", "onset": 49.79, "labels": ["forward", "center", [0, 2.24, 0]] }
+    ],
+    "dodge": [
+      { "player": "Storm", "onset": 52.02, "labels": ["front_flip", [0, 2.24, 0]] },
+      { "player": "Storm", "onset": 56.15, "labels": ["front_flip", [0, 2.24, 0]] }
+    ],
+    "dodge_reset": [{ "player": "Storm", "onset": 55.95, "labels": [true] }],
+    "flip_reset": [{ "player": "Storm", "onset": 55.95 }]
+  }
+}

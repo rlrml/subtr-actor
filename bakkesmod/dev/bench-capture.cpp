@@ -19,6 +19,7 @@ namespace {
 struct Reader {
   std::istream &in;
   bool refreshContacts = false;
+  bool replicatedCarComponents = false;
   template <class T> void value(T &v) {
     if constexpr (std::is_arithmetic_v<T> || std::is_enum_v<T>) {
       in.read(reinterpret_cast<char *>(&v), sizeof(v));
@@ -115,7 +116,7 @@ struct Comparison {
 
 void run(std::istream &in, bool paced, bool regulation, Comparison *comparison) {
   const auto format = live_capture::readFormat(in);
-  Reader reader{in, format.refreshContacts};
+  Reader reader{in, format.refreshContacts, format.replicatedCarComponents};
   if (format.client() && comparison) {
     throw std::runtime_error("comparison requires a host capture");
   }

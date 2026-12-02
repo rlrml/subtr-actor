@@ -76,6 +76,7 @@ typedef struct SaTouchEvent {
 /* What a dodge refresh's contacting wheels rested on. */
 #define SA_WHEEL_CONTACT_BALL 0
 #define SA_WHEEL_CONTACT_CAR 1
+#define SA_WHEEL_CONTACT_UNKNOWN 2
 
 /* wheel_contact is SA_WHEEL_CONTACT_*, read only by the *_contact_frame entry
    points. It occupies former trailing padding; the older entry points ignore it. */
@@ -160,6 +161,7 @@ typedef struct SaLiveFrame {
   uint8_t has_kickoff_countdown_time;
   uint8_t ball_has_been_hit;
   uint8_t has_ball_has_been_hit;
+  uint8_t has_replicated_car_components;
   int32_t team_zero_score;
   uint8_t has_team_zero_score;
   int32_t team_one_score;
@@ -250,7 +252,7 @@ typedef enum SaMechanicKind {
 #define SA_PROCESS_FRAME_ENGINE_UNUSABLE -3
 
 /* Must equal subtr_actor_bakkesmod_abi_version() of the loaded library. */
-#define SA_ABI_VERSION 2
+#define SA_ABI_VERSION 3
 
 /* subtr_actor_bakkesmod_set_frame_history_limit's initial value. */
 #define SA_DEFAULT_FRAME_HISTORY_LIMIT 150000
@@ -391,7 +393,8 @@ int32_t subtr_actor_bakkesmod_process_torque_contact_frame(
     const SaPlayerDodgeTorque *dodge_torques,
     size_t dodge_torque_count);
 /* As process_client_contact_frame with dodge torques as in
-   process_torque_contact_frame. Only the local car's torque is used. */
+   process_torque_contact_frame. Set has_replicated_car_components when the
+   sampler reads remote activity and torque. */
 int32_t subtr_actor_bakkesmod_process_client_torque_contact_frame(
     SaEngine *engine,
     const SaLiveFrame *frame,

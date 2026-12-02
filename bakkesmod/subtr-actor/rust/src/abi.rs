@@ -113,6 +113,8 @@ pub struct SaPlayerDodgeTorque {
 pub const SA_WHEEL_CONTACT_BALL: u8 = 0;
 /// The refreshing wheels rested on another car.
 pub const SA_WHEEL_CONTACT_CAR: u8 = 1;
+/// The counter changed without a verified wheel surface.
+pub const SA_WHEEL_CONTACT_UNKNOWN: u8 = 2;
 
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,6 +215,7 @@ pub struct SaLiveFrame {
     pub has_kickoff_countdown_time: u8,
     pub ball_has_been_hit: u8,
     pub has_ball_has_been_hit: u8,
+    pub has_replicated_car_components: u8,
     pub team_zero_score: i32,
     pub has_team_zero_score: u8,
     pub team_one_score: i32,
@@ -318,7 +321,7 @@ pub const SA_PROCESS_FRAME_ENGINE_UNUSABLE: i32 = -3;
 /// an exported signature, a `#[repr(C)]` type, an enum value or a result code
 /// that an existing caller can observe. New exports, and fields in former
 /// padding that only new exports read, keep it.
-pub const SA_ABI_VERSION: u32 = 2;
+pub const SA_ABI_VERSION: u32 = 3;
 
 /// The initial `subtr_actor_bakkesmod_set_frame_history_limit`: about 20
 /// minutes of samples at the plugin's 8 ms cadence, a few hundred MiB.

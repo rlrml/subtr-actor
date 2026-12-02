@@ -793,6 +793,45 @@ void SubtrActorPlugin::hookGameEvents() {
   };
   cvarManager->registerCvar("subtr_actor_pad_probe", "0", "Log boost pad pickup hooks.", true, true, 0, true, 1);
 #endif
+  // ReplicatedEvent receives the property's FName. Cache its game-wide index.
+  const auto propertyMatches = [this](void *params, int &index, const char *name) {
+    if (!params || activeMode != LiveMode::Client || !clientMechanics ||
+        !liveProcessingEnabled() || liveMatchFinished || liveEngineUnusable) {
+      return false;
+    }
+    int incoming;
+    std::memcpy(&incoming, params, sizeof(incoming));
+    if (index < 0 && gameWrapper->GetFNameByIndex(incoming) == name) {
+      index = incoming;
+    }
+    return index >= 0 && index == incoming;
+  };
+  gameWrapper->HookEventWithCallerPost<BallWrapper>(
+      BALL_REPLICATED_EVENT, [this, propertyMatches, index = -1](BallWrapper ball, void *params, std::string) mutable {
+        std::lock_guard<std::recursive_mutex> lock(stateMutex);
+        if (ball.IsNull() || goalReplayActive || !propertyMatches(params, index, "HitTeamNum")) {
+          return;
+        }
+        auto match = liveMatch();
+        if (match.game.IsNull() || match.game.memory_address != liveGameEventAddress ||
+            match.game.GetBall().memory_address != ball.memory_address) {
+          return;
+        }
+        const auto team = ball.GetHitTeamNum();
+        if (team <= 1) {
+          SaTouchEvent touch{};
+          touch.timing = currentEventTiming();
+          touch.is_team_0 = team == 0;
+          pendingTouches.push_back(touch);
+        }
+      });
+  gameWrapper->HookEventWithCallerPost<CarWrapper>(
+      CAR_REPLICATED_EVENT, [this, propertyMatches, index = -1](CarWrapper car, void *params, std::string) mutable {
+        std::lock_guard<std::recursive_mutex> lock(stateMutex);
+        if (!car.IsNull() && propertyMatches(params, index, "DodgesRefreshedCounter")) {
+          recordReplicatedDodgeRefresh(car);
+        }
+      });
   // On the host, Pickup(Car) wraps the EventPickedUp it causes on the same pad.
   // One hook per function and phase: a second registration would replace this one.
   gameWrapper->HookEventWithCaller<ActorWrapper>(
@@ -908,6 +947,8 @@ void SubtrActorPlugin::unhookGameEvents() {
   gameWrapper->UnhookEventPost(BOOST_SPAWNED_EVENT);
   gameWrapper->UnhookEventPost(GOAL_SCORED_EVENT);
   gameWrapper->UnhookEventPost(CAR_DEMOLISHED_EVENT);
+  gameWrapper->UnhookEventPost(CAR_REPLICATED_EVENT);
+  gameWrapper->UnhookEventPost(BALL_REPLICATED_EVENT);
 }
 
 bool SubtrActorPlugin::loadRustLibrary() {

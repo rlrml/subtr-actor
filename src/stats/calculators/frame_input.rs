@@ -90,11 +90,20 @@ pub struct FrameInput {
     pub(crate) kickoff_touch_credit: Option<KickoffTouchCredit>,
     pub(crate) wheel_verified_dodge_refreshes: bool,
     pub(crate) dodge_active_lags_contact: bool,
+    pub(crate) locally_simulated_dodge_player: Option<PlayerId>,
+    pub(crate) unknown_dodge_refresh_surfaces: Vec<(PlayerId, usize)>,
     pub(crate) off_ball_dodge_refreshes: Vec<(PlayerId, usize)>,
 }
 
 impl FrameInput {
-    /// Use the sampler's four-wheel ball contacts as the sole source of dodge refreshes.
+    /// Remote dodge components can arrive after contact. The locally simulated car
+    /// supplies its physics-tick value, including when a client changes seats.
+    pub fn use_replicated_dodge_timing(&mut self, local_player: Option<PlayerId>) {
+        self.dodge_active_lags_contact = true;
+        self.locally_simulated_dodge_player = local_player;
+    }
+
+    /// Use the sampler's refresh events and their per-event wheel-contact evidence.
     pub fn mark_wheel_verified_dodge_refreshes(&mut self) {
         self.frame_events_state.dodge_refreshed_counter_available = true;
         self.wheel_verified_dodge_refreshes = true;
@@ -107,6 +116,14 @@ impl FrameInput {
         refreshes: impl IntoIterator<Item = (PlayerId, usize)>,
     ) {
         self.off_ball_dodge_refreshes.extend(refreshes);
+    }
+
+    /// Use replay geometry for counters that identify no wheel surface.
+    pub fn mark_unknown_dodge_refresh_surfaces(
+        &mut self,
+        refreshes: impl IntoIterator<Item = (PlayerId, usize)>,
+    ) {
+        self.unknown_dodge_refresh_surfaces.extend(refreshes);
     }
 
     /// Builds a frame input from already-materialized frame component states.
@@ -132,6 +149,8 @@ impl FrameInput {
             kickoff_touch_credit: None,
             wheel_verified_dodge_refreshes: false,
             off_ball_dodge_refreshes: Vec::new(),
+            unknown_dodge_refresh_surfaces: Vec::new(),
+            locally_simulated_dodge_player: None,
             dodge_active_lags_contact: true,
             live_play_state: None,
         }
@@ -161,6 +180,8 @@ impl FrameInput {
             kickoff_touch_credit: None,
             wheel_verified_dodge_refreshes: false,
             off_ball_dodge_refreshes: Vec::new(),
+            unknown_dodge_refresh_surfaces: Vec::new(),
+            locally_simulated_dodge_player: None,
             dodge_active_lags_contact: true,
             live_play_state: Some(live_play_state),
         }
@@ -206,6 +227,8 @@ impl FrameInput {
             kickoff_touch_credit: processor.kickoff_touch_credit(current_time - dt),
             wheel_verified_dodge_refreshes: false,
             off_ball_dodge_refreshes: Vec::new(),
+            unknown_dodge_refresh_surfaces: Vec::new(),
+            locally_simulated_dodge_player: None,
             dodge_active_lags_contact: processor.dodge_active_lags_contact(),
             live_play_state: None,
         }

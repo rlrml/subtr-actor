@@ -278,13 +278,55 @@ fn reported_car_contact_refresh_is_an_off_ball_dodge_reset_never_a_flip_reset() 
 }
 
 #[test]
-fn contact_frame_rejects_an_unknown_wheel_contact() {
+fn remote_counter_and_local_wheels_can_report_different_surfaces_in_one_frame() {
+    let engine = subtr_actor_bakkesmod_engine_create();
+    let pos = SaVec3 {
+        x: 0.0,
+        y: 0.0,
+        z: 90.0,
+    };
+    let players = [
+        player_at_index(3, true, pos),
+        player_at_index(4, false, pos),
+    ];
+    let mut frame = live_frame(1, rigid_body(pos, SaVec3::default()), &players);
+    let refreshes = [
+        SaDodgeRefreshedEvent {
+            player_index: 3,
+            counter_value: 1,
+            wheel_contact: SA_WHEEL_CONTACT_BALL,
+            ..Default::default()
+        },
+        SaDodgeRefreshedEvent {
+            player_index: 4,
+            counter_value: 1,
+            wheel_contact: SA_WHEEL_CONTACT_UNKNOWN,
+            ..Default::default()
+        },
+    ];
+    frame.has_replicated_car_components = 1;
+    frame.dodge_refreshes = refreshes.as_ptr();
+    frame.dodge_refresh_count = refreshes.len();
+    assert_eq!(
+        unsafe { subtr_actor_bakkesmod_process_client_contact_frame(engine, &frame, 3) },
+        0
+    );
+    let result = live_analysis_node_json_value(engine, "dodge_reset");
+    let events = result["events"].as_array().unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["on_ball"], true);
+    assert_eq!(events[1]["on_ball"], false);
+    unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
+}
+
+#[test]
+fn contact_frame_rejects_an_invalid_wheel_contact() {
     let engine = subtr_actor_bakkesmod_engine_create();
     let players = [player_at_index(0, true, SaVec3::default())];
     let mut frame = live_frame(1, rigid_body(SaVec3::default(), SaVec3::default()), &players);
     let refresh = SaDodgeRefreshedEvent {
         counter_value: 1,
-        wheel_contact: 2,
+        wheel_contact: u8::MAX,
         ..Default::default()
     };
     frame.dodge_refreshes = &refresh;

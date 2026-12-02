@@ -136,7 +136,7 @@ pub fn player_state(players: &[LivePlayerFrame]) -> PlayerFrameState {
                 last_boost_amount: (player.last_boost_amount >= 0.0)
                     .then_some(player.last_boost_amount),
                 boost_active: player.boost_active != 0,
-                dodge_active: player.dodge_active != 0,
+                dodge_active: player.dodge_active & 1 != 0,
                 dodge_torque: player
                     .dodge_torque
                     .map(|[x, y, z]| glam::Vec3::new(x, y, z)),
