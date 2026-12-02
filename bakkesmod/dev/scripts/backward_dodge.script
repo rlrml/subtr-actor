@@ -1,0 +1,9 @@
+# Plain backward dodge without cancel: must not credit half_flip or speed_flip.
+car 0 1000 17.01  0 90 0  0 -700 0
+ball 2500 0 93
+0:   throttle=-1
+12:  jump=1
+24:  jump=0
+28:  jump=1 pitch=1
+32:  jump=0 pitch=0 throttle=0
+160: end
