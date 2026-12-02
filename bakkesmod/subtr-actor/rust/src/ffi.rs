@@ -889,6 +889,11 @@ unsafe fn process_frame(
         if is_goal_replay_playback(frame, client_local_index.is_some()) {
             return 0;
         }
+        if let Some(local) = client_local_index
+            && frame.has_replicated_car_components != 0
+        {
+            crate::client_sampling::discard_uninitialized_replicas(&mut live_frame, local);
+        }
         crate::engine_guard(engine, &context, |engine| {
             #[cfg(feature = "testbed")]
             assert_ne!(frame.dt, f32::NEG_INFINITY, "offline test-bed fault");

@@ -429,6 +429,26 @@ impl ClientSample {
     }
 }
 
+pub(crate) fn discard_uninitialized_replicas(frame: &mut LiveFrame, local: u32) {
+    // During a round reset the SDK can expose new actors at the default pose
+    // for several ticks before their first rigid-body update arrives.
+    fn initialized(body: &RigidBody) -> bool {
+        let q = body.rotation;
+        let moving = |v: Option<Vector3f>| v.is_some_and(|v| vec_to_glam(&v) != glam::Vec3::ZERO);
+        vec_to_glam(&body.location) != glam::Vec3::ZERO
+            || [q.x, q.y, q.z, q.w] != [0.0, 0.0, 0.0, 1.0]
+            || moving(body.linear_velocity)
+            || moving(body.angular_velocity)
+    }
+
+    frame.ball = frame.ball.filter(initialized);
+    for player in &mut frame.players {
+        if player.player_index != local {
+            player.rigid_body = player.rigid_body.filter(initialized);
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "client_sampling_tests.rs"]
 mod tests;
