@@ -21,6 +21,21 @@ pub(crate) const ONE_TIMER_IMPULSE_WINDOW_SECONDS: f32 = 0.05;
 /// turns it (cosine ~0 or below).
 const ONE_TIMER_SAME_CONTACT_MIN_COSINE: f32 = 0.9;
 
+#[derive(Debug, Clone, Copy)]
+struct RecentBall {
+    time: f32,
+    position: glam::Vec3,
+    velocity: glam::Vec3,
+}
+
+/// The velocity change of the receiver's contact and where the ball was on the
+/// sample before it.
+#[derive(Debug, Clone, Copy)]
+struct ContactImpulse {
+    magnitude: f32,
+    origin: glam::Vec3,
+}
+
 /// A first-touch shot taken off an incoming pass without trapping the ball.
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[ts(export)]
@@ -51,14 +66,14 @@ pub struct OneTimerCalculator {
     events: EventStream<OneTimerEvent>,
     processed_pass_events: usize,
     pending_passes: Vec<PendingOneTimer>,
-    /// Ball time and velocity on recent samples, newest last.
-    recent_balls: VecDeque<(f32, glam::Vec3)>,
+    /// Recent ball samples, newest last.
+    recent_balls: VecDeque<RecentBall>,
 }
 
 #[derive(Debug, Clone)]
 struct PendingOneTimer {
     pass: PassEvent,
-    post_impulse_ball: Option<(f32, BallSample)>,
+    post_impulse_ball: Option<(ContactImpulse, BallSample)>,
 }
 
 impl OneTimerCalculator {
@@ -78,7 +93,16 @@ impl OneTimerCalculator {
         self.events.new_events()
     }
 
-    fn one_timer_event_for_pass(pass: &PassEvent, ball: &BallSample) -> Option<OneTimerEvent> {
+    /// Gates the shot read after the receiver's impulse. Goal alignment is
+    /// taken from `strike_origin`, where the ball was struck: near goal the
+    /// direction to the goal centre turns quickly as the ball travels, so a
+    /// sample 8 ms or 33 ms after the strike would read different angles for
+    /// the same shot.
+    fn one_timer_event_for_pass(
+        pass: &PassEvent,
+        ball: &BallSample,
+        strike_origin: glam::Vec3,
+    ) -> Option<OneTimerEvent> {
         // A one-timer is a direct first-touch redirect of a pass. If the ball
         // bounced off the backboard between the passer's touch and the
         // receiver's finish, that is a double tap / backboard play, not a
@@ -99,7 +123,7 @@ impl OneTimerCalculator {
         } else {
             -GOAL_CENTER_Y
         };
-        let goal_direction = glam::Vec3::new(0.0, target_y, ball_position.z) - ball_position;
+        let goal_direction = glam::Vec3::new(0.0, target_y, strike_origin.z) - strike_origin;
         let goal_alignment = goal_direction
             .normalize_or_zero()
             .dot(ball_velocity.normalize_or_zero());
@@ -151,16 +175,22 @@ impl OneTimerCalculator {
 
     /// Largest gravity-compensated ball velocity change from the previous
     /// sample, or across earlier steps that continue the same push.
-    fn contact_impulse(&self, time: f32, velocity: glam::Vec3) -> f32 {
-        let step = |from: (f32, glam::Vec3), to: (f32, glam::Vec3)| {
-            let expected_delta =
-                glam::Vec3::new(0.0, 0.0, STANDARD_BALL_GRAVITY_Z * (to.0 - from.0).max(0.0));
-            to.1 - from.1 - expected_delta
+    fn contact_impulse(&self, current: RecentBall) -> ContactImpulse {
+        let step = |from: RecentBall, to: RecentBall| {
+            let expected_delta = glam::Vec3::new(
+                0.0,
+                0.0,
+                STANDARD_BALL_GRAVITY_Z * (to.time - from.time).max(0.0),
+            );
+            to.velocity - from.velocity - expected_delta
         };
-        let mut later = (time, velocity);
+        let mut later = current;
         let mut later_step: Option<glam::Vec3> = None;
         let mut total = glam::Vec3::ZERO;
-        let mut impulse = 0.0_f32;
+        let mut impulse = ContactImpulse {
+            magnitude: 0.0,
+            origin: current.position,
+        };
         for &sample in self.recent_balls.iter().rev() {
             let this_step = step(sample, later);
             if later_step.is_some_and(|after| {
@@ -170,7 +200,12 @@ impl OneTimerCalculator {
                 break;
             }
             total += this_step;
-            impulse = impulse.max(total.length());
+            if total.length() > impulse.magnitude {
+                impulse = ContactImpulse {
+                    magnitude: total.length(),
+                    origin: sample.position,
+                };
+            }
             later = sample;
             later_step = Some(this_step);
         }
@@ -181,7 +216,9 @@ impl OneTimerCalculator {
         if let Some(event) = candidate
             .post_impulse_ball
             .as_ref()
-            .and_then(|(_, ball)| Self::one_timer_event_for_pass(&candidate.pass, ball))
+            .and_then(|(impulse, ball)| {
+                Self::one_timer_event_for_pass(&candidate.pass, ball, impulse.origin)
+            })
         {
             self.record_one_timer(frame, event);
         }
@@ -200,30 +237,33 @@ impl OneTimerCalculator {
         live_play_state: &LivePlayState,
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
-        let contact_impulse = if let Some(sample) = ball.sample() {
-            if self
-                .recent_balls
-                .back()
-                .is_some_and(|(time, _)| *time >= frame.time)
-            {
+        let contact_impulse =
+            if let Some(sample) = ball.sample() {
+                if self
+                    .recent_balls
+                    .back()
+                    .is_some_and(|recent| recent.time >= frame.time)
+                {
+                    self.recent_balls.clear();
+                }
+                // Retain the sample preceding the first step inside the strike window.
+                while self.recent_balls.get(1).is_some_and(|recent| {
+                    frame.time - recent.time > ONE_TIMER_IMPULSE_WINDOW_SECONDS
+                }) {
+                    self.recent_balls.pop_front();
+                }
+                let current = RecentBall {
+                    time: frame.time,
+                    position: sample.position(),
+                    velocity: sample.velocity(),
+                };
+                let impulse = self.contact_impulse(current);
+                self.recent_balls.push_back(current);
+                Some(impulse)
+            } else {
                 self.recent_balls.clear();
-            }
-            // Retain the sample preceding the first step inside the strike window.
-            while self
-                .recent_balls
-                .get(1)
-                .is_some_and(|(time, _)| frame.time - time > ONE_TIMER_IMPULSE_WINDOW_SECONDS)
-            {
-                self.recent_balls.pop_front();
-            }
-            let velocity = sample.velocity();
-            let impulse = self.contact_impulse(frame.time, velocity);
-            self.recent_balls.push_back((frame.time, velocity));
-            Some(impulse)
-        } else {
-            self.recent_balls.clear();
-            None
-        };
+                None
+            };
         if !live_play_state.is_live_play {
             self.processed_pass_events = pass_calculator.events().len();
             for candidate in std::mem::take(&mut self.pending_passes) {
@@ -254,11 +294,14 @@ impl OneTimerCalculator {
                 && elapsed <= ONE_TIMER_IMPULSE_WINDOW_SECONDS
                 && let Some(sample) = ball.sample()
             {
-                let impulse = contact_impulse.unwrap_or(0.0);
+                let impulse = contact_impulse.unwrap_or(ContactImpulse {
+                    magnitude: 0.0,
+                    origin: sample.position(),
+                });
                 if candidate
                     .post_impulse_ball
                     .as_ref()
-                    .is_none_or(|(best, _)| impulse > *best)
+                    .is_none_or(|(best, _)| impulse.magnitude > best.magnitude)
                 {
                     candidate.post_impulse_ball = Some((impulse, sample.clone()));
                 }
