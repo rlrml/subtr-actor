@@ -13,6 +13,7 @@ constexpr float HUD_WORLD_TAG_HOLD_SECONDS = 1.6f;
 constexpr float HUD_WORLD_TAG_HEIGHT = 135.0f;
 constexpr float HUD_OWN_CAR_TAG_HEIGHT = 55.0f;
 constexpr float HUD_EVENT_LOOKBACK_SECONDS = 90.0f;
+constexpr size_t HUD_TIMELINE_MAX_MARKS_PER_LANE = 400;
 
 bool hudGoalTagKind(SaMechanicKind kind) {
   switch (kind) {
@@ -242,6 +243,10 @@ const std::vector<HudStatPageSpec> &hudStatPages() {
   };
   return pages;
 }
+
+size_t hudStatsPageCount() {
+  return hudStatPages().size() + 1;
+}
 } // namespace
 
 float SubtrActorPlugin::hudLiveSeconds() const {
@@ -385,6 +390,7 @@ void SubtrActorPlugin::ensureHudFonts(HudFrame &frame, float pixelScale) {
   frame.nameFont = std::format("subtr-actor-name-{}", labelPixels);
   frame.smallFont = std::format("subtr-actor-small-{}", labelPixels);
   frame.valueFont = std::format("subtr-actor-value-{}", labelPixels);
+  frame.monoFont = std::format("subtr-actor-mono-{}", labelPixels);
   if (hudFontPixelHeight == labelPixels) {
     return;
   }
@@ -400,6 +406,10 @@ void SubtrActorPlugin::ensureHudFonts(HudFrame &frame, float pixelScale) {
       frame.smallFont,
       "subtr-actor/BarlowCondensed-SemiBold.ttf",
       static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.65f)));
+  gui.LoadFont(
+      frame.monoFont,
+      "subtr-actor/JetBrainsMono-Medium.ttf",
+      static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.60f)));
 }
 
 void SubtrActorPlugin::publishHudFrame(HudFrame frame) {
@@ -597,7 +607,7 @@ void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapp
 }
 
 void SubtrActorPlugin::stepStatsPanelPage(int direction) {
-  const int pageCount = static_cast<int>(hudStatPages().size());
+  const int pageCount = static_cast<int>(hudStatsPageCount());
   statsPanelPage = static_cast<size_t>(
       (static_cast<int>(statsPanelPage) + direction % pageCount + pageCount) % pageCount);
 }
@@ -627,15 +637,21 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
     return;
   }
   const std::vector<HudStatPageSpec> &pages = hudStatPages();
-  statsPanelPage = std::min(statsPanelPage, pages.size() - 1);
+  const size_t timelinePage = pages.size();
+  statsPanelPage = std::min(statsPanelPage, timelinePage);
 
   HudStatsPanel &panel = frame.stats;
   panel.open = true;
+  panel.style = hudUpper(cvarString("subtr_actor_stats_style", "table")) == "BARS"
+                    ? HudStatsStyle::Bars
+                    : HudStatsStyle::Table;
+  panel.isTimeline = statsPanelPage == timelinePage;
   panel.page = statsPanelPage;
   panel.scope = statsPanelFullMatch ? "FULL MATCH" : "SO FAR";
   for (const HudStatPageSpec &page : pages) {
     panel.pages.emplace_back(page.title);
   }
+  panel.pages.emplace_back("TIMELINE");
 
   // Blue players first, then orange, each in scoreboard order.
   std::vector<uint32_t> playerIndices;
@@ -658,6 +674,76 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
   }
 
   const float horizon = statsPanelFullMatch ? std::numeric_limits<float>::max() : now;
+  if (panel.isTimeline) {
+    HudStatsTimeline &timeline = panel.timeline;
+    timeline.isReplay = hudEventsAreReplay;
+    timeline.lanes.reserve(panel.columns.size());
+    for (const HudStatsColumn &column : panel.columns) {
+      timeline.lanes.push_back(HudTimelineLane{column.name, column.isTeam0, 0, {}});
+    }
+    if (hudEvents.empty()) {
+      return;
+    }
+
+    const float rangeStart = hudEvents.front().start_time;
+    float rangeEnd = hudEventsAreReplay ? rangeStart : std::max(now, rangeStart);
+    for (const SaReplayAnnotation &event : hudEvents) {
+      rangeEnd = std::max(rangeEnd, event.end_time);
+    }
+    const float span = rangeEnd - rangeStart;
+    auto toFraction = [&](float time) {
+      if (span <= 1e-3f) {
+        return hudEventsAreReplay ? 0.5f : 1.0f;
+      }
+      return std::clamp((time - rangeStart) / span, 0.0f, 1.0f);
+    };
+    timeline.playhead = toFraction(now);
+    timeline.durationSeconds = std::max(0.0f, span);
+    timeline.nowSeconds = std::clamp(now - rangeStart, 0.0f, timeline.durationSeconds);
+
+    for (const SaReplayAnnotation &event : hudEvents) {
+      if (hudGoalTagKind(event.kind)) {
+        continue;
+      }
+      const HudTier tier = hudTierForKind(event.kind);
+      if (tier == HudTier::Minor) {
+        continue;
+      }
+      const auto column = columnForPlayer.find(event.player_index);
+      if (column == columnForPlayer.end()) {
+        continue;
+      }
+      timeline.hasEvents = true;
+      if (event.start_time > horizon) {
+        continue;
+      }
+
+      HudTimelineLane &lane = timeline.lanes[column->second];
+      HudTimelineMark mark;
+      if (event.kind == SaMechanicKindGoal) {
+        mark.kind = HudTimelineMarkKind::Goal;
+      } else if (tier == HudTier::Highlight) {
+        mark.kind = HudTimelineMarkKind::Highlight;
+        lane.highlights += 1;
+      } else {
+        mark.kind = HudTimelineMarkKind::Standard;
+      }
+      mark.start = toFraction(event.start_time);
+      const float clippedEnd = std::min(horizon, event.end_time);
+      mark.hasSpan = hudIsSpan(event) && clippedEnd > event.start_time;
+      mark.end = mark.hasSpan ? toFraction(clippedEnd) : mark.start;
+      lane.marks.push_back(mark);
+    }
+    for (HudTimelineLane &lane : timeline.lanes) {
+      if (lane.marks.size() > HUD_TIMELINE_MAX_MARKS_PER_LANE) {
+        lane.marks.erase(
+            lane.marks.begin(),
+            lane.marks.end() - static_cast<std::ptrdiff_t>(HUD_TIMELINE_MAX_MARKS_PER_LANE));
+      }
+    }
+    return;
+  }
+
   for (const HudStatRowSpec &spec : pages[statsPanelPage].rows) {
     std::vector<float> totals(panel.columns.size(), 0.0f);
     for (const SaReplayAnnotation &event : hudEvents) {
@@ -702,6 +788,8 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
           total <= 0.0f ? "-"
                         : seconds ? hudDurationText(total)
                                   : std::format("{}", static_cast<int>(std::lround(total))));
+      row.fractions.push_back(
+          best > 0.0f && total > 0.0f ? std::clamp(total / best, 0.0f, 1.0f) : 0.0f);
       row.best.push_back(best > 0.0f && total >= best);
     }
     panel.rows.push_back(std::move(row));
