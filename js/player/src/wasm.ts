@@ -6,6 +6,7 @@ import type {
   ReplayLoadResult,
 } from "./types";
 import { normalizeReplayDataAsync } from "./replay-data";
+import type { ReplayLoadRequest, ReplayWorkerMessage } from "./workerProtocol";
 
 let bindingsReady: Promise<unknown> | null = null;
 
@@ -44,7 +45,15 @@ export async function ensureBindingsReady(): Promise<void> {
         default?: () => Promise<unknown>;
       }
     ).default;
-    bindingsReady = typeof maybeInit === "function" ? maybeInit() : Promise.resolve();
+    const readyPromise = (typeof maybeInit === "function" ? maybeInit() : Promise.resolve()).catch(
+      (error) => {
+        if (bindingsReady === readyPromise) {
+          bindingsReady = null;
+        }
+        throw error;
+      },
+    );
+    bindingsReady = readyPromise;
   }
   await bindingsReady;
 }
@@ -57,35 +66,22 @@ function shouldUseWorker(options: ReplayLoadOptions): boolean {
   return typeof Worker !== "undefined";
 }
 
-interface ReplayLoadRequest {
-  type: "load-replay";
-  bytes: ArrayBuffer;
-  reportEveryNFrames: number;
-  motionSmoothing?: boolean;
-  smoothingBlendFactor?: number;
-  smoothingAnchorInterval?: number;
-}
-
-interface ReplayProgressMessage {
-  type: "progress";
-  progress: ReplayLoadProgress;
-}
-
-interface ReplayDoneMessage {
-  type: "done";
-  rawBuffer: ArrayBuffer;
-  replayBuffer: ArrayBuffer;
-}
-
-interface ReplayErrorMessage {
-  type: "error";
-  error: string;
-}
-
-type ReplayWorkerMessage = ReplayProgressMessage | ReplayDoneMessage | ReplayErrorMessage;
-
 function errorFromUnknown(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
+}
+
+function notifyProgress(
+  onProgress: ReplayLoadOptions["onProgress"],
+  progress: ReplayLoadProgress,
+): void {
+  if (!onProgress) {
+    return;
+  }
+  try {
+    onProgress(progress);
+  } catch (error) {
+    console.warn("Replay load progress callback failed:", error);
+  }
 }
 
 function waitForNextPaint(timeoutMs = 100): Promise<void> {
@@ -121,48 +117,69 @@ async function loadReplayFromBytesWithWorker(
   const workerBytes = data.slice();
 
   return new Promise<ReplayLoadResult>((resolve, reject) => {
+    let settled = false;
     const cleanup = () => {
       worker.terminate();
     };
+    const fail = (error: unknown) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      reject(errorFromUnknown(error));
+    };
+    const succeed = (result: ReplayLoadResult) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(result);
+    };
 
     worker.onmessage = async (event: MessageEvent<ReplayWorkerMessage>) => {
+      if (settled) {
+        return;
+      }
       const message = event.data;
       if (message.type === "progress") {
-        options.onProgress?.(message.progress);
+        notifyProgress(options.onProgress, message.progress);
         return;
       }
 
       if (message.type === "error") {
-        cleanup();
-        reject(new Error(message.error));
+        fail(new Error(message.error));
         return;
       }
 
       cleanup();
       try {
-        options.onProgress?.({ stage: "decoding-replay", progress: 0 });
+        notifyProgress(options.onProgress, { stage: "decoding-replay", progress: 0 });
         await waitForNextPaint();
         const decoder = new TextDecoder();
         const raw = JSON.parse(
           decoder.decode(new Uint8Array(message.rawBuffer)),
         ) as RawReplayFramesData;
-        options.onProgress?.({ stage: "decoding-replay", progress: 0.5 });
+        notifyProgress(options.onProgress, { stage: "decoding-replay", progress: 0.5 });
         const replay = JSON.parse(
           decoder.decode(new Uint8Array(message.replayBuffer)),
         ) as ReplayLoadResult["replay"];
-        options.onProgress?.({ stage: "decoding-replay", progress: 1 });
-        resolve({
+        notifyProgress(options.onProgress, { stage: "decoding-replay", progress: 1 });
+        succeed({
           raw,
           replay,
         });
       } catch (error) {
-        reject(errorFromUnknown(error));
+        fail(error);
       }
     };
 
     worker.onerror = (event) => {
-      cleanup();
-      reject(new Error(event.message || "Replay loading worker failed"));
+      fail(new Error(event.message || "Replay loading worker failed"));
+    };
+
+    worker.onmessageerror = () => {
+      fail(new Error("Replay loading worker sent an unreadable message"));
     };
 
     const request: ReplayLoadRequest = {
@@ -173,7 +190,11 @@ async function loadReplayFromBytesWithWorker(
       smoothingBlendFactor: options.smoothingBlendFactor,
       smoothingAnchorInterval: options.smoothingAnchorInterval,
     };
-    worker.postMessage(request, [workerBytes.buffer]);
+    try {
+      worker.postMessage(request, [workerBytes.buffer]);
+    } catch (error) {
+      fail(error);
+    }
   });
 }
 
@@ -187,31 +208,31 @@ export async function loadReplayFromBytes(
 
   await ensureBindingsReady();
 
-  options.onProgress?.({ stage: "validating", progress: 0 });
-  const validation = validateReplayBytes(data);
-  if (!validation.valid) {
-    throw new Error(validation.error ?? "Replay validation failed");
-  }
+  notifyProgress(options.onProgress, { stage: "validating", progress: 0 });
 
-  options.onProgress?.({ stage: "processing", progress: 0 });
-  const raw = toPlainData(
-    options.onProgress
-      ? subtrActor.get_replay_frames_data_with_progress(
-          data,
-          (progress: unknown) => {
-            options.onProgress?.(progress as ReplayLoadProgress);
-          },
-          options.reportEveryNFrames ?? 1000,
-        )
-      : subtrActor.get_replay_frames_data(data),
-  ) as RawReplayFramesData;
-  options.onProgress?.({ stage: "normalizing", progress: 0 });
+  let raw: RawReplayFramesData;
+  try {
+    raw = toPlainData(
+      options.onProgress
+        ? subtrActor.get_replay_frames_data_with_progress(
+            data,
+            (progress: unknown) => {
+              notifyProgress(options.onProgress, progress as ReplayLoadProgress);
+            },
+            options.reportEveryNFrames ?? 1000,
+          )
+        : subtrActor.get_replay_frames_data(data),
+    ) as RawReplayFramesData;
+  } catch (error) {
+    throw errorFromUnknown(error);
+  }
+  notifyProgress(options.onProgress, { stage: "normalizing", progress: 0 });
   const replay = await normalizeReplayDataAsync(raw, {
     motionSmoothing: options.motionSmoothing,
     smoothingBlendFactor: options.smoothingBlendFactor,
     smoothingAnchorInterval: options.smoothingAnchorInterval,
     onProgress(progress) {
-      options.onProgress?.({ stage: "normalizing", progress });
+      notifyProgress(options.onProgress, { stage: "normalizing", progress });
     },
   });
   return {

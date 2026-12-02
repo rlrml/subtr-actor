@@ -88,3 +88,46 @@ test("possession event derivation populates compacted team stats", () => {
   );
   assertClose(orangeDefensiveHalf?.value, 0.3);
 });
+
+test("possession event derivation attributes shared end_frame boundaries to the ending segment and skips non-live frames", () => {
+  const timeline = createStatsTimeline({
+    events: {
+      possession: [
+        {
+          time: 1,
+          frame: 10,
+          end_time: 1.2,
+          end_frame: 11,
+          active: true,
+          duration: 0.2,
+          possession_state: "team_zero",
+        },
+        {
+          time: 1.2,
+          frame: 11,
+          end_time: 1.5,
+          end_frame: 13,
+          active: true,
+          duration: 0.3,
+          possession_state: "team_one",
+        },
+      ],
+    },
+    frames: [
+      createStatsFrame({ frame_number: 10, time: 1, dt: 0.1, is_live_play: true }),
+      createStatsFrame({ frame_number: 11, time: 1.1, dt: 0.2, is_live_play: true }),
+      createStatsFrame({ frame_number: 12, time: 1.2, dt: 0.3, is_live_play: true }),
+      createStatsFrame({ frame_number: 13, time: 1.3, dt: 0.4, is_live_play: false }),
+    ],
+  });
+
+  const derived = applyPossessionEventDerivedStats(timeline);
+
+  // Frame 11 is the shared boundary (seg0.end_frame === seg1.frame) and stays on team_zero.
+  assertClose(derived.frames[1]!.team_zero.possession.possession_time, 0.3);
+  assertClose(derived.frames[1]!.team_zero.possession.opponent_possession_time, 0);
+  // Frame 12 belongs to team_one; frame 13 is non-live and is skipped.
+  assertClose(derived.frames[3]!.team_zero.possession.possession_time, 0.3);
+  assertClose(derived.frames[3]!.team_zero.possession.opponent_possession_time, 0.3);
+  assertClose(derived.frames[3]!.team_zero.possession.tracked_time, 0.6);
+});

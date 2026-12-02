@@ -2,31 +2,9 @@ import type { WallAerialEvent } from "./generated/WallAerialEvent.ts";
 import type { WallAerialStats } from "./generated/WallAerialStats.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import { addF32, remoteIdKey, subF32 } from "./derivationUtils.ts";
 
 const WALL_AERIAL_HIGH_CONFIDENCE = 0.78;
-
-function f32(value: number): number {
-  return Math.fround(value);
-}
-
-function addF32(left: number, right: number): number {
-  return f32(f32(left) + f32(right));
-}
-
-function subF32(left: number, right: number): number {
-  return f32(f32(left) - f32(right));
-}
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
 
 function defaultWallAerialStats(): WallAerialStats {
   return {
@@ -72,9 +50,8 @@ function advanceWallAerialStats(
   stats: WallAerialStats,
   frameNumber: number,
   frameTime: number,
-  isLastWallAerialPlayer: boolean,
 ): void {
-  stats.is_last_wall_aerial = isLastWallAerialPlayer;
+  stats.is_last_wall_aerial = false;
   stats.time_since_last_wall_aerial =
     stats.last_wall_aerial_time == null
       ? null
@@ -95,7 +72,6 @@ function applyWallAerialEvent(
   if (event.confidence >= WALL_AERIAL_HIGH_CONFIDENCE) {
     stats.high_confidence_count += 1;
   }
-  stats.is_last_wall_aerial = true;
   stats.last_wall_aerial_time = event.time;
   stats.last_wall_aerial_frame = event.frame;
   stats.time_since_last_wall_aerial = Math.max(0, subF32(frameTime, event.time));
@@ -141,13 +117,8 @@ export function createWallAerialEventDerivedStatsAccumulator(timeline: Materiali
 
   return {
     applyFrame(frame: StatsFrame): void {
-      for (const [playerKey, stats] of players) {
-        advanceWallAerialStats(
-          stats,
-          frame.frame_number,
-          frame.time,
-          frame.is_live_play && playerKey === lastWallAerialPlayer,
-        );
+      for (const stats of players.values()) {
+        advanceWallAerialStats(stats, frame.frame_number, frame.time);
       }
 
       if (!frame.is_live_play) {

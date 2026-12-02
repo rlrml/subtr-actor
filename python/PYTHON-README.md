@@ -152,7 +152,7 @@ Parameters:
 - `frame_step_seconds`: optional positive sampling interval in seconds. By
   default every replay frame is captured.
 
-### `get_stats_timeline(filepath, frame_step_seconds=None, include_expected_goals=False) -> dict`
+### `get_stats_timeline(filepath, module_names=None, frame_step_seconds=None, include_expected_goals=False) -> dict`
 
 Get the compact event-backed stats timeline for each replay sample.
 

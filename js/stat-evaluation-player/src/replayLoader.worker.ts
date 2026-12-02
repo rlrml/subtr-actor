@@ -3,44 +3,15 @@
 import * as subtrActor from "@rlrml/subtr-actor";
 import { normalizeReplayData } from "@rlrml/player";
 import type { RawReplayFramesData } from "@rlrml/player";
-import type { ReplayLoadProgress } from "./replayLoader";
+import type { ReplayLoadProgress } from "./replayLoadProgress.ts";
+import type {
+  ReplayDoneMessage,
+  ReplayLoadRequest,
+  ReplayWorkerMessage,
+  TransferableStatsTimelineParts,
+} from "./replayLoaderProtocol.ts";
 
-interface ReplayLoadRequest {
-  type: "load-replay";
-  bytes: ArrayBuffer;
-  reportEveryNFrames: number;
-}
-
-interface ReplayProgressMessage {
-  type: "progress";
-  progress: ReplayLoadProgress;
-}
-
-interface ReplayDoneMessage {
-  type: "done";
-  replayBuffer: ArrayBuffer;
-  /** Raw subtr-actor ReplayData JSON (UTF-8) — parsed on the main thread for
-   * consumers that need the unnormalized data (the @rlrml/player adapter). */
-  rawReplayBuffer: ArrayBuffer;
-  statsTimelineParts: TransferableStatsTimelineParts;
-}
-
-interface TransferableStatsTimelineParts {
-  configBuffer: ArrayBuffer;
-  replayMetaBuffer: ArrayBuffer;
-  eventsBuffer: ArrayBuffer;
-  activitySummaryBuffer: ArrayBuffer;
-  positioningSummaryBuffer: ArrayBuffer;
-  accumulationTracksBuffer: ArrayBuffer;
-  frameChunkBuffers: ArrayBuffer[];
-}
-
-interface ReplayErrorMessage {
-  type: "error";
-  error: string;
-}
-
-type ReplayWorkerResponse = ReplayProgressMessage | ReplayDoneMessage | ReplayErrorMessage;
+let bindingsReady: Promise<unknown> | null = null;
 
 function toPlainData<T>(value: T): T {
   if (value instanceof Map) {
@@ -65,17 +36,26 @@ function toPlainData<T>(value: T): T {
 }
 
 async function ensureBindingsReady(): Promise<void> {
-  const maybeInit = (
-    subtrActor as typeof subtrActor & {
-      default?: () => Promise<unknown>;
-    }
-  ).default;
-  if (typeof maybeInit === "function") {
-    await maybeInit();
+  if (!bindingsReady) {
+    const maybeInit = (
+      subtrActor as typeof subtrActor & {
+        default?: () => Promise<unknown>;
+      }
+    ).default;
+    const readyPromise = (typeof maybeInit === "function" ? maybeInit() : Promise.resolve()).catch(
+      (error) => {
+        if (bindingsReady === readyPromise) {
+          bindingsReady = null;
+        }
+        throw error;
+      },
+    );
+    bindingsReady = readyPromise;
   }
+  await bindingsReady;
 }
 
-function postMessageToMain(message: ReplayWorkerResponse): void {
+function postMessageToMain(message: ReplayWorkerMessage): void {
   self.postMessage(message);
 }
 
@@ -125,48 +105,54 @@ self.onmessage = async (event: MessageEvent<ReplayLoadRequest>) => {
     const replayBuffer = new TextEncoder().encode(JSON.stringify(replay));
 
     // Ship the raw ReplayData bytes too (already decoded above for
-    // normalizeReplayData; TextDecoder doesn't detach the buffer). Re-view as
-    // a standalone buffer if the WASM binding handed us an offset view.
-    const rawView = replayBundle.rawReplayData as Uint8Array;
-    const rawReplayBuffer =
-      rawView.byteOffset === 0 && rawView.byteLength === rawView.buffer.byteLength
-        ? rawView.buffer
-        : rawView.slice().buffer;
+    const toOwnedArrayBuffer = (view: Uint8Array): ArrayBuffer =>
+      view.byteOffset === 0 && view.byteLength === view.buffer.byteLength
+        ? (view.buffer as ArrayBuffer)
+        : view.slice().buffer;
+
+    const rawReplayBuffer = toOwnedArrayBuffer(replayBundle.rawReplayData as Uint8Array);
 
     const frameChunkBuffers = Array.from(
       replayBundle.statsTimelineParts.frameChunks,
-      (chunk) => chunk.buffer,
+      toOwnedArrayBuffer,
     );
 
-    self.postMessage(
-      {
-        type: "done",
-        replayBuffer: replayBuffer.buffer,
-        rawReplayBuffer,
-        statsTimelineParts: {
-          configBuffer: replayBundle.statsTimelineParts.config.buffer,
-          replayMetaBuffer: replayBundle.statsTimelineParts.replayMeta.buffer,
-          eventsBuffer: replayBundle.statsTimelineParts.events.buffer,
-          activitySummaryBuffer: replayBundle.statsTimelineParts.activitySummary.buffer,
-          positioningSummaryBuffer: replayBundle.statsTimelineParts.positioningSummary.buffer,
-          accumulationTracksBuffer: replayBundle.statsTimelineParts.accumulationTracks.buffer,
-          expectedGoalsTracksBuffer: replayBundle.statsTimelineParts.expectedGoalsTracks.buffer,
-          frameChunkBuffers,
-        },
-      },
-      [
-        replayBuffer.buffer,
-        rawReplayBuffer,
-        replayBundle.statsTimelineParts.config.buffer,
-        replayBundle.statsTimelineParts.replayMeta.buffer,
-        replayBundle.statsTimelineParts.events.buffer,
-        replayBundle.statsTimelineParts.activitySummary.buffer,
-        replayBundle.statsTimelineParts.positioningSummary.buffer,
-        replayBundle.statsTimelineParts.accumulationTracks.buffer,
-        replayBundle.statsTimelineParts.expectedGoalsTracks.buffer,
-        ...frameChunkBuffers,
-      ],
-    );
+    const statsTimelineParts: TransferableStatsTimelineParts = {
+      configBuffer: toOwnedArrayBuffer(replayBundle.statsTimelineParts.config),
+      replayMetaBuffer: toOwnedArrayBuffer(replayBundle.statsTimelineParts.replayMeta),
+      eventsBuffer: toOwnedArrayBuffer(replayBundle.statsTimelineParts.events),
+      activitySummaryBuffer: toOwnedArrayBuffer(replayBundle.statsTimelineParts.activitySummary),
+      positioningSummaryBuffer: toOwnedArrayBuffer(
+        replayBundle.statsTimelineParts.positioningSummary,
+      ),
+      accumulationTracksBuffer: toOwnedArrayBuffer(
+        replayBundle.statsTimelineParts.accumulationTracks,
+      ),
+      expectedGoalsTracksBuffer: toOwnedArrayBuffer(
+        replayBundle.statsTimelineParts.expectedGoalsTracks,
+      ),
+      frameChunkBuffers,
+    };
+
+    const doneMessage: ReplayDoneMessage = {
+      type: "done",
+      replayBuffer: replayBuffer.buffer,
+      rawReplayBuffer,
+      statsTimelineParts,
+    };
+
+    self.postMessage(doneMessage, [
+      replayBuffer.buffer,
+      rawReplayBuffer,
+      statsTimelineParts.configBuffer,
+      statsTimelineParts.replayMetaBuffer,
+      statsTimelineParts.eventsBuffer,
+      statsTimelineParts.activitySummaryBuffer,
+      statsTimelineParts.positioningSummaryBuffer,
+      statsTimelineParts.accumulationTracksBuffer,
+      statsTimelineParts.expectedGoalsTracksBuffer,
+      ...frameChunkBuffers,
+    ]);
   } catch (error: unknown) {
     postMessageToMain({
       type: "error",

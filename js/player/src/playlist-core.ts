@@ -481,6 +481,10 @@ export class PlaylistSession<
     if (items.length > 0) {
       this.currentItemIndex = clamp(options.initialItemIndex ?? 0, 0, items.length - 1);
       this.pendingLoad = this.loadItem(this.currentItemIndex);
+      this.pendingLoad.catch(() => {
+        // Errors are exposed via state and waitForCurrentItem(); prevent
+        // unhandled rejections when callers subscribe instead of awaiting.
+      });
     }
   }
 

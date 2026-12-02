@@ -7,21 +7,16 @@ import type { LabeledCounts } from "./generated/LabeledCounts.ts";
 import type { StatLabel } from "./generated/StatLabel.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import {
+  addF32,
+  cloneLabeledCounts,
+  incrementLabeledCounts,
+  remoteIdKey,
+} from "./derivationUtils.ts";
 
 type KickoffPlayerStatsWithLabels = KickoffPlayerStats & {
   labeled_event_counts?: LabeledCounts;
 };
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
 
 function defaultKickoffTeamStats(): KickoffTeamStats {
   return {
@@ -78,37 +73,9 @@ function sortKickoffEvents(events: readonly KickoffEvent[]): KickoffEvent[] {
     .map(({ event }) => event);
 }
 
-function labelSortKey(label: StatLabel): string {
-  return `${label.key}\u0000${label.value}`;
-}
-
-function labelsSortKey(labels: readonly StatLabel[]): string {
-  return labels.map(labelSortKey).join("\u0001");
-}
-
-function incrementLabels(stats: KickoffPlayerStatsWithLabels, labels: StatLabel[]): void {
-  labels.sort((left, right) => labelSortKey(left).localeCompare(labelSortKey(right)));
+function incrementLabels(stats: KickoffPlayerStatsWithLabels, labels: readonly StatLabel[]): void {
   const labeledCounts = (stats.labeled_event_counts ??= { entries: [] });
-  const existing = labeledCounts.entries.find(
-    (entry) => labelsSortKey(entry.labels) === labelsSortKey(labels),
-  );
-  if (existing) {
-    existing.count += 1;
-  } else {
-    labeledCounts.entries.push({ labels: [...labels], count: 1 });
-    labeledCounts.entries.sort((left, right) =>
-      labelsSortKey(left.labels).localeCompare(labelsSortKey(right.labels)),
-    );
-  }
-}
-
-function cloneLabeledCounts(counts: LabeledCounts): LabeledCounts {
-  return {
-    entries: counts.entries.map((entry) => ({
-      labels: entry.labels.map((label) => ({ ...label })),
-      count: entry.count,
-    })),
-  };
+  incrementLabeledCounts(labeledCounts, labels);
 }
 
 function takerLabels(event: KickoffTakerEvent): StatLabel[] {
@@ -117,6 +84,7 @@ function takerLabels(event: KickoffTakerEvent): StatLabel[] {
     { key: "taker_outcome", value: event.outcome },
     { key: "kickoff_approach", value: event.approach },
     { key: "approach_flip_direction", value: event.approach_flip_direction },
+    { key: "ball_direction", value: event.ball_direction },
   ];
 }
 
@@ -172,7 +140,7 @@ function applyTeamEvent(stats: KickoffTeamStats, teamIsTeam0: boolean, event: Ki
     event.outcome === (teamIsTeam0 ? "team_zero_win" : "team_one_win")
   ) {
     stats.win_strength_sample_count += 1;
-    stats.cumulative_win_strength += event.win_strength;
+    stats.cumulative_win_strength = addF32(stats.cumulative_win_strength, event.win_strength);
   }
 }
 
@@ -187,7 +155,7 @@ function applyTeamTakerStats(
   const stats = taker.is_team_0 ? teamZero : teamOne;
   if (taker.boost_after != null) {
     stats.boost_after_sample_count += 1;
-    stats.cumulative_boost_after += taker.boost_after;
+    stats.cumulative_boost_after = addF32(stats.cumulative_boost_after, taker.boost_after);
   }
   if (taker.outcome === "fake") {
     stats.fake_count += 1;
@@ -215,7 +183,7 @@ function applyTakerPlayerEvent(
   }
   if (taker.boost_after != null) {
     stats.boost_after_sample_count += 1;
-    stats.cumulative_boost_after += taker.boost_after;
+    stats.cumulative_boost_after = addF32(stats.cumulative_boost_after, taker.boost_after);
   }
 }
 
@@ -229,6 +197,11 @@ function applySupportPlayerEvent(
   if (support.first_touch_time != null) {
     stats.touches += 1;
   }
+  stats.support_distance_sample_count += 1;
+  stats.cumulative_support_distance_from_center = addF32(
+    stats.cumulative_support_distance_from_center,
+    support.start_distance_from_center,
+  );
   if (support.support_behavior === "go_for_boost") {
     stats.support_go_for_boosts += 1;
   } else if (support.support_behavior === "cheat") {
@@ -241,7 +214,7 @@ function applySupportPlayerEvent(
   }
   if (support.boost_after != null) {
     stats.boost_after_sample_count += 1;
-    stats.cumulative_boost_after += support.boost_after;
+    stats.cumulative_boost_after = addF32(stats.cumulative_boost_after, support.boost_after);
   }
 }
 

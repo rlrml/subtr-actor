@@ -668,3 +668,48 @@ test("replay loading text shows incremental normalization substeps", () => {
     "Playback model ready",
   );
 });
+
+test("normalizeReplayData extracts camera settings from camera_settings and tagged HeaderPropTs stats", () => {
+  const raw = buildReplayData(3, 2);
+  raw.meta.team_zero[0]!.camera_settings = {
+    fov: 109,
+    height: 110,
+    angle: -5,
+    distance: 280,
+    stiffness: 0.7,
+    swivel_speed: 5.5,
+    transition_speed: 1.4,
+  };
+  raw.meta.team_one[0]!.stats = {
+    CameraFOV: { Float: 105 },
+    CameraHeight: { Int: 100 },
+    CameraPitch: { Float: -3 },
+    CameraDistance: { Float: 260 },
+    CameraStiffness: { Float: 0.35 },
+    CameraSwivelSpeed: { Float: 4.2 },
+    CameraTransitionSpeed: { Float: 1.2 },
+  };
+
+  const replay = normalizeReplayData(raw);
+  const blue = replay.players.find((player) => player.name === "Blue 1");
+  const orange = replay.players.find((player) => player.name === "Orange 1");
+
+  assert.deepEqual(blue?.cameraSettings, {
+    fov: 109,
+    height: 110,
+    pitch: -5,
+    distance: 280,
+    stiffness: 0.7,
+    swivelSpeed: 5.5,
+    transitionSpeed: 1.4,
+  });
+  assert.deepEqual(orange?.cameraSettings, {
+    fov: 105,
+    height: 100,
+    pitch: -3,
+    distance: 260,
+    stiffness: 0.35,
+    swivelSpeed: 4.2,
+    transitionSpeed: 1.2,
+  });
+});

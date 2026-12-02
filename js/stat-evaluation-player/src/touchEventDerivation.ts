@@ -1,19 +1,38 @@
-import type { StatLabel } from "./generated/StatLabel.ts";
+import type { LabeledCounts } from "./generated/LabeledCounts.ts";
 import type { TouchBallMovement } from "./generated/TouchBallMovement.ts";
 import type { TouchStats } from "./generated/TouchStats.ts";
 import type { TouchClassificationEvent } from "./generated/TouchClassificationEvent.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import {
+  addF32,
+  cloneLabeledCounts,
+  compareStatLabels,
+  incrementLabeledCounts,
+  remoteIdKey,
+  sortStatLabels,
+  subF32,
+} from "./derivationUtils.ts";
 
 const TOUCH_KINDS = ["control", "hard_hit", "medium_hit"] as const;
 const TOUCH_HEIGHT_BANDS = ["ground", "high_air", "low_air"] as const;
 const TOUCH_SURFACES = ["air", "ground", "wall"] as const;
 const TOUCH_DODGE_STATES = ["dodge", "no_dodge"] as const;
+const TOUCH_ACTIONS = ["shot", "save", "clear", "boom", "pass"] as const;
+const TOUCH_POSSESSIONS = ["control", "advance"] as const;
+const TOUCH_RECEPTIONS = ["first_touch", "continuation"] as const;
+
+const VALID_TOUCH_ACTIONS = new Set<string>(TOUCH_ACTIONS);
+const VALID_TOUCH_POSSESSIONS = new Set<string>(TOUCH_POSSESSIONS);
 
 interface TouchAccumulator {
   stats: TouchStats;
   labeledCountsVersion: number;
   labeledCountsSnapshot: TouchStats["labeled_touch_counts"];
+  labeledActionCountsSnapshot: TouchStats["labeled_action_counts"];
+  labeledPossessionCountsSnapshot: TouchStats["labeled_possession_counts"];
+  touchCountsByRoleSnapshot: TouchStats["touch_counts_by_role"];
+  touchCountsByPlayDepthSnapshot: TouchStats["touch_counts_by_play_depth"];
   labeledCountsSnapshotVersion: number;
 }
 
@@ -22,48 +41,42 @@ interface TouchMovementCredit {
   movement: TouchBallMovement;
 }
 
-function f32(value: number): number {
-  return Math.fround(value);
-}
-
-function addF32(left: number, right: number): number {
-  return f32(f32(left) + f32(right));
-}
-
-function subF32(left: number, right: number): number {
-  return f32(f32(left) - f32(right));
-}
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
-
-function emptyLabeledTouchCounts(): TouchStats["labeled_touch_counts"] {
+function emptyLabeledTouchCounts(): LabeledCounts {
   return {
     entries: TOUCH_DODGE_STATES.flatMap((dodgeState) =>
       TOUCH_HEIGHT_BANDS.flatMap((heightBand) =>
         TOUCH_KINDS.flatMap((kind) =>
           TOUCH_SURFACES.map((surface) => ({
-            labels: [
+            labels: sortStatLabels([
               { key: "dodge_state", value: dodgeState },
               { key: "height_band", value: heightBand },
               { key: "kind", value: kind },
               { key: "surface", value: surface },
-            ],
+            ]),
             count: 0,
           })),
         ),
       ),
-    ).sort((left, right) =>
-      JSON.stringify(left.labels).localeCompare(JSON.stringify(right.labels)),
-    ),
+    ).sort((left, right) => compareStatLabels(left.labels, right.labels)),
+  };
+}
+
+function emptyCompleteAxisReceptionCounts(
+  key: "action" | "possession",
+  values: readonly string[],
+): LabeledCounts {
+  return {
+    entries: values
+      .flatMap((value) =>
+        TOUCH_RECEPTIONS.map((reception) => ({
+          labels: sortStatLabels([
+            { key, value },
+            { key: "reception", value: reception },
+          ]),
+          count: 0,
+        })),
+      )
+      .sort((left, right) => compareStatLabels(left.labels, right.labels)),
   };
 }
 
@@ -89,6 +102,8 @@ function defaultTouchStats(): TouchStats {
     total_ball_advance_distance: 0,
     total_ball_retreat_distance: 0,
     labeled_touch_counts: emptyLabeledTouchCounts(),
+    labeled_action_counts: emptyCompleteAxisReceptionCounts("action", TOUCH_ACTIONS),
+    labeled_possession_counts: emptyCompleteAxisReceptionCounts("possession", TOUCH_POSSESSIONS),
   };
 }
 
@@ -99,6 +114,10 @@ function createTouchAccumulator(): TouchAccumulator {
     stats: defaultTouchStats(),
     labeledCountsVersion: 0,
     labeledCountsSnapshot: undefined,
+    labeledActionCountsSnapshot: undefined,
+    labeledPossessionCountsSnapshot: undefined,
+    touchCountsByRoleSnapshot: undefined,
+    touchCountsByPlayDepthSnapshot: undefined,
     labeledCountsSnapshotVersion: -1,
   };
 }
@@ -130,42 +149,6 @@ function sortBySample<
     .map(({ event }) => event);
 }
 
-function incrementLabeledTouchCount(stats: TouchStats, labels: StatLabel[]): void {
-  labels.sort((left, right) =>
-    left.key === right.key
-      ? left.value.localeCompare(right.value)
-      : left.key.localeCompare(right.key),
-  );
-  const entries = stats.labeled_touch_counts?.entries ?? [];
-  stats.labeled_touch_counts = { entries };
-  const entry = entries.find(
-    (candidate) =>
-      candidate.labels.length === labels.length &&
-      candidate.labels.every(
-        (label, index) => label.key === labels[index]?.key && label.value === labels[index]?.value,
-      ),
-  );
-  if (entry) {
-    entry.count += 1;
-  } else {
-    entries.push({ labels, count: 1 });
-    entries.sort((left, right) =>
-      JSON.stringify(left.labels).localeCompare(JSON.stringify(right.labels)),
-    );
-  }
-}
-
-function cloneLabeledTouchCounts(
-  source: NonNullable<TouchStats["labeled_touch_counts"]>,
-): NonNullable<TouchStats["labeled_touch_counts"]> {
-  return {
-    entries: source.entries.map((entry) => ({
-      labels: entry.labels.map((label) => ({ ...label })),
-      count: entry.count,
-    })),
-  };
-}
-
 function touchTagValue(event: TouchClassificationEvent, group: string): string | null {
   return event.tags?.find((tag) => tag.group === group)?.value ?? null;
 }
@@ -179,6 +162,10 @@ function applyTouchClassificationEvent(
   const heightBand = touchTagValue(event, "height_band") ?? "ground";
   const surface = touchTagValue(event, "surface") ?? "ground";
   const dodgeState = touchTagValue(event, "dodge_state") ?? "no_dodge";
+  const action = touchTagValue(event, "action");
+  const possession = touchTagValue(event, "possession");
+  const isFirstTouch = touchTagValue(event, "reception") === "first_touch";
+  const reception = isFirstTouch ? "first_touch" : "continuation";
 
   const stats = accumulator.stats;
   stats.touch_count += 1;
@@ -199,13 +186,47 @@ function applyTouchClassificationEvent(
   if (surface === "wall") {
     stats.wall_touch_count += 1;
   }
+  if (isFirstTouch) {
+    stats.first_touch_count += 1;
+  }
 
-  incrementLabeledTouchCount(stats, [
+  stats.labeled_touch_counts ??= emptyLabeledTouchCounts();
+  incrementLabeledCounts(stats.labeled_touch_counts, [
     { key: "kind", value: kind },
     { key: "height_band", value: heightBand },
     { key: "surface", value: surface },
     { key: "dodge_state", value: dodgeState },
   ]);
+
+  if (action && VALID_TOUCH_ACTIONS.has(action)) {
+    stats.labeled_action_counts ??= emptyCompleteAxisReceptionCounts("action", TOUCH_ACTIONS);
+    incrementLabeledCounts(stats.labeled_action_counts, [
+      { key: "action", value: action },
+      { key: "reception", value: reception },
+    ]);
+  }
+
+  if (possession && VALID_TOUCH_POSSESSIONS.has(possession)) {
+    stats.labeled_possession_counts ??= emptyCompleteAxisReceptionCounts(
+      "possession",
+      TOUCH_POSSESSIONS,
+    );
+    incrementLabeledCounts(stats.labeled_possession_counts, [
+      { key: "possession", value: possession },
+      { key: "reception", value: reception },
+    ]);
+  }
+
+  stats.touch_counts_by_role ??= { entries: [] };
+  incrementLabeledCounts(stats.touch_counts_by_role, [
+    { key: "role", value: event.role ?? "unknown" },
+  ]);
+
+  stats.touch_counts_by_play_depth ??= { entries: [] };
+  incrementLabeledCounts(stats.touch_counts_by_play_depth, [
+    { key: "play_depth", value: event.play_depth ?? "unknown" },
+  ]);
+
   accumulator.labeledCountsVersion += 1;
   stats.last_touch_time = event.time;
   stats.last_touch_frame = event.frame;
@@ -219,26 +240,54 @@ function applyTouchClassificationEvent(
   );
 }
 
-function getLabeledTouchCountsSnapshot(
-  accumulator: TouchAccumulator,
-): TouchStats["labeled_touch_counts"] {
-  if (accumulator.labeledCountsSnapshotVersion !== accumulator.labeledCountsVersion) {
-    accumulator.labeledCountsSnapshot = accumulator.stats.labeled_touch_counts
-      ? cloneLabeledTouchCounts(accumulator.stats.labeled_touch_counts)
-      : undefined;
-    accumulator.labeledCountsSnapshotVersion = accumulator.labeledCountsVersion;
+function syncLabeledSnapshots(accumulator: TouchAccumulator): void {
+  if (accumulator.labeledCountsSnapshotVersion === accumulator.labeledCountsVersion) {
+    return;
   }
-  return accumulator.labeledCountsSnapshot;
+  const { stats } = accumulator;
+  accumulator.labeledCountsSnapshot = stats.labeled_touch_counts
+    ? cloneLabeledCounts(stats.labeled_touch_counts)
+    : undefined;
+  accumulator.labeledActionCountsSnapshot = stats.labeled_action_counts
+    ? cloneLabeledCounts(stats.labeled_action_counts)
+    : undefined;
+  accumulator.labeledPossessionCountsSnapshot = stats.labeled_possession_counts
+    ? cloneLabeledCounts(stats.labeled_possession_counts)
+    : undefined;
+  accumulator.touchCountsByRoleSnapshot =
+    stats.touch_counts_by_role && stats.touch_counts_by_role.entries.length > 0
+      ? cloneLabeledCounts(stats.touch_counts_by_role)
+      : undefined;
+  accumulator.touchCountsByPlayDepthSnapshot =
+    stats.touch_counts_by_play_depth && stats.touch_counts_by_play_depth.entries.length > 0
+      ? cloneLabeledCounts(stats.touch_counts_by_play_depth)
+      : undefined;
+  accumulator.labeledCountsSnapshotVersion = accumulator.labeledCountsVersion;
 }
 
 function assignTouchStats(target: TouchStats, source: TouchAccumulator | undefined): void {
   if (!source) {
     Object.assign(target, DEFAULT_TOUCH_STATS);
+    delete target.touch_counts_by_role;
+    delete target.touch_counts_by_play_depth;
     return;
   }
+  syncLabeledSnapshots(source);
   Object.assign(target, source.stats, {
-    labeled_touch_counts: getLabeledTouchCountsSnapshot(source),
+    labeled_touch_counts: source.labeledCountsSnapshot,
+    labeled_action_counts: source.labeledActionCountsSnapshot,
+    labeled_possession_counts: source.labeledPossessionCountsSnapshot,
   });
+  if (source.touchCountsByRoleSnapshot) {
+    target.touch_counts_by_role = source.touchCountsByRoleSnapshot;
+  } else {
+    delete target.touch_counts_by_role;
+  }
+  if (source.touchCountsByPlayDepthSnapshot) {
+    target.touch_counts_by_play_depth = source.touchCountsByPlayDepthSnapshot;
+  } else {
+    delete target.touch_counts_by_play_depth;
+  }
 }
 
 export function applyTouchEventDerivedStats(

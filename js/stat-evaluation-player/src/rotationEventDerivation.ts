@@ -3,6 +3,7 @@ import type { RotationPlayerStats } from "./generated/RotationPlayerStats.ts";
 import type { RotationTeamStats } from "./generated/RotationTeamStats.ts";
 import type { RotationRoleEvent, StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import { addF32, remoteIdKey } from "./derivationUtils.ts";
 
 interface RotationPlayerState {
   currentFirstManStintTime: number;
@@ -10,19 +11,10 @@ interface RotationPlayerState {
   stats: RotationPlayerStats;
 }
 
-function addF32(left: number, right: number): number {
-  return Math.fround(Math.fround(left) + Math.fround(right));
-}
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
+interface ActiveRoleSpan {
+  event: RotationRoleEvent;
+  playerKey: string;
+  credited: number;
 }
 
 function defaultRotationPlayerStats(): RotationPlayerStats {
@@ -123,17 +115,19 @@ function creditedDurationThroughFrame(event: RotationRoleEvent, frame: StatsFram
   return event.duration * Math.min(1, elapsedTime / totalTime);
 }
 
-function getRotationPlayerState(
+function getRotationPlayerStateByKey(
   players: Map<string, RotationPlayerState>,
-  playerId: unknown,
+  playerKey: string,
 ): RotationPlayerState {
-  const playerKey = remoteIdKey(playerId);
-  const playerState = players.get(playerKey) ?? {
-    currentFirstManStintTime: 0,
-    lastFirstManEndTime: null,
-    stats: defaultRotationPlayerStats(),
-  };
-  players.set(playerKey, playerState);
+  let playerState = players.get(playerKey);
+  if (!playerState) {
+    playerState = {
+      currentFirstManStintTime: 0,
+      lastFirstManEndTime: null,
+      stats: defaultRotationPlayerStats(),
+    };
+    players.set(playerKey, playerState);
+  }
   return playerState;
 }
 
@@ -144,8 +138,14 @@ function applyFirstManChangeEvent(
 ): void {
   stats.first_man_changes_for_team += 1;
   stats.rotation_count += 1;
-  getRotationPlayerState(players, event.previous_first_man).stats.lost_first_man_count += 1;
-  getRotationPlayerState(players, event.next_first_man).stats.became_first_man_count += 1;
+  getRotationPlayerStateByKey(
+    players,
+    remoteIdKey(event.previous_first_man),
+  ).stats.lost_first_man_count += 1;
+  getRotationPlayerStateByKey(
+    players,
+    remoteIdKey(event.next_first_man),
+  ).stats.became_first_man_count += 1;
 }
 
 function assignRotationPlayerStats(
@@ -178,7 +178,8 @@ export function createRotationEventDerivedStatsAccumulator(timeline: Materialize
   const changeEvents = sortRotationEvents(statsEventPayloads(timeline, "first_man_change"));
   const firstManStintEndGraceSeconds = timeline.config.rotation_first_man_stint_end_grace_seconds;
 
-  const creditedDurations = new Array(roleEvents.length).fill(0) as number[];
+  let roleEventIndex = 0;
+  const activeRoleSpans: ActiveRoleSpan[] = [];
   let changeEventIndex = 0;
   const players = new Map<string, RotationPlayerState>();
   const teamZero = defaultRotationTeamStats();
@@ -186,28 +187,44 @@ export function createRotationEventDerivedStatsAccumulator(timeline: Materialize
 
   return {
     applyFrame(frame: StatsFrame): void {
-      for (let index = 0; index < roleEvents.length; index += 1) {
-        const event = roleEvents[index]!;
-        if (event.frame > frame.frame_number) {
-          break;
-        }
-        const targetDuration = creditedDurationThroughFrame(event, frame);
-        const delta = targetDuration - creditedDurations[index]!;
+      while (
+        roleEventIndex < roleEvents.length &&
+        roleEvents[roleEventIndex]!.frame <= frame.frame_number
+      ) {
+        const event = roleEvents[roleEventIndex]!;
+        activeRoleSpans.push({
+          event,
+          playerKey: remoteIdKey(event.player),
+          credited: 0,
+        });
+        roleEventIndex += 1;
+      }
+
+      let writeIndex = 0;
+      for (let index = 0; index < activeRoleSpans.length; index += 1) {
+        const entry = activeRoleSpans[index]!;
+        const targetDuration = creditedDurationThroughFrame(entry.event, frame);
+        const delta = targetDuration - entry.credited;
         if (delta > 0) {
-          creditedDurations[index] = targetDuration;
+          entry.credited = targetDuration;
           const creditedThroughTime =
-            frame.frame_number >= event.end_frame
-              ? event.end_time
-              : Math.min(frame.time, event.end_time);
+            frame.frame_number >= entry.event.end_frame
+              ? entry.event.end_time
+              : Math.min(frame.time, entry.event.end_time);
           creditRoleSpan(
-            getRotationPlayerState(players, event.player),
-            event,
+            getRotationPlayerStateByKey(players, entry.playerKey),
+            entry.event,
             delta,
             creditedThroughTime,
             firstManStintEndGraceSeconds,
           );
         }
+        if (frame.frame_number < entry.event.end_frame) {
+          activeRoleSpans[writeIndex] = entry;
+          writeIndex += 1;
+        }
       }
+      activeRoleSpans.length = writeIndex;
 
       while (
         changeEventIndex < changeEvents.length &&

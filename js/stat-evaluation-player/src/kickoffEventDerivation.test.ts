@@ -118,3 +118,65 @@ test("kickoff team stats ignore unassigned strength and absent samples", () => {
     assert.equal(stats.missed_count, 0);
   }
 });
+
+test("kickoff derivation tracks support distance samples and taker ball_direction labels", () => {
+  const taker = { Steam: "taker-1" } as Record<string, unknown>;
+  const support = { Steam: "support-1" } as Record<string, unknown>;
+  const timeline = createStatsTimeline({
+    events: {
+      kickoff: [
+        {
+          end_frame: 10,
+          end_time: 1,
+          outcome: "team_zero_win",
+          win_strength: 0.6,
+          ball_direction: "left",
+          kickoff_possession_outcome: "team_zero",
+          team_zero_taker: {
+            player: taker,
+            is_team_0: true,
+            outcome: "win",
+            spawn_position: "diagonal_left",
+            approach: "speed_flip",
+            approach_flip_direction: "diagonal_right",
+            ball_direction: "left",
+            boost_after: 12,
+          },
+          team_one_taker: null,
+          team_zero_non_takers: [
+            {
+              player: support,
+              is_team_0: true,
+              spawn_position: "back_center",
+              support_behavior: "cheat_up",
+              start_distance_from_center: 1450,
+            },
+          ],
+          team_one_non_takers: [],
+        },
+      ],
+    },
+    frames: [
+      createStatsFrame({
+        frame_number: 10,
+        players: [
+          { player_id: taker, is_team_0: true, name: "Taker" },
+          { player_id: support, is_team_0: true, name: "Support" },
+        ],
+      }),
+    ],
+  });
+
+  applyKickoffEventDerivedStats(timeline);
+
+  const takerStats = timeline.frames[0]!.players[0]!.kickoff;
+  const supportStats = timeline.frames[0]!.players[1]!.kickoff;
+
+  assert.equal(supportStats.support_distance_sample_count, 1);
+  assert.equal(supportStats.cumulative_support_distance_from_center, 1450);
+
+  const takerLabeled = takerStats.labeled_event_counts?.entries.find((entry) =>
+    entry.labels.some((l) => l.key === "ball_direction" && l.value === "left"),
+  );
+  assert.equal(takerLabeled?.count, 1);
+});

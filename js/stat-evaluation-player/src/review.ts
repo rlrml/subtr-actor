@@ -62,12 +62,20 @@ export function createReplayBytesReviewDataProvider(
     bytesSource instanceof Uint8Array ? bytesSource : await bytesSource();
   const loadBundle = (onProgress?: (progress: ReplayLoadProgress) => void) => {
     if (!bundlePromise) {
-      bundlePromise = getBytes().then((bytes) =>
-        loadReplayBundleInWorker(bytes, {
-          reportEveryNFrames: 100,
-          onProgress,
-        }),
-      );
+      const pending: Promise<ReplayLoadBundle> = getBytes()
+        .then((bytes) =>
+          loadReplayBundleInWorker(bytes, {
+            reportEveryNFrames: 100,
+            onProgress,
+          }),
+        )
+        .catch((error) => {
+          if (bundlePromise === pending) {
+            bundlePromise = null;
+          }
+          throw error;
+        });
+      bundlePromise = pending;
     }
     return bundlePromise;
   };
@@ -157,6 +165,7 @@ export function mountReplayReview(
   let statsTimelinePromise: Promise<StatsTimeline> | null = null;
   let bundlePromise: Promise<ReplayLoadBundle> | null = null;
   let pendingViewerConfig: StatsPlayerConfig | null = null;
+  let loadGeneration = 0;
   let disposed = false;
 
   const shell = el("main", { className: "replay-review-shell" });
@@ -180,11 +189,15 @@ export function mountReplayReview(
     status.textContent = message;
   };
 
-  const setProgressStatus = (progress: ReplayLoadProgress) => {
+  const makeProgressStatus = (generation: number) => (progress: ReplayLoadProgress) => {
+    if (disposed || generation !== loadGeneration) {
+      return;
+    }
     setStatus(formatReplayLoadProgress(progress));
   };
 
   const resetMountedViews = () => {
+    loadGeneration += 1;
     reportHandle?.destroy();
     reportHandle = null;
     playerHandle?.destroy();
@@ -194,24 +207,24 @@ export function mountReplayReview(
     pendingViewerConfig = null;
   };
 
-  const getBundle = () => {
+  const getBundle = (generation: number) => {
     if (!provider?.getReplayBundle) {
       return null;
     }
     if (!bundlePromise) {
-      bundlePromise = provider.getReplayBundle(setProgressStatus);
+      bundlePromise = provider.getReplayBundle(makeProgressStatus(generation));
     }
     return bundlePromise;
   };
 
-  const getStatsTimeline = () => {
+  const getStatsTimeline = (generation: number) => {
     if (!provider) {
       return null;
     }
     if (!statsTimelinePromise) {
       statsTimelinePromise = provider.getStatsTimeline
-        ? provider.getStatsTimeline(setProgressStatus)
-        : (getBundle()?.then((bundle) => bundle.statsTimeline) ?? null);
+        ? provider.getStatsTimeline(makeProgressStatus(generation))
+        : (getBundle(generation)?.then((bundle) => bundle.statsTimeline) ?? null);
     }
     return statsTimelinePromise;
   };
@@ -225,12 +238,13 @@ export function mountReplayReview(
     );
   };
 
-  const ensureReport = async () => {
-    if (reportHandle) {
+  const ensureReport = async (generation: number) => {
+    if (reportHandle || disposed || generation !== loadGeneration) {
       return;
     }
-    const statsTimeline = getStatsTimeline();
-    const bundle = getBundle();
+    const currentProvider = provider;
+    const statsTimeline = getStatsTimeline(generation);
+    const bundle = getBundle(generation);
     if (!statsTimeline && !bundle) {
       renderEmpty();
       setStatus("No replay loaded");
@@ -243,22 +257,25 @@ export function mountReplayReview(
       }),
     );
     const loadedBundle = await bundle;
+    if (disposed || generation !== loadGeneration || reportHandle) {
+      return;
+    }
     const loadedStatsTimeline =
       loadedBundle?.statsTimeline ?? (statsTimeline ? await statsTimeline : null);
+    if (disposed || generation !== loadGeneration || reportHandle) {
+      return;
+    }
     if (!loadedStatsTimeline) {
       renderEmpty();
       setStatus("No replay loaded");
       return;
     }
     const data: StatsReportData = {
-      fileName: provider?.replayName ?? "replay",
-      replayUrl: provider?.replayUrl ?? null,
+      fileName: currentProvider?.replayName ?? "replay",
+      replayUrl: currentProvider?.replayUrl ?? null,
       statsTimeline: loadedStatsTimeline,
       statsFrameLookup: loadedBundle?.statsFrameLookup,
     };
-    if (disposed) {
-      return;
-    }
     reportHandle = mountStatsReport(reportPane, {
       initialData: data,
       showStandaloneActions: false,
@@ -273,11 +290,12 @@ export function mountReplayReview(
     setStatus(`Loaded ${data.fileName}`);
   };
 
-  const ensureViewer = async () => {
-    if (playerHandle) {
+  const ensureViewer = async (generation: number) => {
+    if (playerHandle || disposed || generation !== loadGeneration) {
       return;
     }
-    const bundle = getBundle();
+    const currentProvider = provider;
+    const bundle = getBundle(generation);
     if (!bundle) {
       viewerPane.replaceChildren(
         el("section", {
@@ -295,29 +313,35 @@ export function mountReplayReview(
       }),
     );
     const loadedBundle = await bundle;
-    if (disposed) {
+    if (disposed || generation !== loadGeneration || playerHandle) {
       return;
     }
     playerHandle = mountStatEvaluationPlayer(viewerPane, {
       initialBundle: loadedBundle,
       initialConfig: pendingViewerConfig,
-      initialReplayName: provider?.replayName,
+      initialReplayName: currentProvider?.replayName,
       loadFromLocation: false,
     });
     pendingViewerConfig = null;
-    setStatus(`Loaded ${provider?.replayName ?? "replay"}`);
+    setStatus(`Loaded ${currentProvider?.replayName ?? "replay"}`);
   };
 
   const renderMode = () => {
+    const generation = loadGeneration;
     reportButton.dataset.active = String(mode === "report");
     viewerButton.dataset.active = String(mode === "viewer");
     reportPane.hidden = mode !== "report";
     viewerPane.hidden = mode !== "viewer";
     syncModeToUrl(mode);
-    void (mode === "report" ? ensureReport() : ensureViewer()).catch((error) => {
-      console.error("Failed to render replay review mode:", error);
-      setStatus(error instanceof Error ? error.message : "Failed to load replay review");
-    });
+    void (mode === "report" ? ensureReport(generation) : ensureViewer(generation)).catch(
+      (error) => {
+        if (disposed || generation !== loadGeneration) {
+          return;
+        }
+        console.error("Failed to render replay review mode:", error);
+        setStatus(error instanceof Error ? error.message : "Failed to load replay review");
+      },
+    );
   };
 
   reportButton.addEventListener("click", () => {

@@ -6,6 +6,7 @@ import type { PossessionTeamStats } from "./generated/PossessionTeamStats.ts";
 import type { StatLabel } from "./generated/StatLabel.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import { addF32, addLabeledFloatSum, f32 } from "./derivationUtils.ts";
 
 interface RawPossessionStats {
   tracked_time: number;
@@ -20,14 +21,6 @@ interface PossessionState {
   possessionState: string;
   fieldThird: string | null;
   fieldHalf: string | null;
-}
-
-function f32(value: number): number {
-  return Math.fround(value);
-}
-
-function addF32(left: number, right: number): number {
-  return f32(f32(left) + f32(right));
 }
 
 function defaultRawPossessionStats(): RawPossessionStats {
@@ -46,7 +39,6 @@ function defaultPossessionTeamStats(): PossessionTeamStats {
     possession_time: 0,
     opponent_possession_time: 0,
     neutral_time: 0,
-    labeled_time: { entries: [] },
   };
 }
 
@@ -67,34 +59,6 @@ function sortByFrameTime<T extends { frame: number; time: number }>(events: read
 
 function sortPossessionEvents(events: readonly PossessionEvent[]): PossessionEvent[] {
   return sortByFrameTime(events);
-}
-
-function sortLabels(labels: StatLabel[]): StatLabel[] {
-  return labels.sort((left, right) =>
-    left.key === right.key
-      ? left.value.localeCompare(right.value)
-      : left.key.localeCompare(right.key),
-  );
-}
-
-function addLabeledTime(sums: LabeledFloatSums, labels: StatLabel[], value: number): void {
-  const sortedLabels = sortLabels(labels);
-  const entry = sums.entries.find(
-    (candidate) =>
-      candidate.labels.length === sortedLabels.length &&
-      candidate.labels.every(
-        (label, index) =>
-          label.key === sortedLabels[index]?.key && label.value === sortedLabels[index]?.value,
-      ),
-  );
-  if (entry) {
-    entry.value = addF32(entry.value, value);
-  } else {
-    sums.entries.push({ labels: sortedLabels, value: f32(value) });
-    sums.entries.sort((left, right) =>
-      JSON.stringify(left.labels).localeCompare(JSON.stringify(right.labels)),
-    );
-  }
 }
 
 function relativePossessionLabel(label: StatLabel, isTeamZero: boolean): StatLabel {
@@ -122,19 +86,22 @@ function relativePossessionLabel(label: StatLabel, isTeamZero: boolean): StatLab
 function possessionTeamStats(raw: RawPossessionStats, isTeamZero: boolean): PossessionTeamStats {
   const labeled_time: LabeledFloatSums = { entries: [] };
   for (const entry of raw.labeled_time.entries) {
-    addLabeledTime(
+    addLabeledFloatSum(
       labeled_time,
       entry.labels.map((label) => relativePossessionLabel(label, isTeamZero)),
       entry.value,
     );
   }
-  return {
+  const stats: PossessionTeamStats = {
     tracked_time: raw.tracked_time,
     possession_time: isTeamZero ? raw.team_zero_time : raw.team_one_time,
     opponent_possession_time: isTeamZero ? raw.team_one_time : raw.team_zero_time,
     neutral_time: raw.neutral_time,
-    labeled_time,
   };
+  if (labeled_time.entries.length > 0) {
+    stats.labeled_time = labeled_time;
+  }
+  return stats;
 }
 
 function applyPossessionEvent(state: PossessionState, event: PossessionEvent): void {
@@ -147,7 +114,7 @@ function accumulatePossessionFrame(
   state: PossessionState,
   frame: StatsFrame,
 ): void {
-  if (!state.active) {
+  if (!state.active || !frame.is_live_play) {
     return;
   }
 
@@ -168,14 +135,18 @@ function accumulatePossessionFrame(
   if (state.fieldHalf != null) {
     labels.push({ key: "field_half", value: state.fieldHalf });
   }
-  addLabeledTime(raw.labeled_time, labels, dt);
+  addLabeledFloatSum(raw.labeled_time, labels, dt);
 }
 
 function assignPossessionStats(
   target: PossessionTeamStats,
   source: PossessionTeamStats | undefined,
 ): void {
-  Object.assign(target, source ?? defaultPossessionTeamStats());
+  const resolved = source ?? defaultPossessionTeamStats();
+  Object.assign(target, resolved);
+  if (!resolved.labeled_time?.entries.length) {
+    delete target.labeled_time;
+  }
 }
 
 export function applyPossessionEventDerivedStats(
@@ -200,6 +171,7 @@ export function createPossessionEventDerivedStatsAccumulator(timeline: Materiali
   const ballHalfEvents = sortByFrameTime(statsEventPayloads(timeline, "ball_half"));
 
   let eventIndex = 0;
+  let currentEvent: PossessionEvent | null = null;
   let ballThirdIndex = 0;
   let ballHalfIndex = 0;
   const raw = defaultRawPossessionStats();
@@ -212,9 +184,33 @@ export function createPossessionEventDerivedStatsAccumulator(timeline: Materiali
 
   return {
     applyFrame(frame: StatsFrame): void {
-      while (eventIndex < events.length && events[eventIndex]!.frame <= frame.frame_number) {
-        applyPossessionEvent(state, events[eventIndex] as PossessionEvent);
+      while (eventIndex < events.length) {
+        const nextEvent = events[eventIndex]!;
+        if (nextEvent.frame > frame.frame_number) {
+          break;
+        }
+        // Adjacent resolved possession segments share their boundary frame
+        // (`prev.end_frame === next.frame`), and Rust's
+        // `drain_possession_buffer_through(segment.end_frame, ...)` attributes
+        // that boundary frame to the ending segment rather than the next one.
+        if (
+          currentEvent?.active &&
+          currentEvent.end_frame != null &&
+          frame.frame_number <= currentEvent.end_frame
+        ) {
+          break;
+        }
+        currentEvent = nextEvent;
+        applyPossessionEvent(state, nextEvent);
         eventIndex += 1;
+      }
+      if (
+        currentEvent?.active &&
+        currentEvent.end_frame != null &&
+        frame.frame_number > currentEvent.end_frame
+      ) {
+        state.active = frame.is_live_play;
+        state.possessionState = "neutral";
       }
       while (
         ballThirdIndex < ballThirdEvents.length &&

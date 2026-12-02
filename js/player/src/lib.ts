@@ -167,7 +167,11 @@ export {
 } from "./load-ui";
 export { ensureBindingsReady, loadReplayFromBytes, validateReplayBytes } from "./wasm";
 export { TrainingPackFile, defaultTrainingPack } from "./training-pack";
-export type { TrainingPackBindings, TrainingPackFileOptions } from "./training-pack";
+export type {
+  TrainingPackBindings,
+  TrainingPackFileOptions,
+  TrainingPackJson,
+} from "./training-pack";
 export {
   DEFAULT_TRAINING_SHOT_TIME_LIMIT_SECONDS,
   MIN_CAR_SPAWN_Z,

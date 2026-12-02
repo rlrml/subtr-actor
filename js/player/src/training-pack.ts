@@ -9,6 +9,22 @@ import type { TrainingPack } from "./generated/TrainingPack";
 export type { Archetype, BallSpawn, CarSpawn, PlayerCarSpawn };
 
 /**
+ * JSON-serializable representation of a {@link TrainingPack}, with 64-bit
+ * `bigint` fields converted to base-10 strings so `JSON.stringify` succeeds
+ * without precision loss.
+ */
+export type TrainingPackJson = Omit<
+  TrainingPack,
+  "created_at" | "updated_at" | "creator_player_id"
+> & {
+  created_at: string;
+  updated_at: string;
+  creator_player_id: Omit<TrainingPack["creator_player_id"], "uid"> & {
+    uid: string;
+  };
+};
+
+/**
  * The subset of the `@rlrml/subtr-actor` WASM exports used for training pack
  * (`.tem`) files.
  *
@@ -156,7 +172,10 @@ async function defaultTrainingPackBindings(): Promise<TrainingPackBindings> {
         await maybeInit();
       }
       return module as unknown as TrainingPackBindings;
-    })();
+    })().catch((error) => {
+      defaultBindingsPromise = null;
+      throw error;
+    });
   }
   return defaultBindingsPromise;
 }
@@ -272,8 +291,17 @@ export class TrainingPackFile {
     return structuredClone(this.view());
   }
 
-  toJSON(): TrainingPack {
-    return this.pack;
+  toJSON(): TrainingPackJson {
+    const pack = this.pack;
+    return {
+      ...pack,
+      created_at: pack.created_at.toString(),
+      updated_at: pack.updated_at.toString(),
+      creator_player_id: {
+        ...pack.creator_player_id,
+        uid: pack.creator_player_id.uid.toString(),
+      },
+    };
   }
 
   get name(): string | null {
