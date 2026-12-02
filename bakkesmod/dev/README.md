@@ -171,6 +171,10 @@ c++ -std=c++20 -O2 -I bakkesmod/subtr-actor/rust/include \
 /tmp/dump-capture /path/to/frames.saf /tmp/match-dump
 ```
 
+Use `--period 0.0333333333` to sample at 30 Hz. Add `--phase 0.008` to
+advance that sampling grid by 8 ms. The phase is measured in seconds and must
+be smaller than the period.
+
 The output directory holds `events.json` (the finished stats-timeline events,
 in the schema `timeline_events_dump` prints for replays), `drained.jsonl` (the
 `SaMechanicEvent` queue the HUD receives), `players.jsonl` (index to name), and

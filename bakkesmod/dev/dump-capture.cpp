@@ -211,6 +211,7 @@ struct Options {
   size_t stride = 1;
   // Submit the first frame of each period by capture time, instead of a fixed stride.
   float period = 0;
+  float phase = 0;
   // Treat a host capture as a client with this local player, as bench-capture --compare-client.
   std::optional<uint32_t> client;
   std::filesystem::path times;
@@ -343,7 +344,8 @@ void run(std::istream &in, const std::filesystem::path &outDir, const Options &o
       firstTime = firstTime.value_or(frame.time);
       // Half the frame's own interval keeps frames on a period boundary in that period.
       const auto period = static_cast<int64_t>(
-          std::floor((frame.time - *firstTime + 0.5f * frame.dt) / options.period));
+          std::floor((frame.time - *firstTime + 0.5f * frame.dt + options.phase) /
+                     options.period));
       submit = !lastPeriod || period != *lastPeriod;
       if (submit) {
         lastPeriod = period;
@@ -415,7 +417,7 @@ int main(int argc, char **argv) {
   try {
     const auto usage = std::runtime_error(
         "usage: dump-capture <frames.saf> <out-dir> [--stride N | --period SECONDS] "
-        "[--client LOCAL_INDEX] [--times PATH]");
+        "[--phase SECONDS] [--client LOCAL_INDEX] [--times PATH]");
     if (argc < 3 || argc % 2 == 0) {
       throw usage;
     }
@@ -426,6 +428,8 @@ int main(int argc, char **argv) {
         options.stride = std::stoul(argv[i + 1]);
       } else if (flag == "--period") {
         options.period = std::stof(argv[i + 1]);
+      } else if (flag == "--phase") {
+        options.phase = std::stof(argv[i + 1]);
       } else if (flag == "--client") {
         options.client = static_cast<uint32_t>(std::stoul(argv[i + 1]));
       } else if (flag == "--times") {
@@ -434,9 +438,13 @@ int main(int argc, char **argv) {
         throw usage;
       }
     }
-    if (options.stride == 0 || !(options.period >= 0) ||
+    if (options.stride == 0 || !std::isfinite(options.period) || !(options.period >= 0) ||
         (options.period > 0 && options.stride != 1)) {
       throw std::runtime_error("stride must be positive; period excludes stride");
+    }
+    if (!std::isfinite(options.phase) || options.phase < 0 ||
+        (options.phase != 0 && options.phase >= options.period)) {
+      throw std::runtime_error("phase must be zero or positive and less than period");
     }
     std::ifstream in(argv[1], std::ios::binary);
     in.exceptions(std::ios::badbit | std::ios::failbit);
