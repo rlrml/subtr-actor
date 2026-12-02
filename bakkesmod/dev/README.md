@@ -62,8 +62,9 @@ input that holds until changed (`throttle`, `steer`, `pitch`, `yaw`, `roll`,
 `end` stops. A leading `N:` runs the line at tick `N`.
 
 To inspect a specific tick, add `N: trace=1` to write the car and ball
-pose and velocity, plus the car's dodge and ground flags, to the plugin log
-before that tick's physics step.
+pose and velocity, plus the car's dodge, ground, flip and jump flags and how
+many wheels touch anything and the ball, to the plugin log before that
+tick's physics step.
 
 Because the car is really simulated, the game's own touch, jump, and
 dodge-refresh events fire, which replay playback cannot exercise. The scripts

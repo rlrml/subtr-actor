@@ -227,16 +227,30 @@ void SubtrActorPlugin::tickInputScript(CarWrapper car, ControllerInput *input) {
         const SaQuat quat = sampleRigidBody(car).rotation;
         auto dodge = car.GetDodgeComponent();
         const float time = server.IsNull() ? 0.0f : server.GetSecondsElapsed();
+        auto sim = car.GetVehicleSim();
+        auto wheels = sim.IsNull() ? ArrayWrapper<WheelWrapper>(0) : sim.GetWheels();
+        int wheelContacts = 0;
+        int ballWheels = 0;
+        for (int index = 0; !wheels.IsNull() && index < wheels.Count(); ++index) {
+          const auto contact = wheels.Get(index).GetContact();
+          wheelContacts += contact.bHasContact ? 1 : 0;
+          ballWheels += contact.bHasContact && !ball.IsNull() &&
+                                reinterpret_cast<uintptr_t>(contact.Actor) == ball.memory_address
+                            ? 1
+                            : 0;
+        }
         cvarManager->log(std::format(
             "subtr-actor: script trace tick={} time={:.4f} "
             "car=({:.1f},{:.1f},{:.1f}) velocity=({:.1f},{:.1f},{:.1f}) "
             "angles=({:.1f},{:.1f},{:.1f}) quat=({:.4f},{:.4f},{:.4f},{:.4f}) "
-            "spin=({:.2f},{:.2f},{:.2f}) dodge={} ground={}",
+            "spin=({:.2f},{:.2f},{:.2f}) dodge={} ground={} flip={} jumped={} doubleJumped={} "
+            "wheels={} ballWheels={}",
             script.tick, time,
             position.X, position.Y, position.Z, velocity.X, velocity.Y, velocity.Z,
             rotation.Pitch / SCRIPT_DEGREES_TO_UNREAL, rotation.Yaw / SCRIPT_DEGREES_TO_UNREAL,
             rotation.Roll / SCRIPT_DEGREES_TO_UNREAL, quat.x, quat.y, quat.z, quat.w, spin.X, spin.Y, spin.Z,
-            !dodge.IsNull() && dodge.GetbActive() != 0, car.IsOnGround()));
+            !dodge.IsNull() && dodge.GetbActive() != 0, car.IsOnGround(), car.HasFlip(),
+            car.GetbJumped() != 0, car.GetbDoubleJumped() != 0, wheelContacts, ballWheels));
         if (!ball.IsNull()) {
           const Vector position = ball.GetLocation();
           const Vector velocity = ball.GetVelocity();
