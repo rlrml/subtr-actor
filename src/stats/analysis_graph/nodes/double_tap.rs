@@ -1,6 +1,6 @@
 use super::*;
 use crate::stats::calculators::*;
-use crate::stats::timeline::projection::{EventAssembler, span};
+use crate::stats::timeline::projection::{EventAssembler, moment, span};
 use crate::*;
 
 /// Detects double taps from touches plus backboard-bounce state during live play.
@@ -90,12 +90,18 @@ fn push_timeline_events(assembler: &mut EventAssembler, events: &[DoubleTapEvent
             "double_tap",
             event.backboard_frame,
             EventLifecycle::Finalized,
-            span(
-                event.backboard_frame,
-                event.frame,
-                event.backboard_time,
-                event.time,
-            ),
+            // A follow-up on the bounce's own frame (the ball meets the wall
+            // and the car together) has no extent.
+            if event.frame == event.backboard_frame {
+                moment(event.frame, event.time)
+            } else {
+                span(
+                    event.backboard_frame,
+                    event.frame,
+                    event.backboard_time,
+                    event.time,
+                )
+            },
             EventPayload::DoubleTap(event.clone()),
             Some(event.player.clone()),
             None,
