@@ -470,3 +470,54 @@ fn followup_touch_rejects_trajectory_moving_away_from_goal_line() {
         &state, true
     ));
 }
+
+// At 120 Hz the follow-up touch can be reported on a frame where the ball still
+// carries its rebound velocity; the redirect shows up a tick or two later.
+#[test]
+fn followup_whose_impulse_lands_after_the_touch_frame_counts() {
+    let shooter = PlayerId::Steam(1);
+    let rebound = glam::Vec3::new(0.0, -898.0, -410.0);
+    let redirect = glam::Vec3::new(0.0, 2430.0, -100.0);
+    let tick = |n: usize| frame(n, n as f32 / 120.0);
+    let position = glam::Vec3::new(0.0, 4930.0, 685.0);
+
+    let run = |velocities: &[glam::Vec3]| {
+        let mut calculator = DoubleTapCalculator::new();
+        update(
+            &mut calculator,
+            tick(119),
+            ball(glam::Vec3::new(0.0, 5021.0, 727.0), rebound),
+            Vec::new(),
+            backboard_bounce(119, 119.0 / 120.0, shooter.clone(), true),
+        );
+        for (index, velocity) in velocities.iter().enumerate() {
+            let n = 132 + index;
+            let touches = if index == 0 {
+                vec![touch(n, n as f32 / 120.0, shooter.clone(), true)]
+            } else {
+                Vec::new()
+            };
+            update(
+                &mut calculator,
+                tick(n),
+                ball(position, *velocity),
+                touches,
+                BackboardBounceState::default(),
+            );
+        }
+        calculator.events().to_vec()
+    };
+
+    let events = run(&[rebound, redirect]);
+    let [event] = events.as_slice() else {
+        panic!("expected one double tap, got {events:?}");
+    };
+    assert_eq!(event.frame, 132);
+    assert_eq!(event.backboard_frame, 119);
+
+    let late = [rebound; 8]
+        .into_iter()
+        .chain([redirect])
+        .collect::<Vec<_>>();
+    assert!(run(&late).is_empty());
+}

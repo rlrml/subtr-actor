@@ -24,10 +24,19 @@ pub struct BackboardBounceState {
     pub last_bounce_event: Option<BackboardBounceEvent>,
 }
 
+/// A rebound can take more than one physics tick, so at the game's 120 Hz the
+/// sample just before the rebound may already be mid-contact with its goalward
+/// speed mostly gone. The approach is read from any sample this recent (since
+/// the last bounce), not only the previous one.
+const BACKBOARD_CONTACT_WINDOW_SECONDS: f32 = 0.05;
+
 /// Detects backboard bounces and attributes them to the player who sent the ball.
 #[derive(Default)]
 pub struct BackboardBounceCalculator {
     previous_ball_velocity: Option<glam::Vec3>,
+    /// `(time, velocity)` ball samples since the last bounce, within
+    /// [`BACKBOARD_CONTACT_WINDOW_SECONDS`].
+    recent_ball_velocities: VecDeque<(f32, glam::Vec3)>,
     last_touch: Option<TouchEvent>,
     last_bounce_event: Option<BackboardBounceEvent>,
 }
@@ -73,18 +82,22 @@ impl BackboardBounceCalculator {
             return None;
         }
 
-        let previous_normalized_velocity_y = if last_touch.team_is_team_0 {
-            previous_ball_velocity.y
-        } else {
-            -previous_ball_velocity.y
+        let normalized_velocity_y = |velocity: glam::Vec3| {
+            if last_touch.team_is_team_0 {
+                velocity.y
+            } else {
+                -velocity.y
+            }
         };
-        let current_normalized_velocity_y = if last_touch.team_is_team_0 {
-            current_ball.velocity().y
-        } else {
-            -current_ball.velocity().y
-        };
+        let approach_normalized_velocity_y = self
+            .recent_ball_velocities
+            .iter()
+            .filter(|(time, _)| frame.time - time <= BACKBOARD_CONTACT_WINDOW_SECONDS)
+            .map(|(_, velocity)| normalized_velocity_y(*velocity))
+            .fold(normalized_velocity_y(previous_ball_velocity), f32::max);
+        let current_normalized_velocity_y = normalized_velocity_y(current_ball.velocity());
 
-        if previous_normalized_velocity_y < BACKBOARD_MIN_APPROACH_SPEED_Y {
+        if approach_normalized_velocity_y < BACKBOARD_MIN_APPROACH_SPEED_Y {
             return None;
         }
 
@@ -122,6 +135,7 @@ impl BackboardBounceCalculator {
     ) -> BackboardBounceState {
         if !live_play_state.is_live_play {
             self.previous_ball_velocity = ball.velocity();
+            self.recent_ball_velocities.clear();
             self.last_touch = None;
             self.last_bounce_event = None;
             return BackboardBounceState::default();
@@ -143,12 +157,24 @@ impl BackboardBounceCalculator {
             .collect();
         if let Some(last_bounce_event) = bounce_events.last() {
             self.last_bounce_event = Some(last_bounce_event.clone());
+            self.recent_ball_velocities.clear();
         }
 
         if !touch_state.touch_events.is_empty() {
             self.last_touch = touch_state.primary_touch_event().cloned();
         }
         self.previous_ball_velocity = ball.velocity();
+        if let Some(velocity) = self.previous_ball_velocity {
+            self.recent_ball_velocities
+                .push_back((frame.time, velocity));
+        }
+        while self
+            .recent_ball_velocities
+            .front()
+            .is_some_and(|(time, _)| frame.time - time > BACKBOARD_CONTACT_WINDOW_SECONDS)
+        {
+            self.recent_ball_velocities.pop_front();
+        }
 
         BackboardBounceState {
             bounce_events,

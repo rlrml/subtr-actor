@@ -70,11 +70,6 @@ whether the scripted approach is humanly reachable.
 `reload` resets cvars to their defaults; run
 `rl-testbed rcon "subtr_actor_enabled 1"` again afterwards.
 
-For `double_tap`, set `subtr_actor_sample_interval_ms 30` over RCON before
-running the script. At the default 8 ms interval, the detector sometimes
-samples the follow-up touch before the ball's goalward redirect is visible.
-Restore the interval with `subtr_actor_sample_interval_ms 8` afterwards.
-
 ## Offline matches against bots
 
 ```sh
