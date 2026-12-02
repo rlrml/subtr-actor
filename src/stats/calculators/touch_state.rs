@@ -70,10 +70,10 @@ const MARKER_CONTACT_ATTRIBUTION_MAX_GAP: f32 = TOUCH_SCORING.relaxed_contact_ga
 /// trajectory deviation (the other car in the 50/50 already redirected the ball).
 const GEOMETRIC_CONTEST_MAX_GAP: f32 = 5.0;
 
-/// How recently (frames / seconds) an opposing-team touch must have been confirmed
-/// for a car now sitting on the ball to be credited a geometric contested touch.
+// Four replay samples. Preserve the sample allowance on sparse feeds up to the staleness cap.
 const GEOMETRIC_CONTEST_WINDOW_FRAMES: usize = 4;
-const GEOMETRIC_CONTEST_WINDOW_SECONDS: f32 = 0.2;
+const GEOMETRIC_CONTEST_MIN_WINDOW_SECONDS: f32 = GEOMETRIC_CONTEST_WINDOW_FRAMES as f32 / 30.0;
+const GEOMETRIC_CONTEST_MAX_WINDOW_SECONDS: f32 = 0.2;
 
 fn accepted_contact_gap(closest_contact_gap: f32, ball_deviation: BallTrajectoryDeviation) -> bool {
     TOUCH_SCORING.accepts_contact_gap(
@@ -178,6 +178,15 @@ struct RecentTeamTouch {
     frame: usize,
     time: f32,
     team_is_team_0: bool,
+}
+
+impl RecentTeamTouch {
+    fn within_contest_window(&self, frame: &FrameInfo) -> bool {
+        let age = frame.time - self.time;
+        age <= GEOMETRIC_CONTEST_MAX_WINDOW_SECONDS
+            && (age <= GEOMETRIC_CONTEST_MIN_WINDOW_SECONDS
+                || frame.frame_number.saturating_sub(self.frame) <= GEOMETRIC_CONTEST_WINDOW_FRAMES)
+    }
 }
 
 /// Detects raw ball touches per frame from ball/player state and frame events.
@@ -674,9 +683,7 @@ impl TouchStateCalculator {
 
     fn has_recent_opposing_team_touch(&self, frame: &FrameInfo, team_is_team_0: bool) -> bool {
         self.recent_team_touches.iter().any(|touch| {
-            touch.team_is_team_0 != team_is_team_0
-                && frame.frame_number.saturating_sub(touch.frame) <= GEOMETRIC_CONTEST_WINDOW_FRAMES
-                && frame.time - touch.time <= GEOMETRIC_CONTEST_WINDOW_SECONDS
+            touch.team_is_team_0 != team_is_team_0 && touch.within_contest_window(frame)
         })
     }
 
@@ -778,9 +785,9 @@ impl TouchStateCalculator {
         touch_events
     }
 
-    fn record_recent_team_touches(&mut self, frame: usize, touch_events: &[TouchEvent]) {
+    fn record_recent_team_touches(&mut self, frame: &FrameInfo, touch_events: &[TouchEvent]) {
         self.recent_team_touches
-            .retain(|touch| frame.saturating_sub(touch.frame) <= GEOMETRIC_CONTEST_WINDOW_FRAMES);
+            .retain(|touch| touch.within_contest_window(frame));
         for event in touch_events {
             self.recent_team_touches.push(RecentTeamTouch {
                 frame: event.frame,
@@ -851,7 +858,7 @@ impl TouchStateCalculator {
                 event.touch_id = Some(self.next_touch_id);
                 self.next_touch_id += 1;
             }
-            self.record_recent_team_touches(frame.frame_number, &touch_events);
+            self.record_recent_team_touches(frame, &touch_events);
             touch_events
         } else {
             self.current_last_touch = None;
