@@ -1,7 +1,8 @@
 use std::collections::VecDeque;
 
 use super::{
-    BUMP_CONTACT_GAP_SAMPLES, CAR_GROUNDED_MAX_Z, CAR_MAX_SMOOTH_GROUND_ACCEL, PlayerHistorySample,
+    BUMP_APPROACH_LOOKBACK_SECONDS, BUMP_APPROACH_SEPARATION_GAP, BUMP_CONTACT_GAP_SAMPLES,
+    CAR_GROUNDED_MAX_Z, CAR_MAX_SMOOTH_GROUND_ACCEL, PlayerHistorySample,
 };
 use crate::{
     CarHitbox, car_hitbox_pair_contact, car_hitbox_pair_contact_gap, glam_to_quat, glam_to_vec,
@@ -424,4 +425,47 @@ fn interpolate_rigid_body_hermite(
     interpolated.location = glam_to_vec(&pos);
     interpolated.rotation = glam_to_quat(&previous_rotation.slerp(current_rotation, u));
     interpolated
+}
+
+/// Each car's largest velocity component toward the other along
+/// `normal_a_to_b`, over the history samples back to the last one where the
+/// pair was more than `BUMP_APPROACH_SEPARATION_GAP` apart (within
+/// `BUMP_APPROACH_LOOKBACK_SECONDS`). A collision only pushes the cars apart,
+/// so this is the pre-contact approach even when a velocity update lands a
+/// sample before the swept contact.
+pub(super) fn pre_contact_approaches(
+    hist_a: &VecDeque<PlayerHistorySample>,
+    hist_b: &VecDeque<PlayerHistorySample>,
+    normal_a_to_b: glam::Vec3,
+) -> Option<(f32, f32)> {
+    let latest_time = hist_a.back()?.time;
+    let mut approaches: Option<(f32, f32)> = None;
+    for sample_a in hist_a.iter().rev() {
+        if approaches.is_some() && latest_time - sample_a.time > BUMP_APPROACH_LOOKBACK_SECONDS {
+            break;
+        }
+        let Some(sample_b) = hist_b
+            .iter()
+            .rev()
+            .find(|sample| sample.time == sample_a.time)
+        else {
+            break;
+        };
+        let approach_a = rigid_body_velocity(&sample_a.rigid_body).dot(normal_a_to_b);
+        let approach_b = -rigid_body_velocity(&sample_b.rigid_body).dot(normal_a_to_b);
+        approaches = Some(approaches.map_or((approach_a, approach_b), |(a, b)| {
+            (a.max(approach_a), b.max(approach_b))
+        }));
+        if car_hitbox_pair_contact_gap(
+            &sample_a.rigid_body,
+            sample_a.hitbox,
+            &sample_b.rigid_body,
+            sample_b.hitbox,
+        )
+        .is_some_and(|gap| gap > BUMP_APPROACH_SEPARATION_GAP)
+        {
+            break;
+        }
+    }
+    approaches.filter(|(a, b)| a.is_finite() && b.is_finite())
 }

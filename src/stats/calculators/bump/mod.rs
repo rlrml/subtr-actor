@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use super::touch_state::player_sort_key;
 use super::*;
 use contact::{
-    broadphase_could_contact, estimate_smooth_ground_accel, rigid_body_velocity,
-    select_pre_contact_pair, swept_car_hitbox_contact,
+    broadphase_could_contact, estimate_smooth_ground_accel, pre_contact_approaches,
+    rigid_body_velocity, select_pre_contact_pair, swept_car_hitbox_contact,
 };
 use physics::evaluate_pending_bump;
 
@@ -24,6 +24,8 @@ const BUMP_REPEAT_COOLDOWN_SECONDS: f32 = 0.45;
 const BUMP_SHARED_PLAYER_CLAIM_WINDOW_SECONDS: f32 = 0.16;
 const BUMP_DEMO_SUPPRESSION_WINDOW_SECONDS: f32 = 0.65;
 const BUMP_FIFTY_FIFTY_SUPPRESSION_WINDOW_SECONDS: f32 = 0.35;
+const BUMP_APPROACH_LOOKBACK_SECONDS: f32 = 0.1;
+const BUMP_APPROACH_SEPARATION_GAP: f32 = 100.0;
 
 const CAR_GRAVITY_Z: f32 = -650.0;
 const CAR_GROUNDED_MAX_Z: f32 = 28.0;
@@ -145,6 +147,9 @@ pub(super) struct PendingBumpContact {
     pub(super) pre_dodge_b: bool,
     pub(super) pre_smooth_accel_a: glam::Vec3,
     pub(super) pre_smooth_accel_b: glam::Vec3,
+    /// Pre-contact approach of each car toward the other along the horizontal
+    /// centre-to-centre direction.
+    pub(super) pre_contact_approaches: Option<(f32, f32)>,
     pub(super) dodge_started_a: bool,
     pub(super) dodge_started_b: bool,
     pub(super) ball_confounder_a: bool,
@@ -606,6 +611,11 @@ impl BumpCalculator {
                 )
                 .unwrap_or(swept.normal_a_to_b);
 
+                let centre_a_to_b = vec_to_glam(&body_b.location) - vec_to_glam(&body_a.location);
+                let pre_contact_approaches = glam::Vec3::new(centre_a_to_b.x, centre_a_to_b.y, 0.0)
+                    .try_normalize()
+                    .and_then(|normal| pre_contact_approaches(hist_a, hist_b, normal));
+
                 let dodge_started_a = (!pre_a.dodge_active && prev_a.dodge_active)
                     || (!pre_a.dodge_active && pa.dodge_active);
                 let dodge_started_b = (!pre_b.dodge_active && prev_b.dodge_active)
@@ -677,6 +687,7 @@ impl BumpCalculator {
                         pre_dodge_b: pre_b.dodge_active,
                         pre_smooth_accel_a,
                         pre_smooth_accel_b,
+                        pre_contact_approaches,
                         dodge_started_a,
                         dodge_started_b,
                         ball_confounder_a,
