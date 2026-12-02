@@ -215,20 +215,29 @@ impl TrainingFile {
 
         let mut positions = Vec::with_capacity(self.objects.len());
         for object in &self.objects {
-            positions.push(
-                u32::try_from(writer.len() - length_field_offset).expect("blob offset fits in u32"),
-            );
+            let offset = writer.len() - length_field_offset;
+            positions.push(u32::try_from(offset).map_err(|_| Error::LengthOverflow {
+                field: "object blob offset (u32)",
+                value: offset,
+            })?);
             writer.u32(OBJ_HEADER);
             object.properties.serialize(&mut writer)?;
         }
 
         let savedata_length = writer.len() - length_field_offset;
-        writer.patch_u32(
-            length_field_offset,
-            u32::try_from(savedata_length).expect("savedata length fits in u32"),
-        );
+        let savedata_length_u32 =
+            u32::try_from(savedata_length).map_err(|_| Error::LengthOverflow {
+                field: "savedata length (u32)",
+                value: savedata_length,
+            })?;
+        writer.patch_u32(length_field_offset, savedata_length_u32);
 
-        writer.i32(i32::try_from(self.objects.len()).unwrap());
+        let object_count =
+            i32::try_from(self.objects.len()).map_err(|_| Error::LengthOverflow {
+                field: "object table count (i32)",
+                value: self.objects.len(),
+            })?;
+        writer.i32(object_count);
         for (object, position) in self.objects.iter().zip(positions) {
             writer.ue_string(&object.type_name)?;
             writer.u32(position);
@@ -241,8 +250,13 @@ impl TrainingFile {
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         let payload = self.to_decrypted_payload()?;
         let ciphertext = crypto::encrypt(&payload);
+        let ciphertext_len =
+            u32::try_from(ciphertext.len()).map_err(|_| Error::LengthOverflow {
+                field: "encrypted length (u32)",
+                value: ciphertext.len(),
+            })?;
         let mut writer = Writer::new();
-        writer.u32(u32::try_from(ciphertext.len()).expect("length fits in u32"));
+        writer.u32(ciphertext_len);
         writer.u32(crc32(&ciphertext, SAVE_DATA_CRC_SEED));
         writer.bytes(&ciphertext);
         Ok(writer.into_bytes())

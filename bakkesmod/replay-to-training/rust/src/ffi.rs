@@ -325,10 +325,20 @@ pub unsafe extern "C" fn replay_to_training_pack_add_shot(
     shot: *const TrCapturedShot,
 ) -> i32 {
     crate::ffi_guard(-1, || {
-        let Some(shot) = (unsafe { shot.as_ref() }) else {
+        let Some(pack) = (unsafe { pack_mut(pack) }) else {
             return 1;
         };
-        let cars = if shot.cars.is_null() || shot.car_count == 0 {
+        let Some(shot) = (unsafe { shot.as_ref() }) else {
+            pack.inner
+                .record_error("add_shot: shot pointer is null".to_string());
+            return 1;
+        };
+        if shot.cars.is_null() && shot.car_count > 0 {
+            pack.inner
+                .record_error("add_shot: cars pointer is null with nonzero car_count".to_string());
+            return 1;
+        }
+        let cars = if shot.car_count == 0 {
             &[]
         } else {
             unsafe { std::slice::from_raw_parts(shot.cars, shot.car_count) }
@@ -340,9 +350,6 @@ pub unsafe extern "C" fn replay_to_training_pack_add_shot(
         };
         let ball = shot.ball;
         let time_limit = shot.time_limit;
-        let Some(pack) = (unsafe { pack_mut(pack) }) else {
-            return 1;
-        };
         match pack.inner.add_shot(&ball, cars, time_limit, &options) {
             Ok(AddShotOutcome::Added) => 0,
             Ok(AddShotOutcome::RefusedTypeMismatch) => {

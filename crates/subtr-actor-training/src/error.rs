@@ -75,6 +75,12 @@ pub enum Error {
     #[error("no TrainingEditorData_TA object found in this file")]
     NoTrainingData,
 
+    #[error("property nesting depth exceeded limit ({0})")]
+    MaxDepthExceeded(usize),
+
+    #[error("serialized length {value} overflows {field}")]
+    LengthOverflow { field: &'static str, value: usize },
+
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
 }

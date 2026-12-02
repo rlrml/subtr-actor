@@ -39,6 +39,7 @@ void ReplayToTrainingPlugin::logVersion() {
 }
 
 void ReplayToTrainingPlugin::onLoad() {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   registerCvarsAndNotifiers();
 
   rustLoaded = loadRustLibrary();
@@ -69,6 +70,7 @@ void ReplayToTrainingPlugin::onLoad() {
 }
 
 void ReplayToTrainingPlugin::onUnload() {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   unloadRustLibrary();
 }
 
@@ -256,7 +258,8 @@ void ReplayToTrainingPlugin::registerCvarsAndNotifiers() {
       PERMISSION_ALL);
 }
 
-void ReplayToTrainingPlugin::newPack() {
+void ReplayToTrainingPlugin::newPack(bool clearBoundTarget) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!rustLoaded || !packCreate) {
     setStatus("rust library not loaded");
     return;
@@ -265,10 +268,12 @@ void ReplayToTrainingPlugin::newPack() {
     packDestroy(pack);
   }
   pack = packCreate();
-  // Guardrail (a): a fresh pack is never bound to a target, so it falls back
-  // to the auto-GUID save flow and cannot overwrite a target file. setTarget
-  // re-binds after calling this.
-  clearTarget();
+  // Guardrail (a): a standalone fresh pack is never bound to a target, so it
+  // falls back to the auto-GUID save flow and cannot overwrite a target file.
+  // setTarget passes clearBoundTarget = false when creating a new target.
+  if (clearBoundTarget) {
+    clearTarget();
+  }
   // The warning belongs to a capture of the previous pack.
   momentumWarningLine.clear();
   applyMetadataToPack();
@@ -278,15 +283,16 @@ void ReplayToTrainingPlugin::newPack() {
                         packGuidHexString()));
 }
 
-void ReplayToTrainingPlugin::openPackFromPath(const std::string &path) {
+bool ReplayToTrainingPlugin::openPackFromPath(const std::string &path) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!rustLoaded || !packOpen) {
     setStatus("rust library not loaded");
-    return;
+    return false;
   }
   TrPack *opened = packOpen(path.c_str());
   if (!opened) {
     setStatus(std::format("open failed: {}", globalErrorMessage()));
-    return;
+    return false;
   }
   if (pack && packDestroy) {
     packDestroy(pack);
@@ -312,6 +318,7 @@ void ReplayToTrainingPlugin::openPackFromPath(const std::string &path) {
   // covers setting/restoring a target, which opens the bound .Tem here.
   syncSelectionFromPackType();
   setStatus(std::format("opened {} ({} shots)", path, count));
+  return true;
 }
 
 void ReplayToTrainingPlugin::applyMetadataToPack() {
@@ -341,6 +348,7 @@ float ReplayToTrainingPlugin::timeLimitSeconds() {
 }
 
 void ReplayToTrainingPlugin::captureShot(CaptureMode mode) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!rustLoaded || !pack || !packAddShot) {
     setStatus("rust library not loaded");
     return;
@@ -591,6 +599,7 @@ const char *ReplayToTrainingPlugin::trainingTypeLabel(uint32_t index) {
 // metadata; marks the type assigned so later mismatched-mode captures are
 // refused, and re-syncs the capture-mode selection to the new type.
 void ReplayToTrainingPlugin::overridePackTrainingType(uint32_t index) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!rustLoaded || !pack || !packSetTrainingType) {
     setStatus("rust library not loaded");
     return;
@@ -646,6 +655,7 @@ std::filesystem::path ReplayToTrainingPlugin::defaultSaveDirectory() {
 }
 
 void ReplayToTrainingPlugin::savePack() {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   std::string message;
   savePackInternal(message);
   setStatus(std::move(message));
@@ -703,6 +713,7 @@ bool ReplayToTrainingPlugin::savePackInternal(std::string &message) {
 }
 
 void ReplayToTrainingPlugin::removeShot(size_t index) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!rustLoaded || !pack || !packRemoveShot) {
     setStatus("rust library not loaded");
     return;
@@ -727,6 +738,11 @@ void ReplayToTrainingPlugin::setCvarString(const char *name, const std::string &
 }
 
 void ReplayToTrainingPlugin::setStatus(std::string message) {
-  statusLine = std::move(message);
-  cvarManager->log(std::format("replay-to-training: {}", statusLine));
+  std::string logged;
+  {
+    std::lock_guard<std::recursive_mutex> lock(stateMutex);
+    statusLine = std::move(message);
+    logged = statusLine;
+  }
+  cvarManager->log(std::format("replay-to-training: {}", logged));
 }

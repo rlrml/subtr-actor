@@ -8,7 +8,7 @@ const LIVE_PROJECTION_INTERVAL_SECONDS: f32 = 0.25;
 pub(crate) fn refresh_timeline_graph_state(engine: &mut SaEngine) {
     refresh_timeline_events(engine);
     if let Some(frame) = current_timeline_frame(&engine.graph) {
-        record_timeline_frame(&mut engine.timeline_frames, frame.clone());
+        record_timeline_frame(&mut engine.timeline_frames, frame);
     }
 }
 
@@ -68,6 +68,58 @@ fn refresh_timeline_events(engine: &mut SaEngine) {
             end_time,
             confidence: event.confidence,
         });
+    }
+}
+
+struct LiveEventRollbackSnapshot {
+    demo_events_len: usize,
+    boost_pad_events_len: usize,
+    touch_events_len: usize,
+    dodge_refreshed_events_len: usize,
+    player_stat_events_len: usize,
+    goal_events_len: usize,
+    live_events: SaLiveEventGenerator,
+}
+
+impl LiveEventRollbackSnapshot {
+    fn capture(engine: &SaEngine) -> Self {
+        Self {
+            demo_events_len: engine.live_event_history.demo_events.len(),
+            boost_pad_events_len: engine.live_event_history.boost_pad_events.len(),
+            touch_events_len: engine.live_event_history.touch_events.len(),
+            dodge_refreshed_events_len: engine.live_event_history.dodge_refreshed_events.len(),
+            player_stat_events_len: engine.live_event_history.player_stat_events.len(),
+            goal_events_len: engine.live_event_history.goal_events.len(),
+            live_events: engine.live_events.clone(),
+        }
+    }
+
+    fn rollback(self, engine: &mut SaEngine) {
+        engine
+            .live_event_history
+            .demo_events
+            .truncate(self.demo_events_len);
+        engine
+            .live_event_history
+            .boost_pad_events
+            .truncate(self.boost_pad_events_len);
+        engine
+            .live_event_history
+            .touch_events
+            .truncate(self.touch_events_len);
+        engine
+            .live_event_history
+            .dodge_refreshed_events
+            .truncate(self.dodge_refreshed_events_len);
+        engine
+            .live_event_history
+            .player_stat_events
+            .truncate(self.player_stat_events_len);
+        engine
+            .live_event_history
+            .goal_events
+            .truncate(self.goal_events_len);
+        engine.live_events = self.live_events;
     }
 }
 
@@ -467,9 +519,10 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_finish(engine: *mut SaEngine) -> 
 #[unsafe(no_mangle)]
 /// Feeds one sampled Rocket League frame into the live mechanics engine.
 ///
-/// Returns `0` on success, `-1` for invalid pointers, and `-2` if detector
-/// evaluation fails. After a panic during evaluation the engine stays
-/// poisoned, returning `-2` until it is reset.
+/// Returns `0` on success, `-1` for invalid pointers, malformed arrays,
+/// duplicate `player_index` values, or invalid explicit-event kind
+/// discriminants, and `-2` if detector evaluation fails. After a panic during
+/// evaluation the engine stays poisoned, returning `-2` until it is reset.
 ///
 /// # Safety
 ///
@@ -496,40 +549,45 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
         let Ok(explicit_events) = (unsafe { frame_event_slices(frame) }) else {
             return -1;
         };
+        let Ok(live_frame) = live_frame_from_abi(frame, players, &explicit_events) else {
+            return -1;
+        };
         crate::engine_guard(engine, |engine| {
             if sync_live_replay_meta(engine, players).is_err() {
                 return -2;
             }
-            let mut live_events = engine.live_events.clone();
-            let mut live_event_history = engine.live_event_history.clone();
-            let frame_input = frame_input_from_live_state(
-                &mut live_events,
-                &mut live_event_history,
+            let frame_time = live_frame.time;
+            let rollback = LiveEventRollbackSnapshot::capture(engine);
+            let frame_input = frame_input_from_live_frame(
+                &mut engine.live_events,
+                &mut engine.live_event_history,
                 engine.live_replay_meta.as_ref(),
-                frame,
-                players,
-                &explicit_events,
+                live_frame,
             );
             if engine.graph.evaluate_with_state(&frame_input).is_err() {
+                rollback.rollback(engine);
                 return -2;
             }
 
-            engine.live_events = live_events;
-            engine.live_event_history = live_event_history;
-            engine.live_graph_finished = false;
-            if let Some(timeline_frame) = current_timeline_frame(&engine.graph) {
-                record_timeline_frame(&mut engine.timeline_frames, timeline_frame.clone());
-            }
             // Without interim projections nothing is published until the
             // match finishes, which is useless to a live overlay.
-            let projection_due = engine.last_projection_time.is_none_or(|last| {
-                frame.time < last || frame.time - last >= LIVE_PROJECTION_INTERVAL_SECONDS
-            });
+            let projection_due = frame_time.is_finite()
+                && engine.last_projection_time.is_none_or(|last| {
+                    frame_time < last || frame_time - last >= LIVE_PROJECTION_INTERVAL_SECONDS
+                });
             if projection_due {
-                engine.last_projection_time = Some(frame.time);
                 if engine.graph.project_events_now().is_err() {
+                    rollback.rollback(engine);
                     return -2;
                 }
+                engine.last_projection_time = Some(frame_time);
+            }
+
+            engine.live_graph_finished = false;
+            if let Some(timeline_frame) = current_timeline_frame(&engine.graph) {
+                record_timeline_frame(&mut engine.timeline_frames, timeline_frame);
+            }
+            if projection_due {
                 refresh_timeline_events(engine);
             }
             0

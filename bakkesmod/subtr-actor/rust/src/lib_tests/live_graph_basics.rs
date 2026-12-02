@@ -200,7 +200,7 @@ fn process_frame_does_not_commit_live_event_history_when_graph_evaluation_fails(
     let boost_pad_events = [SaBoostPadEvent {
         timing: SaEventTiming::default(),
         pad_id: 34,
-        kind: SaBoostPadEventKind::PickedUp,
+        kind: SaBoostPadEventKind::PickedUp as u32,
         sequence: 2,
         player_index: 0,
         has_player: 1,
@@ -219,7 +219,7 @@ fn process_frame_does_not_commit_live_event_history_when_graph_evaluation_fails(
         timing: SaEventTiming::default(),
         player_index: 0,
         is_team_0: 1,
-        kind: SaPlayerStatEventKind::Shot,
+        kind: SaPlayerStatEventKind::Shot as u32,
         has_shot_ball: 0,
         shot_ball: SaRigidBody::default(),
         has_shot_player: 0,

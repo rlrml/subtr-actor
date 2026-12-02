@@ -1,6 +1,7 @@
 //! Safe pack-recording layer the FFI functions are thin wrappers over.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use subtr_actor_training::{Difficulty, Guid, Round, TrainingFile, TrainingPack, TrainingType};
@@ -150,15 +151,20 @@ fn unix_time() -> u64 {
         .unwrap_or(0)
 }
 
-/// Generates a pseudo-random GUID from the clock and process id via
-/// splitmix64 (no `rand` dependency; uniqueness, not unpredictability, is
-/// what matters here).
+static GUID_COUNTER: AtomicU64 = AtomicU64::new(1);
+static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+/// Generates a pseudo-random GUID from the clock, process id, and a monotonic
+/// atomic counter via splitmix64 (no `rand` dependency; uniqueness across
+/// same-tick calls, not unpredictability, is what matters here).
 fn generate_guid() -> Guid {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_nanos() as u64)
         .unwrap_or(0);
-    let mut state = nanos ^ (u64::from(std::process::id()) << 32);
+    let seq = GUID_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut state =
+        nanos ^ (u64::from(std::process::id()) << 32) ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     let mut next = move || {
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = state;
@@ -500,8 +506,25 @@ impl RecorderPack {
             std::fs::create_dir_all(parent)
                 .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
         }
-        std::fs::write(path, bytes)
-            .map_err(|error| format!("could not write {}: {error}", path.display()))
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("pack");
+        let seq = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let temp_name = format!(".{file_name}.{}.{seq}.tmp", std::process::id());
+        let temp_path = match path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent.join(temp_name),
+            _ => PathBuf::from(temp_name),
+        };
+        if let Err(error) = std::fs::write(&temp_path, &bytes) {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(format!("could not write {}: {error}", temp_path.display()));
+        }
+        if let Err(error) = std::fs::rename(&temp_path, path) {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(format!("could not write {}: {error}", path.display()));
+        }
+        Ok(())
     }
 }
 

@@ -528,3 +528,36 @@ fn momentum_toggle_controls_spawn_velocity_start_speed() {
         without.pack().unwrap().rounds[0].serialized_archetypes[1]
     );
 }
+
+#[test]
+fn rapid_pack_creation_produces_distinct_guids() {
+    let guids: std::collections::HashSet<String> =
+        (0..64).map(|_| RecorderPack::new().guid_hex()).collect();
+    assert_eq!(guids.len(), 64);
+}
+
+#[test]
+fn save_replaces_existing_file_atomically_without_leaving_temp_files() {
+    let dir = std::env::temp_dir().join(format!(
+        "replay-to-training-atomic-save-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Pack.Tem");
+
+    let mut pack = RecorderPack::new();
+    pack.save(&path).unwrap();
+    pack.add_shot(&sample_ball(), &[sample_car()], 8.0, &legacy_options())
+        .unwrap();
+    pack.save(&path).unwrap();
+
+    let reopened = RecorderPack::open(&path).unwrap();
+    assert_eq!(reopened.shot_count(), 1);
+    let entries: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(entries, vec!["Pack.Tem".to_string()]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

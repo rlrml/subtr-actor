@@ -326,6 +326,7 @@ void SubtrActorPlugin::tickMechanicsReviewClipBoundary() {
 }
 
 void SubtrActorPlugin::tick(std::string) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!loaded || !engine) {
     return;
   }

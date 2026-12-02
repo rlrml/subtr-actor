@@ -55,7 +55,13 @@ void StateExportPlugin::RenderSettings() {
         "(LAN/VPN). Leave off unless remote consumers need it.");
   }
   if (ImGui::Button("Apply (restart server)")) {
-    gameWrapper->Execute([this](GameWrapper *) { restartServer(); });
+    auto cancelled = exportTickCancelled;
+    gameWrapper->Execute([this, cancelled](GameWrapper *) {
+      if (!cancelled || cancelled->load()) {
+        return;
+      }
+      restartServer();
+    });
   }
 
   ImGui::Separator();
@@ -76,24 +82,31 @@ void StateExportPlugin::RenderSettings() {
   }
 
   ImGui::Separator();
-  // lastStatus is refreshed by the game-thread tick (atomics-only on the
-  // Rust side); rendering the cached copy avoids a cross-thread engine call.
+  // Snapshot lastStatus and lastErrorText under statusMutex so render-thread
+  // reads never race with game-thread refreshStatus() updates.
+  SeStatus status{};
+  std::string errorText;
+  {
+    std::lock_guard<std::mutex> lock(statusMutex);
+    status = lastStatus;
+    errorText = lastErrorText;
+  }
   ImGui::Text(
       "Status: %s, port %u, %u client(s), %llu frames sent, %llu dropped",
-      seStatusStateLabel(lastStatus.state),
-      static_cast<unsigned>(lastStatus.port),
-      static_cast<unsigned>(lastStatus.client_count),
-      static_cast<unsigned long long>(lastStatus.frames_sent),
-      static_cast<unsigned long long>(lastStatus.frames_dropped));
-  if (!lastErrorText.empty()) {
+      seStatusStateLabel(status.state),
+      static_cast<unsigned>(status.port),
+      static_cast<unsigned>(status.client_count),
+      static_cast<unsigned long long>(status.frames_sent),
+      static_cast<unsigned long long>(status.frames_dropped));
+  if (!errorText.empty()) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.35f, 1.0f));
-    ImGui::TextWrapped("Last error: %s", lastErrorText.c_str());
+    ImGui::TextWrapped("Last error: %s", errorText.c_str());
     ImGui::PopStyleColor();
   }
   ImGui::TextWrapped(
       "Consumer: ws://127.0.0.1:%u (subtr-actor-live protocol; postcard "
       "default, ?format=json for JSON)",
-      static_cast<unsigned>(lastStatus.port));
+      static_cast<unsigned>(status.port));
   ImGui::TextWrapped("%s", buildId().c_str());
   ImGui::TextWrapped("rust core: %s", rustCoreBuildInfo().c_str());
 }

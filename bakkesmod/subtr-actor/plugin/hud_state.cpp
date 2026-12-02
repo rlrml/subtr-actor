@@ -777,43 +777,46 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
 
 void SubtrActorPlugin::render(CanvasWrapper canvas) {
   HudFrame frame;
-  const Vector2 canvasSize = canvas.GetSize();
-  const bool overlayEnabled = cvarBool("subtr_actor_overlay_enabled", true);
-  const bool inSession = gameWrapper->IsInReplay() || gameWrapper->IsInGame();
-  if (!overlayEnabled || !inSession || canvasSize.Y <= 0) {
-    publishHudFrame(std::move(frame));
-    return;
-  }
+  {
+    std::lock_guard<std::recursive_mutex> lock(stateMutex);
+    const Vector2 canvasSize = canvas.GetSize();
+    const bool overlayEnabled = cvarBool("subtr_actor_overlay_enabled", true);
+    const bool inSession = gameWrapper->IsInReplay() || gameWrapper->IsInGame();
+    if (!overlayEnabled || !inSession || canvasSize.Y <= 0) {
+      // Publish empty frame after releasing stateMutex to avoid lock nesting.
+    } else {
+      frame.visible = true;
+      frame.scale = overlayScale();
+      auto xCvar = cvarManager->getCvar("subtr_actor_hud_x");
+      auto yCvar = cvarManager->getCvar("subtr_actor_hud_y");
+      frame.anchorX =
+          std::clamp(static_cast<bool>(xCvar) ? xCvar.getFloatValue() : 0.985f, 0.0f, 1.0f);
+      frame.anchorY =
+          std::clamp(static_cast<bool>(yCvar) ? yCvar.getFloatValue() : 0.15f, 0.0f, 1.0f);
+      auto calloutYCvar = cvarManager->getCvar("subtr_actor_hud_callout_y");
+      frame.calloutY = std::clamp(
+          static_cast<bool>(calloutYCvar) ? calloutYCvar.getFloatValue() : 0.104f, 0.0f, 1.0f);
+      ensureHudFonts(frame, frame.scale * static_cast<float>(canvasSize.Y) / 1080.0f);
+      refreshHudRoutes();
 
-  frame.visible = true;
-  frame.scale = overlayScale();
-  auto xCvar = cvarManager->getCvar("subtr_actor_hud_x");
-  auto yCvar = cvarManager->getCvar("subtr_actor_hud_y");
-  frame.anchorX =
-      std::clamp(static_cast<bool>(xCvar) ? xCvar.getFloatValue() : 0.985f, 0.0f, 1.0f);
-  frame.anchorY =
-      std::clamp(static_cast<bool>(yCvar) ? yCvar.getFloatValue() : 0.15f, 0.0f, 1.0f);
-  auto calloutYCvar = cvarManager->getCvar("subtr_actor_hud_callout_y");
-  frame.calloutY = std::clamp(
-      static_cast<bool>(calloutYCvar) ? calloutYCvar.getFloatValue() : 0.104f, 0.0f, 1.0f);
-  ensureHudFonts(frame, frame.scale * static_cast<float>(canvasSize.Y) / 1080.0f);
-  refreshHudRoutes();
+      pollStatsPanelKeys();
+      if (const std::optional<float> now = hudNowSeconds()) {
+        buildHudToasts(frame, *now);
+        buildHudCallout(frame, *now);
+        buildHudWorldTags(frame, *now, canvas);
+        buildHudStatsPanel(frame, *now);
+      }
 
-  pollStatsPanelKeys();
-  if (const std::optional<float> now = hudNowSeconds()) {
-    buildHudToasts(frame, *now);
-    buildHudCallout(frame, *now);
-    buildHudWorldTags(frame, *now, canvas);
-    buildHudStatsPanel(frame, *now);
-  }
-
-  if (cvarBool("subtr_actor_status_overlay_enabled", true) && !hudStatusText.empty()) {
-    const float statusAge =
-        std::chrono::duration<float>(std::chrono::steady_clock::now() - hudStatusSince).count();
-    frame.status = hudStatusText;
-    frame.statusBusy = hudStatusBusy;
-    frame.statusAlpha =
-        hudStatusBusy ? 1.0f : std::clamp((hudStatusHoldSeconds - statusAge) / 0.6f, 0.0f, 1.0f);
+      if (cvarBool("subtr_actor_status_overlay_enabled", true) && !hudStatusText.empty()) {
+        const float statusAge =
+            std::chrono::duration<float>(std::chrono::steady_clock::now() - hudStatusSince)
+                .count();
+        frame.status = hudStatusText;
+        frame.statusBusy = hudStatusBusy;
+        frame.statusAlpha =
+            hudStatusBusy ? 1.0f : std::clamp((hudStatusHoldSeconds - statusAge) / 0.6f, 0.0f, 1.0f);
+      }
+    }
   }
 
   publishHudFrame(std::move(frame));

@@ -1,5 +1,6 @@
 // Included by SubtrActorPlugin.cpp; shares the plugin translation unit.
 void SubtrActorPlugin::verifyGraphRuntime(std::vector<std::string> params) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!loaded || !engine) {
     cvarManager->log("subtr-actor: graph verification requested before engine was loaded");
     return;
@@ -550,6 +551,7 @@ void SubtrActorPlugin::verifyGraphRuntime(std::vector<std::string> params) {
 }
 
 void SubtrActorPlugin::selfTestGraphRuntime(std::vector<std::string> params) {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!loaded || !engineCreate || !engineDestroy || !processFrame || !engineFinish ||
       !graphOutputJsonLen || !writeGraphOutputJson) {
     cvarManager->log("subtr-actor: graph self-test requested before ABI was loaded");

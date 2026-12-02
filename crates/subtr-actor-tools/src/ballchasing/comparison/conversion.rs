@@ -293,51 +293,50 @@ pub(crate) struct ComputedComparableStats {
     pub(super) projection: StatsProjectionState,
 }
 
-#[derive(Default)]
-struct ReplayMetaCollector {
+struct ComparableStatsCollector {
+    graph_collector: subtr_actor::stats::analysis_graph::AnalysisNodeCollector,
     replay_meta: Option<ReplayMeta>,
 }
 
-impl Collector for ReplayMetaCollector {
+impl Collector for ComparableStatsCollector {
     fn process_frame(
         &mut self,
-        _processor: &dyn ProcessorView,
-        _frame: &boxcars::Frame,
-        _frame_number: usize,
-        _current_time: f32,
+        processor: &dyn ProcessorView,
+        frame: &boxcars::Frame,
+        frame_number: usize,
+        current_time: f32,
     ) -> SubtrActorResult<TimeAdvance> {
-        Ok(TimeAdvance::NextFrame)
+        self.graph_collector
+            .process_frame(processor, frame, frame_number, current_time)
     }
 
     fn finish_replay(&mut self, processor: &dyn ProcessorView) -> SubtrActorResult<()> {
         self.replay_meta = Some(processor.get_replay_meta()?);
-        Ok(())
+        self.graph_collector.finish_replay(processor)
     }
-}
-
-fn collect_final_replay_meta(replay: &boxcars::Replay) -> SubtrActorResult<ReplayMeta> {
-    ReplayMetaCollector::default()
-        .process_replay(replay)?
-        .replay_meta
-        .ok_or_else(|| SubtrActorError::new(SubtrActorErrorVariant::NoNetworkFrames))
 }
 
 pub(crate) fn compute_comparable_stats(
     replay: &boxcars::Replay,
 ) -> SubtrActorResult<ComputedComparableStats> {
-    let replay_meta = collect_final_replay_meta(replay)?;
-    let graph = subtr_actor::stats::analysis_graph::collect_builtin_analysis_graph_for_replay(
-        replay,
-        [
-            "core",
-            "boost",
-            "movement",
-            "positioning",
-            "demo",
-            "powerslide",
-            "stats_projection",
-        ],
-    )?;
+    let graph = subtr_actor::stats::analysis_graph::graph_with_builtin_analysis_nodes([
+        "match_stats",
+        "boost",
+        "movement",
+        "positioning",
+        "demo",
+        "powerslide",
+        "stats_projection",
+    ])?;
+    let collector = ComparableStatsCollector {
+        graph_collector: subtr_actor::stats::analysis_graph::AnalysisNodeCollector::new(graph),
+        replay_meta: None,
+    }
+    .process_replay(replay)?;
+    let replay_meta = collector
+        .replay_meta
+        .ok_or_else(|| SubtrActorError::new(SubtrActorErrorVariant::NoNetworkFrames))?;
+    let graph = collector.graph_collector.into_graph();
     Ok(ComputedComparableStats {
         replay_meta,
         projection: graph

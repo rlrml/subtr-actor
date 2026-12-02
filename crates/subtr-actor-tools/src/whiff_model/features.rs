@@ -156,14 +156,15 @@ impl NumericTelemetry {
                 local_ball: track.local_ball.iter().map(v3).collect(),
             })
             .collect();
+        let frame_count = frames.time.len();
         let touches = telemetry
             .touches
             .iter()
             .filter_map(|touch| {
                 let id = touch.get("player_id")?.as_str()?;
                 let player = players.iter().position(|p| p.id == id)?;
-                let frame_index = touch.get("frame_index")?.as_u64()? as usize;
-                Some((player, frame_index))
+                let frame_index = usize::try_from(touch.get("frame_index")?.as_u64()?).ok()?;
+                (frame_index < frame_count).then_some((player, frame_index))
             })
             .collect();
         Self {
@@ -218,19 +219,39 @@ fn nan_min(values: impl Iterator<Item = f64>) -> Option<f64> {
     values.filter(|v| v.is_finite()).reduce(f64::min)
 }
 
+fn clamped_inclusive_slice<T>(slice: &[T], lo: usize, hi: usize) -> &[T] {
+    if slice.is_empty() || lo > hi || lo >= slice.len() {
+        return &[];
+    }
+    let end = hi.min(slice.len() - 1);
+    &slice[lo..=end]
+}
+
 /// Candidate anchors (frame indices) for one player.
 pub fn candidate_indices(r: &NumericTelemetry, player_index: usize) -> Vec<usize> {
-    let gap = &r.players[player_index].contact_gap;
+    let Some(player) = r.players.get(player_index) else {
+        return Vec::new();
+    };
+    let gap = &player.contact_gap;
+    let n = gap.len().min(r.time.len()).min(r.live.len());
     let mut out = Vec::new();
     let mut last_time = -1e9;
-    for index in 0..gap.len() {
+    for index in 0..n {
         if !(gap[index].is_finite() && r.live[index] && gap[index] <= CANDIDATE_MAX_GAP) {
             continue;
         }
         let t = r.time[index];
-        let lo = r.search_left(t - CANDIDATE_HALF_WINDOW_SECONDS);
-        let hi = r.search_right(t + CANDIDATE_HALF_WINDOW_SECONDS);
-        let window_min = nan_min(gap[lo..hi].iter().copied()).unwrap_or(f64::INFINITY);
+        let lo = r
+            .search_left(t - CANDIDATE_HALF_WINDOW_SECONDS)
+            .min(gap.len());
+        let hi = r
+            .search_right(t + CANDIDATE_HALF_WINDOW_SECONDS)
+            .min(gap.len());
+        let window_min = if lo < hi {
+            nan_min(gap[lo..hi].iter().copied()).unwrap_or(f64::INFINITY)
+        } else {
+            f64::INFINITY
+        };
         if gap[index] > window_min || t - last_time < CANDIDATE_HALF_WINDOW_SECONDS {
             continue;
         }
@@ -242,16 +263,22 @@ pub fn candidate_indices(r: &NumericTelemetry, player_index: usize) -> Vec<usize
 
 /// Feature vector for one candidate, in [`FEATURE_NAMES`] order.
 pub fn candidate_features(r: &NumericTelemetry, player_index: usize, anchor: usize) -> Vec<f64> {
-    let track = &r.players[player_index];
-    let ta = r.time[anchor];
+    let Some(track) = r.players.get(player_index) else {
+        return vec![f64::NAN; FEATURE_NAMES.len()];
+    };
+    let Some(&ta) = r.time.get(anchor) else {
+        return vec![f64::NAN; FEATURE_NAMES.len()];
+    };
     let cutoff = ta + RESOLUTION_DELAY_SECONDS;
     let lo = r.index_at_time(ta - LOOKBACK_SECONDS);
-    let hi = r.index_at_time(cutoff);
+    let hi = r.index_at_time(cutoff).max(lo);
     let gap = &track.contact_gap;
-    let gap_at = |offset: f64| gap[r.index_at_time((ta + offset).min(cutoff))];
+    let gap_at_index = |index: usize| gap.get(index).copied().unwrap_or(f64::NAN);
+    let gap_at = |offset: f64| gap_at_index(r.index_at_time((ta + offset).min(cutoff)));
+    let v3_at = |values: &[V3], index: usize| values.get(index).copied().unwrap_or(NAN3);
 
     let mut f = Vec::with_capacity(FEATURE_NAMES.len());
-    let gap_anchor = gap[anchor];
+    let gap_anchor = gap_at_index(anchor);
     f.push(gap_anchor);
     let offsets = [-1.0, -0.5, -0.3, -0.15, 0.15, 0.3, 0.6];
     let samples: Vec<f64> = offsets.iter().map(|o| gap_at(*o)).collect();
@@ -259,33 +286,33 @@ pub fn candidate_features(r: &NumericTelemetry, player_index: usize, anchor: usi
     f.push((samples[2] - gap_anchor) / 0.3);
     f.push((samples[5] - gap_anchor) / 0.3);
 
-    let lb = track.local_ball[anchor];
+    let lb = v3_at(&track.local_ball, anchor);
     f.push(lb[0]);
     f.push(lb[1].abs());
     f.push(lb[2]);
 
-    let pos = track.pos[anchor];
-    let vel = track.vel[anchor];
-    let ball_pos = r.ball_pos[anchor];
-    let ball_vel = r.ball_vel[anchor];
+    let pos = v3_at(&track.pos, anchor);
+    let vel = v3_at(&track.vel, anchor);
+    let ball_pos = v3_at(&r.ball_pos, anchor);
+    let ball_vel = v3_at(&r.ball_vel, anchor);
     f.push(norm(vel));
     f.push(norm(ball_vel));
     f.push(norm(sub(vel, ball_vel)));
     let pre = r.index_at_time(ta - 0.3);
-    f.push(alignment(track.forward[anchor], sub(ball_pos, pos)));
+    f.push(alignment(v3_at(&track.forward, anchor), sub(ball_pos, pos)));
     f.push(alignment(
-        track.forward[pre],
-        sub(r.ball_pos[pre], track.pos[pre]),
+        v3_at(&track.forward, pre),
+        sub(v3_at(&r.ball_pos, pre), v3_at(&track.pos, pre)),
     ));
     f.push(alignment(vel, sub(ball_pos, pos)));
     f.push(alignment(
-        track.vel[pre],
-        sub(r.ball_pos[pre], track.pos[pre]),
+        v3_at(&track.vel, pre),
+        sub(v3_at(&r.ball_pos, pre), v3_at(&track.pos, pre)),
     ));
     f.push(pos[2]);
     f.push(ball_pos[2]);
     f.push(ball_pos[2] - pos[2]);
-    f.push(track.up[anchor][2]);
+    f.push(v3_at(&track.up, anchor)[2]);
     f.push(if finite3(pos) {
         (FIELD_HALF_X - pos[0].abs()).min(FIELD_HALF_Y - pos[1].abs())
     } else {
@@ -294,16 +321,18 @@ pub fn candidate_features(r: &NumericTelemetry, player_index: usize, anchor: usi
 
     let recent_lo = r.index_at_time(ta - 0.8);
     let recent_hi = r.index_at_time(ta + 0.1);
-    let dodge = &track.dodge_active[recent_lo..=recent_hi];
+    let dodge = clamped_inclusive_slice(&track.dodge_active, recent_lo, recent_hi);
     f.push(if dodge.iter().any(|d| *d) { 1.0 } else { 0.0 });
     let last_start = (1..dodge.len()).rev().find(|k| dodge[*k] && !dodge[k - 1]);
     f.push(match last_start {
-        Some(k) => r.time[recent_lo + k] - ta,
-        None if dodge[0] => r.time[recent_lo] - ta,
+        Some(k) => r.time.get(recent_lo + k).map_or(-2.0, |t| t - ta),
+        None if dodge.first().copied().unwrap_or(false) => {
+            r.time.get(recent_lo).map_or(-2.0, |t| t - ta)
+        }
         None => -2.0,
     });
     f.push(
-        if track.double_jump_active[recent_lo..=recent_hi]
+        if clamped_inclusive_slice(&track.double_jump_active, recent_lo, recent_hi)
             .iter()
             .any(|d| *d)
         {
@@ -313,20 +342,36 @@ pub fn candidate_features(r: &NumericTelemetry, player_index: usize, anchor: usi
         },
     );
     let boost_lo = r.index_at_time(ta - 1.0);
-    let boost_window = &track.boost_active[boost_lo..=anchor];
-    f.push(boost_window.iter().filter(|b| **b).count() as f64 / boost_window.len() as f64);
-    f.push(track.boost[anchor]);
-    f.push(norm(track.ang_vel[anchor]));
+    let boost_window = clamped_inclusive_slice(&track.boost_active, boost_lo, anchor);
+    f.push(if boost_window.is_empty() {
+        f64::NAN
+    } else {
+        boost_window.iter().filter(|b| **b).count() as f64 / boost_window.len() as f64
+    });
+    f.push(track.boost.get(anchor).copied().unwrap_or(f64::NAN));
+    f.push(norm(v3_at(&track.ang_vel, anchor)));
 
-    let far = (lo..=anchor)
-        .rev()
-        .find(|k| gap[*k].is_nan() || gap[*k] >= APPROACH_FAR_GAP);
-    f.push(far.map_or(LOOKBACK_SECONDS, |k| ta - r.time[k]));
+    let far = if lo <= anchor {
+        (lo..=anchor)
+            .rev()
+            .find(|k| gap_at_index(*k).is_nan() || gap_at_index(*k) >= APPROACH_FAR_GAP)
+    } else {
+        None
+    };
+    f.push(
+        far.and_then(|k| r.time.get(k).map(|t| ta - t))
+            .unwrap_or(LOOKBACK_SECONDS),
+    );
 
-    let dv: Vec<f64> = (lo..hi)
-        .map(|k| norm(sub(r.ball_vel[k + 1], r.ball_vel[k])))
-        .collect();
-    let rel_anchor = anchor - lo;
+    let dv_hi = hi.min(r.ball_vel.len().saturating_sub(1));
+    let dv: Vec<f64> = if lo < dv_hi {
+        (lo..dv_hi)
+            .map(|k| norm(sub(r.ball_vel[k + 1], r.ball_vel[k])))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let rel_anchor = anchor.saturating_sub(lo);
     let split = rel_anchor.saturating_sub(3);
     let post_end = r.index_at_time(ta + 0.3).saturating_sub(lo).min(dv.len());
     let post = if post_end > split {
@@ -343,14 +388,20 @@ pub fn candidate_features(r: &NumericTelemetry, player_index: usize, anchor: usi
     };
     f.push(nan_max(post.iter().copied()).unwrap_or(0.0));
     f.push(nan_max(pre_dv.iter().copied()).unwrap_or(0.0));
-    let before = r.ball_vel[r.index_at_time(ta - 0.1)];
-    let after = r.ball_vel[r.index_at_time((ta + 0.3).min(cutoff))];
+    let before = v3_at(&r.ball_vel, r.index_at_time(ta - 0.1));
+    let after = v3_at(&r.ball_vel, r.index_at_time((ta + 0.3).min(cutoff)));
     let change = 1.0 - alignment(before, after);
     f.push(if change.is_finite() { change } else { 0.0 });
 
     let (mut focal_dt, mut mate_dt, mut opp_dt) = (NO_TOUCH, NO_TOUCH, NO_TOUCH);
     for (index, frame_index) in &r.touches {
-        let rel = r.time[*frame_index] - ta;
+        let Some(&touch_time) = r.time.get(*frame_index) else {
+            continue;
+        };
+        let Some(touch_player) = r.players.get(*index) else {
+            continue;
+        };
+        let rel = touch_time - ta;
         if rel > RESOLUTION_DELAY_SECONDS || rel < -1.0 {
             continue;
         }
@@ -358,7 +409,7 @@ pub fn candidate_features(r: &NumericTelemetry, player_index: usize, anchor: usi
             if rel >= -0.3 && rel.abs() < focal_dt.abs() {
                 focal_dt = rel;
             }
-        } else if r.players[*index].is_team_0 == track.is_team_0 {
+        } else if touch_player.is_team_0 == track.is_team_0 {
             if rel.abs() < mate_dt.abs() {
                 mate_dt = rel;
             }
@@ -377,14 +428,14 @@ pub fn candidate_features(r: &NumericTelemetry, player_index: usize, anchor: usi
         if index == player_index {
             continue;
         }
-        let value =
-            nan_min(other.contact_gap[near_lo..=near_hi].iter().copied()).unwrap_or(f64::INFINITY);
+        let other_gap_slice = clamped_inclusive_slice(&other.contact_gap, near_lo, near_hi);
+        let value = nan_min(other_gap_slice.iter().copied()).unwrap_or(f64::INFINITY);
         if other.is_team_0 == track.is_team_0 {
             mate_gap = mate_gap.min(value);
         } else {
             opp_gap = opp_gap.min(value);
         }
-        let other_pos = other.pos[anchor];
+        let other_pos = v3_at(&other.pos, anchor);
         if finite3(other_pos) && finite3(ball_pos) && norm(sub(other_pos, ball_pos)) < 800.0 {
             others += 1;
         }
@@ -396,10 +447,15 @@ pub fn candidate_features(r: &NumericTelemetry, player_index: usize, anchor: usi
     f.push(opp_gap.min(5000.0));
     f.push(others as f64);
     f.push(nearest.min(10000.0));
-    let present = track.pos[lo..=hi].iter().filter(|p| !p[0].is_nan()).count();
-    f.push(present as f64 / (hi - lo + 1) as f64);
+    let pos_window = clamped_inclusive_slice(&track.pos, lo, hi);
+    let present = pos_window.iter().filter(|p| !p[0].is_nan()).count();
+    f.push(if pos_window.is_empty() {
+        0.0
+    } else {
+        present as f64 / pos_window.len() as f64
+    });
     f.push(
-        r.time[lo..=hi]
+        clamped_inclusive_slice(&r.time, lo, hi)
             .windows(2)
             .map(|w| w[1] - w[0])
             .reduce(f64::max)

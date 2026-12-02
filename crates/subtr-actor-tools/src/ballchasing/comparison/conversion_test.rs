@@ -1,8 +1,37 @@
 use super::{
-    ComputedComparableStats, build_actual_comparable_stats, collect_final_replay_meta,
-    compute_comparable_stats, raw_boost_amount_as_comparable_units,
+    ComputedComparableStats, build_actual_comparable_stats, compute_comparable_stats,
+    raw_boost_amount_as_comparable_units,
 };
 use subtr_actor::*;
+
+#[derive(Default)]
+struct ReferenceReplayMetaCollector {
+    replay_meta: Option<ReplayMeta>,
+}
+
+impl Collector for ReferenceReplayMetaCollector {
+    fn process_frame(
+        &mut self,
+        _processor: &dyn ProcessorView,
+        _frame: &boxcars::Frame,
+        _frame_number: usize,
+        _current_time: f32,
+    ) -> SubtrActorResult<TimeAdvance> {
+        Ok(TimeAdvance::NextFrame)
+    }
+
+    fn finish_replay(&mut self, processor: &dyn ProcessorView) -> SubtrActorResult<()> {
+        self.replay_meta = Some(processor.get_replay_meta()?);
+        Ok(())
+    }
+}
+
+fn collect_final_replay_meta(replay: &boxcars::Replay) -> SubtrActorResult<ReplayMeta> {
+    ReferenceReplayMetaCollector::default()
+        .process_replay(replay)?
+        .replay_meta
+        .ok_or_else(|| SubtrActorError::new(SubtrActorErrorVariant::NoNetworkFrames))
+}
 
 fn workspace_asset_path(path: &str) -> String {
     format!("{}/../../assets/{path}", env!("CARGO_MANIFEST_DIR"))
@@ -24,7 +53,7 @@ fn compute_comparable_stats_reference(
     let graph = stats::analysis_graph::collect_builtin_analysis_graph_for_replay(
         replay,
         [
-            "core",
+            "match_stats",
             "boost",
             "movement",
             "positioning",

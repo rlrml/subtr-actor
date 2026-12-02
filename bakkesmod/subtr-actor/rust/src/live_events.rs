@@ -25,15 +25,12 @@ pub(crate) fn explicit_demolish_events(
     subtr_actor_live::explicit_demolish_events(frame, players, &events)
 }
 
-pub(crate) fn frame_input_from_live_state(
+pub(crate) fn frame_input_from_live_frame(
     live_events: &mut SaLiveEventGenerator,
     live_event_history: &mut SaLiveEventHistory,
     replay_meta: Option<&ReplayMeta>,
-    frame: &SaLiveFrame,
-    sampled_players: &[SaPlayerFrame],
-    explicit_events: &SaFrameEventSlices<'_>,
+    live_frame: LiveFrame,
 ) -> FrameInput {
-    let live_frame = live_frame_from_abi(frame, sampled_players, explicit_events);
     subtr_actor_live::frame_input_from_live_frame(
         live_events,
         live_event_history,
@@ -50,13 +47,13 @@ pub(crate) fn frame_input(
     sampled_players: &[SaPlayerFrame],
     explicit_events: &SaFrameEventSlices<'_>,
 ) -> FrameInput {
-    frame_input_from_live_state(
+    let live_frame = live_frame_from_abi(frame, sampled_players, explicit_events)
+        .expect("test frame should have valid ABI event kinds");
+    frame_input_from_live_frame(
         &mut engine.live_events,
         &mut engine.live_event_history,
         engine.live_replay_meta.as_ref(),
-        frame,
-        sampled_players,
-        explicit_events,
+        live_frame,
     )
 }
 

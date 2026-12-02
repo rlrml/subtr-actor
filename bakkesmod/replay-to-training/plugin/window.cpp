@@ -31,10 +31,12 @@ std::string ReplayToTrainingPlugin::GetMenuTitle() {
 }
 
 void ReplayToTrainingPlugin::OnOpen() {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   captureWindowOpen = true;
 }
 
 void ReplayToTrainingPlugin::OnClose() {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   captureWindowOpen = false;
 }
 
@@ -51,52 +53,58 @@ bool ReplayToTrainingPlugin::IsActiveOverlay() {
 }
 
 void ReplayToTrainingPlugin::Render() {
-  if (imguiContext != 0) {
-    ImGui::SetCurrentContext(reinterpret_cast<ImGuiContext *>(imguiContext));
-  }
-  if (!captureWindowOpen) {
-    return;
-  }
+  bool shouldToggleClose = false;
+  {
+    std::lock_guard<std::recursive_mutex> lock(stateMutex);
+    if (imguiContext != 0) {
+      ImGui::SetCurrentContext(reinterpret_cast<ImGuiContext *>(imguiContext));
+    }
+    if (!captureWindowOpen) {
+      return;
+    }
 
-  ImGui::SetNextWindowSize(ImVec2(460, 560), ImGuiCond_FirstUseEver);
-  if (!ImGui::Begin(REPLAY_TO_TRAINING_MENU_TITLE, &captureWindowOpen)) {
-    ImGui::End();
-    // Collapsed windows still count as open; only the X button below
-    // reports a close.
-    return;
-  }
+    ImGui::SetNextWindowSize(ImVec2(460, 560), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin(REPLAY_TO_TRAINING_MENU_TITLE, &captureWindowOpen)) {
+      ImGui::End();
+      // Collapsed windows still count as open; only the X button below
+      // reports a close.
+      return;
+    }
 
-  if (!rustLoaded) {
-    ImGui::TextWrapped(
-        "replay_to_training.dll is not loaded. Install it to "
-        "bakkesmod\\data\\replay-to-training\\replay_to_training.dll and "
-        "reload the plugin.");
+    if (!rustLoaded) {
+      ImGui::TextWrapped(
+          "replay_to_training.dll is not loaded. Install it to "
+          "bakkesmod\\data\\replay-to-training\\replay_to_training.dll and "
+          "reload the plugin.");
+      renderStatusLine();
+      ImGui::End();
+      return;
+    }
+
+    // Compact one-stop capture layout: type, tunables, metadata, target,
+    // actions, shot list, status.
+    renderPackTypeControls();
+    ImGui::Separator();
+    renderCaptureToggles();
+    ImGui::Separator();
+    renderPackMetadataControls();
+    ImGui::Separator();
+    renderTargetControls();
+    ImGui::Separator();
+    renderPackActions();
+    ImGui::Separator();
+    renderShotList();
+    ImGui::Separator();
     renderStatusLine();
+
     ImGui::End();
-    return;
+
+    shouldToggleClose = !captureWindowOpen;
   }
 
-  // Compact one-stop capture layout: type, tunables, metadata, target,
-  // actions, shot list, status.
-  renderPackTypeControls();
-  ImGui::Separator();
-  renderCaptureToggles();
-  ImGui::Separator();
-  renderPackMetadataControls();
-  ImGui::Separator();
-  renderTargetControls();
-  ImGui::Separator();
-  renderPackActions();
-  ImGui::Separator();
-  renderShotList();
-  ImGui::Separator();
-  renderStatusLine();
-
-  ImGui::End();
-
-  if (!captureWindowOpen) {
-    // The X button was clicked: run the toggle so BakkesMod's own
-    // open-state (and OnClose) stay in sync with ours.
+  if (shouldToggleClose) {
+    // The X button was clicked: run the toggle outside stateMutex so
+    // BakkesMod's own open-state (and OnClose) stay in sync with ours.
     cvarManager->executeCommand("togglemenu " +
                                 std::string(REPLAY_TO_TRAINING_MENU_NAME));
   }

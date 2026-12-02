@@ -31,13 +31,13 @@ void StateExportPlugin::onLoad() {
 
   createEngine();
   hookGameEvents();
-  exportTickCancelled = std::make_shared<bool>(false);
+  exportTickCancelled = std::make_shared<std::atomic<bool>>(false);
   scheduleExportTick();
 }
 
 void StateExportPlugin::onUnload() {
   if (exportTickCancelled) {
-    *exportTickCancelled = true;
+    exportTickCancelled->store(true);
   }
   unhookGameEvents();
   // unloadRustLibrary destroys the engine (joining the server threads that
@@ -130,13 +130,13 @@ void StateExportPlugin::createEngine() {
   // engine_create never returns null: a bind failure comes back as an
   // engine in the error state with the message in last-error.
   engine = engineCreate(&config);
-  refreshStatus();
-  if (lastStatus.state == SE_STATE_ERROR) {
+  const SeStatus status = refreshStatus();
+  if (status.state == SE_STATE_ERROR) {
     cvarManager->log(std::format(
         "state-export: server failed to start: {}", engineErrorMessage()));
   } else {
     cvarManager->log(std::format(
-        "state-export: server listening on port {}", lastStatus.port));
+        "state-export: server listening on port {}", status.port));
   }
 }
 
@@ -145,7 +145,11 @@ void StateExportPlugin::destroyEngine() {
     engineDestroy(engine);
   }
   engine = nullptr;
-  lastStatus = SeStatus{};
+  {
+    std::lock_guard<std::mutex> lock(statusMutex);
+    lastStatus = SeStatus{};
+    lastErrorText.clear();
+  }
 }
 
 void StateExportPlugin::restartServer() {
@@ -156,7 +160,7 @@ void StateExportPlugin::restartServer() {
 
   const SeConfig config = configFromCvars();
   const int32_t result = engineRestart(engine, &config);
-  refreshStatus();
+  const SeStatus status = refreshStatus();
   if (result != 0) {
     cvarManager->log(std::format(
         "state-export: server restart failed: {}", engineErrorMessage()));
@@ -164,7 +168,7 @@ void StateExportPlugin::restartServer() {
   }
   cvarManager->log(std::format(
       "state-export: server restarted on port {}{}",
-      lastStatus.port,
+      status.port,
       bindAllInterfacesEnabled() ? " (all interfaces)" : ""));
 }
 
@@ -174,14 +178,14 @@ void StateExportPlugin::logStatus() {
     return;
   }
 
-  refreshStatus();
+  const SeStatus status = refreshStatus();
   cvarManager->log(std::format(
       "state-export: {} port={} clients={} frames_sent={} frames_dropped={}",
-      seStatusStateLabel(lastStatus.state),
-      lastStatus.port,
-      lastStatus.client_count,
-      lastStatus.frames_sent,
-      lastStatus.frames_dropped));
+      seStatusStateLabel(status.state),
+      status.port,
+      status.client_count,
+      status.frames_sent,
+      status.frames_dropped));
   const std::string error = engineErrorMessage();
   if (!error.empty()) {
     cvarManager->log(std::format("state-export: last error: {}", error));

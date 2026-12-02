@@ -25,7 +25,8 @@
 //! so it is unit-testable; the account-dir bug shipped precisely because the
 //! C++ path logic had no test harness.
 
-use std::path::{Path, PathBuf};
+use std::ffi::OsStr;
+use std::path::{Component, Path, PathBuf};
 
 /// The subfolders the game lists custom training from.
 pub const TARGET_FOLDERS: [&str; 2] = ["MyTraining", "Downloaded"];
@@ -38,9 +39,47 @@ fn canonical_folder(component: &str) -> Option<&'static str> {
         .copied()
 }
 
+fn is_traversal_component(component: &str) -> bool {
+    component == "." || component == ".."
+}
+
+fn is_safe_path_component(component: &str) -> bool {
+    if component.is_empty() || is_traversal_component(component) || component.contains(':') {
+        return false;
+    }
+    let mut parts = Path::new(component).components();
+    matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none()
+}
+
+/// Finds an existing `.Tem`/`.tem` file for `stem` inside `directory`
+/// (case-insensitive extension matching, consistent with `discover_targets`).
+fn find_existing_tem_in_dir(directory: &Path, stem: &str) -> Option<PathBuf> {
+    let canonical = directory.join(format!("{stem}.Tem"));
+    if canonical.is_file() {
+        return Some(canonical);
+    }
+    let entries = std::fs::read_dir(directory).ok()?;
+    let target_stem = OsStr::new(stem);
+    let mut matches: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file()
+                && path.file_stem() == Some(target_stem)
+                && path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("tem"))
+        })
+        .collect();
+    matches.sort();
+    matches.into_iter().next()
+}
+
 /// Normalizes a user-entered target name:
 ///
 /// * trims whitespace, converts `/` to `\`, strips a trailing `.tem`/`.Tem`,
+/// * rejects inputs containing `.` or `..` traversal components (returning `""`),
 /// * `... \ <Folder> \ <stem>` with a known folder (`MyTraining` /
 ///   `Downloaded`, any case) canonicalizes the folder's case and keeps at
 ///   most one preceding component as the account qualifier — so a pasted
@@ -49,20 +88,36 @@ fn canonical_folder(component: &str) -> Option<&'static str> {
 ///   dropped.
 pub fn sanitize_target_name(value: &str) -> String {
     let mut value = value.trim().replace('/', "\\");
-    if value.len() >= 4 && value[value.len() - 4..].eq_ignore_ascii_case(".tem") {
+    if value
+        .as_bytes()
+        .get(value.len().saturating_sub(4)..)
+        .is_some_and(|suffix| suffix.eq_ignore_ascii_case(b".tem"))
+    {
         value.truncate(value.len() - 4);
     }
     let components: Vec<&str> = value.split('\\').filter(|part| !part.is_empty()).collect();
+    if components.iter().any(|part| is_traversal_component(part)) {
+        return String::new();
+    }
     if components.len() >= 2
         && let Some(folder) = canonical_folder(components[components.len() - 2])
     {
         let stem = components[components.len() - 1];
+        if !is_safe_path_component(stem) {
+            return String::new();
+        }
         return if components.len() >= 3 {
             let account = components[components.len() - 3];
+            if !is_safe_path_component(account) {
+                return String::new();
+            }
             format!("{account}\\{folder}\\{stem}")
         } else {
             format!("{folder}\\{stem}")
         };
+    }
+    if components.iter().any(|part| !is_safe_path_component(part)) {
+        return String::new();
     }
     components.join("\\")
 }
@@ -212,9 +267,15 @@ pub enum ResolvedTarget {
 pub fn resolve_target_path(root: &Path, name: &str) -> Result<ResolvedTarget, String> {
     let sanitized = sanitize_target_name(name);
     if sanitized.is_empty() {
-        return Err("target name is empty after sanitizing".to_string());
+        return Err("target name is empty or invalid after sanitizing".to_string());
     }
     let components: Vec<&str> = sanitized.split('\\').collect();
+    if components
+        .iter()
+        .any(|component| !is_safe_path_component(component))
+    {
+        return Err("target name contains invalid path component".to_string());
+    }
     let (account, folder, stem) = match components.as_slice() {
         [account, folder, stem] => (Some(*account), canonical_folder(folder), *stem),
         [folder, stem] => (None, canonical_folder(folder), *stem),
@@ -224,31 +285,35 @@ pub fn resolve_target_path(root: &Path, name: &str) -> Result<ResolvedTarget, St
     let Some(folder) = folder else {
         // Not a recognized shape; treat the sanitized name as a path
         // relative to the root.
-        let mut path = root.to_path_buf();
-        for component in &components {
-            path.push(component);
+        let mut dir = root.to_path_buf();
+        let (last, parents) = components
+            .split_last()
+            .ok_or_else(|| "target name is empty after sanitizing".to_string())?;
+        for component in parents {
+            dir.push(component);
         }
-        path.set_extension("Tem");
-        return Ok(ResolvedTarget::Path(path));
+        if let Some(existing) = find_existing_tem_in_dir(&dir, last) {
+            return Ok(ResolvedTarget::Path(existing));
+        }
+        return Ok(ResolvedTarget::Path(dir.join(format!("{last}.Tem"))));
     };
     let file_name = format!("{stem}.Tem");
 
     if let Some(account) = account {
+        let dir = root.join(account).join(folder);
         return Ok(ResolvedTarget::Path(
-            root.join(account).join(folder).join(file_name),
+            find_existing_tem_in_dir(&dir, stem).unwrap_or_else(|| dir.join(file_name)),
         ));
     }
 
     // Unqualified: search the root-level folder and every account dir.
     let mut existing: Vec<(Option<String>, PathBuf)> = Vec::new();
-    let root_candidate = root.join(folder).join(&file_name);
-    if root_candidate.is_file() {
+    if let Some(root_candidate) = find_existing_tem_in_dir(&root.join(folder), stem) {
         existing.push((None, root_candidate));
     }
     let accounts = account_dirs(root);
     for account_dir in &accounts {
-        let candidate = account_dir.join(folder).join(&file_name);
-        if candidate.is_file() {
+        if let Some(candidate) = find_existing_tem_in_dir(&account_dir.join(folder), stem) {
             let account = account_dir
                 .file_name()
                 .and_then(|name| name.to_str())
