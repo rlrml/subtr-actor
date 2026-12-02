@@ -17,6 +17,7 @@
 
 namespace {
 
+using AbiVersion = uint32_t (*)();
 using EngineCreate = SaEngine *(*)();
 using EngineDestroy = void (*)(SaEngine *);
 using EngineFinish = int32_t (*)(SaEngine *);
@@ -97,6 +98,12 @@ RustAbi loadAbi(std::string_view dllPath, const char *processSymbol) {
   abi.library = LoadLibraryW(widePath.c_str());
   if (!abi.library) {
     throw std::runtime_error("LoadLibraryW failed with error " + std::to_string(GetLastError()));
+  }
+  const auto abiVersion =
+      loadSymbol<AbiVersion>(abi.library, "subtr_actor_bakkesmod_abi_version");
+  if (const uint32_t version = abiVersion(); version != SA_ABI_VERSION) {
+    throw std::runtime_error("ABI version " + std::to_string(version) + " does not match header " +
+                             std::to_string(SA_ABI_VERSION));
   }
   abi.engineCreate =
       loadSymbol<EngineCreate>(abi.library, "subtr_actor_bakkesmod_engine_create");

@@ -19,7 +19,17 @@ unsafe fn write_live_graph_output(
     let Some(bytes) = serialize_live_graph_output(engine, output_name) else {
         return 0;
     };
-    unsafe { copy_to_raw(&bytes, out_bytes, max_bytes) }
+    let written = unsafe { copy_to_raw(&bytes, out_bytes, max_bytes) };
+    release_written_graph_output(engine, output_name);
+    written
+}
+
+/// Callers size their buffer with a length call and then write, so the
+/// full-timeline export is cached between the two and dropped after the write.
+fn release_written_graph_output(engine: &SaEngine, output_name: &str) {
+    if output_name == "timeline" {
+        engine.timeline_frames.release_encoded();
+    }
 }
 
 unsafe fn write_bytes(bytes: &[u8], out_bytes: *mut u8, max_bytes: usize) -> usize {
@@ -365,7 +375,9 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_write_graph_output_json(
         let Some(bytes) = serialize_live_graph_output(engine, &output_name) else {
             return 0;
         };
-        unsafe { write_bytes(&bytes, out_bytes, max_bytes) }
+        let written = unsafe { write_bytes(&bytes, out_bytes, max_bytes) };
+        release_written_graph_output(engine, &output_name);
+        written
     })
 }
 

@@ -258,6 +258,15 @@ fn checked_in_header_matches_abi_constants() {
         header_define("SA_PROCESS_FRAME_ENGINE_UNUSABLE").parse::<i32>(),
         Ok(SA_PROCESS_FRAME_ENGINE_UNUSABLE)
     );
+    assert_eq!(
+        header_define("SA_ABI_VERSION").parse::<u32>(),
+        Ok(SA_ABI_VERSION)
+    );
+    assert_eq!(subtr_actor_bakkesmod_abi_version(), SA_ABI_VERSION);
+    assert_eq!(
+        header_define("SA_DEFAULT_FRAME_HISTORY_LIMIT").parse::<usize>(),
+        Ok(SA_DEFAULT_FRAME_HISTORY_LIMIT)
+    );
 }
 
 #[test]

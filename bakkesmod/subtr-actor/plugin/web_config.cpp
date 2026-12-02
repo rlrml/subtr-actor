@@ -751,117 +751,152 @@ void SubtrActorPlugin::unhookGameEvents() {
 }
 
 bool SubtrActorPlugin::loadRustLibrary() {
+  // A stale DLL earlier in the search order must not hide a matching one.
+  bool opened = false;
+  DWORD loadError = 0;
   for (const auto &dllPath : rustLibrarySearchPaths(gameWrapper.get())) {
     rustLibrary = LoadLibraryW(dllPath.c_str());
-    if (rustLibrary) {
-      cvarManager->log(std::format("subtr-actor: loaded Rust ABI from {}", dllPath.string()));
-      break;
+    if (!rustLibrary) {
+      loadError = GetLastError();
+      continue;
     }
+    opened = true;
+    if (bindRustLibrary(dllPath)) {
+      cvarManager->log(std::format("subtr-actor: loaded Rust ABI from {}", dllPath.string()));
+      engine = engineCreate();
+      return engine != nullptr;
+    }
+    unloadRustLibrary();
   }
-  if (!rustLibrary) {
-    cvarManager->log(
-        std::format("subtr-actor: LoadLibrary failed with error {}", GetLastError()));
+  if (!opened) {
+    cvarManager->log(std::format("subtr-actor: LoadLibrary failed with error {}", loadError));
+  }
+  return false;
+}
+
+bool SubtrActorPlugin::bindRustLibrary(const std::filesystem::path &dllPath) {
+  std::vector<std::string_view> missingSymbols;
+  const auto resolveRustSymbol = [&](const char *symbol) {
+    const FARPROC address = GetProcAddress(rustLibrary, symbol);
+    if (!address) {
+      missingSymbols.emplace_back(symbol);
+    }
+    return address;
+  };
+  abiVersion = reinterpret_cast<AbiVersion>(resolveRustSymbol("subtr_actor_bakkesmod_abi_version"));
+  if (!abiVersion) {
+    cvarManager->log(std::format(
+        "subtr-actor: {} has no ABI version export; this plugin needs ABI version {}",
+        dllPath.string(), SA_ABI_VERSION));
+    return false;
+  }
+  if (const uint32_t version = abiVersion(); version != SA_ABI_VERSION) {
+    cvarManager->log(std::format(
+        "subtr-actor: {} has ABI version {}; this plugin needs ABI version {}",
+        dllPath.string(), version, SA_ABI_VERSION));
     return false;
   }
 
+  setFrameHistoryLimit = reinterpret_cast<SetFrameHistoryLimit>(
+      resolveRustSymbol("subtr_actor_bakkesmod_set_frame_history_limit"));
   engineCreate = reinterpret_cast<EngineCreate>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_engine_create"));
+      resolveRustSymbol("subtr_actor_bakkesmod_engine_create"));
   engineDestroy = reinterpret_cast<EngineDestroy>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_engine_destroy"));
+      resolveRustSymbol("subtr_actor_bakkesmod_engine_destroy"));
   engineReset = reinterpret_cast<EngineReset>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_engine_reset"));
+      resolveRustSymbol("subtr_actor_bakkesmod_engine_reset"));
   engineLastError = reinterpret_cast<EngineLastError>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_engine_last_error"));
+      resolveRustSymbol("subtr_actor_bakkesmod_engine_last_error"));
   engineFinish = reinterpret_cast<EngineFinish>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_finish"));
+      resolveRustSymbol("subtr_actor_bakkesmod_finish"));
   processFrame = reinterpret_cast<ProcessFrame>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_process_frame"));
+      resolveRustSymbol("subtr_actor_bakkesmod_process_frame"));
   processWheelContactFrame = reinterpret_cast<ProcessFrame>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_process_wheel_contact_frame"));
+      resolveRustSymbol("subtr_actor_bakkesmod_process_wheel_contact_frame"));
   rigidBodyFromUnreal = reinterpret_cast<RigidBodyFromUnreal>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_rigid_body_from_unreal"));
+      resolveRustSymbol("subtr_actor_bakkesmod_rigid_body_from_unreal"));
   eventsJsonLen = reinterpret_cast<EventsJsonLen>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_events_json_len"));
+      resolveRustSymbol("subtr_actor_bakkesmod_events_json_len"));
   writeEventsJson = reinterpret_cast<WriteEventsJson>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_events_json"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_events_json"));
   frameJsonLen = reinterpret_cast<FrameJsonLen>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_frame_json_len"));
+      resolveRustSymbol("subtr_actor_bakkesmod_frame_json_len"));
   writeFrameJson = reinterpret_cast<WriteFrameJson>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_frame_json"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_frame_json"));
   timelineJsonLen = reinterpret_cast<TimelineJsonLen>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_timeline_json_len"));
+      resolveRustSymbol("subtr_actor_bakkesmod_timeline_json_len"));
   writeTimelineJson = reinterpret_cast<WriteTimelineJson>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_timeline_json"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_timeline_json"));
   statsJsonLen = reinterpret_cast<StatsJsonLen>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_stats_json_len"));
+      resolveRustSymbol("subtr_actor_bakkesmod_stats_json_len"));
   writeStatsJson = reinterpret_cast<WriteStatsJson>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_stats_json"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_stats_json"));
   statsModuleJsonLen = reinterpret_cast<StatsModuleJsonLen>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_stats_module_json_len"));
+      resolveRustSymbol("subtr_actor_bakkesmod_stats_module_json_len"));
   writeStatsModuleJson = reinterpret_cast<WriteStatsModuleJson>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_stats_module_json"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_stats_module_json"));
   statsModuleFrameJsonLen = reinterpret_cast<StatsModuleFrameJsonLen>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_stats_module_frame_json_len"));
+      resolveRustSymbol("subtr_actor_bakkesmod_stats_module_frame_json_len"));
   writeStatsModuleFrameJson = reinterpret_cast<WriteStatsModuleFrameJson>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_stats_module_frame_json"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_stats_module_frame_json"));
   statsModuleConfigJsonLen = reinterpret_cast<StatsModuleConfigJsonLen>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_stats_module_config_json_len"));
+      resolveRustSymbol("subtr_actor_bakkesmod_stats_module_config_json_len"));
   writeStatsModuleConfigJson = reinterpret_cast<WriteStatsModuleConfigJson>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_stats_module_config_json"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_stats_module_config_json"));
   graphOutputJsonLen = reinterpret_cast<GraphOutputJsonLen>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_graph_output_json_len"));
+      resolveRustSymbol("subtr_actor_bakkesmod_graph_output_json_len"));
   writeGraphOutputJson = reinterpret_cast<WriteGraphOutputJson>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_graph_output_json"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_graph_output_json"));
   analysisNodeJsonLen = reinterpret_cast<AnalysisNodeJsonLen>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_analysis_node_json_len"));
+      resolveRustSymbol("subtr_actor_bakkesmod_analysis_node_json_len"));
   writeAnalysisNodeJson = reinterpret_cast<WriteAnalysisNodeJson>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_analysis_node_json"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_analysis_node_json"));
   analysisNodeNamesJsonLen = reinterpret_cast<AnalysisNodeNamesJsonLen>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_analysis_node_names_json_len"));
+      resolveRustSymbol("subtr_actor_bakkesmod_analysis_node_names_json_len"));
   writeAnalysisNodeNamesJson = reinterpret_cast<WriteAnalysisNodeNamesJson>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_analysis_node_names_json"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_analysis_node_names_json"));
   graphInfoJsonLen = reinterpret_cast<GraphInfoJsonLen>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_graph_info_json_len"));
+      resolveRustSymbol("subtr_actor_bakkesmod_graph_info_json_len"));
   writeGraphInfoJson = reinterpret_cast<WriteGraphInfoJson>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_graph_info_json"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_graph_info_json"));
   decodedStatsPlayerConfigJsonLen = reinterpret_cast<DecodedStatsPlayerConfigJsonLen>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_decoded_stats_player_config_json_len"));
+      resolveRustSymbol("subtr_actor_bakkesmod_decoded_stats_player_config_json_len"));
   writeDecodedStatsPlayerConfigJson = reinterpret_cast<WriteDecodedStatsPlayerConfigJson>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_decoded_stats_player_config_json"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_decoded_stats_player_config_json"));
   encodedStatsPlayerConfigLen = reinterpret_cast<EncodedStatsPlayerConfigLen>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_encoded_stats_player_config_len"));
+      resolveRustSymbol("subtr_actor_bakkesmod_encoded_stats_player_config_len"));
   writeEncodedStatsPlayerConfig = reinterpret_cast<WriteEncodedStatsPlayerConfig>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_encoded_stats_player_config"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_encoded_stats_player_config"));
   drainEvents = reinterpret_cast<DrainEvents>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_drain_events"));
+      resolveRustSymbol("subtr_actor_bakkesmod_drain_events"));
   drainAnnotations = reinterpret_cast<DrainAnnotations>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_drain_annotations"));
+      resolveRustSymbol("subtr_actor_bakkesmod_drain_annotations"));
   drainTeamEvents = reinterpret_cast<DrainTeamEvents>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_drain_team_events"));
+      resolveRustSymbol("subtr_actor_bakkesmod_drain_team_events"));
   drainGoalContextEvents = reinterpret_cast<DrainGoalContextEvents>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_drain_goal_context_events"));
+      resolveRustSymbol("subtr_actor_bakkesmod_drain_goal_context_events"));
   replayAnnotationsCreate = reinterpret_cast<ReplayAnnotationsCreate>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_replay_annotations_create"));
+      resolveRustSymbol("subtr_actor_bakkesmod_replay_annotations_create"));
   replayAnnotationsDestroy = reinterpret_cast<ReplayAnnotationsDestroy>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_replay_annotations_destroy"));
+      resolveRustSymbol("subtr_actor_bakkesmod_replay_annotations_destroy"));
   replayAnnotationCount = reinterpret_cast<ReplayAnnotationCount>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_replay_annotation_count"));
+      resolveRustSymbol("subtr_actor_bakkesmod_replay_annotation_count"));
   writeReplayAnnotations = reinterpret_cast<WriteReplayAnnotations>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_replay_annotations"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_replay_annotations"));
   replayAnnotationPlayerCount = reinterpret_cast<ReplayAnnotationPlayerCount>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_replay_annotation_player_count"));
+      resolveRustSymbol("subtr_actor_bakkesmod_replay_annotation_player_count"));
   writeReplayAnnotationPlayers = reinterpret_cast<WriteReplayAnnotationPlayers>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_replay_annotation_players"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_replay_annotation_players"));
   writeReplayAnnotationFramePlayers = reinterpret_cast<WriteReplayAnnotationFramePlayers>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_replay_annotation_frame_players"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_replay_annotation_frame_players"));
   replayAnnotationFrameJsonLen = reinterpret_cast<ReplayAnnotationFrameJsonLen>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_replay_annotation_frame_json_len"));
+      resolveRustSymbol("subtr_actor_bakkesmod_replay_annotation_frame_json_len"));
   writeReplayAnnotationFrameJson = reinterpret_cast<WriteReplayAnnotationFrameJson>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_replay_annotation_frame_json"));
+      resolveRustSymbol("subtr_actor_bakkesmod_write_replay_annotation_frame_json"));
   replayAnnotationScoreAtTime = reinterpret_cast<ReplayAnnotationScoreAtTime>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_replay_annotation_score_at_time"));
+      resolveRustSymbol("subtr_actor_bakkesmod_replay_annotation_score_at_time"));
   pollReplayAnnotations = reinterpret_cast<PollReplayAnnotations>(
-      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_poll_replay_annotations"));
+      resolveRustSymbol("subtr_actor_bakkesmod_poll_replay_annotations"));
 
   if (!engineCreate || !engineDestroy || !engineReset || !engineLastError || !engineFinish ||
       !processFrame || !processWheelContactFrame || !rigidBodyFromUnreal ||
@@ -879,13 +914,18 @@ bool SubtrActorPlugin::loadRustLibrary() {
       !writeReplayAnnotations || !replayAnnotationPlayerCount ||
       !writeReplayAnnotationPlayers ||
       !writeReplayAnnotationFramePlayers || !replayAnnotationFrameJsonLen ||
-      !writeReplayAnnotationFrameJson || !replayAnnotationScoreAtTime || !pollReplayAnnotations) {
-    unloadRustLibrary();
+      !writeReplayAnnotationFrameJson || !replayAnnotationScoreAtTime || !pollReplayAnnotations ||
+      !setFrameHistoryLimit) {
+    std::string names;
+    for (const std::string_view symbol : missingSymbols) {
+      names += names.empty() ? "" : ", ";
+      names += symbol;
+    }
+    cvarManager->log(
+        std::format("subtr-actor: {} lacks Rust ABI exports: {}", dllPath.string(), names));
     return false;
   }
-
-  engine = engineCreate();
-  return engine != nullptr;
+  return true;
 }
 
 void SubtrActorPlugin::unloadRustLibrary() {
@@ -902,6 +942,8 @@ void SubtrActorPlugin::unloadRustLibrary() {
     FreeLibrary(rustLibrary);
   }
   rustLibrary = nullptr;
+  abiVersion = nullptr;
+  setFrameHistoryLimit = nullptr;
   engineCreate = nullptr;
   engineDestroy = nullptr;
   engineReset = nullptr;

@@ -13,31 +13,86 @@ enum TimelineInput {
 }
 
 /// Keep compact inputs during play. Only the full-timeline export needs historical stats DTOs.
-#[derive(Default)]
 pub(crate) struct TimelineFrames {
     inputs: Vec<TimelineInput>,
+    recorded_frames: usize,
+    limit: usize,
+    /// Set once more frames arrived than `limit` allows; the inputs are then
+    /// dropped and no longer recorded.
+    truncated: bool,
     snapshot_current: bool,
-    encoded: std::sync::OnceLock<Vec<u8>>,
+    pub(crate) encoded: std::sync::Mutex<Option<std::sync::Arc<Vec<u8>>>>,
+}
+
+impl Default for TimelineFrames {
+    fn default() -> Self {
+        Self::with_limit(SA_DEFAULT_FRAME_HISTORY_LIMIT)
+    }
 }
 
 impl TimelineFrames {
+    pub(crate) fn with_limit(limit: usize) -> Self {
+        Self {
+            inputs: Vec::new(),
+            recorded_frames: 0,
+            limit,
+            truncated: false,
+            snapshot_current: false,
+            encoded: std::sync::Mutex::new(None),
+        }
+    }
+
+    pub(crate) fn limit(&self) -> usize {
+        self.limit
+    }
+
+    pub(crate) fn set_limit(&mut self, limit: usize) {
+        self.limit = limit;
+        if self.recorded_frames > limit {
+            self.truncate();
+        }
+    }
+
+    fn truncate(&mut self) {
+        self.truncated = true;
+        self.inputs = Vec::new();
+    }
+
+    fn push(&mut self, input: TimelineInput) {
+        self.release_encoded();
+        if self.truncated {
+            return;
+        }
+        if matches!(input, TimelineInput::Frame(_)) {
+            if self.recorded_frames >= self.limit {
+                self.truncate();
+                return;
+            }
+            self.recorded_frames += 1;
+        }
+        self.inputs.push(input);
+    }
+
+    /// Drops the cached full-timeline export.
+    pub(crate) fn release_encoded(&self) {
+        if let Ok(mut encoded) = self.encoded.lock() {
+            encoded.take();
+        }
+    }
+
     pub(crate) fn roster(&mut self, meta: &ReplayMeta) {
-        self.encoded.take();
         self.snapshot_current = false;
-        self.inputs
-            .push(TimelineInput::Roster(Box::new(meta.clone())));
+        self.push(TimelineInput::Roster(Box::new(meta.clone())));
     }
 
     pub(crate) fn record(&mut self, frame: FrameInput) {
-        self.encoded.take();
         self.snapshot_current = true;
-        self.inputs.push(TimelineInput::Frame(Box::new(frame)));
+        self.push(TimelineInput::Frame(Box::new(frame)));
     }
 
     pub(crate) fn finish(&mut self) {
-        self.encoded.take();
         self.snapshot_current = true;
-        self.inputs.push(TimelineInput::Finish);
+        self.push(TimelineInput::Finish);
     }
 
     pub(crate) fn frame_rejected(&mut self) {
@@ -82,6 +137,9 @@ impl serde::Serialize for TimelineFrames {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::{Error, SerializeSeq};
         let mut sequence = serializer.serialize_seq(None)?;
+        if self.truncated {
+            return sequence.end();
+        }
         for frame in self.frames() {
             let frame = frame.map_err(|error| S::Error::custom(format!("{:?}", error.variant)))?;
             sequence.serialize_element(&frame)?;
@@ -96,11 +154,14 @@ struct LiveTimelineExport<'a> {
     replay_meta: &'a ReplayMeta,
     events: ReplayStatsTimelineEvents,
     frames: &'a TimelineFrames,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    frames_truncated: bool,
 }
 
 fn live_snapshot(engine: &SaEngine) -> Option<ReplayStatsFrame> {
     let meta = engine.live_replay_meta.as_ref()?;
-    if !engine.timeline_frames.snapshot_current {
+    // Without the inputs, the live graph is the closest available view.
+    if !engine.timeline_frames.snapshot_current && !engine.timeline_frames.truncated {
         return engine
             .timeline_frames
             .frames()
@@ -343,27 +404,46 @@ pub(crate) fn current_timeline_events(graph: &AnalysisGraph) -> Option<ReplaySta
         })
 }
 
+pub(crate) enum GraphOutputBytes<'a> {
+    Borrowed(&'a [u8]),
+    Owned(Vec<u8>),
+    Shared(std::sync::Arc<Vec<u8>>),
+}
+
+impl std::ops::Deref for GraphOutputBytes<'_> {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Borrowed(bytes) => bytes,
+            Self::Owned(bytes) => bytes,
+            Self::Shared(bytes) => bytes,
+        }
+    }
+}
+
 pub(crate) fn serialize_live_graph_output<'a>(
     engine: &'a SaEngine,
     output_name: &str,
-) -> Option<std::borrow::Cow<'a, [u8]>> {
+) -> Option<GraphOutputBytes<'a>> {
     if output_name == "timeline" {
-        let bytes = engine.timeline_frames.encoded.get_or_init(|| {
-            let Some(events) = live_timeline_events(engine) else {
-                return Vec::new();
-            };
-            let Some(replay_meta) = engine.live_replay_meta.as_ref() else {
-                return Vec::new();
-            };
-            serde_json::to_vec(&LiveTimelineExport {
-                config: default_stats_timeline_config(),
-                replay_meta,
-                events,
-                frames: &engine.timeline_frames,
-            })
-            .unwrap_or_default()
+        let mut encoded = engine.timeline_frames.encoded.lock().ok()?;
+        let bytes = encoded.get_or_insert_with(|| {
+            let bytes = (|| {
+                let events = live_timeline_events(engine)?;
+                let replay_meta = engine.live_replay_meta.as_ref()?;
+                serde_json::to_vec(&LiveTimelineExport {
+                    config: default_stats_timeline_config(),
+                    replay_meta,
+                    events,
+                    frames: &engine.timeline_frames,
+                    frames_truncated: engine.timeline_frames.truncated,
+                })
+                .ok()
+            })();
+            std::sync::Arc::new(bytes.unwrap_or_default())
         });
-        return Some(std::borrow::Cow::Borrowed(bytes));
+        return Some(GraphOutputBytes::Shared(std::sync::Arc::clone(bytes)));
     }
     match output_name {
         "events" => live_timeline_events(engine)
@@ -374,10 +454,10 @@ pub(crate) fn serialize_live_graph_output<'a>(
         "stats" => Some(serialize_stats_graph_snapshot(engine)),
         "analysis_nodes" => Some(serialize_analysis_nodes_snapshot(engine)),
         "event_history" => Some(serialize_live_event_history(engine)),
-        "graph_info" => return Some(std::borrow::Cow::Borrowed(&engine.graph_info_json)),
+        "graph_info" => return Some(GraphOutputBytes::Borrowed(&engine.graph_info_json)),
         _ => None,
     }
-    .map(std::borrow::Cow::Owned)
+    .map(GraphOutputBytes::Owned)
 }
 
 pub(crate) const MAX_STATS_PLAYER_CONFIG_DECOMPRESSED_BYTES: usize = 1024 * 1024;

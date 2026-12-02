@@ -176,6 +176,8 @@ private:
   using WriteJson = size_t (*)(const SaEngine *, uint8_t *, size_t);
   using NamedJsonLen = size_t (*)(const SaEngine *, const char *);
   using WriteNamedJson = size_t (*)(const SaEngine *, const char *, uint8_t *, size_t);
+  using AbiVersion = uint32_t (*)();
+  using SetFrameHistoryLimit = void (*)(SaEngine *, size_t);
   using EngineCreate = SaEngine *(*)();
   using EngineDestroy = void (*)(SaEngine *);
   using EngineReset = void (*)(SaEngine *);
@@ -432,6 +434,8 @@ private:
   mutable std::recursive_mutex stateMutex;
   HMODULE rustLibrary = nullptr;
   SaEngine *engine = nullptr;
+  AbiVersion abiVersion = nullptr;
+  SetFrameHistoryLimit setFrameHistoryLimit = nullptr;
   EngineCreate engineCreate = nullptr;
   EngineDestroy engineDestroy = nullptr;
   EngineReset engineReset = nullptr;
@@ -698,10 +702,12 @@ private:
   std::string lastSavedUiConfigJson;
 
   bool loadRustLibrary();
+  bool bindRustLibrary(const std::filesystem::path &dllPath);
   void unloadRustLibrary();
   void tick(std::string eventName);
   void frameTick();
   bool liveProcessingEnabled();
+  void startLiveMatch();
   bool replayAnnotationsEnabled();
   float sampleIntervalSeconds();
   float overlayScale();

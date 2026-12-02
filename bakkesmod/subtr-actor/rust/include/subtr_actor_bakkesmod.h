@@ -233,6 +233,12 @@ typedef enum SaMechanicKind {
 #define SA_PROCESS_FRAME_ACCEPTED_UNPUBLISHED 1
 #define SA_PROCESS_FRAME_ENGINE_UNUSABLE -3
 
+/* Must equal subtr_actor_bakkesmod_abi_version() of the loaded library. */
+#define SA_ABI_VERSION 1
+
+/* subtr_actor_bakkesmod_set_frame_history_limit's initial value. */
+#define SA_DEFAULT_FRAME_HISTORY_LIMIT 150000
+
 typedef struct SaMechanicEvent {
   SaMechanicKind kind;
   uint32_t player_index;
@@ -338,7 +344,9 @@ size_t subtr_actor_bakkesmod_poll_replay_annotations(
     SaMechanicEvent *out_events,
     size_t max_events);
 void subtr_actor_bakkesmod_engine_destroy(SaEngine *engine);
+uint32_t subtr_actor_bakkesmod_abi_version(void);
 void subtr_actor_bakkesmod_engine_reset(SaEngine *engine);
+void subtr_actor_bakkesmod_set_frame_history_limit(SaEngine *engine, size_t max_frames);
 size_t subtr_actor_bakkesmod_engine_last_error(
     const SaEngine *engine,
     char *out_text,

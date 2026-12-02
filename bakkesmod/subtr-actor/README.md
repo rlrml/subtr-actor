@@ -154,9 +154,11 @@ Rocket League applies replay or chat bindings. Controller events from the
 viewport use the same navigation actions.
 
 The live engine builds the current stats frame on request. An explicit full
-historical timeline export replays the saved frame inputs and caches the
-encoded result until another frame arrives. On a long match, allow time for
-that first full export.
+historical timeline export replays the saved frame inputs, keeps the encoded
+result only until it has been written out, and on a long match takes a while.
+Freeplay and training keep no frame inputs, and a match keeps at most about 20
+minutes of them (`SA_DEFAULT_FRAME_HISTORY_LIMIT`); past that, the export has
+no frames and sets `frames_truncated`.
 
 ## Replay commands
 

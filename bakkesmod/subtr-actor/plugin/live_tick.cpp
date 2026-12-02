@@ -478,6 +478,12 @@ bool SubtrActorPlugin::liveHookEventsAccepted(bool goal) {
   return game.IsNull() || game.GetbMatchEnded() == 0;
 }
 
+void SubtrActorPlugin::startLiveMatch() {
+  // Practice sessions have no match to export and can run for hours.
+  const bool practice = gameWrapper->IsInFreeplay() || gameWrapper->IsInCustomTraining();
+  setFrameHistoryLimit(engine, practice ? 0 : SA_DEFAULT_FRAME_HISTORY_LIMIT);
+}
+
 void SubtrActorPlugin::tick(std::string) {
   std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!loaded || !engine) {
@@ -523,6 +529,7 @@ void SubtrActorPlugin::tick(std::string) {
   if (newMatch && engineReset) {
     engineReset(engine);
     resetLiveState();
+    startLiveMatch();
   }
   wasInGame = true;
   liveGameEventAddress = gameEventAddress;
