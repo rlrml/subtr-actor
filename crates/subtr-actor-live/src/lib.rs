@@ -40,13 +40,30 @@ pub fn frame_input_from_live_frame(
     replay_meta: Option<&ReplayMeta>,
     frame: LiveFrame,
 ) -> (FrameInput, FrameEventsState, LivePlayState) {
-    let (frame_events, live_play) = generator.frame_events(&frame);
+    frame_input_from_live_frame_with_off_ball_refreshes(generator, history, replay_meta, frame, &[])
+}
+
+/// Like [`frame_input_from_live_frame`], for a sampler that reports which of
+/// `frame.events.dodge_refreshes` came from wheels resting on something other
+/// than the ball, such as another car. Those are recorded as dodge resets that
+/// are never flip resets.
+pub fn frame_input_from_live_frame_with_off_ball_refreshes(
+    generator: &mut LiveEventGenerator,
+    history: &mut LiveEventHistory,
+    replay_meta: Option<&ReplayMeta>,
+    frame: LiveFrame,
+    off_ball_refreshes: &[LiveDodgeRefreshedEvent],
+) -> (FrameInput, FrameEventsState, LivePlayState) {
+    let off_ball = explicit_dodge_refresh_keys(&frame_info(&frame), off_ball_refreshes);
+    let (frame_events, live_play) =
+        generator.frame_events_with_off_ball_refreshes(&frame, &off_ball);
     history.append_frame_events(&frame_events);
     let frame_number = frame.frame_number as usize;
     let time = frame.time;
     let dt = frame.dt;
     let view = LiveProcessorView::new(replay_meta, frame, frame_events.clone(), history);
-    let frame_input =
+    let mut frame_input =
         FrameInput::timeline_with_live_play_state(&view, frame_number, time, dt, live_play.clone());
+    frame_input.mark_off_ball_dodge_refreshes(off_ball);
     (frame_input, frame_events, live_play)
 }

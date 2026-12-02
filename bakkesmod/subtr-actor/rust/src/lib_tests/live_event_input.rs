@@ -331,6 +331,7 @@ fn explicit_live_dodge_refresh_marks_kickoff_waiting_frame_as_active_play() {
         player_index: 0,
         is_team_0: 1,
         counter_value: 7,
+        ..Default::default()
     }];
     let mut frame = live_frame(
         1,

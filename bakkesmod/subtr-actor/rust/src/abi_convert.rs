@@ -143,7 +143,7 @@ fn live_touch_event(event: &SaTouchEvent) -> LiveTouchEvent {
     }
 }
 
-fn live_dodge_refreshed_event(event: &SaDodgeRefreshedEvent) -> LiveDodgeRefreshedEvent {
+pub(crate) fn live_dodge_refreshed_event(event: &SaDodgeRefreshedEvent) -> LiveDodgeRefreshedEvent {
     LiveDodgeRefreshedEvent {
         timing: live_event_timing(event.timing),
         player: player_id(event.player_index),

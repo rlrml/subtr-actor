@@ -440,9 +440,9 @@ private:
   EngineLastError engineLastError = nullptr;
   EngineFinish engineFinish = nullptr;
   ProcessFrame processFrame = nullptr;
-  using ProcessClientFrame = decltype(&subtr_actor_bakkesmod_process_client_frame);
-  ProcessClientFrame processClientFrame = nullptr;
-  ProcessFrame processWheelContactFrame = nullptr;
+  using ProcessClientFrame = decltype(&subtr_actor_bakkesmod_process_client_contact_frame);
+  ProcessClientFrame processClientContactFrame = nullptr;
+  ProcessFrame processContactFrame = nullptr;
   RigidBodyFromUnreal rigidBodyFromUnreal = nullptr;
   EventsJsonLen eventsJsonLen = nullptr;
   WriteEventsJson writeEventsJson = nullptr;

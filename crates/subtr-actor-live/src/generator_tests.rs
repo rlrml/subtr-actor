@@ -208,6 +208,29 @@ fn dodge_refresh_synthesizes_touch_when_no_touch_events_exist() {
 }
 
 #[test]
+fn off_ball_dodge_refresh_is_not_a_ball_touch() {
+    let mut generator = LiveEventGenerator::default();
+    let mut frame = live_frame(
+        1,
+        test_rigid_body(vec3(0.0, 3000.0, 800.0), vec3(0.0, 0.0, 0.0)),
+        vec![
+            player_at_index(0, true, vec3(0.0, 0.0, 180.0)),
+            player_at_index(1, false, vec3(0.0, 0.0, 92.75)),
+        ],
+    );
+    frame.ball_has_been_hit = Some(false);
+    frame.events.dodge_refreshes = vec![dodge_refresh_event(0, 7)];
+    let off_ball = explicit_dodge_refresh_keys(&frame_info(&frame), &frame.events.dodge_refreshes);
+
+    let (frame_events, live_play) =
+        generator.frame_events_with_off_ball_refreshes(&frame, &off_ball);
+
+    assert!(!live_play.is_live_play);
+    assert_eq!(frame_events.dodge_refreshed_events.len(), 1);
+    assert!(frame_events.touch_events.is_empty());
+}
+
+#[test]
 fn dodge_refresh_counter_values_deduplicate_across_frames() {
     let mut generator = LiveEventGenerator::default();
     let mut first = two_player_frame(1);

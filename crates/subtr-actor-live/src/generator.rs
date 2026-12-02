@@ -539,6 +539,18 @@ impl LiveEventGenerator {
     }
 
     pub fn frame_events(&mut self, frame: &LiveFrame) -> (FrameEventsState, LivePlayState) {
+        self.frame_events_with_off_ball_refreshes(frame, &HashSet::new())
+    }
+
+    /// Like [`Self::frame_events`], where `off_ball_refreshes` holds the
+    /// [`explicit_dodge_refresh_keys`] of refreshes the sampler saw granted by
+    /// wheels resting on something other than the ball. Those are neither ball
+    /// touches nor evidence that the ball was hit.
+    pub fn frame_events_with_off_ball_refreshes(
+        &mut self,
+        frame: &LiveFrame,
+        off_ball_refreshes: &HashSet<(PlayerId, usize)>,
+    ) -> (FrameEventsState, LivePlayState) {
         let frame_info = frame_info(frame);
         let ball = ball_state(frame);
         let players = player_state(&frame.players);
@@ -557,7 +569,9 @@ impl LiveEventGenerator {
         // Check after counter deduplication so stale duplicate dodge-refresh
         // events cannot clobber kickoff countdown / ball_has_been_hit state or
         // synthesize phantom touches.
-        let has_explicit_dodge_refreshed_events = !explicit_dodge_refreshed_events.is_empty();
+        let has_explicit_ball_dodge_refreshed_events = explicit_dodge_refreshed_events
+            .iter()
+            .any(|event| !off_ball_refreshes.contains(&(event.player.clone(), event.frame)));
         let explicit_demolishes =
             self.explicit_demolish_events(&frame_info, &explicit_events.demolishes);
         let demo_events = explicit_demolish_events(&frame_info, &players, &explicit_demolishes);
@@ -580,7 +594,7 @@ impl LiveEventGenerator {
         };
         let live_play = explicit_live_play.unwrap_or_else(|| {
             let mut gameplay = gameplay.clone();
-            if has_explicit_touch_events || has_explicit_dodge_refreshed_events {
+            if has_explicit_touch_events || has_explicit_ball_dodge_refreshed_events {
                 if gameplay.ball_has_been_hit == Some(false) {
                     gameplay.ball_has_been_hit = Some(true);
                 }
@@ -608,9 +622,10 @@ impl LiveEventGenerator {
             touch_events = touch_tracker_events.touch_events.clone();
         }
         let dodge_refreshed_events = explicit_dodge_refreshed_events;
-        if touch_events.is_empty() && has_explicit_dodge_refreshed_events {
+        if touch_events.is_empty() && has_explicit_ball_dodge_refreshed_events {
             touch_events = dodge_refreshed_events
                 .iter()
+                .filter(|event| !off_ball_refreshes.contains(&(event.player.clone(), event.frame)))
                 .map(|event| TouchEvent {
                     touch_id: None,
                     time: event.time,

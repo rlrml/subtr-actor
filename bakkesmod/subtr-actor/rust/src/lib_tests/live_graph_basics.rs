@@ -202,6 +202,7 @@ fn process_frame_does_not_commit_live_event_history_when_graph_evaluation_fails(
         player_index: 0,
         is_team_0: 1,
         counter_value: 7,
+        ..Default::default()
     }];
     let boost_pad_events = [SaBoostPadEvent {
         timing: SaEventTiming::default(),

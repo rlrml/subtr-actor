@@ -88,6 +88,7 @@ pub struct FrameInput {
     live_play_state: Option<LivePlayState>,
     pub(crate) wheel_verified_dodge_refreshes: bool,
     pub(crate) dodge_active_lags_contact: bool,
+    pub(crate) off_ball_dodge_refreshes: Vec<(PlayerId, usize)>,
 }
 
 impl FrameInput {
@@ -95,6 +96,15 @@ impl FrameInput {
     pub fn mark_wheel_verified_dodge_refreshes(&mut self) {
         self.frame_events_state.dodge_refreshed_counter_available = true;
         self.wheel_verified_dodge_refreshes = true;
+    }
+
+    /// Records the (player, frame) dodge refreshes the sampler saw granted by
+    /// wheels resting on something other than the ball, such as another car.
+    pub fn mark_off_ball_dodge_refreshes(
+        &mut self,
+        refreshes: impl IntoIterator<Item = (PlayerId, usize)>,
+    ) {
+        self.off_ball_dodge_refreshes.extend(refreshes);
     }
 
     /// Builds a frame input from already-materialized frame component states.
@@ -117,6 +127,7 @@ impl FrameInput {
             player_control_state: PlayerControlState::default(),
             frame_events_state,
             wheel_verified_dodge_refreshes: false,
+            off_ball_dodge_refreshes: Vec::new(),
             dodge_active_lags_contact: true,
             live_play_state: None,
         }
@@ -143,6 +154,7 @@ impl FrameInput {
             player_control_state: PlayerControlState::default(),
             frame_events_state,
             wheel_verified_dodge_refreshes: false,
+            off_ball_dodge_refreshes: Vec::new(),
             dodge_active_lags_contact: true,
             live_play_state: Some(live_play_state),
         }
@@ -184,6 +196,7 @@ impl FrameInput {
             player_control_state: Self::build_player_control_state(processor),
             frame_events_state,
             wheel_verified_dodge_refreshes: false,
+            off_ball_dodge_refreshes: Vec::new(),
             dodge_active_lags_contact: processor.dodge_active_lags_contact(),
             live_play_state: None,
         }

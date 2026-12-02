@@ -18,6 +18,7 @@
 namespace {
 struct Reader {
   std::istream &in;
+  bool refreshContacts = false;
   template <class T> void value(T &v) {
     if constexpr (std::is_arithmetic_v<T> || std::is_enum_v<T>) {
       in.read(reinterpret_cast<char *>(&v), sizeof(v));
@@ -113,16 +114,19 @@ struct Comparison {
 };
 
 void run(std::istream &in, bool paced, bool regulation, Comparison *comparison) {
-  Reader reader{in};
   const auto format = live_capture::readFormat(in);
+  Reader reader{in, format.refreshContacts};
   if (format.client() && comparison) {
     throw std::runtime_error("comparison requires a host capture");
   }
   std::unique_ptr<SaEngine, decltype(&subtr_actor_bakkesmod_engine_destroy)> engine(
       subtr_actor_bakkesmod_engine_create(), subtr_actor_bakkesmod_engine_destroy);
-  const auto process = format.wheelContacts
-                           ? subtr_actor_bakkesmod_process_wheel_contact_frame
-                           : subtr_actor_bakkesmod_process_frame;
+  const auto process = format.refreshContacts ? subtr_actor_bakkesmod_process_contact_frame
+                       : format.wheelContacts ? subtr_actor_bakkesmod_process_wheel_contact_frame
+                                              : subtr_actor_bakkesmod_process_frame;
+  const auto processClient = format.refreshContacts
+                                 ? subtr_actor_bakkesmod_process_client_contact_frame
+                                 : subtr_actor_bakkesmod_process_client_frame;
   Fingerprint digest;
   const auto wallStart = std::chrono::steady_clock::now();
   std::optional<float> start;
@@ -193,7 +197,7 @@ void run(std::istream &in, bool paced, bool regulation, Comparison *comparison) 
             << '\t' << a << '\t' << b << '\n';
       };
       for (const auto &e : touches) reference("touch", e.timing, e.has_player ? e.player_index : SA_NO_PLAYER_INDEX);
-      for (const auto &e : dodges) reference("wheel", e.timing, e.player_index);
+      for (const auto &e : dodges) reference(e.wheel_contact == SA_WHEEL_CONTACT_CAR ? "car_wheel" : "wheel", e.timing, e.player_index);
       for (const auto &e : pads) reference(e.kind == SaBoostPadEventKindPickedUp ? "pickup" : "spawn", e.timing,
                                           e.has_player ? e.player_index : SA_NO_PLAYER_INDEX, e.pad_id);
       for (const auto &e : goals) reference("goal", e.timing, e.scoring_team_is_team_0, e.has_player ? e.player_index : SA_NO_PLAYER_INDEX);
@@ -215,7 +219,7 @@ void run(std::istream &in, bool paced, bool regulation, Comparison *comparison) 
     }
     const auto before = std::chrono::steady_clock::now();
     const int result = format.client() || comparison
-        ? subtr_actor_bakkesmod_process_client_frame(engine.get(), &frame, localIndex)
+        ? processClient(engine.get(), &frame, localIndex)
         : process(engine.get(), &frame);
     ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before)
               .count();

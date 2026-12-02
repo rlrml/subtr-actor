@@ -41,6 +41,7 @@ fn process_frame_preserves_explicit_live_event_timing_for_graph_input() {
         player_index: 0,
         is_team_0: 1,
         counter_value: 3,
+        ..Default::default()
     }];
     let boost_pad_events = [SaBoostPadEvent {
         timing,

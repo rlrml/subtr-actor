@@ -115,10 +115,13 @@ In the test-bed build, set `subtr_actor_record_frames 1` after reloading and
 before starting the match. The plugin writes one `frames-*.saf` file per
 session under BakkesMod's `data/subtr-actor/` and logs the path. A capture
 includes player names, the ball, cars, clock and all six explicit event arrays.
-The runner reads all three capture versions. In `SAFRAME2`, the live sampler verifies
+The runner reads all four capture versions. In `SAFRAME2`, the live sampler verifies
 dodge refreshes against wheel contacts. `SAFRAME1` uses the original
 geometry fallback when the refresh counter is unavailable.
 `SAFRAME3` adds a session mode byte (0 host, 1 client, 2 simulated client).
+`SAFRAME4` adds what each dodge refresh's wheels rested on: the ball, or
+another car. A refresh from another car's roof is a dodge reset and never a
+flip reset. Older captures hold only wheels-on-ball refreshes.
 Client frames also carry the current local player index, with
 `SA_NO_PLAYER_INDEX` for spectators. Recording defaults to off. Set
 `subtr_actor_profile_enabled 1` and `subtr_actor_profile_log_every 600` for

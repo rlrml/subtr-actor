@@ -111,7 +111,9 @@ RustAbi loadAbi(std::string_view dllPath, const char *processSymbol) {
   abi.engineDestroy =
       loadSymbol<EngineDestroy>(abi.library, "subtr_actor_bakkesmod_engine_destroy");
   abi.finish = loadSymbol<EngineFinish>(abi.library, "subtr_actor_bakkesmod_finish");
-  if (std::string_view(processSymbol) == "subtr_actor_bakkesmod_process_client_frame") {
+  const std::string_view symbol(processSymbol);
+  if (symbol == "subtr_actor_bakkesmod_process_client_frame" ||
+      symbol == "subtr_actor_bakkesmod_process_client_contact_frame") {
     abi.processClient = loadSymbol<decltype(abi.processClient)>(abi.library, processSymbol);
   } else {
     abi.processFrame = loadSymbol<ProcessFrame>(abi.library, processSymbol);
@@ -588,6 +590,8 @@ int main(int argc, char **argv) {
       status |= run(argv[index], "subtr_actor_bakkesmod_process_client_frame");
       status |= run(argv[index], "subtr_actor_bakkesmod_process_frame");
       status |= run(argv[index], "subtr_actor_bakkesmod_process_wheel_contact_frame");
+      status |= run(argv[index], "subtr_actor_bakkesmod_process_client_contact_frame");
+      status |= run(argv[index], "subtr_actor_bakkesmod_process_contact_frame");
     } catch (const std::exception &error) {
       std::cerr << "ERROR: " << argv[index] << ": " << error.what() << "\n";
       status = 1;
