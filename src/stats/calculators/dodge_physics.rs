@@ -46,6 +46,27 @@ const RL_DODGE_ROLL_ACCEL_PER_TORQUE: f32 = 96.7;
 /// matching the empirical uncancelled steady-state ratio `w_pitch/w_roll ≈
 /// 1.044 * (tq_y/tq_x)`).
 const RL_DODGE_PITCH_ACCEL_PER_TORQUE: f32 = 101.0;
+/// Maximum replicated roll torque component (`|DodgeTorque.x|`) for stick-angle
+/// normalization.
+const RL_MAX_DODGE_ROLL_TORQUE: f32 = 2.60;
+/// Maximum replicated pitch torque component (`|DodgeTorque.y|`) for stick-angle
+/// normalization.
+const RL_MAX_DODGE_PITCH_TORQUE: f32 = 2.24;
+/// Rocket League supersonic speed threshold (uu/s).
+pub(crate) const RL_SUPERSONIC_SPEED: f32 = 2200.0;
+/// Earliest elapsed seconds after dodge onset at which sub-frame cancel onset
+/// latency is measured (allows detecting fast 20-60 ms pro cancels while
+/// keeping the detection averaging window fixed at `[0.08s, 0.60s]`).
+const DODGE_SUBFRAME_CANCEL_MIN_ELAPSED_SECONDS: f32 = 0.02;
+/// Reconstructed pitch-cancel threshold for sub-frame onset interpolation.
+const DODGE_SUBFRAME_CANCEL_THRESHOLD: f32 = 0.45;
+/// Floor height ceiling for flagging a nose scrape when the nose pitches steeply
+/// downward during a dodge.
+const DODGE_NOSE_SCRAPE_MAX_Z: f32 = 42.0;
+/// Downward nose `forward.z` threshold for flagging a nose scrape near the floor.
+const DODGE_NOSE_SCRAPE_MAX_FORWARD_Z: f32 = -0.45;
+/// Pre-dodge window (seconds) used to measure counter-steer pre-turn yaw.
+pub(crate) const DODGE_PRE_TURN_WINDOW_SECONDS: f32 = 0.25;
 /// Threshold separating replay centi-rad/s angular velocity (saturates at 550)
 /// from live rad/s angular velocity (saturates at 5.5).
 const REPLAY_ANGULAR_VELOCITY_SCALE_THRESHOLD: f32 = 20.0;
@@ -90,6 +111,19 @@ pub struct DodgePhysics {
     /// Pitch angle of replicated dodge torque in degrees (`atan2(y, |x|)`);
     /// 90 = pure front flip, 0 = pure side flip, -90 = pure backflip.
     pub torque_pitch_angle_degrees: Option<f32>,
+    /// Commanded dodge stick angle off forward in degrees (`[0°, 180°]`) after
+    /// removing Rocket League's `(2.60, 2.24)` roll/pitch torque-ellipse scaling:
+    /// `0°` = pure front flip, `30°` = controller speedflip sweet spot, `45°` =
+    /// KBM diagonal, `90°` = side flip, `180°` = backflip.
+    pub stick_angle_off_forward_degrees: Option<f32>,
+    /// Elapsed seconds between the car's last ground contact (first jump
+    /// takeoff) and dodge onset, when `ground_launch` is true.
+    pub first_jump_to_dodge_seconds: Option<f32>,
+    /// Signed horizontal pre-turn yaw angle (degrees) over the `0.25s` leading
+    /// into dodge onset, canonicalized by flip side: positive means counter-
+    /// steering away from the flip impulse direction, negative means turning
+    /// into it.
+    pub pre_turn_angle_degrees: f32,
     /// Time-averaged reconstructed opposing pitch-cancel input in `[0, 1]` over
     /// `[0.08s, 0.60s]` from exact 120 Hz dodge-torque inverse dynamics.
     pub mean_pitch_cancel: f32,
@@ -101,8 +135,13 @@ pub struct DodgePhysics {
     /// pitch cancel was at least `0.60`.
     pub cancel_duration_seconds: f32,
     /// Elapsed seconds after dodge onset when reconstructed pitch cancel first
-    /// reached `0.60`, if ever.
+    /// reached `0.60` inside `[0.08s, 0.60s]`, if ever.
     pub cancel_onset_seconds: Option<f32>,
+    /// Sub-frame interpolated cancel onset latency (seconds) measured from the
+    /// first frame (`>= 0.02s`) where reconstructed pitch cancel reaches `0.45`.
+    /// Captures fast pro cancels (`20-60 ms`) without shifting the detection
+    /// window.
+    pub subframe_cancel_onset_seconds: Option<f32>,
     /// Peak angle (degrees) between the observed car nose and the counterfactual
     /// uncancelled rigid-body twin simulated from the same onset state and
     /// `DodgeTorque`.
@@ -159,6 +198,22 @@ pub struct DodgePhysics {
     /// Elapsed seconds when the car first touched back down on the floor during
     /// the dodge window, if it landed early (e.g. a wavedash).
     pub early_landing_seconds: Option<f32>,
+    /// Total seconds during the active dodge window with boost active.
+    pub boost_active_duration_seconds: f32,
+    /// Cosine-weighted alignment in `[0, 1]` between horizontal nose direction
+    /// and travel direction while boosting during the dodge window (`None` when
+    /// boost was not used).
+    pub boost_alignment_efficiency: Option<f32>,
+    /// Whether the car reached supersonic (`>= 2200 uu/s`) during the dodge window.
+    pub reached_supersonic: bool,
+    /// Car uprightness (`up.z` in `[-1, 1]`) at the end of the dodge window.
+    pub end_uprightness: f32,
+    /// Horizontal angle (degrees, `[0°, 180°]`) between the car's nose and
+    /// travel direction at the end of the dodge window.
+    pub end_heading_alignment_degrees: f32,
+    /// Whether the nose dipped steeply downward near floor height during the
+    /// dodge (nose scrape).
+    pub nose_scrape_detected: bool,
     /// Canonical mutually-exclusive mechanic classification for this dodge.
     pub mechanic_kind: DodgeMechanicKind,
 }
@@ -186,6 +241,17 @@ pub(crate) fn dodge_forward_diagonal_score(torque: glam::Vec3) -> f32 {
 /// Pitch angle (degrees) of replicated dodge torque: `atan2(y, |x|)`.
 pub(crate) fn dodge_torque_pitch_angle_degrees(torque: glam::Vec3) -> f32 {
     torque.y.atan2(torque.x.abs()).to_degrees()
+}
+
+/// Commanded dodge stick angle off forward in degrees (`[0°, 180°]`) after
+/// normalizing out Rocket League's `(2.60, 2.24)` roll/pitch torque ellipse.
+pub(crate) fn dodge_stick_angle_off_forward_degrees(torque: glam::Vec3) -> f32 {
+    let norm_side = torque.x.abs() / RL_MAX_DODGE_ROLL_TORQUE;
+    let norm_forward = torque.y / RL_MAX_DODGE_PITCH_TORQUE;
+    if norm_side <= f32::EPSILON && norm_forward.abs() <= f32::EPSILON {
+        return 0.0;
+    }
+    norm_side.atan2(norm_forward).to_degrees()
 }
 
 /// Returns the car's body-frame angular velocity in `rad/s`.
@@ -391,12 +457,19 @@ pub(crate) struct DodgePhysicsTracker {
     max_speed: f32,
     max_forward_speed: f32,
     ground_launch: bool,
+    first_jump_to_dodge_seconds: Option<f32>,
+    /// Raw horizontal turn toward the car's local right axis (`+Y`) over the
+    /// `0.25s` before dodge onset, in degrees. Canonicalized into flip-side
+    /// counter-steer in `finish` once `dodge_torque` (or onset roll) is known.
+    raw_pre_turn_right_degrees: f32,
     max_height_during_dodge: f32,
     early_landing_seconds: Option<f32>,
     dodge_torque: Option<glam::Vec3>,
     prev_time: f32,
     prev_rotation: glam::Quat,
     prev_w_body_rad: glam::Vec3,
+    latest_airborne_rotation: glam::Quat,
+    latest_airborne_velocity: glam::Vec3,
     uncancelled_twin_rotation: glam::Quat,
     uncancelled_twin_w_body_rad: glam::Vec3,
     cancelled_twin_rotation: glam::Quat,
@@ -408,6 +481,7 @@ pub(crate) struct DodgePhysicsTracker {
     dt_late_pitch_cancel: f32,
     cancel_duration_seconds: f32,
     cancel_onset_seconds: Option<f32>,
+    subframe_cancel_onset_seconds: Option<f32>,
     twin_forward_divergence_degrees: f32,
     twin_orientation_divergence_degrees: f32,
     sum_uncancelled_twin_fwd_err: f32,
@@ -423,9 +497,13 @@ pub(crate) struct DodgePhysicsTracker {
     dt_roll_dominance: f32,
     max_forward_z: f32,
     min_travel_alignment: f32,
+    boost_active_duration_seconds: f32,
+    sum_boost_alignment: f32,
+    nose_scrape_detected: bool,
 }
 
 impl DodgePhysicsTracker {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         frame: &FrameInfo,
         position: glam::Vec3,
@@ -434,6 +512,8 @@ impl DodgePhysicsTracker {
         raw_angular_velocity: Option<&boxcars::Vector3f>,
         dodge_torque: Option<glam::Vec3>,
         ground_launch: bool,
+        first_jump_to_dodge_seconds: Option<f32>,
+        raw_pre_turn_right_degrees: f32,
     ) -> Self {
         let start_forward = rotation * glam::Vec3::X;
         let start_heading_xy = start_forward.truncate().normalize_or_zero();
@@ -459,12 +539,16 @@ impl DodgePhysicsTracker {
             max_speed: start_speed,
             max_forward_speed: start_forward_speed,
             ground_launch,
+            first_jump_to_dodge_seconds,
+            raw_pre_turn_right_degrees,
             max_height_during_dodge: position.z,
             early_landing_seconds: None,
             dodge_torque,
             prev_time: frame.time,
             prev_rotation: rotation,
             prev_w_body_rad: w0_body_rad,
+            latest_airborne_rotation: rotation,
+            latest_airborne_velocity: velocity,
             uncancelled_twin_rotation: rotation,
             uncancelled_twin_w_body_rad: w0_body_rad,
             cancelled_twin_rotation: rotation,
@@ -476,6 +560,7 @@ impl DodgePhysicsTracker {
             dt_late_pitch_cancel: 0.0,
             cancel_duration_seconds: 0.0,
             cancel_onset_seconds: None,
+            subframe_cancel_onset_seconds: None,
             twin_forward_divergence_degrees: 0.0,
             twin_orientation_divergence_degrees: 0.0,
             sum_uncancelled_twin_fwd_err: 0.0,
@@ -491,6 +576,10 @@ impl DodgePhysicsTracker {
             dt_roll_dominance: 0.0,
             max_forward_z: start_forward.z,
             min_travel_alignment: 1.0,
+            boost_active_duration_seconds: 0.0,
+            sum_boost_alignment: 0.0,
+            nose_scrape_detected: position.z <= DODGE_NOSE_SCRAPE_MAX_Z
+                && start_forward.z <= DODGE_NOSE_SCRAPE_MAX_FORWARD_Z,
         }
     }
 
@@ -539,13 +628,21 @@ impl DodgePhysicsTracker {
         }
 
         let airborne = self.early_landing_seconds.is_none();
+        let forward = rotation * glam::Vec3::X;
         if airborne {
             self.end_position = position.to_array();
             self.max_height_during_dodge = self.max_height_during_dodge.max(position.z);
             self.latest_time = frame.time;
             self.latest_frame = frame.frame_number;
+            self.latest_airborne_rotation = rotation;
+            if position.z <= DODGE_NOSE_SCRAPE_MAX_Z && forward.z <= DODGE_NOSE_SCRAPE_MAX_FORWARD_Z
+            {
+                self.nose_scrape_detected = true;
+            }
 
+            let mut target_xy = self.start_heading_xy;
             if let Some(velocity) = player.velocity() {
+                self.latest_airborne_velocity = velocity;
                 self.max_speed = self.max_speed.max(velocity.length());
                 let velocity_xy = velocity.truncate();
                 if self.start_heading_xy.length_squared() > f32::EPSILON {
@@ -554,8 +651,9 @@ impl DodgePhysicsTracker {
                         .max(velocity_xy.dot(self.start_heading_xy));
                 }
                 if velocity_xy.length() >= DODGE_MIN_TRAVEL_ALIGNMENT_SPEED {
-                    let forward_xy = (rotation * glam::Vec3::X).truncate().normalize_or_zero();
+                    let forward_xy = forward.truncate().normalize_or_zero();
                     let travel_xy = velocity_xy.normalize_or_zero();
+                    target_xy = travel_xy;
                     if forward_xy.length_squared() > f32::EPSILON
                         && travel_xy.length_squared() > f32::EPSILON
                     {
@@ -563,6 +661,19 @@ impl DodgePhysicsTracker {
                             self.min_travel_alignment.min(forward_xy.dot(travel_xy));
                     }
                 }
+            }
+
+            if step_dt > 1e-4 && player.boost_active {
+                self.boost_active_duration_seconds += step_dt;
+                let forward_xy = forward.truncate().normalize_or_zero();
+                let alignment = if forward_xy.length_squared() > f32::EPSILON
+                    && target_xy.length_squared() > f32::EPSILON
+                {
+                    forward_xy.dot(target_xy).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                self.sum_boost_alignment += alignment * step_dt;
             }
         }
 
@@ -574,7 +685,6 @@ impl DodgePhysicsTracker {
         );
 
         if step_dt > 1e-4 && airborne && player.dodge_active {
-            let forward = rotation * glam::Vec3::X;
             self.max_forward_z = self.max_forward_z.max(forward.z);
 
             let w_mag = w_body_rad.length();
@@ -672,6 +782,16 @@ impl DodgePhysicsTracker {
                             self.prev_w_body_rad
                         };
                     let c_hat = infer_pitch_cancel(prev_w_for_step, w_body_rad, torque, step_dt);
+                    if self.subframe_cancel_onset_seconds.is_none()
+                        && (DODGE_SUBFRAME_CANCEL_MIN_ELAPSED_SECONDS
+                            ..=DODGE_CANCEL_EVAL_END_SECONDS)
+                            .contains(&elapsed)
+                        && prev_w_for_step.length() >= 1.5
+                        && c_hat >= DODGE_SUBFRAME_CANCEL_THRESHOLD
+                    {
+                        let interpolated = (elapsed - c_hat.clamp(0.0, 1.0) * step_dt).max(0.0);
+                        self.subframe_cancel_onset_seconds = Some(interpolated);
+                    }
                     if (DODGE_CANCEL_EVAL_START_SECONDS..=DODGE_CANCEL_EVAL_END_SECONDS)
                         .contains(&elapsed)
                     {
@@ -759,6 +879,43 @@ impl DodgePhysicsTracker {
         } else {
             0.0
         };
+        let boost_alignment_efficiency = (self.boost_active_duration_seconds > 1e-4).then(|| {
+            (self.sum_boost_alignment / self.boost_active_duration_seconds).clamp(0.0, 1.0)
+        });
+        let end_uprightness = (self.latest_airborne_rotation * glam::Vec3::Z).z;
+        let end_forward_xy = (self.latest_airborne_rotation * glam::Vec3::X)
+            .truncate()
+            .normalize_or_zero();
+        let end_target_xy = {
+            let velocity_xy = self.latest_airborne_velocity.truncate();
+            if velocity_xy.length() >= DODGE_MIN_TRAVEL_ALIGNMENT_SPEED {
+                velocity_xy.normalize_or_zero()
+            } else {
+                self.start_heading_xy
+            }
+        };
+        let end_heading_alignment_degrees = if end_forward_xy.length_squared() > f32::EPSILON
+            && end_target_xy.length_squared() > f32::EPSILON
+        {
+            end_forward_xy
+                .dot(end_target_xy)
+                .clamp(-1.0, 1.0)
+                .acos()
+                .to_degrees()
+        } else {
+            0.0
+        };
+        // Positive `DodgeTorque.x` pushes the car left (-Y) and rolls left, so
+        // turning right (+Y) before takeoff is a counter-steer pre-turn.
+        let flip_side_sign = self
+            .dodge_torque
+            .filter(|torque| torque.x.abs() > f32::EPSILON)
+            .map(|torque| torque.x.signum())
+            .or_else(|| {
+                (self.integrated_roll_rad.abs() > 0.1).then(|| self.integrated_roll_rad.signum())
+            })
+            .unwrap_or(0.0);
+        let pre_turn_angle_degrees = self.raw_pre_turn_right_degrees * flip_side_sign;
 
         let mut physics = DodgePhysics {
             window_end_time: self.latest_time,
@@ -770,10 +927,16 @@ impl DodgePhysicsTracker {
             forward_speed_gain: (self.max_forward_speed - self.start_forward_speed).max(0.0),
             forward_diagonal_score: self.dodge_torque.map(dodge_forward_diagonal_score),
             torque_pitch_angle_degrees: self.dodge_torque.map(dodge_torque_pitch_angle_degrees),
+            stick_angle_off_forward_degrees: self
+                .dodge_torque
+                .map(dodge_stick_angle_off_forward_degrees),
+            first_jump_to_dodge_seconds: self.first_jump_to_dodge_seconds,
+            pre_turn_angle_degrees,
             mean_pitch_cancel,
             late_pitch_cancel,
             cancel_duration_seconds: self.cancel_duration_seconds,
             cancel_onset_seconds: self.cancel_onset_seconds,
+            subframe_cancel_onset_seconds: self.subframe_cancel_onset_seconds,
             twin_forward_divergence_degrees: self.twin_forward_divergence_degrees,
             twin_orientation_divergence_degrees: self.twin_orientation_divergence_degrees,
             uncancelled_twin_forward_error_degrees,
@@ -790,6 +953,12 @@ impl DodgePhysicsTracker {
             ground_launch: self.ground_launch,
             max_height_during_dodge: self.max_height_during_dodge,
             early_landing_seconds: self.early_landing_seconds,
+            boost_active_duration_seconds: self.boost_active_duration_seconds,
+            boost_alignment_efficiency,
+            reached_supersonic: self.max_speed >= RL_SUPERSONIC_SPEED,
+            end_uprightness,
+            end_heading_alignment_degrees,
+            nose_scrape_detected: self.nose_scrape_detected,
             mechanic_kind: DodgeMechanicKind::Other,
         };
         physics.mechanic_kind = classify_dodge_mechanic(

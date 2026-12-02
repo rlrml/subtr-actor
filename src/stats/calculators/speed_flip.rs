@@ -78,6 +78,162 @@ const SPEED_FLIP_MAX_START_AFTER_KICKOFF_SECONDS: f32 = 1.1;
 /// timing.
 const SPEED_FLIP_KICKOFF_MOTION_SPEED: f32 = 100.0;
 
+/// Minimum seconds of active boost during the dodge window for a speed flip to
+/// be tagged as boost-assisted rather than boostless.
+const SPEED_FLIP_BOOSTED_MIN_DURATION_SECONDS: f32 = 0.05;
+/// Quality score threshold for the `elite` speed-flip quality band.
+pub(crate) const SPEED_FLIP_ELITE_QUALITY: f32 = 0.85;
+/// Quality score threshold for the `solid` speed-flip quality band.
+pub(crate) const SPEED_FLIP_SOLID_QUALITY: f32 = 0.70;
+
+/// Whether a speed flip was executed with boost assistance or boostless.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SpeedFlipBoostMode {
+    Boosted,
+    Boostless,
+}
+
+impl SpeedFlipBoostMode {
+    pub(crate) const fn label_value(self) -> &'static str {
+        match self {
+            Self::Boosted => "boosted",
+            Self::Boostless => "boostless",
+        }
+    }
+}
+
+/// Primary execution flaw (or `Clean`) diagnosed from a speed flip's physics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SpeedFlipFlaw {
+    Clean,
+    LateCancel,
+    WeakCancel,
+    EarlyRelease,
+    WideDodgeAngle,
+    NarrowDodgeAngle,
+    OverJumped,
+    RoughRecovery,
+    OffAxisBoost,
+    NoseScrape,
+}
+
+impl SpeedFlipFlaw {
+    pub(crate) const fn label_value(self) -> &'static str {
+        match self {
+            Self::Clean => "clean",
+            Self::LateCancel => "late_cancel",
+            Self::WeakCancel => "weak_cancel",
+            Self::EarlyRelease => "early_release",
+            Self::WideDodgeAngle => "wide_dodge_angle",
+            Self::NarrowDodgeAngle => "narrow_dodge_angle",
+            Self::OverJumped => "over_jumped",
+            Self::RoughRecovery => "rough_recovery",
+            Self::OffAxisBoost => "off_axis_boost",
+            Self::NoseScrape => "nose_scrape",
+        }
+    }
+}
+
+pub(crate) const SPEED_FLIP_QUALITY_BAND_LABELS: [StatLabel; 3] = [
+    StatLabel::new("quality_band", "elite"),
+    StatLabel::new("quality_band", "solid"),
+    StatLabel::new("quality_band", "rough"),
+];
+
+pub(crate) const SPEED_FLIP_BOOST_MODE_LABELS: [StatLabel; 2] = [
+    StatLabel::new("boost_mode", "boosted"),
+    StatLabel::new("boost_mode", "boostless"),
+];
+
+pub(crate) const SPEED_FLIP_FLAW_LABELS: [StatLabel; 10] = [
+    StatLabel::new("primary_flaw", "clean"),
+    StatLabel::new("primary_flaw", "late_cancel"),
+    StatLabel::new("primary_flaw", "weak_cancel"),
+    StatLabel::new("primary_flaw", "early_release"),
+    StatLabel::new("primary_flaw", "wide_dodge_angle"),
+    StatLabel::new("primary_flaw", "narrow_dodge_angle"),
+    StatLabel::new("primary_flaw", "over_jumped"),
+    StatLabel::new("primary_flaw", "rough_recovery"),
+    StatLabel::new("primary_flaw", "off_axis_boost"),
+    StatLabel::new("primary_flaw", "nose_scrape"),
+];
+
+pub(crate) fn speed_flip_quality_band_label(score: f32) -> StatLabel {
+    let value = if score >= SPEED_FLIP_ELITE_QUALITY {
+        "elite"
+    } else if score >= SPEED_FLIP_SOLID_QUALITY {
+        "solid"
+    } else {
+        "rough"
+    };
+    StatLabel::new("quality_band", value)
+}
+
+pub(crate) fn speed_flip_boost_mode_label(mode: SpeedFlipBoostMode) -> StatLabel {
+    StatLabel::new("boost_mode", mode.label_value())
+}
+
+pub(crate) fn speed_flip_flaw_label(flaw: SpeedFlipFlaw) -> StatLabel {
+    StatLabel::new("primary_flaw", flaw.label_value())
+}
+
+/// Execution-quality assessment and coaching telemetry for a detected speed flip.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct SpeedFlipQuality {
+    /// Composite execution quality score in `[0, 1]`.
+    pub overall_score: f32,
+    /// Cancel reaction latency sub-score in `[0, 1]` (`1.0` at `<= 45 ms`,
+    /// `0.0` at `>= 180 ms`).
+    pub cancel_timing_score: f32,
+    /// Cancel depth and sustained-hold sub-score in `[0, 1]`.
+    pub cancel_hold_score: f32,
+    /// Commanded dodge stick-angle efficiency sub-score in `[0, 1]` (peaks
+    /// across the `22°–38°` off-forward speedflip sweet spot).
+    pub dodge_angle_score: f32,
+    /// Jump height and first-jump crispness sub-score in `[0, 1]`.
+    pub jump_crispness_score: f32,
+    /// End-of-flip roll uprightness and heading-alignment recovery sub-score in
+    /// `[0, 1]`.
+    pub recovery_score: f32,
+    /// Boost thrust alignment sub-score in `[0, 1]` when boost was used during
+    /// the flip (`None` for boostless speed flips).
+    pub boost_efficiency_score: Option<f32>,
+    /// Sub-frame estimated cancel onset reaction latency in milliseconds.
+    pub cancel_onset_ms: Option<f32>,
+    /// Commanded dodge stick angle off forward in degrees (`0°` = pure front
+    /// flip, `30°` = controller sweet spot, `45°` = KBM diagonal).
+    pub dodge_angle_off_forward_degrees: Option<f32>,
+    /// Signed horizontal pre-turn yaw angle over the `0.25s` before dodge onset
+    /// (degrees; positive = counter-steer away from the flip impulse side).
+    pub pre_turn_angle_degrees: f32,
+    /// Elapsed seconds between leaving the ground on first jump and dodging.
+    pub first_jump_to_dodge_seconds: Option<f32>,
+    /// Peak height (uu) reached during the active dodge window.
+    pub max_height_during_dodge: f32,
+    /// Car uprightness (`up.z` in `[-1, 1]`) at the end of the active dodge
+    /// window (`~0.62s`).
+    pub end_uprightness: f32,
+    /// Horizontal heading-to-travel slip angle (degrees) at the end of the
+    /// active dodge window.
+    pub end_heading_alignment_degrees: f32,
+    /// Whether boost was used during the active dodge window.
+    pub boost_mode: SpeedFlipBoostMode,
+    /// Seconds of active boost during the active dodge window.
+    pub boost_active_duration_seconds: f32,
+    /// Whether the car reached supersonic (`>= 2200 uu/s`) during the dodge
+    /// window.
+    pub reached_supersonic: bool,
+    /// Whether the car's nose dipped steeply near the floor during the flip.
+    pub nose_scrape_detected: bool,
+    /// Primary execution bottleneck diagnosed for this flip (or `Clean`).
+    pub primary_flaw: SpeedFlipFlaw,
+}
+
 /// A ground-initiated forward-diagonal dodge whose pitch rotation is rapidly
 /// and sustainably cancelled into a clean longitudinal roll (a speed flip).
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
@@ -114,6 +270,10 @@ pub struct SpeedFlipEvent {
     #[serde(default)]
     pub dodge_side_component: f32,
     pub confidence: f32,
+    /// Execution-quality assessment and coaching diagnostics for this speed flip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub quality: Option<SpeedFlipQuality>,
 }
 
 fn normalize_speed_flip_score(value: f32, min_value: f32, max_value: f32) -> f32 {
@@ -121,6 +281,213 @@ fn normalize_speed_flip_score(value: f32, min_value: f32, max_value: f32) -> f32
         return 0.0;
     }
     ((value - min_value) / (max_value - min_value)).clamp(0.0, 1.0)
+}
+
+/// Computes an execution-quality assessment and primary diagnostic flaw from
+/// a detected speed flip's unified [`DodgePhysics`].
+pub fn assess_speed_flip_quality(
+    dodge_torque: Option<[f32; 3]>,
+    physics: &DodgePhysics,
+) -> SpeedFlipQuality {
+    let cancel_onset_ms = physics
+        .subframe_cancel_onset_seconds
+        .or(physics.cancel_onset_seconds)
+        .map(|seconds| seconds * 1000.0);
+    let dodge_angle_off_forward_degrees = physics.stick_angle_off_forward_degrees;
+
+    let cancel_timing_score = if let Some(onset_ms) = cancel_onset_ms {
+        1.0 - normalize_speed_flip_score(onset_ms, 45.0, 180.0)
+    } else {
+        normalize_speed_flip_score(
+            physics.roll_axis_convergence_degrees,
+            SPEED_FLIP_FALLBACK_MIN_ROLL_AXIS_CONVERGENCE_DEGREES,
+            45.0,
+        )
+    };
+
+    let cancel_hold_score = if dodge_torque.is_some() {
+        let mean_term = normalize_speed_flip_score(
+            physics.mean_pitch_cancel,
+            SPEED_FLIP_MIN_MEAN_PITCH_CANCEL,
+            0.96,
+        );
+        let late_term = normalize_speed_flip_score(
+            physics.late_pitch_cancel,
+            SPEED_FLIP_MIN_LATE_PITCH_CANCEL,
+            0.95,
+        );
+        let twin_term = normalize_speed_flip_score(
+            physics.twin_cancel_preference,
+            SPEED_FLIP_MIN_TWIN_CANCEL_PREFERENCE,
+            0.85,
+        );
+        (0.50 * mean_term + 0.30 * late_term + 0.20 * twin_term).clamp(0.0, 1.0)
+    } else {
+        let mid_term = 1.0
+            - normalize_speed_flip_score(
+                physics.mid_pitch_axis_angle_degrees,
+                0.0,
+                SPEED_FLIP_FALLBACK_MAX_MID_PITCH_ANGLE_DEGREES,
+            );
+        let roll_dom_term = normalize_speed_flip_score(
+            physics.roll_axis_dominance,
+            SPEED_FLIP_FALLBACK_MIN_ROLL_AXIS_DOMINANCE,
+            0.99,
+        );
+        (0.50 * mid_term + 0.50 * roll_dom_term).clamp(0.0, 1.0)
+    };
+
+    let dodge_angle_score = if let Some(angle) = dodge_angle_off_forward_degrees {
+        // Both controller (~25-35°) and directional-air-roll / KBM (~45°)
+        // speed flips sit inside [22°, 46°]; wider side-biased flips (> 50°)
+        // waste lateral impulse and narrower flips (< 20°) risk nose scrapes.
+        if (22.0..=46.0).contains(&angle) {
+            1.0
+        } else if angle < 22.0 {
+            normalize_speed_flip_score(angle, 10.0, 22.0)
+        } else {
+            1.0 - normalize_speed_flip_score(angle, 46.0, 75.0)
+        }
+    } else {
+        let inferred_angle = (90.0 - physics.onset_pitch_axis_angle_degrees).clamp(0.0, 90.0);
+        if (20.0..=48.0).contains(&inferred_angle) {
+            1.0
+        } else if inferred_angle < 20.0 {
+            normalize_speed_flip_score(inferred_angle, 8.0, 20.0)
+        } else {
+            1.0 - normalize_speed_flip_score(inferred_angle, 48.0, 78.0)
+        }
+    };
+
+    let height_term =
+        1.0 - normalize_speed_flip_score(physics.max_height_during_dodge, 85.0, 145.0);
+    let jump_crispness_score = if let Some(jump_delay) = physics.first_jump_to_dodge_seconds {
+        let delay_term = 1.0 - normalize_speed_flip_score(jump_delay, 0.08, 0.26);
+        (0.65 * height_term + 0.35 * delay_term).clamp(0.0, 1.0)
+    } else {
+        height_term
+    };
+
+    // At the end of the 0.62s flip-torque window (max roll rate 315°/s), the
+    // car has rolled ~160-200° and is heading into its final air-roll recovery.
+    // Clean recovery shows tight heading alignment, pure roll-axis dominance,
+    // and strong roll progress without scraping the nose.
+    let heading_term =
+        1.0 - normalize_speed_flip_score(physics.end_heading_alignment_degrees, 8.0, 45.0);
+    let roll_dom_term = normalize_speed_flip_score(
+        physics.roll_axis_dominance,
+        SPEED_FLIP_MIN_ROLL_AXIS_DOMINANCE,
+        0.99,
+    );
+    let roll_progress_term =
+        normalize_speed_flip_score(physics.integrated_roll_degrees, 130.0, 200.0);
+    let scrape_penalty = if physics.nose_scrape_detected {
+        0.25
+    } else {
+        0.0
+    };
+    let recovery_score = (0.45 * heading_term + 0.35 * roll_dom_term + 0.20 * roll_progress_term
+        - scrape_penalty)
+        .clamp(0.0, 1.0);
+
+    let boosted = physics.boost_active_duration_seconds >= SPEED_FLIP_BOOSTED_MIN_DURATION_SECONDS;
+    let boost_mode = if boosted {
+        SpeedFlipBoostMode::Boosted
+    } else {
+        SpeedFlipBoostMode::Boostless
+    };
+    let boost_efficiency_score = boosted
+        .then(|| {
+            physics
+                .boost_alignment_efficiency
+                .map(|eff| normalize_speed_flip_score(eff, 0.55, 0.98))
+        })
+        .flatten();
+
+    let pre_turn_bonus = if (3.0..=22.0).contains(&physics.pre_turn_angle_degrees) {
+        0.03
+    } else {
+        0.0
+    };
+
+    let base_score = if let Some(boost_score) = boost_efficiency_score {
+        0.25 * cancel_timing_score
+            + 0.27 * cancel_hold_score
+            + 0.13 * dodge_angle_score
+            + 0.11 * jump_crispness_score
+            + 0.14 * recovery_score
+            + 0.10 * boost_score
+    } else {
+        0.28 * cancel_timing_score
+            + 0.30 * cancel_hold_score
+            + 0.14 * dodge_angle_score
+            + 0.12 * jump_crispness_score
+            + 0.16 * recovery_score
+    };
+    let overall_score = (base_score + pre_turn_bonus).clamp(0.0, 1.0);
+
+    let primary_flaw = if physics.nose_scrape_detected {
+        SpeedFlipFlaw::NoseScrape
+    } else {
+        let mut candidates: Vec<(f32, SpeedFlipFlaw)> = vec![
+            (cancel_timing_score, SpeedFlipFlaw::LateCancel),
+            (
+                cancel_hold_score,
+                if dodge_torque.is_some()
+                    && physics.late_pitch_cancel + 0.12 < physics.mean_pitch_cancel
+                    && physics.late_pitch_cancel < 0.72
+                {
+                    SpeedFlipFlaw::EarlyRelease
+                } else {
+                    SpeedFlipFlaw::WeakCancel
+                },
+            ),
+            (
+                dodge_angle_score,
+                if dodge_angle_off_forward_degrees.is_some_and(|ang| ang < 22.0) {
+                    SpeedFlipFlaw::NarrowDodgeAngle
+                } else {
+                    SpeedFlipFlaw::WideDodgeAngle
+                },
+            ),
+            (jump_crispness_score, SpeedFlipFlaw::OverJumped),
+            (recovery_score, SpeedFlipFlaw::RoughRecovery),
+        ];
+        if let Some(boost_score) = boost_efficiency_score {
+            candidates.push((boost_score, SpeedFlipFlaw::OffAxisBoost));
+        }
+        let (worst_score, worst_flaw) = candidates
+            .into_iter()
+            .min_by(|left, right| left.0.total_cmp(&right.0))
+            .unwrap_or((1.0, SpeedFlipFlaw::Clean));
+        if overall_score >= 0.72 && worst_score >= 0.55 {
+            SpeedFlipFlaw::Clean
+        } else {
+            worst_flaw
+        }
+    };
+
+    SpeedFlipQuality {
+        overall_score,
+        cancel_timing_score,
+        cancel_hold_score,
+        dodge_angle_score,
+        jump_crispness_score,
+        recovery_score,
+        boost_efficiency_score,
+        cancel_onset_ms,
+        dodge_angle_off_forward_degrees,
+        pre_turn_angle_degrees: physics.pre_turn_angle_degrees,
+        first_jump_to_dodge_seconds: physics.first_jump_to_dodge_seconds,
+        max_height_during_dodge: physics.max_height_during_dodge,
+        end_uprightness: physics.end_uprightness,
+        end_heading_alignment_degrees: physics.end_heading_alignment_degrees,
+        boost_mode,
+        boost_active_duration_seconds: physics.boost_active_duration_seconds,
+        reached_supersonic: physics.reached_supersonic,
+        nose_scrape_detected: physics.nose_scrape_detected,
+        primary_flaw,
+    }
 }
 
 /// Evaluates whether a finalized dodge's physics constitute a speed flip and
@@ -359,6 +726,7 @@ impl SpeedFlipCalculator {
         let rotation = dodge.dodge_rotation.as_ref()?;
         let confidence =
             score_speed_flip_from_dodge_physics(dodge.dodge_torque, Some(rotation), physics)?;
+        let quality = Some(assess_speed_flip_quality(dodge.dodge_torque, physics));
 
         Some(SpeedFlipEvent {
             time: dodge.time,
@@ -378,6 +746,7 @@ impl SpeedFlipCalculator {
             roll_sweep_degrees: rotation.max_up_deviation_degrees,
             dodge_side_component: dodge.dodge_torque.map_or(0.0, |[x, _, _]| x),
             confidence,
+            quality,
         })
     }
 

@@ -152,6 +152,7 @@ pub struct FlipImpulseCalculator {
     active_candidates: KeyedInFlightLedger<PlayerId, ActiveFlipImpulseCandidate>,
     previous_dodge_active: HashMap<PlayerId, bool>,
     last_ground_contacts: HashMap<PlayerId, f32>,
+    recent_headings: HashMap<PlayerId, VecDeque<(f32, glam::Vec2)>>,
 }
 
 impl FlipImpulseCalculator {
@@ -214,6 +215,7 @@ impl FlipImpulseCalculator {
     }
 
     fn update_ground_contacts(&mut self, frame: &FrameInfo, players: &PlayerFrameState) {
+        let heading_cutoff = frame.time - (DODGE_PRE_TURN_WINDOW_SECONDS + 0.10);
         for player in &players.players {
             if player
                 .position()
@@ -222,10 +224,60 @@ impl FlipImpulseCalculator {
                 self.last_ground_contacts
                     .insert(player.player_id.clone(), frame.time);
             }
+            if let Some(rigid_body) = player.rigid_body.as_ref() {
+                let forward_xy = (quat_to_glam(&rigid_body.rotation) * glam::Vec3::X)
+                    .truncate()
+                    .normalize_or_zero();
+                if forward_xy.length_squared() > f32::EPSILON {
+                    let history = self
+                        .recent_headings
+                        .entry(player.player_id.clone())
+                        .or_default();
+                    history.push_back((frame.time, forward_xy));
+                    while history
+                        .front()
+                        .is_some_and(|(sample_time, _)| *sample_time < heading_cutoff)
+                    {
+                        history.pop_front();
+                    }
+                }
+            }
         }
 
         self.last_ground_contacts
             .retain(|_, ground_contact_time| frame.time - *ground_contact_time <= 2.0);
+        self.recent_headings.retain(|_, history| {
+            history
+                .back()
+                .is_some_and(|(sample_time, _)| frame.time - *sample_time <= 2.0)
+        });
+    }
+
+    fn pre_turn_toward_right_degrees(
+        &self,
+        player_id: &PlayerId,
+        now: f32,
+        forward_xy: glam::Vec2,
+        right_xy: glam::Vec2,
+    ) -> f32 {
+        if forward_xy.length_squared() <= f32::EPSILON || right_xy.length_squared() <= f32::EPSILON
+        {
+            return 0.0;
+        }
+        let Some(history) = self.recent_headings.get(player_id) else {
+            return 0.0;
+        };
+        let window_start = now - DODGE_PRE_TURN_WINDOW_SECONDS;
+        let baseline = history
+            .iter()
+            .find(|(sample_time, _)| *sample_time >= window_start && now - *sample_time >= 0.03)
+            .map(|(_, heading)| *heading);
+        let Some(pre_heading) = baseline else {
+            return 0.0;
+        };
+        (-pre_heading.dot(right_xy))
+            .atan2(pre_heading.dot(forward_xy))
+            .to_degrees()
     }
 
     fn maybe_start_candidate(&mut self, frame: &FrameInfo, player: &PlayerSample) {
@@ -249,6 +301,7 @@ impl FlipImpulseCalculator {
 
         let rotation = quat_to_glam(&rigid_body.rotation);
         let local_forward = rotation * glam::Vec3::X;
+        let local_right = rotation * glam::Vec3::Y;
         let local_up = rotation * glam::Vec3::Z;
         let onset_local_angular_velocity = rigid_body
             .angular_velocity
@@ -256,13 +309,19 @@ impl FlipImpulseCalculator {
             .map(vec_to_glam)
             .map(|angular_velocity| rotation.inverse() * angular_velocity)
             .unwrap_or(glam::Vec3::ZERO);
+        let ground_contact_gap = self
+            .last_ground_contacts
+            .get(&player.player_id)
+            .map(|contact| (frame.time - *contact).max(0.0));
         let ground_launch = position.z <= DODGE_GROUND_LAUNCH_MAX_START_Z
-            && self
-                .last_ground_contacts
-                .get(&player.player_id)
-                .is_some_and(|contact| {
-                    frame.time - *contact <= DODGE_GROUND_LAUNCH_MAX_GAP_SECONDS
-                });
+            && ground_contact_gap.is_some_and(|gap| gap <= DODGE_GROUND_LAUNCH_MAX_GAP_SECONDS);
+        let first_jump_to_dodge_seconds = ground_launch.then_some(ground_contact_gap).flatten();
+        let raw_pre_turn_right_degrees = self.pre_turn_toward_right_degrees(
+            &player.player_id,
+            frame.time,
+            local_forward.truncate().normalize_or_zero(),
+            local_right.truncate().normalize_or_zero(),
+        );
         let physics = DodgePhysicsTracker::new(
             frame,
             position,
@@ -271,6 +330,8 @@ impl FlipImpulseCalculator {
             rigid_body.angular_velocity.as_ref(),
             player.dodge_torque,
             ground_launch,
+            first_jump_to_dodge_seconds,
+            raw_pre_turn_right_degrees,
         );
         self.active_candidates.arm(
             player.player_id.clone(),
@@ -285,7 +346,7 @@ impl FlipImpulseCalculator {
                 start_velocity: velocity,
                 end_velocity: velocity,
                 local_forward,
-                local_right: rotation * glam::Vec3::Y,
+                local_right,
                 local_up,
                 boost_compensation: glam::Vec3::ZERO,
                 sample_count: 0,
@@ -484,6 +545,7 @@ impl FlipImpulseCalculator {
                 .apply_boundary(Boundary::LivePlayEnded);
             self.last_ground_contacts.clear();
             self.previous_dodge_active.clear();
+            self.recent_headings.clear();
             return Ok(());
         }
 

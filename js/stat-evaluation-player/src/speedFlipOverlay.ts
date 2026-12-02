@@ -65,7 +65,14 @@ export function buildSpeedFlipMarkers(
     const playerName = findPlayerName(replay, event.player);
     const playerId = playerIdToString(event.player);
     const time = replay.frames[event.frame]?.time ?? event.time;
-    const quality = event.confidence;
+    const quality = event.quality?.overall_score ?? event.confidence;
+    const qualityParts = [`${Math.round(quality * 100)}%`];
+    if (event.quality?.cancel_onset_ms != null) {
+      qualityParts.push(`${Math.round(event.quality.cancel_onset_ms)}ms`);
+    }
+    if (event.quality && event.quality.primary_flaw !== "clean") {
+      qualityParts.push(event.quality.primary_flaw.replaceAll("_", " "));
+    }
 
     return {
       id: `speed-flip:${event.frame}:${playerId}:${Math.round(quality * 1000)}`,
@@ -80,7 +87,7 @@ export function buildSpeedFlipMarkers(
         z: event.start_position[2],
       },
       quality,
-      qualityLabel: `${Math.round(quality * 100)}%`,
+      qualityLabel: qualityParts.join(" · "),
     };
   });
 }

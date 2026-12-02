@@ -119,6 +119,8 @@ fn simulate_tracker(
         Some(&raw_w0),
         replicate_torque.then_some(torque),
         ground_launch,
+        ground_launch.then_some(0.08),
+        0.0,
     );
 
     for step_idx in 1..=19 {
@@ -254,4 +256,45 @@ fn unified_dodge_mechanic_taxonomy_classifies_common_dodges() {
 
     let stall = simulate_tracker(glam::Vec3::ZERO, true, false, None, |_| 0.0);
     assert_eq!(stall.mechanic_kind, DodgeMechanicKind::Stall);
+}
+
+#[test]
+fn stick_angle_off_forward_normalizes_rocket_league_torque_ellipse() {
+    // 45-degree stick input produces (2.60 * cos45, 2.24 * sin45) ≈ (1.84, 1.58).
+    let diag_45 = glam::Vec3::new(2.60 * 0.707_106_77, 2.24 * 0.707_106_77, 0.0);
+    assert!((dodge_stick_angle_off_forward_degrees(diag_45) - 45.0).abs() < 0.1);
+
+    // 30-degree off-forward controller speedflip stick input.
+    let diag_30 = glam::Vec3::new(2.60 * 0.5, 2.24 * 0.866_025_4, 0.0);
+    assert!((dodge_stick_angle_off_forward_degrees(diag_30) - 30.0).abs() < 0.1);
+
+    // Pure front flip, pure side flip, and pure backflip.
+    assert!(dodge_stick_angle_off_forward_degrees(glam::Vec3::new(0.0, 2.24, 0.0)).abs() < 0.1);
+    assert!(
+        (dodge_stick_angle_off_forward_degrees(glam::Vec3::new(2.60, 0.0, 0.0)) - 90.0).abs() < 0.1
+    );
+    assert!(
+        (dodge_stick_angle_off_forward_degrees(glam::Vec3::new(0.0, -2.24, 0.0)) - 180.0).abs()
+            < 0.1
+    );
+}
+
+#[test]
+fn subframe_cancel_onset_recovers_fast_early_cancel_latency() {
+    let fast = simulate_tracker(glam::Vec3::new(1.50, 1.83, 0.0), true, true, None, |t| {
+        if t >= 0.03 { 1.0 } else { 0.0 }
+    });
+    let slow = simulate_tracker(glam::Vec3::new(1.50, 1.83, 0.0), true, true, None, |t| {
+        if t >= 0.16 { 1.0 } else { 0.0 }
+    });
+    let fast_ms = fast.subframe_cancel_onset_seconds.expect("fast onset") * 1000.0;
+    let slow_ms = slow.subframe_cancel_onset_seconds.expect("slow onset") * 1000.0;
+    assert!(
+        fast_ms < 60.0,
+        "fast cancel should register under 60ms, got {fast_ms:.1}ms"
+    );
+    assert!(
+        slow_ms > 120.0,
+        "late cancel should register over 120ms, got {slow_ms:.1}ms"
+    );
 }

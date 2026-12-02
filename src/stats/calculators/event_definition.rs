@@ -852,7 +852,7 @@ define_stats_event!(
     approach = [
         "Consume canonical DodgeEvent records from FlipImpulseCalculator instead of re-tracking raw dodge frames.",
         "Require a ground-launched, low-altitude dodge that stays airborne through the active torque window (excluding aerials and wavedashes) with a forward-diagonal commanded dodge torque.",
-        "Emit when 120 Hz inverse dynamics show a prompt, sustained pitch cancel with strong preference for the counterfactual cancelled twin over the uncancelled twin and clean longitudinal roll dominance (falling back to model-free diagonal-to-roll angular-axis convergence when dodge torque is unavailable).",
+        "Emit when 120 Hz inverse dynamics show a prompt, sustained pitch cancel with strong preference for the counterfactual cancelled twin over the uncancelled twin and clean longitudinal roll dominance (falling back to model-free diagonal-to-roll angular-axis convergence when dodge torque is unavailable), and attach an execution-quality assessment (cancel timing, hold discipline, normalized dodge stick angle, jump crispness, recovery, boost alignment, and primary flaw).",
     ],
     scope = EventScope::Player
 );

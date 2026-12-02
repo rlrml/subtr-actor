@@ -2,6 +2,7 @@ import type { HalfFlipEvent } from "./generated/HalfFlipEvent.ts";
 import type { HalfFlipStats } from "./generated/HalfFlipStats.ts";
 import type { LabeledCounts } from "./generated/LabeledCounts.ts";
 import type { SpeedFlipEvent } from "./generated/SpeedFlipEvent.ts";
+import type { SpeedFlipFlaw } from "./generated/SpeedFlipFlaw.ts";
 import type { SpeedFlipStats } from "./generated/SpeedFlipStats.ts";
 import type { StatLabel } from "./generated/StatLabel.ts";
 import type { WavedashEvent } from "./generated/WavedashEvent.ts";
@@ -142,9 +143,215 @@ function framesSinceLast(
   return Math.max(0, frame.frame_number - accumulator.lastFrame);
 }
 
+const SPEED_FLIP_ELITE_QUALITY = 0.85;
+const SPEED_FLIP_SOLID_QUALITY = 0.7;
+const RL_SUPERSONIC_SPEED = 2200;
+
+interface SpeedFlipAccumulator extends QualityMechanicAccumulator {
+  cleanCount: number;
+  eliteQualityCount: number;
+  solidQualityCount: number;
+  roughQualityCount: number;
+  boostedCount: number;
+  boostlessCount: number;
+  kickoffCount: number;
+  supersonicCount: number;
+  noseScrapeCount: number;
+  lastCancelOnsetMs: number | null;
+  bestCancelOnsetMs: number | null;
+  cumulativeCancelOnsetMs: number;
+  cancelOnsetSampleCount: number;
+  lastDodgeAngleDegrees: number | null;
+  cumulativeDodgeAngleDegrees: number;
+  dodgeAngleSampleCount: number;
+  qualitySampleCount: number;
+  cumulativeCancelTimingScore: number;
+  cumulativeCancelHoldScore: number;
+  cumulativeDodgeAngleScore: number;
+  cumulativeJumpCrispnessScore: number;
+  cumulativeRecoveryScore: number;
+  cumulativeBoostEfficiencyScore: number;
+  boostEfficiencySampleCount: number;
+  cumulativePreTurnAngleDegrees: number;
+  cumulativeMaxHeight: number;
+  cumulativeFirstJumpDelaySeconds: number;
+  firstJumpDelaySampleCount: number;
+  lastPrimaryFlaw: SpeedFlipFlaw | null;
+}
+
+function createSpeedFlipAccumulator(): SpeedFlipAccumulator {
+  return {
+    ...createQualityMechanicAccumulator(),
+    cleanCount: 0,
+    eliteQualityCount: 0,
+    solidQualityCount: 0,
+    roughQualityCount: 0,
+    boostedCount: 0,
+    boostlessCount: 0,
+    kickoffCount: 0,
+    supersonicCount: 0,
+    noseScrapeCount: 0,
+    lastCancelOnsetMs: null,
+    bestCancelOnsetMs: null,
+    cumulativeCancelOnsetMs: 0,
+    cancelOnsetSampleCount: 0,
+    lastDodgeAngleDegrees: null,
+    cumulativeDodgeAngleDegrees: 0,
+    dodgeAngleSampleCount: 0,
+    qualitySampleCount: 0,
+    cumulativeCancelTimingScore: 0,
+    cumulativeCancelHoldScore: 0,
+    cumulativeDodgeAngleScore: 0,
+    cumulativeJumpCrispnessScore: 0,
+    cumulativeRecoveryScore: 0,
+    cumulativeBoostEfficiencyScore: 0,
+    boostEfficiencySampleCount: 0,
+    cumulativePreTurnAngleDegrees: 0,
+    cumulativeMaxHeight: 0,
+    cumulativeFirstJumpDelaySeconds: 0,
+    firstJumpDelaySampleCount: 0,
+    lastPrimaryFlaw: null,
+  };
+}
+
+function speedFlipQualityBandLabel(score: number): StatLabel {
+  return {
+    key: "quality_band",
+    value:
+      score >= SPEED_FLIP_ELITE_QUALITY
+        ? "elite"
+        : score >= SPEED_FLIP_SOLID_QUALITY
+          ? "solid"
+          : "rough",
+  };
+}
+
+function applySpeedFlipEvent(accumulator: SpeedFlipAccumulator, event: SpeedFlipEvent): void {
+  const qualityScore = event.quality?.overall_score ?? event.confidence;
+  const boostMode = event.quality?.boost_mode ?? "boostless";
+  const primaryFlaw: SpeedFlipFlaw =
+    event.quality?.primary_flaw ??
+    (event.confidence >= SPEED_FLIP_HIGH_CONFIDENCE ? "clean" : "weak_cancel");
+  accumulator.count += 1;
+  if (event.confidence >= SPEED_FLIP_HIGH_CONFIDENCE) {
+    accumulator.highConfidenceCount += 1;
+  }
+  incrementLabeledCount(accumulator.labeledCounts, [
+    confidenceBandLabel(event.confidence, SPEED_FLIP_HIGH_CONFIDENCE),
+    speedFlipQualityBandLabel(qualityScore),
+    { key: "boost_mode", value: boostMode },
+    { key: "primary_flaw", value: primaryFlaw },
+  ]);
+  accumulator.lastTime = event.time;
+  accumulator.lastFrame = event.frame;
+  accumulator.lastResolvedTime = event.resolved_time;
+  accumulator.lastResolvedFrame = event.resolved_frame;
+  accumulator.lastQuality = qualityScore;
+  accumulator.bestQuality = Math.max(accumulator.bestQuality, qualityScore);
+  accumulator.cumulativeQuality = addF32(accumulator.cumulativeQuality, qualityScore);
+  if (qualityScore >= SPEED_FLIP_ELITE_QUALITY) {
+    accumulator.eliteQualityCount += 1;
+  } else if (qualityScore >= SPEED_FLIP_SOLID_QUALITY) {
+    accumulator.solidQualityCount += 1;
+  } else {
+    accumulator.roughQualityCount += 1;
+  }
+  if (event.time_since_kickoff_start > 0) {
+    accumulator.kickoffCount += 1;
+  }
+  if (event.quality) {
+    accumulator.qualitySampleCount += 1;
+    accumulator.cumulativeCancelTimingScore = addF32(
+      accumulator.cumulativeCancelTimingScore,
+      event.quality.cancel_timing_score,
+    );
+    accumulator.cumulativeCancelHoldScore = addF32(
+      accumulator.cumulativeCancelHoldScore,
+      event.quality.cancel_hold_score,
+    );
+    accumulator.cumulativeDodgeAngleScore = addF32(
+      accumulator.cumulativeDodgeAngleScore,
+      event.quality.dodge_angle_score,
+    );
+    accumulator.cumulativeJumpCrispnessScore = addF32(
+      accumulator.cumulativeJumpCrispnessScore,
+      event.quality.jump_crispness_score,
+    );
+    accumulator.cumulativeRecoveryScore = addF32(
+      accumulator.cumulativeRecoveryScore,
+      event.quality.recovery_score,
+    );
+    accumulator.cumulativePreTurnAngleDegrees = addF32(
+      accumulator.cumulativePreTurnAngleDegrees,
+      event.quality.pre_turn_angle_degrees,
+    );
+    accumulator.cumulativeMaxHeight = addF32(
+      accumulator.cumulativeMaxHeight,
+      event.quality.max_height_during_dodge,
+    );
+    if (event.quality.boost_efficiency_score != null) {
+      accumulator.cumulativeBoostEfficiencyScore = addF32(
+        accumulator.cumulativeBoostEfficiencyScore,
+        event.quality.boost_efficiency_score,
+      );
+      accumulator.boostEfficiencySampleCount += 1;
+    }
+    if (event.quality.first_jump_to_dodge_seconds != null) {
+      accumulator.cumulativeFirstJumpDelaySeconds = addF32(
+        accumulator.cumulativeFirstJumpDelaySeconds,
+        event.quality.first_jump_to_dodge_seconds,
+      );
+      accumulator.firstJumpDelaySampleCount += 1;
+    }
+    if (event.quality.reached_supersonic) {
+      accumulator.supersonicCount += 1;
+    }
+    if (event.quality.nose_scrape_detected) {
+      accumulator.noseScrapeCount += 1;
+    }
+    if (event.quality.primary_flaw === "clean") {
+      accumulator.cleanCount += 1;
+    }
+    if (event.quality.boost_mode === "boosted") {
+      accumulator.boostedCount += 1;
+    } else {
+      accumulator.boostlessCount += 1;
+    }
+    if (event.quality.cancel_onset_ms != null) {
+      accumulator.lastCancelOnsetMs = event.quality.cancel_onset_ms;
+      accumulator.bestCancelOnsetMs =
+        accumulator.bestCancelOnsetMs == null
+          ? event.quality.cancel_onset_ms
+          : Math.min(accumulator.bestCancelOnsetMs, event.quality.cancel_onset_ms);
+      accumulator.cumulativeCancelOnsetMs = addF32(
+        accumulator.cumulativeCancelOnsetMs,
+        event.quality.cancel_onset_ms,
+      );
+      accumulator.cancelOnsetSampleCount += 1;
+    }
+    if (event.quality.dodge_angle_off_forward_degrees != null) {
+      accumulator.lastDodgeAngleDegrees = event.quality.dodge_angle_off_forward_degrees;
+      accumulator.cumulativeDodgeAngleDegrees = addF32(
+        accumulator.cumulativeDodgeAngleDegrees,
+        event.quality.dodge_angle_off_forward_degrees,
+      );
+      accumulator.dodgeAngleSampleCount += 1;
+    }
+    accumulator.lastPrimaryFlaw = event.quality.primary_flaw;
+  } else {
+    if (event.confidence >= SPEED_FLIP_HIGH_CONFIDENCE) {
+      accumulator.cleanCount += 1;
+    }
+    accumulator.boostlessCount += 1;
+    if (event.max_speed >= RL_SUPERSONIC_SPEED) {
+      accumulator.supersonicCount += 1;
+    }
+  }
+}
+
 function applySpeedFlipStats(
   stats: SpeedFlipStats,
-  accumulator: QualityMechanicAccumulator | undefined,
+  accumulator: SpeedFlipAccumulator | undefined,
   frame: StatsFrame,
   isLastPlayer: boolean,
 ): void {
@@ -158,6 +365,35 @@ function applySpeedFlipStats(
   stats.last_quality = accumulator?.lastQuality ?? null;
   stats.best_quality = accumulator?.bestQuality ?? 0;
   stats.cumulative_quality = accumulator?.cumulativeQuality ?? 0;
+  stats.clean_count = accumulator?.cleanCount ?? 0;
+  stats.elite_quality_count = accumulator?.eliteQualityCount ?? 0;
+  stats.solid_quality_count = accumulator?.solidQualityCount ?? 0;
+  stats.rough_quality_count = accumulator?.roughQualityCount ?? 0;
+  stats.boosted_count = accumulator?.boostedCount ?? 0;
+  stats.boostless_count = accumulator?.boostlessCount ?? 0;
+  stats.kickoff_count = accumulator?.kickoffCount ?? 0;
+  stats.supersonic_count = accumulator?.supersonicCount ?? 0;
+  stats.nose_scrape_count = accumulator?.noseScrapeCount ?? 0;
+  stats.last_cancel_onset_ms = accumulator?.lastCancelOnsetMs ?? null;
+  stats.best_cancel_onset_ms = accumulator?.bestCancelOnsetMs ?? null;
+  stats.cumulative_cancel_onset_ms = accumulator?.cumulativeCancelOnsetMs ?? 0;
+  stats.cancel_onset_sample_count = accumulator?.cancelOnsetSampleCount ?? 0;
+  stats.last_dodge_angle_degrees = accumulator?.lastDodgeAngleDegrees ?? null;
+  stats.cumulative_dodge_angle_degrees = accumulator?.cumulativeDodgeAngleDegrees ?? 0;
+  stats.dodge_angle_sample_count = accumulator?.dodgeAngleSampleCount ?? 0;
+  stats.quality_sample_count = accumulator?.qualitySampleCount ?? 0;
+  stats.cumulative_cancel_timing_score = accumulator?.cumulativeCancelTimingScore ?? 0;
+  stats.cumulative_cancel_hold_score = accumulator?.cumulativeCancelHoldScore ?? 0;
+  stats.cumulative_dodge_angle_score = accumulator?.cumulativeDodgeAngleScore ?? 0;
+  stats.cumulative_jump_crispness_score = accumulator?.cumulativeJumpCrispnessScore ?? 0;
+  stats.cumulative_recovery_score = accumulator?.cumulativeRecoveryScore ?? 0;
+  stats.cumulative_boost_efficiency_score = accumulator?.cumulativeBoostEfficiencyScore ?? 0;
+  stats.boost_efficiency_sample_count = accumulator?.boostEfficiencySampleCount ?? 0;
+  stats.cumulative_pre_turn_angle_degrees = accumulator?.cumulativePreTurnAngleDegrees ?? 0;
+  stats.cumulative_max_height = accumulator?.cumulativeMaxHeight ?? 0;
+  stats.cumulative_first_jump_delay_seconds = accumulator?.cumulativeFirstJumpDelaySeconds ?? 0;
+  stats.first_jump_delay_sample_count = accumulator?.firstJumpDelaySampleCount ?? 0;
+  stats.last_primary_flaw = accumulator?.lastPrimaryFlaw ?? null;
   if (accumulator?.labeledCounts.entries.length) {
     stats.labeled_event_counts = cloneLabeledCounts(accumulator.labeledCounts);
   } else {
@@ -297,7 +533,7 @@ export function createMechanicEventDerivedStatsAccumulator(timeline: Materialize
   let lastSpeedFlipPlayer: string | null = null;
   let lastHalfFlipPlayer: string | null = null;
   let lastWavedashPlayer: string | null = null;
-  const speedFlipPlayers = new Map<string, QualityMechanicAccumulator>();
+  const speedFlipPlayers = new Map<string, SpeedFlipAccumulator>();
   const halfFlipPlayers = new Map<string, QualityMechanicAccumulator>();
   const wavedashPlayers = new Map<string, QualityMechanicAccumulator>();
   const speedFlipFrameStats = new Map<string, SpeedFlipStats>();
@@ -313,15 +549,9 @@ export function createMechanicEventDerivedStatsAccumulator(timeline: Materialize
         ) {
           const event = speedFlipEvents[speedFlipIndex] as SpeedFlipEvent;
           const playerKey = remoteIdKey(event.player);
-          const accumulator = speedFlipPlayers.get(playerKey) ?? createQualityMechanicAccumulator();
+          const accumulator = speedFlipPlayers.get(playerKey) ?? createSpeedFlipAccumulator();
           speedFlipPlayers.set(playerKey, accumulator);
-          applyQualityMechanicEvent(
-            accumulator,
-            event,
-            event.resolved_frame,
-            event.resolved_time,
-            SPEED_FLIP_HIGH_CONFIDENCE,
-          );
+          applySpeedFlipEvent(accumulator, event);
           lastSpeedFlipPlayer = playerKey;
           speedFlipIndex += 1;
         }

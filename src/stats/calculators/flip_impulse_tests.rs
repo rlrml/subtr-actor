@@ -125,6 +125,8 @@ fn subtracts_forward_boost_compensation() {
             None,
             None,
             true,
+            None,
+            0.0,
         ),
     };
 
@@ -170,6 +172,8 @@ fn subtracts_forward_boost_compensation() {
             None,
             None,
             true,
+            None,
+            0.0,
         ),
     };
     let uncompensated = FlipImpulseCalculator::candidate_event(

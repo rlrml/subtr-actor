@@ -130,3 +130,79 @@ test("mechanic event derivation can populate compacted half-flip and wavedash st
   assert.equal(timeline.frames[2]?.players[0]?.wavedash.last_quality, 0.7);
   assert.equal(timeline.frames[2]?.players[0]?.wavedash.is_last_wavedash, true);
 });
+
+test("mechanic event derivation aggregates speed flip quality diagnostics", () => {
+  const timeline = createStatsTimeline({
+    events: {
+      speed_flip: [
+        {
+          time: 2,
+          frame: 20,
+          resolved_time: 2.6,
+          resolved_frame: 26,
+          player: playerId,
+          is_team_0: true,
+          time_since_kickoff_start: 0.35,
+          start_position: [0, 0, 0],
+          end_position: [1, 0, 0],
+          start_speed: 900,
+          max_speed: 2250,
+          forward_speed_gain: 900,
+          min_travel_alignment: 0.92,
+          max_forward_deviation_degrees: 22,
+          roll_sweep_degrees: 165,
+          dodge_side_component: 1.45,
+          confidence: 0.88,
+          quality: {
+            overall_score: 0.91,
+            cancel_timing_score: 0.95,
+            cancel_hold_score: 0.92,
+            dodge_angle_score: 1,
+            jump_crispness_score: 0.85,
+            recovery_score: 0.88,
+            boost_efficiency_score: 0.94,
+            cancel_onset_ms: 42,
+            dodge_angle_off_forward_degrees: 33,
+            pre_turn_angle_degrees: 8,
+            first_jump_to_dodge_seconds: 0.1,
+            max_height_during_dodge: 82,
+            end_uprightness: -0.5,
+            end_heading_alignment_degrees: 10,
+            boost_mode: "boosted",
+            boost_active_duration_seconds: 0.4,
+            reached_supersonic: true,
+            nose_scrape_detected: false,
+            primary_flaw: "clean",
+          },
+        },
+      ],
+    },
+    frames: [
+      createStatsFrame({
+        frame_number: 26,
+        time: 2.6,
+        gameplay_phase: "active_play",
+        players: [{ player_id: playerId, is_team_0: true }],
+      }),
+    ],
+  });
+
+  applyMechanicEventDerivedStats(timeline);
+
+  const stats = timeline.frames[0]?.players[0]?.speed_flip;
+  assert.equal(stats?.count, 1);
+  assert.equal(stats?.clean_count, 1);
+  assert.equal(stats?.elite_quality_count, 1);
+  assert.equal(stats?.solid_quality_count, 0);
+  assert.equal(stats?.rough_quality_count, 0);
+  assert.equal(stats?.boosted_count, 1);
+  assert.equal(stats?.boostless_count, 0);
+  assert.equal(stats?.kickoff_count, 1);
+  assert.equal(stats?.supersonic_count, 1);
+  assert.equal(stats?.quality_sample_count, 1);
+  assert.equal(stats?.last_quality, 0.91);
+  assert.equal(stats?.last_cancel_onset_ms, 42);
+  assert.equal(stats?.best_cancel_onset_ms, 42);
+  assert.equal(stats?.last_dodge_angle_degrees, 33);
+  assert.equal(stats?.last_primary_flaw, "clean");
+});

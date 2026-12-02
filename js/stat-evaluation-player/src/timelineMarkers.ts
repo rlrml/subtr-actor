@@ -535,14 +535,19 @@ export function buildSpeedFlipTimelineEvents(
       ? (replay.players.find((player) => player.id === playerId)?.name ?? playerId)
       : "Unknown";
     const eventTime = replay.frames[event.frame]?.time ?? event.time;
-    const qualityPercent = Math.round(event.confidence * 100);
+    const qualityScore = event.quality?.overall_score ?? event.confidence;
+    const qualityPercent = Math.round(qualityScore * 100);
+    const flawSuffix =
+      event.quality && event.quality.primary_flaw !== "clean"
+        ? ` (${event.quality.primary_flaw.replaceAll("_", " ")})`
+        : "";
 
     return {
-      id: `speed-flip:${event.frame}:${playerId}:${Math.round(event.confidence * 1000)}`,
+      id: `speed-flip:${event.frame}:${playerId}:${Math.round(qualityScore * 1000)}`,
       time: eventTime,
       frame: event.frame,
       kind: "speed-flip",
-      label: `${playerName} speed flip ${qualityPercent}%`,
+      label: `${playerName} speed flip ${qualityPercent}%${flawSuffix}`,
       shortLabel: "SF",
       playerId,
       playerName,
