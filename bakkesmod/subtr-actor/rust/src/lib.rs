@@ -1,6 +1,10 @@
 #![allow(clippy::result_large_err)]
 #![allow(clippy::missing_safety_doc)]
 
+#[cfg(windows)]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::{CStr, CString};
 use std::io::{Read, Write};
@@ -24,8 +28,6 @@ use subtr_actor::CorePlayerScoreboardEvent;
 #[cfg(test)]
 use subtr_actor::EventLifecycle;
 #[cfg(test)]
-use subtr_actor::ReplayFrameInputBuilder;
-#[cfg(test)]
 use subtr_actor::default_stats_module_names;
 #[cfg(test)]
 use subtr_actor::{
@@ -38,17 +40,19 @@ use subtr_actor::{
 };
 use subtr_actor::{
     Event, EventPayload, EventTiming, EventTransaction, FrameInput, GoalBuildupKind, GoalTagKind,
-    ReplayMeta, ReplayStatsFrame, ReplayStatsTimeline, ReplayStatsTimelineEvents, RushEvent,
-    StatsTimelineCollector, StatsTimelineEventCollector, SubtrActorError, SubtrActorErrorVariant,
-    SubtrActorResult, TimelineEventKind, TimelineTransactionLog, WhiffEventKind,
-    builtin_analysis_node_json, builtin_stats_graph_snapshot_json,
-    builtin_stats_module_config_json, builtin_stats_module_frame_json, builtin_stats_module_json,
-    builtin_stats_module_names, default_stats_timeline_config,
+    ReplayMeta, ReplayStatsFrame, ReplayStatsTimelineEvents, RushEvent, StatsTimelineCollector,
+    StatsTimelineEventCollector, SubtrActorError, SubtrActorErrorVariant, SubtrActorResult,
+    TimelineEventKind, TimelineTransactionLog, WhiffEventKind, builtin_analysis_node_json,
+    builtin_stats_graph_snapshot_json, builtin_stats_module_config_json,
+    builtin_stats_module_frame_json, builtin_stats_module_json, builtin_stats_module_names,
+    default_stats_timeline_config,
     stats::analysis_graph::{
-        AnalysisGraph, StatsTimelineEventsState, StatsTimelineFrameState,
+        AnalysisGraph, StatsTimelineEventsState, StatsTimelineFrameNode, StatsTimelineFrameState,
         builtin_analysis_node_names, graph_with_all_analysis_nodes,
     },
 };
+#[cfg(test)]
+use subtr_actor::{ReplayFrameInputBuilder, ReplayStatsTimeline};
 #[cfg(test)]
 use subtr_actor_live::LiveProcessorView;
 use subtr_actor_live::{
@@ -198,7 +202,14 @@ impl Default for SaEngine {
 }
 
 fn live_analysis_graph() -> AnalysisGraph {
-    graph_with_all_analysis_nodes()
+    subtr_actor::stats::analysis_graph::graph_with_builtin_analysis_nodes(
+        builtin_analysis_node_names()
+            .iter()
+            .copied()
+            .filter(|name| *name != "stats_timeline_frame"),
+    )
+    .expect("builtin node names must resolve")
+    .with_node(StatsTimelineFrameNode::deferred())
 }
 
 fn serialize_graph_info(graph: &mut AnalysisGraph) -> Vec<u8> {

@@ -232,7 +232,7 @@ fn direct_full_graph_events_json_value(frame: &SaLiveFrame) -> serde_json::Value
     };
     let explicit_events = unsafe { frame_event_slices(frame) }
         .expect("test frame explicit event pointers should be valid");
-    sync_live_replay_meta(&mut engine, players)
+    sync_live_replay_meta(&mut engine, &live_player_frames(players))
         .expect("test frame replay metadata should initialize");
 
     let mut graph = graph_with_all_analysis_nodes();

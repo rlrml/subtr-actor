@@ -163,6 +163,12 @@ fn process_frame_does_not_commit_live_event_history_when_graph_evaluation_fails(
         .with_input_state_type::<String>()
         .with_node(RequiresStringInputNode { state: () });
 
+    let existing_pickups = HashMap::from([
+        (("34".to_owned(), 2), -10.0),
+        (("35".to_owned(), 3), -20.0),
+    ]);
+    engine_ref.live_events.boost_pad_pickup_sequence_times = existing_pickups.clone();
+
     let players = [
         player_at_index(
             0,
@@ -305,13 +311,11 @@ fn process_frame_does_not_commit_live_event_history_when_graph_evaluation_fails(
         engine_ref.live_event_history.demo_events.is_empty(),
         "failed graph evaluation should not commit demolish history"
     );
-    assert!(
-        engine_ref
-            .live_events
-            .boost_pad_pickup_sequence_times
-            .is_empty(),
-        "failed graph evaluation should not commit boost pickup dedupe state"
+    assert_eq!(
+        engine_ref.live_events.boost_pad_pickup_sequence_times,
+        existing_pickups
     );
+    assert!(serialize_live_graph_output(engine_ref, "frame").is_none());
     assert!(
         engine_ref.live_events.last_goal_event.is_none(),
         "failed graph evaluation should not commit goal dedupe state"

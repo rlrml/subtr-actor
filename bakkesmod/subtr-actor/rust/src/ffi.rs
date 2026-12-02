@@ -47,9 +47,7 @@ impl ProjectionSchedule {
 
 pub(crate) fn refresh_timeline_graph_state(engine: &mut SaEngine) {
     refresh_timeline_events(engine);
-    if let Some(frame) = current_timeline_frame(&engine.graph) {
-        engine.timeline_frames.record(frame);
-    }
+    engine.timeline_frames.finish();
 }
 
 fn refresh_timeline_events(engine: &mut SaEngine) {
@@ -81,10 +79,26 @@ struct LiveEventRollbackSnapshot {
     player_stat_events_len: usize,
     goal_events_len: usize,
     live_events: SaLiveEventGenerator,
+    pickup_times: Vec<((String, u8), Option<f32>)>,
 }
 
 impl LiveEventRollbackSnapshot {
-    fn capture(engine: &SaEngine) -> Self {
+    fn capture(engine: &mut SaEngine, frame: &LiveFrame) -> Self {
+        // Only this frame's pickup keys can change in the match-long deduplication table.
+        let times = std::mem::take(&mut engine.live_events.boost_pad_pickup_sequence_times);
+        let live_events = engine.live_events.clone();
+        let pickup_times = frame
+            .events
+            .boost_pad_events
+            .iter()
+            .filter(|event| matches!(event.kind, LiveBoostPadEventKind::PickedUp))
+            .map(|event| {
+                let key = (event.pad_id.clone(), event.sequence);
+                let previous = times.get(&key).copied();
+                (key, previous)
+            })
+            .collect();
+        engine.live_events.boost_pad_pickup_sequence_times = times;
         Self {
             demo_events_len: engine.live_event_history.demo_events.len(),
             boost_pad_events_len: engine.live_event_history.boost_pad_events.len(),
@@ -92,7 +106,8 @@ impl LiveEventRollbackSnapshot {
             dodge_refreshed_events_len: engine.live_event_history.dodge_refreshed_events.len(),
             player_stat_events_len: engine.live_event_history.player_stat_events.len(),
             goal_events_len: engine.live_event_history.goal_events.len(),
-            live_events: engine.live_events.clone(),
+            live_events,
+            pickup_times,
         }
     }
 
@@ -121,7 +136,16 @@ impl LiveEventRollbackSnapshot {
             .live_event_history
             .goal_events
             .truncate(self.goal_events_len);
+        let mut times = std::mem::take(&mut engine.live_events.boost_pad_pickup_sequence_times);
+        for (key, previous) in self.pickup_times {
+            if let Some(time) = previous {
+                times.insert(key, time);
+            } else {
+                times.remove(&key);
+            }
+        }
         engine.live_events = self.live_events;
+        engine.live_events.boost_pad_pickup_sequence_times = times;
     }
 }
 
@@ -618,11 +642,13 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
             return engine.fail(-1, &context, "invalid explicit event kind");
         };
         crate::engine_guard(engine, &context, |engine| {
-            if let Err(error) = sync_live_replay_meta(engine, players) {
+            #[cfg(feature = "testbed")]
+            assert_ne!(frame.dt, f32::NEG_INFINITY, "offline test-bed fault");
+            if let Err(error) = sync_live_replay_meta(engine, &live_frame.players) {
                 return engine.fail(-2, &context, error.variant);
             }
             let frame_time = live_frame.time;
-            let rollback = LiveEventRollbackSnapshot::capture(engine);
+            let rollback = LiveEventRollbackSnapshot::capture(engine, &live_frame);
             let frame_input = frame_input_from_live_frame(
                 &mut engine.live_events,
                 &mut engine.live_event_history,
@@ -631,6 +657,7 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
             );
             if let Err(error) = engine.graph.evaluate_with_state(&frame_input) {
                 rollback.rollback(engine);
+                engine.timeline_frames.frame_rejected();
                 return engine.fail(-2, &context, error.variant);
             }
 
@@ -659,9 +686,7 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
             }
 
             engine.live_graph_finished = false;
-            if let Some(timeline_frame) = current_timeline_frame(&engine.graph) {
-                engine.timeline_frames.record(timeline_frame);
-            }
+            engine.timeline_frames.record(frame_input);
             if projected {
                 refresh_timeline_events(engine);
             }

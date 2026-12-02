@@ -16,6 +16,7 @@ pub struct StatsTimelineFrameState {
 /// should stay on explicit dependencies on the specific upstream calculator or
 /// state node.
 pub struct StatsTimelineFrameNode {
+    eager: bool,
     replay_meta: Option<ReplayMeta>,
     state: StatsTimelineFrameState,
 }
@@ -23,9 +24,28 @@ pub struct StatsTimelineFrameNode {
 impl StatsTimelineFrameNode {
     pub fn new() -> Self {
         Self {
+            eager: true,
             replay_meta: None,
             state: StatsTimelineFrameState::default(),
         }
+    }
+
+    /// Keep the calculator states current and materialize the DTO only when requested.
+    pub fn deferred() -> Self {
+        Self {
+            eager: false,
+            ..Self::new()
+        }
+    }
+
+    pub fn current_snapshot(graph: &AnalysisGraph, meta: &ReplayMeta) -> Option<ReplayStatsFrame> {
+        Some(Self::snapshot(
+            meta,
+            graph.state()?,
+            graph.state()?,
+            graph.state()?,
+            graph.state()?,
+        ))
     }
 
     fn replay_meta(&self) -> SubtrActorResult<&ReplayMeta> {
@@ -43,13 +63,8 @@ impl StatsTimelineFrameNode {
             .any(|team_player| team_player.remote_id == player.remote_id)
     }
 
-    fn team_snapshot(
-        &self,
-        ctx: &AnalysisStateContext<'_>,
-        is_team_zero: bool,
-    ) -> SubtrActorResult<TeamStatsSnapshot> {
-        let projection = ctx.get::<StatsProjectionState>()?;
-        Ok(TeamStatsSnapshot {
+    fn team_snapshot(projection: &StatsProjectionState, is_team_zero: bool) -> TeamStatsSnapshot {
+        TeamStatsSnapshot {
             fifty_fifty: projection.fifty_fifty.stats().for_team(is_team_zero),
             kickoff: projection.kickoff.stats().for_team(is_team_zero),
             possession: projection.possession.stats().for_team(is_team_zero),
@@ -141,18 +156,16 @@ impl StatsTimelineFrameNode {
                 projection.demo.team_one_stats().clone()
             },
             expected_goals: projection.expected_goals.team_stats(is_team_zero).clone(),
-        })
+        }
     }
 
     fn player_snapshot(
-        &self,
-        ctx: &AnalysisStateContext<'_>,
+        projection: &StatsProjectionState,
         replay_meta: &ReplayMeta,
         player: &PlayerInfo,
-    ) -> SubtrActorResult<PlayerStatsSnapshot> {
+    ) -> PlayerStatsSnapshot {
         let player_id = &player.remote_id;
-        let projection = ctx.get::<StatsProjectionState>()?;
-        Ok(PlayerStatsSnapshot {
+        PlayerStatsSnapshot {
             player_id: player.remote_id.clone(),
             name: player.name.clone(),
             is_team_0: Self::is_team_zero_player(replay_meta, player),
@@ -336,15 +349,30 @@ impl StatsTimelineFrameNode {
                 .get(player_id)
                 .cloned()
                 .unwrap_or_default(),
-        })
+        }
     }
 
     fn update_snapshot(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-        let replay_meta = self.replay_meta()?;
-        let frame = ctx.get::<FrameInfo>()?;
-        let gameplay = ctx.get::<GameplayState>()?;
-        let live_play_state = ctx.get::<LivePlayState>()?;
-        self.state.frame = Some(ReplayStatsFrame {
+        if self.eager {
+            self.state.frame = Some(Self::snapshot(
+                self.replay_meta()?,
+                ctx.get()?,
+                ctx.get()?,
+                ctx.get()?,
+                ctx.get()?,
+            ));
+        }
+        Ok(())
+    }
+
+    fn snapshot(
+        replay_meta: &ReplayMeta,
+        frame: &FrameInfo,
+        gameplay: &GameplayState,
+        live_play_state: &LivePlayState,
+        projection: &StatsProjectionState,
+    ) -> ReplayStatsFrame {
+        ReplayStatsFrame {
             frame_number: frame.frame_number,
             time: frame.time,
             dt: frame.dt,
@@ -354,14 +382,13 @@ impl StatsTimelineFrameNode {
             kickoff_countdown_time: gameplay.kickoff_countdown_time,
             gameplay_phase: live_play_state.gameplay_phase,
             is_live_play: live_play_state.is_live_play,
-            team_zero: self.team_snapshot(ctx, true)?,
-            team_one: self.team_snapshot(ctx, false)?,
+            team_zero: Self::team_snapshot(projection, true),
+            team_one: Self::team_snapshot(projection, false),
             players: replay_meta
                 .player_order()
-                .map(|player| self.player_snapshot(ctx, replay_meta, player))
-                .collect::<SubtrActorResult<Vec<_>>>()?,
-        });
-        Ok(())
+                .map(|player| Self::player_snapshot(projection, replay_meta, player))
+                .collect(),
+        }
     }
 }
 
