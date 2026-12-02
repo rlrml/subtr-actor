@@ -1,0 +1,11 @@
+# Drive along the +x side wall on the wheels, jump off it, and boost into the
+# falling ball.
+car 0 -2600 17.01  0 90 0
+ball 2500 0 93
+0:   boost_amount=100
+12:  car 4078 -2100 1100  0 90 90  0 1050 0  ball 3480 80 1460  0 400 0
+13:  throttle=1
+60:  jump=1 boost=1
+84:  jump=0
+208: boost=0 throttle=0
+330: end

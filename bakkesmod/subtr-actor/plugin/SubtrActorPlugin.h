@@ -154,6 +154,8 @@ private:
   using EngineReset = void (*)(SaEngine *);
   using EngineFinish = int32_t (*)(SaEngine *);
   using ProcessFrame = int32_t (*)(SaEngine *, const SaLiveFrame *);
+  using RigidBodyFromUnreal =
+      SaRigidBody (*)(SaVec3, int32_t, int32_t, int32_t, SaVec3, SaVec3);
   using EventsJsonLen = JsonLen;
   using WriteEventsJson = WriteJson;
   using FrameJsonLen = JsonLen;
@@ -408,6 +410,7 @@ private:
   EngineReset engineReset = nullptr;
   EngineFinish engineFinish = nullptr;
   ProcessFrame processFrame = nullptr;
+  RigidBodyFromUnreal rigidBodyFromUnreal = nullptr;
   EventsJsonLen eventsJsonLen = nullptr;
   WriteEventsJson writeEventsJson = nullptr;
   FrameJsonLen frameJsonLen = nullptr;

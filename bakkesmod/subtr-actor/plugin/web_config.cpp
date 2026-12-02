@@ -690,6 +690,8 @@ bool SubtrActorPlugin::loadRustLibrary() {
       GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_finish"));
   processFrame = reinterpret_cast<ProcessFrame>(
       GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_process_frame"));
+  rigidBodyFromUnreal = reinterpret_cast<RigidBodyFromUnreal>(
+      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_rigid_body_from_unreal"));
   eventsJsonLen = reinterpret_cast<EventsJsonLen>(
       GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_events_json_len"));
   writeEventsJson = reinterpret_cast<WriteEventsJson>(
@@ -774,6 +776,7 @@ bool SubtrActorPlugin::loadRustLibrary() {
       GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_poll_replay_annotations"));
 
   if (!engineCreate || !engineDestroy || !engineReset || !engineFinish || !processFrame ||
+      !rigidBodyFromUnreal ||
       !eventsJsonLen || !writeEventsJson || !frameJsonLen || !writeFrameJson ||
       !timelineJsonLen || !writeTimelineJson || !statsJsonLen || !writeStatsJson ||
       !statsModuleJsonLen || !writeStatsModuleJson || !statsModuleFrameJsonLen ||
@@ -816,6 +819,7 @@ void SubtrActorPlugin::unloadRustLibrary() {
   engineReset = nullptr;
   engineFinish = nullptr;
   processFrame = nullptr;
+  rigidBodyFromUnreal = nullptr;
   eventsJsonLen = nullptr;
   writeEventsJson = nullptr;
   frameJsonLen = nullptr;

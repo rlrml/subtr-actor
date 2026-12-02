@@ -17,6 +17,52 @@ pub(crate) fn quat(value: SaQuat) -> Quaternion {
     }
 }
 
+const UNREAL_ROTATOR_TO_RADIANS: f32 = std::f32::consts::PI / 32768.0;
+/// Replays store angular velocity in hundredths of rad/s; the game reports rad/s.
+const REPLAY_ANGULAR_VELOCITY_UNITS_PER_RAD_PER_SECOND: f32 = 100.0;
+
+/// Converts a game actor's state into the rigid-body convention replays use, so
+/// live samples reach the detectors exactly like replay frames.
+///
+/// The rotation is Unreal's `FRotator::Quaternion`: positive pitch raises the
+/// nose and positive roll lowers the right side, which in this right-handed
+/// quaternion math over Unreal's axes are negative turns about Y and X. Angular
+/// velocity is already a world-space vector in the same convention.
+pub(crate) fn rigid_body_from_unreal(
+    location: SaVec3,
+    pitch: i32,
+    yaw: i32,
+    roll: i32,
+    linear_velocity: SaVec3,
+    angular_velocity: SaVec3,
+) -> SaRigidBody {
+    let rotation = glam::Quat::from_euler(
+        glam::EulerRot::ZYX,
+        yaw as f32 * UNREAL_ROTATOR_TO_RADIANS,
+        -(pitch as f32) * UNREAL_ROTATOR_TO_RADIANS,
+        -(roll as f32) * UNREAL_ROTATOR_TO_RADIANS,
+    );
+    let scale = REPLAY_ANGULAR_VELOCITY_UNITS_PER_RAD_PER_SECOND;
+    SaRigidBody {
+        location,
+        rotation: SaQuat {
+            x: rotation.x,
+            y: rotation.y,
+            z: rotation.z,
+            w: rotation.w,
+        },
+        linear_velocity,
+        angular_velocity: SaVec3 {
+            x: angular_velocity.x * scale,
+            y: angular_velocity.y * scale,
+            z: angular_velocity.z * scale,
+        },
+        has_linear_velocity: 1,
+        has_angular_velocity: 1,
+        sleeping: 0,
+    }
+}
+
 pub(crate) fn rigid_body(value: SaRigidBody) -> RigidBody {
     RigidBody {
         location: vec3(value.location),
@@ -218,3 +264,7 @@ pub(crate) fn live_frame_from_abi(
         ..live_frame_data(frame)
     })
 }
+
+#[cfg(test)]
+#[path = "abi_convert_tests.rs"]
+mod tests;

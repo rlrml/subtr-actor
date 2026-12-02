@@ -207,16 +207,18 @@ void SubtrActorPlugin::tickInputScript(CarWrapper car, ControllerInput *input) {
         const Vector velocity = car.GetVelocity();
         const Vector spin = car.GetAngularVelocity();
         const Rotator rotation = car.GetRotation();
+        const SaQuat quat = sampleRigidBody(car).rotation;
         auto dodge = car.GetDodgeComponent();
         const float time = server.IsNull() ? 0.0f : server.GetSecondsElapsed();
         cvarManager->log(std::format(
             "subtr-actor: script trace tick={} time={:.4f} "
             "car=({:.1f},{:.1f},{:.1f}) velocity=({:.1f},{:.1f},{:.1f}) "
-            "angles=({:.1f},{:.1f},{:.1f}) spin=({:.2f},{:.2f},{:.2f}) dodge={} ground={}",
+            "angles=({:.1f},{:.1f},{:.1f}) quat=({:.4f},{:.4f},{:.4f},{:.4f}) "
+            "spin=({:.2f},{:.2f},{:.2f}) dodge={} ground={}",
             script.tick, time,
             position.X, position.Y, position.Z, velocity.X, velocity.Y, velocity.Z,
             rotation.Pitch / SCRIPT_DEGREES_TO_UNREAL, rotation.Yaw / SCRIPT_DEGREES_TO_UNREAL,
-            rotation.Roll / SCRIPT_DEGREES_TO_UNREAL, spin.X, spin.Y, spin.Z,
+            rotation.Roll / SCRIPT_DEGREES_TO_UNREAL, quat.x, quat.y, quat.z, quat.w, spin.X, spin.Y, spin.Z,
             !dodge.IsNull() && dodge.GetbActive() != 0, car.IsOnGround()));
         if (!ball.IsNull()) {
           const Vector position = ball.GetLocation();
