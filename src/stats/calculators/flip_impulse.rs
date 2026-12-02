@@ -11,6 +11,11 @@ const FLIP_IMPULSE_MAX_CANDIDATE_SECONDS: f32 = 0.80;
 const FLIP_IMPULSE_MIN_DELTA: f32 = 10.0;
 const FLIP_IMPULSE_STRONG_DELTA: f32 = 280.0;
 const BOOST_ACCELERATION_UU_PER_SECOND_SQUARED: f32 = 991.6667;
+/// The game applies the dodge impulse over the first physics ticks of the
+/// dodge, so the first sample that reports the dodge can already carry some or
+/// all of it depending on sample phase. The impulse is measured from the
+/// player's previous sample instead, when that sample is this recent.
+const FLIP_IMPULSE_MAX_BASELINE_GAP_SECONDS: f32 = 0.10;
 
 /// An estimated dodge impulse derived from a measurable velocity change.
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
@@ -153,6 +158,7 @@ pub struct FlipImpulseCalculator {
     previous_dodge_active: HashMap<PlayerId, bool>,
     last_ground_contacts: HashMap<PlayerId, f32>,
     recent_headings: HashMap<PlayerId, VecDeque<(f32, glam::Vec2)>>,
+    previous_velocities: HashMap<PlayerId, (f32, glam::Vec3)>,
 }
 
 impl FlipImpulseCalculator {
@@ -303,6 +309,22 @@ impl FlipImpulseCalculator {
         let local_forward = rotation * glam::Vec3::X;
         let local_right = rotation * glam::Vec3::Y;
         let local_up = rotation * glam::Vec3::Z;
+        let baseline = self
+            .previous_velocities
+            .get(&player.player_id)
+            .map(|(time, previous)| (frame.time - *time, *previous))
+            .filter(|(gap, _)| *gap > 0.0 && *gap <= FLIP_IMPULSE_MAX_BASELINE_GAP_SECONDS);
+        let (impulse_start_velocity, boost_compensation) = match baseline {
+            Some((gap, previous)) => (
+                previous,
+                if player.boost_active {
+                    local_forward * BOOST_ACCELERATION_UU_PER_SECOND_SQUARED * gap
+                } else {
+                    glam::Vec3::ZERO
+                },
+            ),
+            None => (velocity, glam::Vec3::ZERO),
+        };
         let onset_local_angular_velocity = rigid_body
             .angular_velocity
             .as_ref()
@@ -343,14 +365,14 @@ impl FlipImpulseCalculator {
                 latest_frame: frame.frame_number,
                 start_position: position,
                 end_position: position,
-                start_velocity: velocity,
+                start_velocity: impulse_start_velocity,
                 end_velocity: velocity,
                 local_forward,
                 local_right,
                 local_up,
-                boost_compensation: glam::Vec3::ZERO,
+                boost_compensation,
                 sample_count: 0,
-                boost_sample_count: 0,
+                boost_sample_count: u32::from(baseline.is_some() && player.boost_active),
                 onset_local_angular_velocity,
                 min_forward_z: local_forward.z,
                 max_forward_deviation_degrees: 0.0,
@@ -546,6 +568,7 @@ impl FlipImpulseCalculator {
             self.last_ground_contacts.clear();
             self.previous_dodge_active.clear();
             self.recent_headings.clear();
+            self.previous_velocities.clear();
             return Ok(());
         }
 
@@ -561,6 +584,15 @@ impl FlipImpulseCalculator {
             };
             Self::update_candidate(candidate, frame, player);
         }
+
+        for player in &players.players {
+            if let Some(velocity) = player.velocity() {
+                self.previous_velocities
+                    .insert(player.player_id.clone(), (frame.time, velocity));
+            }
+        }
+        self.previous_velocities
+            .retain(|_, (time, _)| frame.time - *time <= FLIP_IMPULSE_MAX_BASELINE_GAP_SECONDS);
 
         self.finalize_candidates(frame, false);
         self.active_candidates.retain(|_, candidate| {
