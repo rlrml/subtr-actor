@@ -94,13 +94,14 @@ bool SubtrActorPlugin::clientSoccar(ServerWrapper game) {
 
 void SubtrActorPlugin::updateClientFeeds(const SaLiveFrame &frame, CarWrapper localCar) {
   ClientFeeds feeds{};
+  feeds.pads = !sampledPadStates.empty();
   feeds.ball = frame.has_ball != 0;
   for (const auto &player : sampledPlayers) {
+    feeds.boost |= player.has_rigid_body && player.boost_amount >= 0.0f;
     feeds.cars |= player.has_rigid_body != 0;
     feeds.scoreboard |= player.has_match_stats != 0;
     if (player.player_index == localSampleIndex && player.has_rigid_body && !localCar.IsNull()) {
       feeds.localCar = true;
-      feeds.boost = player.boost_amount >= 0.0f;
       auto sim = localCar.GetVehicleSim();
       if (!sim.IsNull()) {
         auto wheels = sim.GetWheels();
@@ -112,7 +113,7 @@ void SubtrActorPlugin::updateClientFeeds(const SaLiveFrame &frame, CarWrapper lo
   if (reportedFeeds.insert(feeds).second) {
     cvarManager->log(std::format(
         "subtr-actor: client feeds scoreboard={} touches={} localControls={} "
-        "localWheelContacts={} localBoost={} demos=conditional-on-ticker",
-        feeds.scoreboard, feeds.ball && feeds.cars, feeds.localCar, feeds.wheels, feeds.boost));
+        "localWheelContacts={} readableBoost={} sampledPads={} demos=car-loss-or-ticker",
+        feeds.scoreboard, feeds.ball && feeds.cars, feeds.localCar, feeds.wheels, feeds.boost, feeds.pads));
   }
 }

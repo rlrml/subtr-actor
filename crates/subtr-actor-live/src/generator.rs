@@ -21,6 +21,7 @@ use crate::model::{
 #[derive(Clone, Default)]
 pub struct LiveEventGenerator {
     touch_state: TouchStateCalculator,
+    pub max_touch_center_to_hitbox: Option<f32>,
     live_play_tracker: LivePlayTracker,
     pub dodge_refresh_counters: Vec<(PlayerId, i32)>,
     pub active_demos: Vec<LiveActiveDemo>,
@@ -624,6 +625,18 @@ impl LiveEventGenerator {
                     dodge_contact: true,
                 })
                 .collect();
+        }
+
+        if let Some(limit) = self.max_touch_center_to_hitbox {
+            touch_events.retain(|touch| {
+                touch.dodge_contact
+                    || touch
+                        .contact_local_ball_position
+                        .zip(touch.contact_local_hitbox_point)
+                        .is_none_or(|(ball, hitbox)| {
+                            glam::Vec3::from(ball).distance_squared(hitbox.into()) <= limit * limit
+                        })
+            });
         }
 
         (

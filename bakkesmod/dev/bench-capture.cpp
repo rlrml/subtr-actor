@@ -199,6 +199,15 @@ void run(std::istream &in, bool paced, bool regulation, Comparison *comparison) 
       for (const auto &e : goals) reference("goal", e.timing, e.scoring_team_is_team_0, e.has_player ? e.player_index : SA_NO_PLAYER_INDEX);
       for (const auto &e : stats) reference("stat", e.timing, e.player_index, e.kind);
       for (const auto &e : demos) reference("demo", e.timing, e.attacker_index, e.victim_index);
+      // SAF1/2 stored the host's replication byte. Zero cannot establish an empty tank.
+      if (format.legacyHostBoost) {
+        for (auto &player : players) {
+          if (player.boost_amount == 0 && player.last_boost_amount == 0) {
+            player.boost_amount = player.last_boost_amount = -1.0f;
+          }
+        }
+      }
+      frame.boost_pad_event_count = 0; // Host hooks are independent reference labels.
       frame.demolish_count = 0; // Ticker messages are not in host captures.
       // Old captures used the plugin's legacy replay phase identifiers.
       if (frame.has_game_state && frame.game_state == 86) frame.game_state = 67;

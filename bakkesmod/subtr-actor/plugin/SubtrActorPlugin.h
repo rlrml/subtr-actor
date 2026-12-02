@@ -34,6 +34,7 @@
 #include "bakkesmod/wrappers/GameObject/CarWrapper.h"
 #include "bakkesmod/wrappers/GameObject/CarComponent/BoostWrapper.h"
 #include "bakkesmod/wrappers/GameObject/GoalWrapper.h"
+#include "bakkesmod/wrappers/GameObject/VehiclePickupWrapper.h"
 #include "bakkesmod/wrappers/GameObject/PriWrapper.h"
 #include "bakkesmod/wrappers/GameObject/TeamWrapper.h"
 #include "bakkesmod/wrappers/GameEvent/ServerWrapper.h"
@@ -421,11 +422,7 @@ private:
     int saves = 0;
     int assists = 0;
     int demolishes = 0;
-  };
-
-  struct TouchAttribution {
-    uint32_t player_index = 0;
-    uint8_t is_team_0 = 1;
+    int goals = 0;
   };
 
   // Guards engine, replayAnnotations, sampledPlayers, recentUiEvents,
@@ -540,7 +537,7 @@ private:
   std::unordered_map<uintptr_t, uint8_t> boostPadSequences;
   std::optional<std::pair<int, int>> lastTeamScores;
   std::optional<SaGoalEvent> lastGoalEvent;
-  std::optional<TouchAttribution> lastTouch;
+  std::unordered_map<uint32_t, bool> sampledPadStates;
   uint32_t nextPlayerIndex = 0;
   uint32_t nextBoostPadId = 1;
   std::mutex hudMutex;
@@ -1021,7 +1018,7 @@ private:
   bool clientSoccar(ServerWrapper game);
   bool clientMechanics = false;
   struct ClientFeeds {
-    bool ball, cars, scoreboard, localCar, wheels, boost;
+    bool ball, cars, scoreboard, localCar, wheels, boost, pads;
     auto operator<=>(const ClientFeeds &) const = default;
   };
   ClientFeeds clientFeeds{};
@@ -1070,14 +1067,13 @@ private:
   void recordTouch(CarWrapper car);
   void recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFrame &player);
   void recordBoostPadEvent(ActorWrapper pickup, SaBoostPadEventKind kind);
-  void recordGoal(ServerWrapper server, GoalWrapper goal, int scoreIndex);
+  void recordGoal(ServerWrapper server, GoalWrapper goal);
   void recordTickerDemolish(PriWrapper receiver, PriWrapper victim);
   void recordDemolish(CarWrapper victim, ActorWrapper demolisher);
   void recordPlayerStatDeltas(PriWrapper pri, uint32_t playerIndex, uint8_t isTeam0);
   std::optional<uint32_t> playerIndexForCar(CarWrapper car);
   std::optional<uint32_t> playerIndexForPri(PriWrapper pri);
-  PriWrapper priForScoreIndex(ServerWrapper server, int scoreIndex);
-  std::optional<uint32_t> playerIndexForScoreIndex(ServerWrapper server, int scoreIndex);
+  void samplePadState(ActorWrapper pickup);
   std::optional<uint32_t> playerIndexForNearestCar(ActorWrapper actor, float maxDistance);
   uint32_t stablePlayerIndexForPri(PriWrapper pri, uint32_t fallbackIndex);
   uint32_t boostPadId(ActorWrapper pickup);

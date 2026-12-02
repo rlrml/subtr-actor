@@ -10,8 +10,6 @@ struct GoalScoredParams {
   uintptr_t gameEvent;
   uintptr_t ball;
   uintptr_t goal;
-  int scoreIndex;
-  int assistIndex;
 };
 
 struct CarDemolishedParams {

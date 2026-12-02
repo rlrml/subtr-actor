@@ -722,11 +722,12 @@ unsafe fn process_frame(
                 live_frame.events.touches.clear();
                 live_frame.events.goals.clear();
                 live_frame.events.player_stat_events.clear();
-                live_frame.events.boost_pad_events.clear();
                 engine.client_sample.derive(&mut live_frame, local)
             });
             let frame_time = live_frame.time;
             let rollback = LiveEventRollbackSnapshot::capture(engine, &live_frame);
+            // Standard ball radius plus tolerance for a sampled contact between frames.
+            engine.live_events.max_touch_center_to_hitbox = client_local_index.map(|_| 100.0);
             let mut frame_input = frame_input_from_live_frame(
                 &mut engine.live_events,
                 &mut engine.live_event_history,

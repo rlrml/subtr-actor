@@ -686,6 +686,15 @@ void SubtrActorPlugin::hookGameEvents() {
     goalReplayActive = false;
   });
 
+  for (const char *event : PAD_STATE_EVENTS) {
+    auto poll = [this](ActorWrapper actor, void *, std::string) {
+      std::lock_guard<std::recursive_mutex> lock(stateMutex);
+      samplePadState(actor);
+    };
+    gameWrapper->HookEventWithCaller<ActorWrapper>(event, poll);
+    gameWrapper->HookEventWithCallerPost<ActorWrapper>(event, poll);
+  }
+
   gameWrapper->HookEventWithCallerPost<ActorWrapper>(
       STAT_TICKER_EVENT, [this](ActorWrapper, void *params, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
@@ -762,13 +771,11 @@ void SubtrActorPlugin::hookGameEvents() {
           return;
         }
         auto goal = GoalWrapper(0);
-        int scoreIndex = -1;
         if (params) {
           const auto *goalParams = static_cast<const GoalScoredParams *>(params);
           goal = GoalWrapper(goalParams->goal);
-          scoreIndex = goalParams->scoreIndex;
         }
-        recordGoal(server, goal, scoreIndex);
+        recordGoal(server, goal);
       });
 
   gameWrapper->HookEventWithCallerPost<CarWrapper>(
@@ -795,6 +802,10 @@ void SubtrActorPlugin::unhookGameEvents() {
   gameWrapper->UnhookEvent(VIEWPORT_TICK_EVENT);
   gameWrapper->UnhookEvent(GOAL_REPLAY_BEGIN_EVENT);
   gameWrapper->UnhookEvent(GOAL_REPLAY_END_EVENT);
+  for (const char *event : PAD_STATE_EVENTS) {
+    gameWrapper->UnhookEvent(event);
+    gameWrapper->UnhookEventPost(event);
+  }
   gameWrapper->UnhookEventPost(STAT_TICKER_EVENT);
   gameWrapper->UnhookEventPost(BALL_TOUCH_EVENT);
   gameWrapper->UnhookEventPost(BOOST_PICKED_UP_EVENT);
