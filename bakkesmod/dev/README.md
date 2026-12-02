@@ -170,6 +170,13 @@ replay, `cargo run --release -p subtr-actor-tools --example audit_dump --
 frame indices. `--stride 4` submits every fourth frame, with the skipped
 frames' explicit events merged into it and frames renumbered, which approximates
 the 30 Hz rate of a replay and shows which detectors depend on the sample rate.
+Captures rarely hold a steady 120 Hz, so a stride gives less than 30 Hz.
+`--period 0.0333333` instead submits the first frame of each period of capture
+time, merging events the same way. `--client N` processes a host capture as a
+client whose local player has index N, as `bench-capture --compare-client`
+does. `--times PATH` writes each input frame's time, `dt`, local player index
+(−1 for a host) and byte offset, which is where a frame slice of the capture
+starts after the header.
 
 ## Why it is built this way
 

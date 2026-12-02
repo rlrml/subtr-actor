@@ -1,0 +1,16 @@
+{
+  "saf": "flick-window.saf",
+  "replay": "flick-window.json",
+  "resample": "period",
+  "offset": -0.0083,
+  "window": [326.0, 342.0],
+  "expect": {
+    "dodge": [
+      { "player": "Samara", "onset": 327.19 },
+      { "player": "Iceman", "onset": 335.67 },
+      { "player": "Samara", "onset": 335.78 }
+    ],
+    "flick": [{ "player": "Iceman", "onset": 334.38 }],
+    "goal_tag/flick_goal": [{ "player": "Iceman", "onset": 340.48 }]
+  }
+}

@@ -2,11 +2,13 @@
 #include "../subtr-actor/plugin/live_capture.h"
 
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -189,9 +191,30 @@ void flush(std::vector<T> &pending, const T *&items, size_t &count, uint64_t fra
   count = pending.size();
 }
 
-void run(std::istream &in, const std::filesystem::path &outDir, size_t stride) {
+struct Options {
+  size_t stride = 1;
+  // Submit the first frame of each period by capture time, instead of a fixed stride.
+  float period = 0;
+  // Treat a host capture as a client with this local player, as bench-capture --compare-client.
+  std::optional<uint32_t> client;
+  std::filesystem::path times;
+};
+
+void run(std::istream &in, const std::filesystem::path &outDir, const Options &options) {
   const auto format = live_capture::readFormat(in);
   Reader reader{in, format.refreshContacts};
+  if (format.client() && options.client) {
+    throw std::runtime_error("--client requires a host capture");
+  }
+  const bool client = format.client() || options.client;
+  const size_t stride = options.stride;
+  std::ofstream times;
+  if (!options.times.empty()) {
+    times.open(options.times);
+    times << std::setprecision(9);
+  }
+  std::optional<float> firstTime;
+  std::optional<int64_t> lastPeriod;
   std::unique_ptr<SaEngine, decltype(&subtr_actor_bakkesmod_engine_destroy)> engine(
       subtr_actor_bakkesmod_engine_create(), subtr_actor_bakkesmod_engine_destroy);
   const auto process = format.refreshContacts ? subtr_actor_bakkesmod_process_contact_frame
@@ -216,9 +239,13 @@ void run(std::istream &in, const std::filesystem::path &outDir, size_t stride) {
   float pendingDt = 0;
   uint64_t inputFrames = 0, outputFrames = 0;
   while (in.peek() != EOF) {
+    const auto offset = static_cast<int64_t>(in.tellg());
     uint32_t localIndex = SA_NO_PLAYER_INDEX;
     if (format.client()) {
       reader.value(localIndex);
+    }
+    if (options.client) {
+      localIndex = *options.client;
     }
     SaLiveFrame frame{};
     reader.value(frame);
@@ -252,7 +279,39 @@ void run(std::istream &in, const std::filesystem::path &outDir, size_t stride) {
     auto stats = reader.array(frame.player_stat_events, frame.player_stat_event_count);
     auto demos = reader.array(frame.demolishes, frame.demolish_count);
     ++inputFrames;
-    if (stride > 1) {
+    if (times.is_open()) {
+      times << frame.time << ' ' << frame.dt << ' '
+            << (localIndex == SA_NO_PLAYER_INDEX ? int64_t(-1) : int64_t(localIndex)) << ' '
+            << offset << '\n';
+    }
+    if (options.client) {
+      // Host hooks and ticker demolitions are not available to a client.
+      if (format.legacyHostBoost) {
+        for (auto &player : playerFrames) {
+          if (player.boost_amount == 0 && player.last_boost_amount == 0) {
+            player.boost_amount = player.last_boost_amount = -1.0f;
+          }
+        }
+      }
+      frame.boost_pad_event_count = 0;
+      frame.demolish_count = 0;
+      if (frame.has_game_state && frame.game_state == 86) frame.game_state = 67;
+      if (frame.has_game_state && frame.game_state == 55) frame.game_state = 53;
+    }
+    bool submit = true;
+    if (options.period > 0) {
+      firstTime = firstTime.value_or(frame.time);
+      // Half the frame's own interval keeps frames on a period boundary in that period.
+      const auto period = static_cast<int64_t>(
+          std::floor((frame.time - *firstTime + 0.5f * frame.dt) / options.period));
+      submit = !lastPeriod || period != *lastPeriod;
+      if (submit) {
+        lastPeriod = period;
+      }
+    } else if (stride > 1) {
+      submit = inputFrames % stride == 0;
+    }
+    if (options.period > 0 || stride > 1) {
       keep(pendingTouches, frame.touches, frame.touch_count);
       keep(pendingDodges, frame.dodge_refreshes, frame.dodge_refresh_count);
       keep(pendingPads, frame.boost_pad_events, frame.boost_pad_event_count);
@@ -260,7 +319,7 @@ void run(std::istream &in, const std::filesystem::path &outDir, size_t stride) {
       keep(pendingStats, frame.player_stat_events, frame.player_stat_event_count);
       keep(pendingDemos, frame.demolishes, frame.demolish_count);
       pendingDt += frame.dt;
-      if (inputFrames % stride != 0 && in.rdbuf()->sgetc() != std::char_traits<char>::eof()) {
+      if (!submit && in.rdbuf()->sgetc() != std::char_traits<char>::eof()) {
         continue;
       }
       frame.frame_number = outputFrames;
@@ -281,7 +340,7 @@ void run(std::istream &in, const std::filesystem::path &outDir, size_t stride) {
     }
     ++outputFrames;
     writeFrame(frames, frame);
-    const int status = format.client()
+    const int status = client
         ? processClient(engine.get(), &frame, localIndex)
         : process(engine.get(), &frame);
     if (status < 0) {
@@ -309,18 +368,34 @@ void run(std::istream &in, const std::filesystem::path &outDir, size_t stride) {
 
 int main(int argc, char **argv) {
   try {
-    size_t stride = 1;
-    if (argc == 5 && std::string_view(argv[3]) == "--stride") {
-      stride = std::stoul(argv[4]);
-    } else if (argc != 3) {
-      throw std::runtime_error("usage: dump-capture <frames.saf> <out-dir> [--stride N]");
+    const auto usage = std::runtime_error(
+        "usage: dump-capture <frames.saf> <out-dir> [--stride N | --period SECONDS] "
+        "[--client LOCAL_INDEX] [--times PATH]");
+    if (argc < 3 || argc % 2 == 0) {
+      throw usage;
     }
-    if (stride == 0) {
-      throw std::runtime_error("stride must be positive");
+    Options options;
+    for (int i = 3; i < argc; i += 2) {
+      const std::string_view flag(argv[i]);
+      if (flag == "--stride") {
+        options.stride = std::stoul(argv[i + 1]);
+      } else if (flag == "--period") {
+        options.period = std::stof(argv[i + 1]);
+      } else if (flag == "--client") {
+        options.client = static_cast<uint32_t>(std::stoul(argv[i + 1]));
+      } else if (flag == "--times") {
+        options.times = argv[i + 1];
+      } else {
+        throw usage;
+      }
+    }
+    if (options.stride == 0 || !(options.period >= 0) ||
+        (options.period > 0 && options.stride != 1)) {
+      throw std::runtime_error("stride must be positive; period excludes stride");
     }
     std::ifstream in(argv[1], std::ios::binary);
     in.exceptions(std::ios::badbit | std::ios::failbit);
-    run(in, argv[2], stride);
+    run(in, argv[2], options);
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

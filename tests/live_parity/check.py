@@ -201,6 +201,60 @@ def check_contested_players(dumper, audit, tmp, name, stream, players, expected)
         expect_players(command, output, stream, players, expected, extra)
 
 
+CASES = FIXTURE / "cases"
+RESAMPLE = {"stride4": ["--stride", "4"], "period": ["--period", str(1 / 30)]}
+
+
+def case_groups(case, dumper, audit, tmp):
+    for name in (case["saf"], case["replay"]):
+        with lzma.open(CASES / (name + ".xz")) as source, (tmp / name).open("wb") as dest:
+            shutil.copyfileobj(source, dest)
+    groups = {}
+    for mode, flags in (("120", []), ("30", RESAMPLE[case["resample"]])):
+        output = tmp / f"{case['saf']}-{mode}"
+        subprocess.run([dumper, tmp / case["saf"], output, *flags], check=True)
+        groups[mode] = observations(output, case.get("offset", 0.0), roster(output))
+    output = tmp / f"{case['replay']}-replay"
+    subprocess.run([audit, tmp / case["replay"], output], check=True)
+    groups["replay"] = observations(output, 0.0, roster(output))
+    return groups
+
+
+def case_failures(name, case, groups):
+    """Each pipeline must report exactly the expected events, in onset order."""
+    start, end = case.get("window", (float("-inf"), float("inf")))
+    failures = []
+    for stream, expected in case["expect"].items():
+        selected = {
+            mode: sorted((o for o in g[stream] if start <= o[0] <= end), key=lambda o: o[0])
+            for mode, g in groups.items()
+        }
+        for mode, found in selected.items():
+            if len(found) != len(expected) or any(
+                ("player" in e and o[2][0] != e["player"])
+                or ("participants" in e and list(o[2][4]) != e["participants"])
+                or ("onset" in e and abs(o[0] - e["onset"]) > TIME_TOLERANCE)
+                for o, e in zip(found, expected)
+            ):
+                failures.append(
+                    f"{name} {stream} {mode}: "
+                    f"{[(round(o[0], 2), o[2][0], o[2][4]) for o in found]}, expected {expected}"
+                )
+        for a, b in (("120", "30"), ("30", "replay"), ("120", "replay")):
+            if agreement(selected[a], selected[b]) != (len(expected), 0):
+                failures.append(f"{name} {stream}: {a} and {b} disagree")
+    return failures
+
+
+def check_cases(dumper, audit, tmp):
+    failures = []
+    for path in sorted(CASES.glob("*.json")):
+        case = json.loads(path.read_text())
+        failures += case_failures(path.stem, case, case_groups(case, dumper, audit, tmp))
+    if failures:
+        raise SystemExit("\n".join(failures))
+
+
 def run():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -300,6 +354,7 @@ def run():
         expect_players([audit, tmp / "contested-counter.json"], tmp / "counter-replay",
                        "fifty_fifty", lambda identity: identity[4],
                        [("Storm", "Samara"), ("Iceman", "Samara")])
+        check_cases(dumper, audit, tmp)
 
 
 if __name__ == "__main__":
