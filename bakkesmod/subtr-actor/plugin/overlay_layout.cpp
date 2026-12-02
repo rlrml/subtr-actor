@@ -144,6 +144,7 @@ void SubtrActorPlugin::renderSharedSettingsControls() {
   checkboxCvar("Show HUD", "subtr_actor_overlay_enabled", true);
   checkboxCvar("Labels over cars", "subtr_actor_hud_world_tags", true);
   checkboxCvar("Status chip", "subtr_actor_status_overlay_enabled", true);
+  checkboxCvar("Stats panel after a match", "subtr_actor_stats_auto_show", true);
   sliderFloatCvar("HUD scale", "subtr_actor_overlay_scale", 1.0f, 0.5f, 3.0f, "%.2f");
   sliderFloatCvar("HUD horizontal position", "subtr_actor_hud_x", 0.985f, 0.0f, 1.0f, "%.3f");
   sliderFloatCvar("HUD vertical position", "subtr_actor_hud_y", 0.15f, 0.0f, 1.0f, "%.3f");

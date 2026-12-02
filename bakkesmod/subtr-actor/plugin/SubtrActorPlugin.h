@@ -433,7 +433,6 @@ private:
   std::unordered_map<uint32_t, std::string> playerNamesByIndex;
   std::unordered_map<uint32_t, uint8_t> playerTeamsByIndex;
   std::unordered_map<uintptr_t, PlayerStatSnapshot> lastPlayerStats;
-  std::unordered_map<uintptr_t, PlayerStatSnapshot> suppressedPlayerStatDeltas;
   std::unordered_map<uint32_t, bool> lastDoubleJumped;
   std::unordered_map<uint32_t, bool> lastCanJump;
   std::unordered_map<uint32_t, uint64_t> lastBallTouchFrames;
@@ -464,6 +463,10 @@ private:
   bool inputScriptFinished = false;
   bool statsPanelOpen = false;
   bool statsPanelFullMatch = false;
+  bool liveMatchEnded = false;
+  bool liveMatchFinished = false;
+  uintptr_t liveGameEventAddress = 0;
+  std::optional<bool> statsPanelScopeBeforeAutoShow;
   size_t statsPanelPage = 0;
   std::array<bool, 4> statsPanelKeysDown{};
   int hudFontPixelHeight = 0;
@@ -858,6 +861,8 @@ private:
   void verifyGraphRuntime(std::vector<std::string> params);
   void selfTestGraphRuntime(std::vector<std::string> params);
   void runInputScriptCommand(std::vector<std::string> params);
+  bool inputScriptAllowed();
+  void tickPostGameStatsPanel();
   void stopInputScript();
   void tickInputScript(CarWrapper car, ControllerInput *input);
   void logHudEventsCommand(std::vector<std::string> params);
@@ -892,10 +897,9 @@ private:
   void recordTouch(CarWrapper car);
   void recordDodgeRefreshFromJumpState(CarWrapper car, uint32_t playerIndex, uint8_t isTeam0);
   void recordBoostPadEvent(ActorWrapper pickup, SaBoostPadEventKind kind);
-  void recordGoal(ServerWrapper server, GoalWrapper goal, int scoreIndex, int assistIndex);
+  void recordGoal(ServerWrapper server, GoalWrapper goal, int scoreIndex);
   void recordDemolish(CarWrapper victim, ActorWrapper demolisher);
   void recordPlayerStatDeltas(PriWrapper pri, uint32_t playerIndex, uint8_t isTeam0);
-  void recordExplicitPlayerStat(PriWrapper pri, SaPlayerStatEventKind kind);
   std::optional<uint32_t> playerIndexForCar(CarWrapper car);
   std::optional<uint32_t> playerIndexForPri(PriWrapper pri);
   PriWrapper priForScoreIndex(ServerWrapper server, int scoreIndex);

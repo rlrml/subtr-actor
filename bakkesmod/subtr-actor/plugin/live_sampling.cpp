@@ -104,6 +104,11 @@ void SubtrActorPlugin::samplePlayers(ServerWrapper server, CarWrapper localCar) 
     sampledPlayerNames.reserve(1);
     sampledPlayers.push_back(samplePlayer(localCar, 0));
   }
+  // The server's car list is rebuilt in a new order at respawns; a stable
+  // order keeps the engine's roster from being re-announced.
+  std::sort(sampledPlayers.begin(), sampledPlayers.end(), [](const auto &left, const auto &right) {
+    return left.player_index < right.player_index;
+  });
 }
 
 SaRigidBody SubtrActorPlugin::sampleRigidBody(ActorWrapper actor) {
@@ -223,7 +228,6 @@ void SubtrActorPlugin::resetLiveState() {
   playerNamesByIndex.clear();
   playerTeamsByIndex.clear();
   lastPlayerStats.clear();
-  suppressedPlayerStatDeltas.clear();
   lastDoubleJumped.clear();
   lastCanJump.clear();
   lastBallTouchFrames.clear();
@@ -236,6 +240,7 @@ void SubtrActorPlugin::resetLiveState() {
   nextPlayerIndex = 0;
   nextBoostPadId = 1;
   goalReplayActive = false;
+  liveMatchFinished = false;
   if (!hudEventsAreReplay) {
     hudEvents.clear();
   }
@@ -384,11 +389,7 @@ void SubtrActorPlugin::recordBoostPadEvent(ActorWrapper pickup, SaBoostPadEventK
   pendingBoostPadEvents.push_back(event);
 }
 
-void SubtrActorPlugin::recordGoal(
-    ServerWrapper server,
-    GoalWrapper goal,
-    int scoreIndex,
-    int assistIndex) {
+void SubtrActorPlugin::recordGoal(ServerWrapper server, GoalWrapper goal, int scoreIndex) {
   SaGoalEvent event{};
   event.timing = currentEventTiming();
   sampleTeamScores(server, event);
@@ -415,8 +416,6 @@ void SubtrActorPlugin::recordGoal(
   rememberTeamScores(event);
   pushGoalEventMessage(event);
   pendingGoals.push_back(event);
-
-  recordExplicitPlayerStat(priForScoreIndex(server, assistIndex), SaPlayerStatEventKindAssist);
 }
 
 void SubtrActorPlugin::recordDemolish(CarWrapper victim, ActorWrapper demolisher) {
@@ -461,19 +460,8 @@ void SubtrActorPlugin::recordPlayerStatDeltas(
     return;
   }
 
-  auto suppressions = suppressedPlayerStatDeltas.find(pri.memory_address);
-  auto consumeSuppressed = [&](int count, int PlayerStatSnapshot::*field) {
-    if (count <= 0 || suppressions == suppressedPlayerStatDeltas.end()) {
-      return count;
-    }
-
-    int &suppressed = suppressions->second.*field;
-    const int consumed = std::min(count, suppressed);
-    suppressed -= consumed;
-    return count - consumed;
-  };
-  auto pushStats = [&](int previous, int next, SaPlayerStatEventKind kind, int PlayerStatSnapshot::*field) {
-    const int count = consumeSuppressed(next - previous, field);
+  auto pushStats = [&](int previous, int next, SaPlayerStatEventKind kind) {
+    const int count = next - previous;
     for (int i = 0; i < count; i += 1) {
       SaPlayerStatEvent event{};
       event.timing = currentEventTiming();
@@ -500,53 +488,10 @@ void SubtrActorPlugin::recordPlayerStatDeltas(
       pendingPlayerStatEvents.push_back(event);
     }
   };
-  pushStats(it->second.shots, current.shots, SaPlayerStatEventKindShot, &PlayerStatSnapshot::shots);
-  pushStats(it->second.saves, current.saves, SaPlayerStatEventKindSave, &PlayerStatSnapshot::saves);
-  pushStats(
-      it->second.assists,
-      current.assists,
-      SaPlayerStatEventKindAssist,
-      &PlayerStatSnapshot::assists);
+  pushStats(it->second.shots, current.shots, SaPlayerStatEventKindShot);
+  pushStats(it->second.saves, current.saves, SaPlayerStatEventKindSave);
+  pushStats(it->second.assists, current.assists, SaPlayerStatEventKindAssist);
   it->second = current;
-  if (suppressions != suppressedPlayerStatDeltas.end() &&
-      suppressions->second.shots == 0 &&
-      suppressions->second.saves == 0 &&
-      suppressions->second.assists == 0 &&
-      suppressions->second.demolishes == 0) {
-    suppressedPlayerStatDeltas.erase(suppressions);
-  }
-}
-
-void SubtrActorPlugin::recordExplicitPlayerStat(PriWrapper pri, SaPlayerStatEventKind kind) {
-  if (pri.IsNull()) {
-    return;
-  }
-
-  const auto playerIndex = playerIndexForPri(pri);
-  if (!playerIndex) {
-    return;
-  }
-
-  SaPlayerStatEvent event{};
-  event.timing = currentEventTiming();
-  event.player_index = *playerIndex;
-  event.is_team_0 = pri.GetTeamNum() == 0 ? 1 : 0;
-  event.kind = kind;
-  pushPlayerStatEventMessage(event);
-  pendingPlayerStatEvents.push_back(event);
-
-  if (lastPlayerStats.find(pri.memory_address) == lastPlayerStats.end()) {
-    return;
-  }
-
-  PlayerStatSnapshot &suppressed = suppressedPlayerStatDeltas[pri.memory_address];
-  if (kind == SaPlayerStatEventKindShot) {
-    suppressed.shots += 1;
-  } else if (kind == SaPlayerStatEventKindSave) {
-    suppressed.saves += 1;
-  } else if (kind == SaPlayerStatEventKindAssist) {
-    suppressed.assists += 1;
-  }
 }
 
 std::optional<uint32_t> SubtrActorPlugin::playerIndexForCar(CarWrapper car) {

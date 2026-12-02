@@ -312,6 +312,15 @@ void SubtrActorPlugin::onLoad() {
       "tokens like speed_flip,wavedash,half_flip.",
       true);
   cvarManager->registerCvar(
+      "subtr_actor_stats_auto_show",
+      "1",
+      "Open the advanced stats panel with full-match totals when a live match ends.",
+      true,
+      true,
+      0,
+      true,
+      1);
+  cvarManager->registerCvar(
       "subtr_actor_sample_interval_ms",
       "8",
       "Minimum elapsed game time between live frame samples.",
@@ -467,7 +476,7 @@ void SubtrActorPlugin::onLoad() {
   cvarManager->registerNotifier(
       "subtr_actor_run_script",
       [this](std::vector<std::string> params) { runInputScriptCommand(std::move(params)); },
-      "Freeplay only: places the car and ball and plays scripted controller inputs. "
+      "Freeplay or an offline match: places the car and ball and plays scripted controller inputs. "
       "Usage: subtr_actor_run_script <script_path>",
       PERMISSION_ALL);
   cvarManager->registerNotifier(
@@ -599,14 +608,12 @@ void SubtrActorPlugin::hookGameEvents() {
         }
         auto goal = GoalWrapper(0);
         int scoreIndex = -1;
-        int assistIndex = -1;
         if (params) {
           const auto *goalParams = static_cast<const GoalScoredParams *>(params);
           goal = GoalWrapper(goalParams->goal);
           scoreIndex = goalParams->scoreIndex;
-          assistIndex = goalParams->assistIndex;
         }
-        recordGoal(server, goal, scoreIndex, assistIndex);
+        recordGoal(server, goal, scoreIndex);
       });
 
   gameWrapper->HookEventWithCallerPost<CarWrapper>(

@@ -325,6 +325,23 @@ void SubtrActorPlugin::tickMechanicsReviewClipBoundary() {
       std::format("Finished clip at {:.2f}s", mechanicsReviewClipEndSeconds);
 }
 
+void SubtrActorPlugin::tickPostGameStatsPanel() {
+  ServerWrapper game =
+      gameWrapper->IsInGame() ? gameWrapper->GetCurrentGameState() : ServerWrapper(0);
+  const bool matchEnded = !game.IsNull() && game.GetbMatchEnded() != 0;
+  if (matchEnded && !liveMatchEnded && liveProcessingEnabled() &&
+      cvarBool("subtr_actor_stats_auto_show", true)) {
+    statsPanelScopeBeforeAutoShow = statsPanelFullMatch;
+    statsPanelOpen = true;
+    statsPanelFullMatch = true;
+  } else if (!matchEnded && statsPanelScopeBeforeAutoShow) {
+    statsPanelOpen = false;
+    statsPanelFullMatch = *statsPanelScopeBeforeAutoShow;
+    statsPanelScopeBeforeAutoShow.reset();
+  }
+  liveMatchEnded = matchEnded;
+}
+
 void SubtrActorPlugin::tick(std::string) {
   if (!loaded || !engine) {
     return;
@@ -332,6 +349,7 @@ void SubtrActorPlugin::tick(std::string) {
 
   tickReplayAnnotations();
   tickMechanicsReviewClipBoundary();
+  tickPostGameStatsPanel();
 
   if (!liveProcessingEnabled()) {
     if (wasInGame && engineReset) {
@@ -353,11 +371,27 @@ void SubtrActorPlugin::tick(std::string) {
     wasInGame = false;
     return;
   }
-  if (!wasInGame && engineReset) {
+  // A new match can load without IsInGame ever turning false (the next
+  // match after a post-game screen, or `start` from inside a match).
+  ServerWrapper gameEvent = gameWrapper->GetCurrentGameState();
+  const uintptr_t gameEventAddress = gameEvent.IsNull() ? 0 : gameEvent.memory_address;
+  const bool newMatch = !wasInGame || gameEventAddress != liveGameEventAddress ||
+                        (liveMatchFinished && !liveMatchEnded);
+  if (newMatch && engineReset) {
     engineReset(engine);
     resetLiveState();
   }
   wasInGame = true;
+  liveGameEventAddress = gameEventAddress;
+
+  // Bots keep driving on the post-game screen; that is not match play.
+  if (liveMatchEnded) {
+    if (!liveMatchFinished) {
+      finishAndDrainPendingEvents("match end");
+      liveMatchFinished = true;
+    }
+    return;
+  }
 
   ServerWrapper server = gameWrapper->GetGameEventAsServer();
   if (!server.IsNull()) {

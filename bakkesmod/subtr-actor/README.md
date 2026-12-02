@@ -94,6 +94,12 @@ Playmaking, Physical, Scoring); `subtr_actor_stats_next` and
 to the current playback time; `subtr_actor_stats_scope` switches to full-match
 totals.
 
+When a live match ends, the panel opens by itself with full-match totals over
+the game's post-game screen, and closes again when you leave the match or
+the next one starts. `subtr_actor_stats_auto_show 0` turns this off. Live
+analysis stops at the end of the match, so the bots driving around on the
+post-game screen do not add to the totals.
+
 ## Replay commands
 
 - `subtr_actor_play_replay <replay_path> [start_seconds]`
@@ -102,11 +108,12 @@ totals.
 
 ## Scripted inputs
 
-`subtr_actor_run_script <script_path>` (freeplay only) places the car and ball
-and plays controller inputs on exact physics ticks, so a mechanic can be
-performed repeatably without a driver and the live path can be checked end to
-end. Scripts live in [`bakkesmod/dev/scripts`](../dev/scripts);
-`subtr_actor_hud_events [count]` logs what the HUD has received.
+`subtr_actor_run_script <script_path>` (freeplay, or an offline match this
+game hosts) places the car and ball and plays controller inputs on exact
+physics ticks, so a mechanic can be performed repeatably without a driver and
+the live path can be checked end to end. Scripts live in
+[`bakkesmod/dev/scripts`](../dev/scripts); `subtr_actor_hud_events [count]`
+logs what the HUD has received.
 
 ## Workbench
 
