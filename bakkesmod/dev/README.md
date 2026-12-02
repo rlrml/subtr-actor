@@ -39,6 +39,33 @@ takes a file name from the prefix's `DemosEpic` folder or an absolute path.
 compositor. `crash` prints the last crash stack from the game's log; the frames
 inside the plugin are addresses, which a linker map (`lld-link /MAP`) resolves.
 
+## Checking live detection with scripted inputs
+
+Live play needs a car that actually drives. `scripts/*.script` are tick-exact
+input scripts for freeplay (the game runs physics at 120 ticks per second):
+
+```sh
+bakkesmod/dev/rl-testbed freeplay            # load freeplay, enable live analysis
+bakkesmod/dev/rl-testbed script flip_reset   # run scripts/flip_reset.script
+bakkesmod/dev/rl-testbed events 5            # what the HUD received
+```
+
+A script is a list of lines. `car x y z pitch yaw roll [vx vy vz]` and
+`ball x y z [vx vy vz]` set state (angles in degrees); `name=value` sets an
+input that holds until changed (`throttle`, `steer`, `pitch`, `yaw`, `roll`,
+`jump`, `boost`, `handbrake`, and `boost_amount` as a percentage);
+`follow dx dy dz` keeps the ball at an offset from the car until `release`;
+`end` stops. A leading `N:` runs the line at tick `N`.
+
+Because the car is really simulated, the game's own touch, jump, and
+dodge-refresh events fire, which replay playback cannot exercise. The scripts
+set up states a player would have to earn (the ball riding the roof, the car
+meeting the ball wheels-first), so they test detection and display, not
+whether the scripted approach is humanly reachable.
+
+`reload` resets cvars to their defaults; run
+`rl-testbed rcon "subtr_actor_enabled 1"` again afterwards.
+
 ## Why it is built this way
 
 These are the non-obvious failures the script works around:

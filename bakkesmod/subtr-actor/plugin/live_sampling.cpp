@@ -13,8 +13,11 @@ SaLiveFrame SubtrActorPlugin::sampleFrame() {
   frame.frame_number = frameNumber++;
   frame.time = now;
   frame.dt = dt;
-  frame.live_play = 0;
-  frame.has_live_play = 0;
+  // Freeplay and training have no kickoffs, so the phase tracker would stay
+  // in "post goal" forever after the first goal there.
+  const bool practice = gameWrapper->IsInFreeplay() || gameWrapper->IsInCustomTraining();
+  frame.live_play = practice ? 1 : 0;
+  frame.has_live_play = practice ? 1 : 0;
   frame.ball_has_been_hit =
       server.IsNull() ? 1 : static_cast<uint8_t>(server.GetbBallHasBeenHit() != 0);
   frame.has_ball_has_been_hit = 1;
@@ -25,7 +28,9 @@ SaLiveFrame SubtrActorPlugin::sampleFrame() {
     frame.has_seconds_remaining = 1;
     frame.kickoff_countdown_time = server.GetReplicatedGameStateTimeRemaining();
     frame.has_kickoff_countdown_time = 1;
-    if (server.GetbPlayReplays() != 0) {
+    // bPlayReplays is the "goal replays are enabled" setting, not "a goal
+    // replay is playing"; using it marked every frame as dead time.
+    if (goalReplayActive) {
       frame.game_state = GAME_STATE_GOAL_SCORED_REPLAY;
       frame.has_game_state = 1;
     } else if (frame.kickoff_countdown_time > 0) {
@@ -230,6 +235,7 @@ void SubtrActorPlugin::resetLiveState() {
   lastTouch.reset();
   nextPlayerIndex = 0;
   nextBoostPadId = 1;
+  goalReplayActive = false;
   if (!hudEventsAreReplay) {
     hudEvents.clear();
   }

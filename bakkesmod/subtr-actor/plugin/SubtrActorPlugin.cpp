@@ -41,6 +41,7 @@ BAKKESMOD_PLUGIN(
 #include "graph_dump_commands.cpp"
 #include "graph_verify.cpp"
 #include "replay_commands.cpp"
+#include "input_script.cpp"
 #include "event_messages.cpp"
 #include "hud_state.cpp"
 #include "hud_render.cpp"

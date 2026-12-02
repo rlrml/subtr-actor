@@ -243,6 +243,24 @@ case "$cmd" in
   seek)
     rcon "subtr_actor_replay_seek ${1:?usage: rl-testbed seek <seconds>}" >/dev/null
     ;;
+  freeplay)
+    # Enter freeplay with live analysis on.
+    rcon load_freeplay "subtr_actor_enabled 1" >/dev/null
+    ;;
+  script)
+    # rl-testbed script <name in bakkesmod/dev/scripts | absolute path>
+    script="${1:?usage: rl-testbed script <script>}"
+    [[ "$script" == /* ]] || script="$script_dir/scripts/$script.script"
+    [[ -f "$script" ]] || die "script not found: $script"
+    rcon "subtr_actor_run_script \"Z:${script//\//\\}\"" >/dev/null
+    ;;
+  events)
+    # Events the HUD has seen, most recent last.
+    rcon "subtr_actor_hud_events ${1:-20}" >/dev/null
+    sleep 0.5
+    grep 'subtr-actor: hud event' "$bakkesmod_dir/bakkesmod.log" | tail -n "$((${1:-20} + 1))" |
+      sed 's/^.*subtr-actor: //'
+    ;;
   shot)
     out="${1:?usage: rl-testbed shot <file.png>}"
     WAYLAND_DISPLAY="$(sway_wayland)" grim "$out" && echo "$out"

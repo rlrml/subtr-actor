@@ -22,6 +22,9 @@ constexpr char BOOST_PICKED_UP_EVENT[] = "Function TAGame.VehiclePickup_TA.Event
 constexpr char BOOST_SPAWNED_EVENT[] = "Function TAGame.VehiclePickup_TA.EventSpawned";
 constexpr char GOAL_SCORED_EVENT[] = "Function TAGame.GameEvent_Soccar_TA.EventGoalScored";
 constexpr char CAR_DEMOLISHED_EVENT[] = "Function TAGame.Car_TA.Demolish";
+constexpr char GOAL_REPLAY_BEGIN_EVENT[] =
+    "Function GameEvent_Soccar_TA.ReplayPlayback.BeginState";
+constexpr char GOAL_REPLAY_END_EVENT[] = "Function GameEvent_Soccar_TA.ReplayPlayback.EndState";
 constexpr char GRAPH_OUTPUT_USAGE[] =
     "subtr_actor_dump_graph_output "
     "<events|frame|timeline|stats|analysis_nodes|event_history|graph_info> [finish]";

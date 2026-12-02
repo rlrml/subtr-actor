@@ -1,0 +1,13 @@
+# Kickoff-style speed flip: diagonal dodge, cancelled by holding the stick back.
+car 0 -4200 17.01  0 90 0
+ball 2500 0 93
+0:   boost_amount=100 throttle=1 boost=1 steer=-1
+9:   steer=0
+14:  jump=1
+20:  jump=0
+22:  jump=1 pitch=-1 yaw=1
+24:  jump=0 pitch=1 yaw=0 roll=-1
+70:  roll=0
+92:  pitch=0
+200: boost=0 throttle=0
+260: end

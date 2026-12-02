@@ -19,8 +19,13 @@ The HUD is passive: it never takes mouse or keyboard input.
 
 While a replay plays, the plugin analyses the replay file in the background and
 shows the full offline detections, so they stay correct when you pause, seek,
-or change speed. Live play (`subtr_actor_enabled 1`) feeds sampled frames to
-the same detectors instead.
+or change speed.
+
+Live play (`subtr_actor_enabled 1`) feeds sampled frames to the same detectors
+and publishes what they have found four times a second. A mechanic shows up
+once its detector is sure of it, which for spans is when they end: a ball carry
+appears with its final duration when the carry is over, and a flip reset
+appears at the reset and again, marked used, if it is converted.
 
 Settings are in BakkesMod's plugin settings (F2 > Plugins > subtr-actor) or as
 cvars:
@@ -52,6 +57,14 @@ totals.
 - `subtr_actor_play_replay <replay_path> [start_seconds]`
 - `subtr_actor_replay_seek <seconds>`
 - `subtr_actor_replay_status`
+
+## Scripted inputs
+
+`subtr_actor_run_script <script_path>` (freeplay only) places the car and ball
+and plays controller inputs on exact physics ticks, so a mechanic can be
+performed repeatably without a driver and the live path can be checked end to
+end. Scripts live in [`bakkesmod/dev/scripts`](../dev/scripts);
+`subtr_actor_hud_events [count]` logs what the HUD has received.
 
 ## Workbench
 

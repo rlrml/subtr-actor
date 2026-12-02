@@ -1,9 +1,22 @@
 use super::*;
 
+/// How often, in game time, the live engine publishes the events detected so
+/// far. Each projection re-scans every committed event, so this trades
+/// latency against per-frame cost.
+const LIVE_PROJECTION_INTERVAL_SECONDS: f32 = 0.25;
+
 pub(crate) fn refresh_timeline_graph_state(engine: &mut SaEngine) {
+    refresh_timeline_events(engine);
+    if let Some(frame) = current_timeline_frame(&engine.graph) {
+        record_timeline_frame(&mut engine.timeline_frames, frame.clone());
+    }
+}
+
+fn refresh_timeline_events(engine: &mut SaEngine) {
     let Some(events) = current_timeline_events(&engine.graph) else {
         return;
     };
+    let first_new_event = engine.pending_events.len();
     push_drainable_events_from_timeline(
         &mut engine.pending_events,
         &mut engine.emitted_mechanic_ids,
@@ -13,8 +26,48 @@ pub(crate) fn refresh_timeline_graph_state(engine: &mut SaEngine) {
         &mut engine.emitted_goal_context_ids,
         &events,
     );
-    if let Some(frame) = current_timeline_frame(&engine.graph) {
-        record_timeline_frame(&mut engine.timeline_frames, frame.clone());
+    if engine.pending_events.len() == first_new_event {
+        return;
+    }
+
+    // The drained mechanic events only carry a start; pair each new one with
+    // the extent of the span it came from.
+    let span_ends = events
+        .events
+        .iter()
+        .filter_map(|event| {
+            let EventTiming::Span {
+                start_frame,
+                end_frame,
+                end_time,
+                ..
+            } = event.meta.timing
+            else {
+                return None;
+            };
+            let kind = event_mechanic_kind(event)?;
+            let player = player_index(event.meta.primary_player.as_ref()?);
+            Some((
+                (kind as u32, player, start_frame as u64),
+                (end_frame as u64, end_time),
+            ))
+        })
+        .collect::<HashMap<_, _>>();
+    for event in &engine.pending_events[first_new_event..] {
+        let (end_frame, end_time) = span_ends
+            .get(&(event.kind as u32, event.player_index, event.frame_number))
+            .copied()
+            .unwrap_or((event.frame_number, event.time));
+        engine.pending_annotations.push(SaReplayAnnotation {
+            kind: event.kind,
+            player_index: event.player_index,
+            is_team_0: event.is_team_0,
+            start_frame: event.frame_number,
+            end_frame,
+            start_time: event.time,
+            end_time,
+            confidence: event.confidence,
+        });
     }
 }
 
@@ -464,7 +517,21 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
             engine.live_events = live_events;
             engine.live_event_history = live_event_history;
             engine.live_graph_finished = false;
-            refresh_timeline_graph_state(engine);
+            if let Some(timeline_frame) = current_timeline_frame(&engine.graph) {
+                record_timeline_frame(&mut engine.timeline_frames, timeline_frame.clone());
+            }
+            // Without interim projections nothing is published until the
+            // match finishes, which is useless to a live overlay.
+            let projection_due = engine.last_projection_time.is_none_or(|last| {
+                frame.time < last || frame.time - last >= LIVE_PROJECTION_INTERVAL_SECONDS
+            });
+            if projection_due {
+                engine.last_projection_time = Some(frame.time);
+                if engine.graph.project_events_now().is_err() {
+                    return -2;
+                }
+                refresh_timeline_events(engine);
+            }
             0
         })
     })

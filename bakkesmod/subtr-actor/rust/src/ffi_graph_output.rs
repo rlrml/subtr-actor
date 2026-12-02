@@ -520,6 +520,35 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_drain_events(
 }
 
 #[unsafe(no_mangle)]
+/// Copies and removes pending mechanic events together with their span
+/// extents. Every event drained by `subtr_actor_bakkesmod_drain_events` is
+/// also queued here; a consumer that wants durations drains this instead of
+/// reading them from that queue.
+///
+/// # Safety
+///
+/// `engine` must be a valid engine pointer. `out_annotations` must point to
+/// writable storage for at least `max_annotations` `SaReplayAnnotation` values.
+pub unsafe extern "C" fn subtr_actor_bakkesmod_drain_annotations(
+    engine: *mut SaEngine,
+    out_annotations: *mut SaReplayAnnotation,
+    max_annotations: usize,
+) -> usize {
+    crate::ffi_guard(0, || {
+        let Some(engine) = (unsafe { raw_mut(engine) }) else {
+            return 0;
+        };
+        unsafe {
+            drain_pending(
+                &mut engine.pending_annotations,
+                out_annotations,
+                max_annotations,
+            )
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
 /// Copies and removes pending team-owned events from the engine.
 ///
 /// Returns the number of events copied into `out_events`.

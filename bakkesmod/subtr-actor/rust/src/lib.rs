@@ -88,6 +88,8 @@ pub struct SaEngine {
     graph_info_json: Vec<u8>,
     timeline_frames: Vec<ReplayStatsFrame>,
     pending_events: Vec<SaMechanicEvent>,
+    pending_annotations: Vec<SaReplayAnnotation>,
+    last_projection_time: Option<f32>,
     pending_team_events: Vec<SaTeamEvent>,
     pending_goal_context_events: Vec<SaGoalContextEvent>,
     /// Set when graph evaluation panicked mid-update; the engine refuses
@@ -176,6 +178,8 @@ impl Default for SaEngine {
             graph_info_json,
             timeline_frames: Vec::new(),
             pending_events: Vec::new(),
+            pending_annotations: Vec::new(),
+            last_projection_time: None,
             pending_team_events: Vec::new(),
             pending_goal_context_events: Vec::new(),
             poisoned: false,

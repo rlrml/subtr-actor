@@ -425,6 +425,10 @@ size_t subtr_actor_bakkesmod_drain_events(
     SaEngine *engine,
     SaMechanicEvent *out_events,
     size_t max_events);
+size_t subtr_actor_bakkesmod_drain_annotations(
+    SaEngine *engine,
+    SaReplayAnnotation *out_annotations,
+    size_t max_annotations);
 size_t subtr_actor_bakkesmod_drain_team_events(
     SaEngine *engine,
     SaTeamEvent *out_events,

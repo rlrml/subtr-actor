@@ -11,6 +11,7 @@ constexpr float HUD_GOAL_TAG_WINDOW_SECONDS = 0.15f;
 constexpr float HUD_SPAN_MIN_SECONDS = 0.05f;
 constexpr float HUD_WORLD_TAG_HOLD_SECONDS = 1.6f;
 constexpr float HUD_WORLD_TAG_HEIGHT = 135.0f;
+constexpr float HUD_OWN_CAR_TAG_HEIGHT = 55.0f;
 constexpr float HUD_EVENT_LOOKBACK_SECONDS = 90.0f;
 
 bool hudGoalTagKind(SaMechanicKind kind) {
@@ -281,22 +282,24 @@ void SubtrActorPlugin::setHudStatus(std::string text, bool busy, float holdSecon
   hudStatusSince = std::chrono::steady_clock::now();
 }
 
-void SubtrActorPlugin::appendLiveHudEvent(const SaMechanicEvent &event) {
+void SubtrActorPlugin::appendLiveHudEvent(const SaReplayAnnotation &event) {
   if (hudEventsAreReplay) {
     return;
   }
+  // Live events arrive once they are detected, i.e. at their end. Place them
+  // on the HUD clock ending now, keeping the duration of timed spans.
   const float now = hudLiveSeconds();
-  SaReplayAnnotation annotation{};
-  annotation.kind = event.kind;
-  annotation.player_index = event.player_index;
-  annotation.is_team_0 = event.is_team_0;
-  annotation.start_frame = event.frame_number;
-  annotation.end_frame = event.frame_number;
-  annotation.start_time = now;
-  annotation.end_time = now;
-  annotation.confidence = event.confidence;
-  hudEvents.push_back(annotation);
-
+  SaReplayAnnotation shown = event;
+  shown.end_time = now;
+  shown.start_time =
+      hudKindHasTimer(event.kind) ? now - std::max(0.0f, event.end_time - event.start_time) : now;
+  hudEvents.insert(
+      std::upper_bound(
+          hudEvents.begin(),
+          hudEvents.end(),
+          shown.start_time,
+          [](float time, const SaReplayAnnotation &other) { return time < other.start_time; }),
+      shown);
 }
 
 void SubtrActorPlugin::startReplayAnnotationJob(const std::string &replayPath) {
@@ -502,6 +505,16 @@ void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapp
   if (carLocations.empty()) {
     return;
   }
+  std::string ownCarPlayer;
+  if (!gameWrapper->IsInReplay()) {
+    CarWrapper localCar = gameWrapper->GetLocalCar();
+    if (!localCar.IsNull()) {
+      PriWrapper localPri = localCar.GetPRI();
+      if (!localPri.IsNull()) {
+        ownCarPlayer = localPri.GetPlayerName().ToString();
+      }
+    }
+  }
 
   CameraWrapper camera = gameWrapper->GetCamera();
   const bool hasCamera = !camera.IsNull();
@@ -549,7 +562,10 @@ void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapp
         continue;
       }
     }
-    anchor.Z += HUD_WORLD_TAG_HEIGHT;
+    // The camera sits right behind the viewer's own car, where the usual
+    // height would project far above it.
+    const bool ownCar = player == ownCarPlayer;
+    anchor.Z += ownCar ? HUD_OWN_CAR_TAG_HEIGHT : HUD_WORLD_TAG_HEIGHT;
     const Vector2F projected = canvas.ProjectF(anchor);
     if (projected.X < 0.0f || projected.Y < 0.0f ||
         projected.X > static_cast<float>(canvasSize.X) ||
@@ -558,6 +574,7 @@ void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapp
     }
 
     HudWorldTag tag;
+    tag.ownCar = ownCar;
     tag.label = hudLabel(event->kind);
     tag.isTeam0 = event->is_team_0 != 0;
     tag.tier = hudTierForKind(event->kind);
