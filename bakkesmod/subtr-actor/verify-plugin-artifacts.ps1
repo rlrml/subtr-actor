@@ -83,7 +83,7 @@ $PluginNeedles = @(
     "subtr_actor_verify_graph",
     "subtr_actor_self_test_graph",
     "subtr_actor_replay_annotations_enabled",
-    "subtr-actor REPLAY",
+    "ANALYZING REPLAY",
     "loaded {} replay annotations from normal replay processor",
     "graph self-test fed every required event family",
     "graph self-test derived active_demos from demolish event",
