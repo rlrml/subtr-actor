@@ -14,3 +14,4 @@ include!("lib_tests/backboard_drain.rs");
 include!("lib_tests/wheel_contact_tests.rs");
 include!("lib_tests/goal_replay_playback.rs");
 include!("lib_tests/pad_pickup_attribution.rs");
+include!("lib_tests/dodge_torque_tests.rs");

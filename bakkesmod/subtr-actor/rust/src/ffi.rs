@@ -651,7 +651,15 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
     engine: *mut SaEngine,
     frame: *const SaLiveFrame,
 ) -> i32 {
-    unsafe { process_frame(engine, frame, RefreshContacts::Unverified, None) }
+    unsafe {
+        process_frame(
+            engine,
+            frame,
+            RefreshContacts::Unverified,
+            None,
+            NO_DODGE_TORQUES,
+        )
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -665,7 +673,7 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_wheel_contact_frame(
     engine: *mut SaEngine,
     frame: *const SaLiveFrame,
 ) -> i32 {
-    unsafe { process_frame(engine, frame, RefreshContacts::Ball, None) }
+    unsafe { process_frame(engine, frame, RefreshContacts::Ball, None, NO_DODGE_TORQUES) }
 }
 
 #[unsafe(no_mangle)]
@@ -685,6 +693,7 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_client_frame(
             frame,
             RefreshContacts::Ball,
             Some(local_player_index),
+            NO_DODGE_TORQUES,
         )
     }
 }
@@ -701,7 +710,15 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_contact_frame(
     engine: *mut SaEngine,
     frame: *const SaLiveFrame,
 ) -> i32 {
-    unsafe { process_frame(engine, frame, RefreshContacts::Reported, None) }
+    unsafe {
+        process_frame(
+            engine,
+            frame,
+            RefreshContacts::Reported,
+            None,
+            NO_DODGE_TORQUES,
+        )
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -721,9 +738,66 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_client_contact_frame(
             frame,
             RefreshContacts::Reported,
             Some(local_player_index),
+            NO_DODGE_TORQUES,
         )
     }
 }
+
+#[unsafe(no_mangle)]
+/// [`subtr_actor_bakkesmod_process_contact_frame`] with a dodge torque sidecar:
+/// each entry gives one sampled car's raw `GetDodgeTorque()` vector. A car
+/// without an entry has no torque reading. Returns `-1` without consuming the
+/// frame for an entry whose `player_index` is not in the frame or repeats, or
+/// whose torque is not finite.
+///
+/// # Safety
+/// Same pointer requirements as [`subtr_actor_bakkesmod_process_frame`]; when
+/// `dodge_torque_count` is nonzero, `dodge_torques` must point to that many
+/// `SaPlayerDodgeTorque` values.
+pub unsafe extern "C" fn subtr_actor_bakkesmod_process_torque_contact_frame(
+    engine: *mut SaEngine,
+    frame: *const SaLiveFrame,
+    dodge_torques: *const SaPlayerDodgeTorque,
+    dodge_torque_count: usize,
+) -> i32 {
+    unsafe {
+        process_frame(
+            engine,
+            frame,
+            RefreshContacts::Reported,
+            None,
+            (dodge_torques, dodge_torque_count),
+        )
+    }
+}
+
+#[unsafe(no_mangle)]
+/// [`subtr_actor_bakkesmod_process_client_contact_frame`] with the dodge torque
+/// sidecar of [`subtr_actor_bakkesmod_process_torque_contact_frame`]. Only the
+/// local car's torque is used; other cars' dodges are not simulated here.
+///
+/// # Safety
+/// Same pointer requirements as
+/// [`subtr_actor_bakkesmod_process_torque_contact_frame`].
+pub unsafe extern "C" fn subtr_actor_bakkesmod_process_client_torque_contact_frame(
+    engine: *mut SaEngine,
+    frame: *const SaLiveFrame,
+    local_player_index: u32,
+    dodge_torques: *const SaPlayerDodgeTorque,
+    dodge_torque_count: usize,
+) -> i32 {
+    unsafe {
+        process_frame(
+            engine,
+            frame,
+            RefreshContacts::Reported,
+            Some(local_player_index),
+            (dodge_torques, dodge_torque_count),
+        )
+    }
+}
+
+const NO_DODGE_TORQUES: (*const SaPlayerDodgeTorque, usize) = (ptr::null(), 0);
 
 fn off_ball_dodge_refreshes(
     refresh_contacts: RefreshContacts,
@@ -774,6 +848,7 @@ unsafe fn process_frame(
     frame: *const SaLiveFrame,
     refresh_contacts: RefreshContacts,
     client_local_index: Option<u32>,
+    dodge_torques: (*const SaPlayerDodgeTorque, usize),
 ) -> i32 {
     crate::ffi_guard(-2, || {
         let Some(engine) = (unsafe { raw_mut(engine) }) else {
@@ -795,6 +870,12 @@ unsafe fn process_frame(
         let Ok(mut live_frame) = live_frame_from_abi(frame, players, &explicit_events) else {
             return engine.fail(-1, &context, "invalid explicit event kind");
         };
+        let Ok(dodge_torques) = (unsafe { checked_slice(dodge_torques.0, dodge_torques.1) }) else {
+            return engine.fail(-1, &context, "invalid dodge torque array");
+        };
+        if apply_dodge_torques(&mut live_frame, dodge_torques).is_err() {
+            return engine.fail(-1, &context, "invalid dodge torque");
+        }
         let Ok(mut off_ball_refreshes) =
             off_ball_dodge_refreshes(refresh_contacts, &explicit_events)
         else {

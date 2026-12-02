@@ -118,13 +118,17 @@ In the test-bed build, set `subtr_actor_record_frames 1` after reloading and
 before starting the match. The plugin writes one `frames-*.saf` file per
 session under BakkesMod's `data/subtr-actor/` and logs the path. A capture
 includes player names, the ball, cars, clock and all six explicit event arrays.
-The runner reads all four capture versions. In `SAFRAME2`, the live sampler verifies
+The runner reads all five capture versions. In `SAFRAME2`, the live sampler verifies
 dodge refreshes against wheel contacts. `SAFRAME1` uses the original
 geometry fallback when the refresh counter is unavailable.
 `SAFRAME3` adds a session mode byte (0 host, 1 client, 2 simulated client).
 `SAFRAME4` adds what each dodge refresh's wheels rested on: the ball, or
 another car. A refresh from another car's roof is a dodge reset and never a
 flip reset. Older captures hold only wheels-on-ball refreshes.
+`SAFRAME5` ends each frame with the dodge torque of every car whose dodges
+this game simulates (every car on a host, only the local car on a client): the
+raw `GetDodgeTorque()` vector of its most recent dodge. Older captures carry no
+torque, so the runners pass none for them.
 Client frames also carry the current local player index, with
 `SA_NO_PLAYER_INDEX` for spectators. Recording defaults to off. Set
 `subtr_actor_profile_enabled 1` and `subtr_actor_profile_log_every 600` for
@@ -167,7 +171,8 @@ The output directory holds `events.json` (the finished stats-timeline events,
 in the schema `timeline_events_dump` prints for replays), `drained.jsonl` (the
 `SaMechanicEvent` queue the HUD receives), `players.jsonl` (index to name), and
 `frames.jsonl` (every submitted frame: ball and car rigid bodies, car flags,
-and the explicit touch, dodge refresh, goal, stat and demolition events). For a
+and the explicit touch, dodge refresh, goal, stat and demolition events, plus
+`dodge_torques` for a `SAFRAME5` capture). For a
 replay, `cargo run --release -p subtr-actor-tools --example audit_dump --
 <replay> <out-dir>` writes the same files, with frame numbers that are replay
 frame indices. `--stride 4` submits every fourth frame, with the skipped

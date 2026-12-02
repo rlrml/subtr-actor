@@ -316,6 +316,7 @@ impl ClientSample {
                 player.jump_active = 0;
                 player.double_jump_active = 0;
                 player.dodge_active = 0;
+                player.dodge_torque = None;
             }
             if let Some(body) = player.rigid_body {
                 next.cars.insert(

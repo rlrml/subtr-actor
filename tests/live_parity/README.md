@@ -107,8 +107,10 @@ it), the 30 Hz resampling (`stride4`, or `period` for the first frame of each
 1/30 s of capture time), the live-minus-replay clock `offset`, and an optional
 `window` on the replay clock. `expect` lists each compared stream's events in
 onset order, each with an optional `player`, `participants` (the stream's
-named participant roles), `labels` (the stream's `LABELS` fields) and `onset`.
-All three pipelines must report exactly
-those events and agree pairwise. An adjacent `.md` file explains the window
+named participant roles), `labels` and `onset`. By default, labels use the
+stream's fields in `LABELS`. A case can set `label_fields` to a mapping from
+stream names to payload field paths, such as `dodge_physics.mechanic_kind`.
+The `labels` array follows that order. All three pipelines must report exactly
+the expected events and agree pairwise. An adjacent `.md` file explains the window
 and how to regenerate its fixtures. `dump-capture --times` prints each frame's
 byte offset for choosing a slice.

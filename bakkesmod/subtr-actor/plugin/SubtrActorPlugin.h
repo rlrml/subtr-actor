@@ -444,9 +444,10 @@ private:
   EngineLastError engineLastError = nullptr;
   EngineFinish engineFinish = nullptr;
   ProcessFrame processFrame = nullptr;
-  using ProcessClientFrame = decltype(&subtr_actor_bakkesmod_process_client_contact_frame);
-  ProcessClientFrame processClientContactFrame = nullptr;
-  ProcessFrame processContactFrame = nullptr;
+  using ProcessClientFrame = decltype(&subtr_actor_bakkesmod_process_client_torque_contact_frame);
+  ProcessClientFrame processClientTorqueContactFrame = nullptr;
+  using ProcessTorqueFrame = decltype(&subtr_actor_bakkesmod_process_torque_contact_frame);
+  ProcessTorqueFrame processTorqueContactFrame = nullptr;
   RigidBodyFromUnreal rigidBodyFromUnreal = nullptr;
   EventsJsonLen eventsJsonLen = nullptr;
   WriteEventsJson writeEventsJson = nullptr;
@@ -509,6 +510,7 @@ private:
   std::array<uint64_t, 8> observedHooks{};
 #endif
   std::vector<SaPlayerFrame> sampledPlayers;
+  std::vector<SaPlayerDodgeTorque> sampledDodgeTorques;
   std::vector<std::string> sampledPlayerNames;
   std::vector<SaTouchEvent> pendingTouches;
   std::vector<SaDodgeRefreshedEvent> pendingDodgeRefreshes;

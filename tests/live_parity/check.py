@@ -70,7 +70,16 @@ def kickoff_participants(payload, player):
     return tuple(teams)
 
 
-def observations(directory, offset, names):
+def payload_field(payload, path):
+    value = payload
+    for key in path.split("."):
+        if value is None:
+            return None
+        value = value.get(key)
+    return value
+
+
+def observations(directory, offset, names, label_fields=LABELS):
 
     def player(remote_id):
         return None if remote_id is None else names[player_key(remote_id)]
@@ -85,7 +94,7 @@ def observations(directory, offset, names):
             start, end = timing["start_time"], timing["end_time"]
         else:
             start = end = timing["time"]
-        labels = tuple(payload.get(k) for k in LABELS.get(stream, ()))
+        labels = tuple(payload_field(payload, k) for k in label_fields.get(stream, ()))
         others = tuple(player(payload.get(k)) for k in PARTICIPANTS.get(stream, ()))
         identity = (
             player(meta.get("primary_player")),
@@ -211,13 +220,14 @@ def case_groups(case, dumper, audit, tmp):
         with lzma.open(CASES / (name + ".xz")) as source, (tmp / name).open("wb") as dest:
             shutil.copyfileobj(source, dest)
     groups = {}
+    fields = LABELS | case.get("label_fields", {})
     for mode, flags in (("120", []), ("30", RESAMPLE[case["resample"]])):
         output = tmp / f"{case['saf']}-{mode}"
         subprocess.run([dumper, tmp / case["saf"], output, *flags], check=True)
-        groups[mode] = observations(output, case.get("offset", 0.0), roster(output))
+        groups[mode] = observations(output, case.get("offset", 0.0), roster(output), fields)
     output = tmp / f"{case['replay']}-replay"
     subprocess.run([audit, tmp / case["replay"], output], check=True)
-    groups["replay"] = observations(output, 0.0, roster(output))
+    groups["replay"] = observations(output, 0.0, roster(output), fields)
     return groups
 
 
@@ -240,7 +250,7 @@ def case_failures(name, case, groups):
             ):
                 failures.append(
                     f"{name} {stream} {mode}: "
-                    f"{[(round(o[0], 2), o[2][0], o[2][4]) for o in found]}, expected {expected}"
+                    f"{[(round(o[0], 2), o[2][0], o[2][4], o[2][3]) for o in found]}, expected {expected}"
                 )
         for a, b in (("120", "30"), ("30", "replay"), ("120", "replay")):
             if agreement(selected[a], selected[b]) != (len(expected), 0):

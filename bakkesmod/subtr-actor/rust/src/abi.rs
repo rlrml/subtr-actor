@@ -98,6 +98,17 @@ pub struct SaDodgeRefreshedEvent {
     pub wheel_contact: u8,
 }
 
+/// The most recent dodge torque of one sampled car, exactly as the game's
+/// `DodgeComponentWrapper::GetDodgeTorque()` reports it. Passed beside the frame
+/// to the `*_torque_contact_frame` entry points; a car without an entry has no
+/// torque reading.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SaPlayerDodgeTorque {
+    pub player_index: u32,
+    pub torque: SaVec3,
+}
+
 /// The refreshing wheels rested on the ball.
 pub const SA_WHEEL_CONTACT_BALL: u8 = 0;
 /// The refreshing wheels rested on another car.

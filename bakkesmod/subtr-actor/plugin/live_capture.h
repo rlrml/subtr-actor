@@ -7,6 +7,7 @@
 #include <cstring>
 #include <istream>
 #include <ostream>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
@@ -16,7 +17,8 @@ namespace live_capture {
 constexpr char legacyMagic[] = "SAFRAME1";
 constexpr char wheelMagic[] = "SAFRAME2";
 constexpr char modeMagic[] = "SAFRAME3";
-constexpr char magic[] = "SAFRAME4";
+constexpr char refreshContactMagic[] = "SAFRAME4";
+constexpr char magic[] = "SAFRAME5";
 static_assert(std::endian::native == std::endian::little);
 
 enum class Mode : uint8_t { Host, Client, SimulatedClient };
@@ -27,6 +29,8 @@ struct Format {
   bool legacyHostBoost = false;
   // SAFRAME4 dodge refreshes carry what their wheels rested on.
   bool refreshContacts = false;
+  // SAFRAME5 frames end with the sampled cars' dodge torques.
+  bool dodgeTorques = false;
   bool client() const { return mode != Mode::Host; }
 };
 
@@ -37,14 +41,14 @@ inline Format readFormat(std::istream &in) {
   if (version == legacyMagic || version == wheelMagic) {
     return {Mode::Host, version == wheelMagic, true};
   }
-  if (version != modeMagic && version != magic) {
+  if (version != modeMagic && version != refreshContactMagic && version != magic) {
     throw std::runtime_error("unknown capture version");
   }
   const int mode = in.get();
   if (mode < 0 || mode > static_cast<int>(Mode::SimulatedClient)) {
     throw std::runtime_error("unknown capture mode");
   }
-  return {static_cast<Mode>(mode), true, false, version == magic};
+  return {static_cast<Mode>(mode), true, false, version != modeMagic, version == magic};
 }
 
 template <class Archive> void fields(Archive &archive, SaVec3 &v) { archive(v.x, v.y, v.z); }
@@ -78,6 +82,10 @@ template <class Archive> void fields(Archive &archive, SaDodgeRefreshedEvent &v)
   if (archive.refreshContacts) {
     archive(v.wheel_contact);
   }
+}
+
+template <class Archive> void fields(Archive &archive, SaPlayerDodgeTorque &v) {
+  archive(v.player_index, v.torque);
 }
 
 template <class Archive> void fields(Archive &archive, SaBoostPadEvent &v) {
@@ -128,7 +136,8 @@ struct Writer {
     }
   }
 
-  void frame(const SaLiveFrame &f) {
+  // Writes SAFRAME5: the frame, then the sampled cars' dodge torques.
+  void frame(const SaLiveFrame &f, std::span<const SaPlayerDodgeTorque> dodgeTorques) {
     value(f);
     value(static_cast<uint64_t>(f.player_count));
     for (size_t i = 0; i < f.player_count; ++i) {
@@ -148,6 +157,7 @@ struct Writer {
     array(f.goals, f.goal_count);
     array(f.player_stat_events, f.player_stat_event_count);
     array(f.demolishes, f.demolish_count);
+    array(dodgeTorques.data(), dodgeTorques.size());
   }
 };
 } // namespace live_capture

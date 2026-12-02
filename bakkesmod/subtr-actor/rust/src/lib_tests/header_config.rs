@@ -670,6 +670,7 @@ fn checked_in_header_matches_event_abi_struct_fields() {
         "SaEventTiming",
         "SaTouchEvent",
         "SaDodgeRefreshedEvent",
+        "SaPlayerDodgeTorque",
         "SaBoostPadEvent",
         "SaGoalEvent",
         "SaPlayerStatEvent",
@@ -772,6 +773,10 @@ fn checked_in_header_matches_event_abi_struct_field_types() {
                 ("int32_t", "counter_value"),
                 ("uint8_t", "wheel_contact"),
             ],
+        ),
+        (
+            "SaPlayerDodgeTorque",
+            vec![("uint32_t", "player_index"), ("SaVec3", "torque")],
         ),
         (
             "SaBoostPadEvent",

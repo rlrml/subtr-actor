@@ -253,6 +253,33 @@ pub(crate) fn live_frame_data(frame: &SaLiveFrame) -> LiveFrame {
     }
 }
 
+/// Replays carry `CarComponent_Dodge_TA:DodgeTorque` as an integer vector that
+/// boxcars divides by 100, so the replay value is the game's torque / 100.
+pub(crate) const DODGE_TORQUE_REPLAY_UNITS_PER_GAME_UNIT: f32 = 0.01;
+
+/// Attaches each sidecar dodge torque to its player in replay units. Rejects an
+/// entry for an unknown or repeated player index or with a non-finite component.
+pub(crate) fn apply_dodge_torques(
+    frame: &mut LiveFrame,
+    torques: &[SaPlayerDodgeTorque],
+) -> Result<(), ()> {
+    let mut seen = HashSet::new();
+    for entry in torques {
+        let SaVec3 { x, y, z } = entry.torque;
+        if !seen.insert(entry.player_index) || ![x, y, z].iter().all(|v| v.is_finite()) {
+            return Err(());
+        }
+        let player = frame
+            .players
+            .iter_mut()
+            .find(|player| player.player_index == entry.player_index)
+            .ok_or(())?;
+        let scale = DODGE_TORQUE_REPLAY_UNITS_PER_GAME_UNIT;
+        player.dodge_torque = Some([x * scale, y * scale, z * scale]);
+    }
+    Ok(())
+}
+
 pub(crate) fn live_frame_from_abi(
     frame: &SaLiveFrame,
     players: &[SaPlayerFrame],

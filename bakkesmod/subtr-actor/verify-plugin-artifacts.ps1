@@ -89,7 +89,7 @@ foreach ($Command in @("subtr_actor_simulate_client", "subtr_actor_record_frames
 $PluginNeedles = @(
     "subtr-actor: live session mode=",
     "subtr-actor: client feeds scoreboard=",
-    "subtr_actor_bakkesmod_process_client_contact_frame",
+    "subtr_actor_bakkesmod_process_client_torque_contact_frame",
     "Function TAGame.GFxHUD_TA.HandleStatTickerMessage",
     "subtr_actor_verify_graph",
     "subtr_actor_self_test_graph",
