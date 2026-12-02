@@ -107,6 +107,11 @@ pub trait ProcessorView {
         &[]
     }
     fn current_frame_boost_pad_events(&self) -> &[BoostPadEvent];
+    /// Named contacts directly reported by the game during the sample.
+    fn reported_ball_contacts(&self, _since: f32, _through: f32) -> Vec<(PlayerId, f32)> {
+        Vec::new()
+    }
+
     /// A named kickoff award or the first timestamped ball-hit callback in this sample.
     fn kickoff_touch_credit(&self, _since: f32) -> Option<KickoffTouchCredit> {
         None
@@ -368,6 +373,17 @@ impl ProcessorView for ReplayProcessor<'_> {
 
     fn current_frame_boost_pad_events(&self) -> &[BoostPadEvent] {
         ReplayProcessor::current_frame_boost_pad_events(self)
+    }
+
+    fn reported_ball_contacts(&self, since: f32, through: f32) -> Vec<(PlayerId, f32)> {
+        let start = self
+            .reported_ball_contacts
+            .partition_point(|(_, time)| *time < since);
+        self.reported_ball_contacts[start..]
+            .iter()
+            .take_while(|(_, time)| *time <= through)
+            .cloned()
+            .collect()
     }
 
     fn kickoff_touch_credit(&self, since: f32) -> Option<KickoffTouchCredit> {

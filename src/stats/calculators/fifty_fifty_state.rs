@@ -17,6 +17,51 @@ pub struct FiftyFiftyStateCalculator {
     pending_initial_touch: Option<PendingFiftyFiftyTouch>,
     kickoff_touch_window_open: bool,
     recent_samples: VecDeque<ReachSample>,
+    recent_touches: VecDeque<TouchEvent>,
+    recent_reports: VecDeque<(PlayerId, f32)>,
+    tied_participants: Option<TiedParticipants>,
+}
+
+/// Competing teammates credited at exactly the same sampled contact time.
+struct TiedParticipants {
+    players: PlayerFrameState,
+    candidates: [Vec<TouchEvent>; 2],
+    deadline: f32,
+}
+
+impl TiedParticipants {
+    fn select(
+        &self,
+        team: usize,
+        original: &Option<PlayerId>,
+        reports: &VecDeque<(PlayerId, f32)>,
+    ) -> Option<&TouchEvent> {
+        let candidates = &self.candidates[team];
+        let fallback = candidates.iter().find(|touch| &touch.player == original)?;
+        let mut latest = None;
+        let mut choice = fallback;
+        for touch in candidates {
+            // Find the report for this touch, ignoring later taps by the same car.
+            let Some((_, time)) = reports
+                .iter()
+                .filter(|(player, time)| {
+                    Some(player) == touch.player.as_ref()
+                        && (*time - touch.time).abs() <= FIFTY_FIFTY_REACH_WINDOW_SECONDS
+                })
+                .min_by(|(_, a), (_, b)| (a - touch.time).abs().total_cmp(&(b - touch.time).abs()))
+            else {
+                continue;
+            };
+            if latest.is_none_or(|previous| *time > previous) {
+                latest = Some(*time);
+                choice = touch;
+            } else if latest == Some(*time) {
+                // A replay can batch two players' increments in either order.
+                choice = fallback;
+            }
+        }
+        Some(choice)
+    }
 }
 
 #[derive(Clone)]
@@ -96,6 +141,9 @@ impl FiftyFiftyStateCalculator {
         self.active_reach.clear();
         self.pending_initial_touch = None;
         self.recent_samples.clear();
+        self.recent_touches.clear();
+        self.recent_reports.clear();
+        self.tied_participants = None;
     }
 
     fn record_reach_sample(
@@ -124,10 +172,13 @@ impl FiftyFiftyStateCalculator {
             }
         }
         self.recent_samples.push_back(sample);
-        while self.recent_samples.front().is_some_and(|oldest| {
-            frame.time - oldest.time
-                > FIFTY_FIFTY_CONTINUATION_TOUCH_WINDOW_SECONDS + FIFTY_FIFTY_REACH_WINDOW_SECONDS
-        }) {
+        while self.tied_participants.is_none()
+            && self.recent_samples.front().is_some_and(|oldest| {
+                frame.time - oldest.time
+                    > FIFTY_FIFTY_CONTINUATION_TOUCH_WINDOW_SECONDS
+                        + FIFTY_FIFTY_REACH_WINDOW_SECONDS
+            })
+        {
             self.recent_samples.pop_front();
         }
     }
@@ -158,6 +209,113 @@ impl FiftyFiftyStateCalculator {
                 reach.include_segment(previous, current);
             }
         }
+    }
+
+    fn track_participants(&mut self, players: &PlayerFrameState) {
+        self.start_reach_tracking();
+        let Some(active) = self.active_event.as_ref() else {
+            return;
+        };
+        let candidates = [
+            (
+                true,
+                active.team_zero_touch_frame,
+                active.team_zero_touch_time,
+            ),
+            (
+                false,
+                active.team_one_touch_frame,
+                active.team_one_touch_time,
+            ),
+        ]
+        .map(|(team, frame, time)| {
+            self.recent_touches
+                .iter()
+                .filter(|event| {
+                    event.team_is_team_0 == team
+                        && Some(event.frame) == frame
+                        && Some(event.time) == time
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        });
+        self.tied_participants =
+            candidates
+                .iter()
+                .any(|side| side.len() > 1)
+                .then(|| TiedParticipants {
+                    players: players.clone(),
+                    candidates,
+                    deadline: active.last_touch_time + FIFTY_FIFTY_REACH_WINDOW_SECONDS,
+                });
+    }
+
+    fn resolve_ties(&mut self, frame: &FrameInfo) {
+        let Some(tied) = self
+            .tied_participants
+            .take_if(|tied| frame.time >= tied.deadline)
+        else {
+            return;
+        };
+        let Some(active) = self.active_event.as_ref() else {
+            return;
+        };
+        let (Some(zero), Some(one)) = (
+            tied.select(0, &active.team_zero_player, &self.recent_reports),
+            tied.select(1, &active.team_one_player, &self.recent_reports),
+        ) else {
+            return;
+        };
+        if zero.player == active.team_zero_player && one.player == active.team_one_player {
+            return;
+        }
+        let Some(updated) = FiftyFiftyCalculator::from_touch_pair(
+            frame,
+            &tied.players,
+            zero,
+            one,
+            active.is_kickoff,
+        ) else {
+            return;
+        };
+        let previous = self.active_event.replace(ActiveFiftyFifty {
+            start_frame: active.start_frame,
+            start_time: active.start_time,
+            last_touch_time: active.last_touch_time,
+            last_touch_frame: active.last_touch_frame,
+            ..updated
+        });
+        let old_reach = std::mem::take(&mut self.active_reach);
+        self.start_reach_tracking();
+        if self.active_reach.iter().any(|r| !r.reached_ball()) {
+            self.active_event = previous;
+            self.active_reach = old_reach;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn update_from_input(
+        &mut self,
+        input: &FrameInput,
+        frame: &FrameInfo,
+        gameplay: &GameplayState,
+        ball: &BallFrameState,
+        players: &PlayerFrameState,
+        touch_state: &TouchState,
+        possession_state: &PossessionState,
+        live_play_state: &LivePlayState,
+    ) -> FiftyFiftyState {
+        self.recent_reports
+            .extend(input.reported_ball_contacts.iter().cloned());
+        self.update(
+            frame,
+            gameplay,
+            ball,
+            players,
+            touch_state,
+            possession_state,
+            live_play_state,
+        )
     }
 
     fn maybe_resolve_active_event(
@@ -290,7 +448,15 @@ impl FiftyFiftyStateCalculator {
             };
         }
 
+        let oldest = frame.time
+            - FIFTY_FIFTY_CONTINUATION_TOUCH_WINDOW_SECONDS
+            - 2.0 * FIFTY_FIFTY_REACH_WINDOW_SECONDS;
+        self.recent_touches.retain(|e| e.time >= oldest);
+        self.recent_reports.retain(|(_, t)| *t >= oldest);
+        self.recent_touches
+            .extend(touch_state.touch_events.iter().cloned());
         self.record_reach_sample(frame, ball, players);
+        self.resolve_ties(frame);
         if self
             .active_reach
             .iter()
@@ -298,6 +464,7 @@ impl FiftyFiftyStateCalculator {
         {
             self.active_event = None;
             self.active_reach.clear();
+            self.tied_participants = None;
         }
 
         let has_touch = !touch_state.touch_events.is_empty();
@@ -333,7 +500,7 @@ impl FiftyFiftyStateCalculator {
                 );
                 if self.active_event.is_some() {
                     self.pending_initial_touch = None;
-                    self.start_reach_tracking();
+                    self.track_participants(players);
                 }
             }
         } else if has_touch {
@@ -349,7 +516,7 @@ impl FiftyFiftyStateCalculator {
                 }
                 if self.active_event.is_some() {
                     self.pending_initial_touch = None;
-                    self.start_reach_tracking();
+                    self.track_participants(players);
                 } else {
                     self.pending_initial_touch = Self::pending_touch_from_events(
                         &touch_state.touch_events,

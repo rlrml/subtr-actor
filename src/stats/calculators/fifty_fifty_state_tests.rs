@@ -905,3 +905,27 @@ fn fifty_fifty_requires_each_participant_to_reach_the_ball() {
         "{resolved:?}"
     );
 }
+
+#[test]
+fn a_batched_contact_counter_cannot_order_two_teammates() {
+    let original = PlayerId::Steam(1);
+    let teammate = PlayerId::Steam(2);
+    let contenders = TiedParticipants {
+        players: PlayerFrameState::default(),
+        candidates: [
+            vec![
+                touch(10, 1.0, original.clone(), true),
+                touch(10, 1.0, teammate.clone(), true),
+            ],
+            Vec::new(),
+        ],
+        deadline: 1.1,
+    };
+    let reports = VecDeque::from([(teammate.clone(), 1.02), (original.clone(), 1.02)]);
+    for reports in [reports.clone(), reports.into_iter().rev().collect()] {
+        let selected = contenders
+            .select(0, &Some(original.clone()), &reports)
+            .unwrap();
+        assert_eq!(selected.player.as_ref(), Some(&original));
+    }
+}

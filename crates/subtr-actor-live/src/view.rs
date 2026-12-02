@@ -526,6 +526,15 @@ impl ProcessorView for LiveProcessorView<'_> {
         &self.events.boost_pad_events
     }
 
+    fn reported_ball_contacts(&self, _since: f32, _through: f32) -> Vec<(PlayerId, f32)> {
+        self.frame
+            .events
+            .touches
+            .iter()
+            .filter_map(|hit| Some((hit.player.clone()?, hit.timing.frame_and_time?.1)))
+            .collect()
+    }
+
     fn kickoff_touch_credit(&self, _since: f32) -> Option<subtr_actor::KickoffTouchCredit> {
         // Equal-time callbacks retain server order. Client geometry has no callback timestamp.
         let (time, hit) = self

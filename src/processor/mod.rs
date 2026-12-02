@@ -259,6 +259,7 @@ struct CachedObjectIds {
     ball_has_been_hit: Option<boxcars::ObjectId>,
     replicated_game_playlist: Option<boxcars::ObjectId>,
     ball_hit_team_num: Option<boxcars::ObjectId>,
+    ball_touches: Option<boxcars::ObjectId>,
     dodges_refreshed_counter: Option<boxcars::ObjectId>,
     camera_settings_pri: Option<boxcars::ObjectId>,
     camera_settings_profile: Option<boxcars::ObjectId>,
@@ -295,6 +296,7 @@ impl CachedObjectIds {
             ball_has_been_hit: cached(BALL_HAS_BEEN_HIT_KEY),
             replicated_game_playlist: cached(REPLICATED_GAME_PLAYLIST_KEY),
             ball_hit_team_num: cached(BALL_HIT_TEAM_NUM_KEY),
+            ball_touches: cached(BALL_TOUCHES_KEY),
             dodges_refreshed_counter: cached(DODGES_REFRESHED_COUNTER_KEY),
             camera_settings_pri: cached(CAMERA_SETTINGS_PRI_KEY),
             camera_settings_profile: cached(CAMERA_SETTINGS_PROFILE_KEY),
@@ -422,6 +424,8 @@ pub struct ReplayProcessor<'a> {
     /// All shot/save/assist-style stat events observed so far in the replay.
     pub player_stat_events: Vec<PlayerStatEvent>,
     current_frame_player_stat_events: Vec<PlayerStatEvent>,
+    ball_touch_counters: HashMap<boxcars::ActorId, i32>,
+    reported_ball_contacts: Vec<(PlayerId, f32)>,
     first_touch_counters: HashMap<PlayerId, i32>,
     last_first_touch_award: Option<KickoffTouchCredit>,
     player_stat_counters: HashMap<(PlayerId, PlayerStatEventKind), i32>,
@@ -547,6 +551,8 @@ impl<'a> ReplayProcessor<'a> {
             last_goal_explosion_signature: None,
             player_stat_events: Vec::new(),
             current_frame_player_stat_events: Vec::new(),
+            ball_touch_counters: HashMap::new(),
+            reported_ball_contacts: Vec::new(),
             first_touch_counters: HashMap::new(),
             last_first_touch_award: None,
             player_stat_counters: HashMap::new(),
@@ -864,6 +870,8 @@ impl<'a> ReplayProcessor<'a> {
         self.last_goal_explosion_signature = None;
         self.player_stat_events = Vec::new();
         self.current_frame_player_stat_events = Vec::new();
+        self.ball_touch_counters.clear();
+        self.reported_ball_contacts.clear();
         self.first_touch_counters.clear();
         self.last_first_touch_award = None;
         self.player_stat_counters = HashMap::new();
