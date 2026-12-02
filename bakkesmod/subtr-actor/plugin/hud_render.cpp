@@ -300,7 +300,7 @@ void SubtrActorPlugin::renderHud() {
     const float rise = (1.0f - tag.alpha) * 8.0f * scale;
     const float centerX = tag.x * display.x;
     // The game draws a fixed-size nameplate just above this anchor.
-    const float nameplateClearance = 36.0f * display.y / 1080.0f;
+    const float nameplateClearance = tag.ownCar ? 0.0f : 36.0f * display.y / 1080.0f;
     const float bottom = tag.y * display.y - nameplateClearance -
                          static_cast<float>(tag.stack) * (height + 4.0f * scale) + rise;
     const ImVec2 min{std::round(centerX - width * 0.5f), std::round(bottom - height)};

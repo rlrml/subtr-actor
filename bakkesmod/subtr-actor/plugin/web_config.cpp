@@ -473,6 +473,17 @@ void SubtrActorPlugin::onLoad() {
       "Advanced stats panel: switch between totals so far and full-match totals.",
       PERMISSION_ALL);
   cvarManager->registerNotifier(
+      "subtr_actor_run_script",
+      [this](std::vector<std::string> params) { runInputScriptCommand(std::move(params)); },
+      "Freeplay only: places the car and ball and plays scripted controller inputs. "
+      "Usage: subtr_actor_run_script <script_path>",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_hud_events",
+      [this](std::vector<std::string> params) { logHudEventsCommand(std::move(params)); },
+      "Logs the most recent events the HUD knows about. Usage: subtr_actor_hud_events [count]",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
       "subtr_actor_play_replay",
       [this](std::vector<std::string> params) { playReplayCommand(std::move(params)); },
       "Plays a replay file. Usage: subtr_actor_play_replay <replay_path> [start_seconds]",
@@ -551,6 +562,12 @@ void SubtrActorPlugin::hookGameEvents() {
   // A frame hook rather than a SetTimeout loop: a pending timeout would call
   // into this DLL after `plugin unload` has unmapped it.
   gameWrapper->HookEvent(VIEWPORT_TICK_EVENT, [this](std::string) { frameTick(); });
+  gameWrapper->HookEvent(GOAL_REPLAY_BEGIN_EVENT, [this](std::string) {
+    goalReplayActive = true;
+  });
+  gameWrapper->HookEvent(GOAL_REPLAY_END_EVENT, [this](std::string) {
+    goalReplayActive = false;
+  });
 
   gameWrapper->HookEventWithCallerPost<BallWrapper>(
       BALL_TOUCH_EVENT,
@@ -615,7 +632,10 @@ void SubtrActorPlugin::hookGameEvents() {
 }
 
 void SubtrActorPlugin::unhookGameEvents() {
+  stopInputScript();
   gameWrapper->UnhookEvent(VIEWPORT_TICK_EVENT);
+  gameWrapper->UnhookEvent(GOAL_REPLAY_BEGIN_EVENT);
+  gameWrapper->UnhookEvent(GOAL_REPLAY_END_EVENT);
   gameWrapper->UnhookEventPost(BALL_TOUCH_EVENT);
   gameWrapper->UnhookEventPost(BOOST_PICKED_UP_EVENT);
   gameWrapper->UnhookEventPost(BOOST_SPAWNED_EVENT);
@@ -701,6 +721,8 @@ bool SubtrActorPlugin::loadRustLibrary() {
       GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_write_encoded_stats_player_config"));
   drainEvents = reinterpret_cast<DrainEvents>(
       GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_drain_events"));
+  drainAnnotations = reinterpret_cast<DrainAnnotations>(
+      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_drain_annotations"));
   drainTeamEvents = reinterpret_cast<DrainTeamEvents>(
       GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_drain_team_events"));
   drainGoalContextEvents = reinterpret_cast<DrainGoalContextEvents>(
@@ -738,7 +760,7 @@ bool SubtrActorPlugin::loadRustLibrary() {
       !writeAnalysisNodeNamesJson || !graphInfoJsonLen || !writeGraphInfoJson ||
       !decodedStatsPlayerConfigJsonLen || !writeDecodedStatsPlayerConfigJson ||
       !encodedStatsPlayerConfigLen || !writeEncodedStatsPlayerConfig ||
-      !drainEvents || !drainTeamEvents || !drainGoalContextEvents ||
+      !drainEvents || !drainAnnotations || !drainTeamEvents || !drainGoalContextEvents ||
       !replayAnnotationsCreate || !replayAnnotationsDestroy || !replayAnnotationCount ||
       !writeReplayAnnotations || !replayAnnotationPlayerCount ||
       !writeReplayAnnotationPlayers ||
@@ -798,6 +820,7 @@ void SubtrActorPlugin::unloadRustLibrary() {
   encodedStatsPlayerConfigLen = nullptr;
   writeEncodedStatsPlayerConfig = nullptr;
   drainEvents = nullptr;
+  drainAnnotations = nullptr;
   drainTeamEvents = nullptr;
   drainGoalContextEvents = nullptr;
   replayAnnotationsCreate = nullptr;
@@ -819,6 +842,10 @@ void SubtrActorPlugin::frameTick() {
     return;
   }
   ensureHudMenuOpen();
+  if (inputScriptFinished) {
+    stopInputScript();
+    inputScriptFinished = false;
+  }
   tick("");
   const bool replayPolling = replayAnnotationsEnabled() && gameWrapper->IsInReplay();
   const float nextDelay =

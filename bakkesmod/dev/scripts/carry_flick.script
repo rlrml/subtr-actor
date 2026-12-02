@@ -1,0 +1,9 @@
+# Ball carry into a front-flip flick. The ball rides on the roof until the jump.
+car 0 -3500 17.01  0 90 0  0 1100 0
+0:   boost_amount=100 throttle=0.55 follow 15 0 128
+250: release jump=1
+256: jump=0
+259: jump=1 pitch=-1
+263: jump=0 pitch=0
+330: throttle=0
+420: end

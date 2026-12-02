@@ -18,7 +18,8 @@ bool SubtrActorPlugin::finishAndDrainPendingEvents(std::string_view context) {
 }
 
 void SubtrActorPlugin::drainPendingEvents() {
-  if (!engine || !drainEvents || !drainTeamEvents || !drainGoalContextEvents) {
+  if (!engine || !drainEvents || !drainAnnotations || !drainTeamEvents ||
+      !drainGoalContextEvents) {
     return;
   }
 
@@ -28,6 +29,14 @@ void SubtrActorPlugin::drainPendingEvents() {
     count = drainEvents(engine, events, 16);
     for (size_t i = 0; i < count; i += 1) {
       pushEventMessage(events[i]);
+    }
+  } while (count == 16);
+
+  SaReplayAnnotation annotations[16];
+  do {
+    count = drainAnnotations(engine, annotations, 16);
+    for (size_t i = 0; i < count; i += 1) {
+      appendLiveHudEvent(annotations[i]);
     }
   } while (count == 16);
 
@@ -173,7 +182,6 @@ void SubtrActorPlugin::pushEventMessage(const SaMechanicEvent &event) {
   });
 
 
-  appendLiveHudEvent(event);
 }
 
 void SubtrActorPlugin::pushTeamEventMessage(const SaTeamEvent &event) {

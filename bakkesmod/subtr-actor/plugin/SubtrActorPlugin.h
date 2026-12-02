@@ -123,6 +123,7 @@ private:
   using WriteReplayAnnotationFrameJson =
       size_t (*)(const SaReplayAnnotations *, float, uint8_t *, size_t);
   using DrainEvents = size_t (*)(SaEngine *, SaMechanicEvent *, size_t);
+  using DrainAnnotations = size_t (*)(SaEngine *, SaReplayAnnotation *, size_t);
   using DrainTeamEvents = size_t (*)(SaEngine *, SaTeamEvent *, size_t);
   using DrainGoalContextEvents = size_t (*)(SaEngine *, SaGoalContextEvent *, size_t);
   using ReplayAnnotationsCreate = SaReplayAnnotations *(*)(const char *);
@@ -161,6 +162,8 @@ private:
     float y = 0.0f;
     // Position among simultaneous tags on the same car.
     int stack = 0;
+    // The viewer's own car: close to the camera and without a nameplate.
+    bool ownCar = false;
     std::string label;
     std::string detail;
     bool isTeam0 = true;
@@ -188,6 +191,27 @@ private:
     std::string smallFont;
     std::string valueFont;
     HudStatsPanel stats;
+  };
+
+  struct InputScriptStep {
+    int tick = 0;
+    // x y z, pitch yaw roll (degrees), velocity
+    std::optional<std::array<float, 9>> car;
+    // x y z, velocity
+    std::optional<std::array<float, 6>> ball;
+    std::optional<std::array<float, 3>> follow;
+    bool release = false;
+    bool end = false;
+    std::vector<std::pair<std::string, float>> inputs;
+  };
+
+  struct InputScript {
+    std::vector<InputScriptStep> steps;
+    size_t nextStep = 0;
+    int tick = 0;
+    ControllerInput input{};
+    bool jumpWasDown = false;
+    std::optional<std::array<float, 3>> follow;
   };
 
   struct ReplayAnnotationJob {
@@ -340,6 +364,7 @@ private:
   EncodedStatsPlayerConfigLen encodedStatsPlayerConfigLen = nullptr;
   WriteEncodedStatsPlayerConfig writeEncodedStatsPlayerConfig = nullptr;
   DrainEvents drainEvents = nullptr;
+  DrainAnnotations drainAnnotations = nullptr;
   DrainTeamEvents drainTeamEvents = nullptr;
   DrainGoalContextEvents drainGoalContextEvents = nullptr;
   ReplayAnnotationsCreate replayAnnotationsCreate = nullptr;
@@ -365,6 +390,7 @@ private:
   std::chrono::steady_clock::time_point nextFrameTickAt = std::chrono::steady_clock::time_point{};
   bool loaded = false;
   bool wasInGame = false;
+  bool goalReplayActive = false;
   std::vector<SaPlayerFrame> sampledPlayers;
   std::vector<std::string> sampledPlayerNames;
   std::vector<SaTouchEvent> pendingTouches;
@@ -409,6 +435,8 @@ private:
   std::chrono::steady_clock::time_point hudClockOrigin = std::chrono::steady_clock::now();
   std::chrono::steady_clock::time_point nextHudMenuOpenAttempt =
       std::chrono::steady_clock::time_point{};
+  std::optional<InputScript> inputScript;
+  bool inputScriptFinished = false;
   bool statsPanelOpen = false;
   bool statsPanelFullMatch = false;
   size_t statsPanelPage = 0;
@@ -554,7 +582,7 @@ private:
   void pollStatsPanelKeys();
   void stepStatsPanelPage(int direction);
   void setHudStatus(std::string text, bool busy, float holdSeconds);
-  void appendLiveHudEvent(const SaMechanicEvent &event);
+  void appendLiveHudEvent(const SaReplayAnnotation &event);
   bool hudKindEnabled(SaMechanicKind kind);
   float hudLiveSeconds() const;
   std::optional<float> hudNowSeconds();
@@ -786,6 +814,10 @@ private:
   void dumpProductsJson(std::vector<std::string> params);
   void verifyGraphRuntime(std::vector<std::string> params);
   void selfTestGraphRuntime(std::vector<std::string> params);
+  void runInputScriptCommand(std::vector<std::string> params);
+  void stopInputScript();
+  void tickInputScript(CarWrapper car, ControllerInput *input);
+  void logHudEventsCommand(std::vector<std::string> params);
   void playReplayCommand(std::vector<std::string> params);
   void replaySeekCommand(std::vector<std::string> params);
   void replayStatusCommand(std::vector<std::string> params);
