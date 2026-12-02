@@ -1,7 +1,11 @@
 use super::*;
 
-const HALF_FLIP_EVALUATION_SECONDS: f32 = 0.65;
-const HALF_FLIP_MAX_CANDIDATE_SECONDS: f32 = 1.0;
+const HALF_FLIP_MIN_EVALUATION_SECONDS: f32 = 0.55;
+const HALF_FLIP_MAX_CANDIDATE_SECONDS: f32 = 1.25;
+const HALF_FLIP_MIN_START_UP_Z: f32 = 0.45;
+const HALF_FLIP_MIN_RECOVERY_UP_Z: f32 = 0.50;
+const HALF_FLIP_MAX_BACKWARD_TORQUE_Y: f32 = -0.25;
+const HALF_FLIP_TORQUE_LATCH_SECONDS: f32 = 0.08;
 const HALF_FLIP_MIN_FORWARD_REVERSAL: f32 = 0.75;
 const HALF_FLIP_MIN_POST_REVERSAL_RETAINED_REVERSAL: f32 = 0.45;
 const HALF_FLIP_MIN_FINAL_FORWARD_HORIZONTAL: f32 = 0.55;
@@ -59,6 +63,10 @@ struct ActiveHalfFlipCandidate {
     min_forward_reversal_after_reaching_opposite: f32,
     latest_forward_horizontal: f32,
     max_forward_vertical: f32,
+    start_up_z: f32,
+    latest_up_z: f32,
+    dodge_torque_y: Option<f32>,
+    pitched_backward_first: Option<bool>,
     pre_dodge_angular_speed: f32,
     pre_dodge_forward_vertical: f32,
 }
@@ -112,6 +120,11 @@ impl HalfFlipCalculator {
         Some(quat_to_glam(&rigid_body.rotation) * glam::Vec3::X)
     }
 
+    fn up_vector(player: &PlayerSample) -> Option<glam::Vec3> {
+        let rigid_body = player.rigid_body.as_ref()?;
+        Some(quat_to_glam(&rigid_body.rotation) * glam::Vec3::Z)
+    }
+
     fn forward_xy(player: &PlayerSample) -> Option<glam::Vec2> {
         let forward_xy = Self::forward_vector(player)?.truncate().normalize_or_zero();
         if forward_xy.length_squared() <= f32::EPSILON {
@@ -150,8 +163,18 @@ impl HalfFlipCalculator {
         let velocity_direction = velocity_xy.normalize_or_zero();
         let start_backward_alignment = -start_forward_xy.dot(velocity_direction);
 
-        let max_forward_vertical =
-            Self::forward_vector(player).map_or(0.0, |forward| forward.z.abs());
+        let forward = Self::forward_vector(player);
+        let max_forward_vertical = forward.map_or(0.0, |forward| forward.z.abs());
+        let pitched_backward_first = forward.and_then(|forward| {
+            if forward.z >= HALF_FLIP_MIN_FORWARD_VERTICAL {
+                Some(true)
+            } else if forward.z <= -HALF_FLIP_MIN_FORWARD_VERTICAL {
+                Some(false)
+            } else {
+                None
+            }
+        });
+        let start_up_z = Self::up_vector(player).map_or(0.0, |up| up.z);
 
         let pre_dodge = self
             .pre_dodge_snapshot
@@ -182,6 +205,10 @@ impl HalfFlipCalculator {
                 min_forward_reversal_after_reaching_opposite: 1.0,
                 latest_forward_horizontal: start_forward_xy.length(),
                 max_forward_vertical,
+                start_up_z,
+                latest_up_z: start_up_z,
+                dodge_torque_y: player.dodge_torque.map(|torque| torque.y),
+                pitched_backward_first,
                 pre_dodge_angular_speed: pre_dodge.angular_speed,
                 pre_dodge_forward_vertical: pre_dodge.forward_vertical,
             },
@@ -201,8 +228,26 @@ impl HalfFlipCalculator {
         candidate.end_speed = velocity_xy.length();
         let velocity_direction = velocity_xy.normalize_or_zero();
 
+        if candidate.dodge_torque_y.is_none()
+            && frame.time - candidate.start_time <= HALF_FLIP_TORQUE_LATCH_SECONDS
+            && let Some(torque) = player.dodge_torque
+        {
+            candidate.dodge_torque_y = Some(torque.y);
+        }
+
+        if let Some(up) = Self::up_vector(player) {
+            candidate.latest_up_z = up.z;
+        }
+
         if let Some(forward) = Self::forward_vector(player) {
             candidate.max_forward_vertical = candidate.max_forward_vertical.max(forward.z.abs());
+            if candidate.pitched_backward_first.is_none() {
+                if forward.z >= HALF_FLIP_MIN_FORWARD_VERTICAL {
+                    candidate.pitched_backward_first = Some(true);
+                } else if forward.z <= -HALF_FLIP_MIN_FORWARD_VERTICAL {
+                    candidate.pitched_backward_first = Some(false);
+                }
+            }
             let forward_xy_raw = forward.truncate();
             candidate.latest_forward_horizontal = forward_xy_raw.length();
             if candidate.latest_forward_horizontal >= HALF_FLIP_MIN_FINAL_FORWARD_HORIZONTAL {
@@ -231,9 +276,15 @@ impl HalfFlipCalculator {
 
     fn candidate_event(
         player_id: &PlayerId,
-        candidate: ActiveHalfFlipCandidate,
+        candidate: &ActiveHalfFlipCandidate,
     ) -> Option<HalfFlipEvent> {
-        if candidate.latest_forward_reversal < HALF_FLIP_MIN_FORWARD_REVERSAL
+        if candidate.start_up_z < HALF_FLIP_MIN_START_UP_Z
+            || candidate
+                .dodge_torque_y
+                .is_some_and(|torque_y| torque_y > HALF_FLIP_MAX_BACKWARD_TORQUE_Y)
+            || candidate.pitched_backward_first != Some(true)
+            || candidate.latest_up_z < HALF_FLIP_MIN_RECOVERY_UP_Z
+            || candidate.latest_forward_reversal < HALF_FLIP_MIN_FORWARD_REVERSAL
             || candidate.min_forward_reversal_after_reaching_opposite
                 < HALF_FLIP_MIN_POST_REVERSAL_RETAINED_REVERSAL
             || candidate.latest_forward_horizontal < HALF_FLIP_MIN_FINAL_FORWARD_HORIZONTAL
@@ -243,7 +294,7 @@ impl HalfFlipCalculator {
         }
 
         let reversal_score = Self::normalize_score(
-            candidate.latest_forward_reversal,
+            candidate.best_forward_reversal,
             HALF_FLIP_MIN_FORWARD_REVERSAL,
             0.98,
         );
@@ -295,17 +346,26 @@ impl HalfFlipCalculator {
 
     fn finalize_candidates(&mut self, frame: &FrameInfo, force_all: bool) {
         let mut finished_candidates = Vec::new();
+        let mut expired_candidates = Vec::new();
 
         for (player_id, candidate) in &self.active_candidates {
             let duration = frame.time - candidate.start_time;
-            if force_all || duration >= HALF_FLIP_EVALUATION_SECONDS {
+            let ready = duration >= HALF_FLIP_MIN_EVALUATION_SECONDS
+                && Self::candidate_event(player_id, candidate).is_some();
+            if force_all || ready {
                 finished_candidates.push((
                     candidate.start_time,
                     candidate.start_frame,
                     format!("{player_id:?}"),
                     player_id.clone(),
                 ));
+            } else if duration >= HALF_FLIP_MAX_CANDIDATE_SECONDS {
+                expired_candidates.push(player_id.clone());
             }
+        }
+
+        for player_id in expired_candidates {
+            self.active_candidates.remove(&player_id);
         }
 
         finished_candidates.sort_by(|left, right| {
@@ -319,7 +379,7 @@ impl HalfFlipCalculator {
             let Some(candidate) = self.active_candidates.remove(&player_id) else {
                 continue;
             };
-            if let Some(event) = Self::candidate_event(&player_id, candidate) {
+            if let Some(event) = Self::candidate_event(&player_id, &candidate) {
                 self.apply_event(event);
             }
         }

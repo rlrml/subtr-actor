@@ -1,0 +1,9 @@
+# Forward dodge directly into the side wall: collision stalls the flip upside down; must not credit half_flip or speed_flip.
+car 3350 0 17.01  0 0 0  1500 0 0
+ball -2500 0 93
+0:   throttle=1
+10:  jump=1
+18:  jump=0
+22:  jump=1 pitch=-1
+26:  jump=0 pitch=0 throttle=0
+180: end
