@@ -884,6 +884,25 @@ impl PossessionCalculator {
         }
     }
 
+    /// Commit any backdated segments flushed by `PossessionStateCalculator::finish`
+    /// at replay end, discarding the unbackdated live `open_event` and flushing
+    /// any trailing inactive marker.
+    pub fn finish(&mut self, possession_state: &PossessionState) {
+        self.events.begin_update();
+        self.new_resolved.clear();
+        if !possession_state.newly_resolved.is_empty() {
+            self.flush_inactive();
+            for segment in &possession_state.newly_resolved {
+                self.events.push(Self::segment_event(segment));
+                self.new_resolved.push(segment.clone());
+            }
+        }
+        if possession_state.open_possession.is_none() {
+            self.open_event = None;
+        }
+        self.flush_pending_event();
+    }
+
     /// The span covering the most recently processed frame (the open segment if
     /// live, else the last committed event).
     pub fn current_event(&self) -> Option<&PossessionEvent> {

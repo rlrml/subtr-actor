@@ -65,6 +65,8 @@ pub use demo::*;
 #[allow(dead_code)]
 mod flip_reset;
 pub use flip_reset::*;
+pub mod dodge_physics;
+pub use dodge_physics::*;
 pub mod dodge_reset;
 pub use dodge_reset::*;
 pub mod double_tap;

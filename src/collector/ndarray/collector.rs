@@ -338,57 +338,66 @@ impl<F> Collector for NDArrayCollector<F> {
             }
         }
 
-        for feature_adder in &self.feature_adders {
-            match feature_adder {
-                NDArrayFeatureAdder::Plain(adder) => adder.add_features(
-                    processor,
-                    frame,
-                    frame_number,
-                    current_time,
-                    &mut self.data,
-                )?,
-                NDArrayFeatureAdder::Analysis(adder) => adder.add_features(
-                    analysis_context
-                        .as_ref()
-                        .expect("analysis runtime exists for analysis feature adders"),
-                    processor,
-                    frame,
-                    frame_number,
-                    current_time,
-                    &mut self.data,
-                )?,
-            }
-        }
-
-        for player_id in processor.iter_player_ids_in_order() {
-            for player_feature_adder in &self.player_feature_adders {
-                match player_feature_adder {
-                    NDArrayPlayerFeatureAdder::Plain(adder) => adder.add_features(
-                        player_id,
+        let row_start = self.data.len();
+        let row_result = (|| -> SubtrActorResult<()> {
+            for feature_adder in &self.feature_adders {
+                match feature_adder {
+                    NDArrayFeatureAdder::Plain(adder) => adder.add_features(
                         processor,
                         frame,
                         frame_number,
                         current_time,
                         &mut self.data,
                     )?,
-                    NDArrayPlayerFeatureAdder::Analysis(adder) => {
-                        let context = analysis_context
+                    NDArrayFeatureAdder::Analysis(adder) => adder.add_features(
+                        analysis_context
                             .as_ref()
-                            .expect("analysis runtime exists for analysis feature adders");
-                        adder.add_features(
-                            AnalysisPlayerFeatureInput {
-                                context,
-                                player_id,
-                                processor,
-                                frame,
-                                frame_count: frame_number,
-                                current_time,
-                            },
+                            .expect("analysis runtime exists for analysis feature adders"),
+                        processor,
+                        frame,
+                        frame_number,
+                        current_time,
+                        &mut self.data,
+                    )?,
+                }
+            }
+
+            for player_id in processor.iter_player_ids_in_order() {
+                for player_feature_adder in &self.player_feature_adders {
+                    match player_feature_adder {
+                        NDArrayPlayerFeatureAdder::Plain(adder) => adder.add_features(
+                            player_id,
+                            processor,
+                            frame,
+                            frame_number,
+                            current_time,
                             &mut self.data,
-                        )?
+                        )?,
+                        NDArrayPlayerFeatureAdder::Analysis(adder) => {
+                            let context = analysis_context
+                                .as_ref()
+                                .expect("analysis runtime exists for analysis feature adders");
+                            adder.add_features(
+                                AnalysisPlayerFeatureInput {
+                                    context,
+                                    player_id,
+                                    processor,
+                                    frame,
+                                    frame_count: frame_number,
+                                    current_time,
+                                },
+                                &mut self.data,
+                            )?
+                        }
                     }
                 }
             }
+
+            Ok(())
+        })();
+        if let Err(error) = row_result {
+            self.data.truncate(row_start);
+            return Err(error);
         }
 
         self.frames_added += 1;

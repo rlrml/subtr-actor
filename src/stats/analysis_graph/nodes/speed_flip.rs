@@ -37,19 +37,20 @@ impl AnalysisNode for SpeedFlipNode {
         vec![
             frame_info_dependency(),
             gameplay_state_dependency(),
-            ball_frame_state_dependency(),
             player_frame_state_dependency(),
             live_play_dependency(),
+            flip_impulse_dependency(),
         ]
     }
 
     fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-        self.calculator.update_parts(
+        let dodges = ctx.get::<FlipImpulseCalculator>()?;
+        self.calculator.update_from_dodges(
             ctx.get::<FrameInfo>()?,
             ctx.get::<GameplayState>()?,
-            ctx.get::<BallFrameState>()?,
             ctx.get::<PlayerFrameState>()?,
             ctx.get::<LivePlayState>()?,
+            dodges.new_events(),
         )
     }
 

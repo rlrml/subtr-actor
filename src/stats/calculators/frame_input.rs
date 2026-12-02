@@ -136,6 +136,11 @@ impl FrameInput {
         }
     }
 
+    pub fn with_player_control_state(mut self, player_control_state: PlayerControlState) -> Self {
+        self.player_control_state = player_control_state;
+        self
+    }
+
     pub fn timeline(
         processor: &dyn ProcessorView,
         frame_number: usize,
@@ -328,24 +333,35 @@ impl FrameInput {
         }
     }
 
+    fn slice_since<T: Clone>(events: &[T], cursor: usize) -> Vec<T> {
+        events.get(cursor..).unwrap_or(&[]).to_vec()
+    }
+
     fn build_events_since_last_sample(
         processor: &dyn ProcessorView,
         event_cursors: &ProcessorEventCursors,
     ) -> FrameEventsState {
         FrameEventsState {
             active_demos: Self::build_active_demo_events(processor),
-            demo_events: processor.demolishes()[event_cursors.demolish_count..].to_vec(),
-            boost_pad_events: processor.boost_pad_events()[event_cursors.boost_pad_event_count..]
-                .to_vec(),
-            touch_events: processor.touch_events()[event_cursors.touch_event_count..].to_vec(),
+            demo_events: Self::slice_since(processor.demolishes(), event_cursors.demolish_count),
+            boost_pad_events: Self::slice_since(
+                processor.boost_pad_events(),
+                event_cursors.boost_pad_event_count,
+            ),
+            touch_events: Self::slice_since(
+                processor.touch_events(),
+                event_cursors.touch_event_count,
+            ),
             dodge_refreshed_counter_available: processor.dodge_refreshed_counter_available(),
-            dodge_refreshed_events: processor.dodge_refreshed_events()
-                [event_cursors.dodge_refreshed_event_count..]
-                .to_vec(),
-            player_stat_events: processor.player_stat_events()
-                [event_cursors.player_stat_event_count..]
-                .to_vec(),
-            goal_events: processor.goal_events()[event_cursors.goal_event_count..].to_vec(),
+            dodge_refreshed_events: Self::slice_since(
+                processor.dodge_refreshed_events(),
+                event_cursors.dodge_refreshed_event_count,
+            ),
+            player_stat_events: Self::slice_since(
+                processor.player_stat_events(),
+                event_cursors.player_stat_event_count,
+            ),
+            goal_events: Self::slice_since(processor.goal_events(), event_cursors.goal_event_count),
         }
     }
 
@@ -377,3 +393,7 @@ impl FrameInput {
         self.live_play_state.clone()
     }
 }
+
+#[cfg(test)]
+#[path = "frame_input_tests.rs"]
+mod tests;

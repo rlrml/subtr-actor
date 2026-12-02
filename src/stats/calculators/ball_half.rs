@@ -109,6 +109,10 @@ impl BallHalfCalculator {
         self.events.new_events()
     }
 
+    pub fn pending_event(&self) -> Option<&BallHalfEvent> {
+        self.pending_event.as_ref().map(|pending| &pending.event)
+    }
+
     pub fn projected_events(&self) -> Vec<BallHalfEvent> {
         let mut events = self.events.all().to_vec();
         if let Some(pending) = &self.pending_event {

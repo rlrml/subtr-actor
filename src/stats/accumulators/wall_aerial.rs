@@ -75,6 +75,9 @@ impl WallAerialStatsAccumulator {
     }
 
     pub fn apply_event(&mut self, event: &WallAerialEvent, frame: &FrameInfo) {
+        for stats in self.player_stats.values_mut() {
+            stats.is_last_wall_aerial = false;
+        }
         let stats = self.player_stats.entry(event.player.clone()).or_default();
         stats.count += 1;
         if event.confidence >= WALL_AERIAL_HIGH_CONFIDENCE {

@@ -29,6 +29,14 @@ impl<'a> ReplayProcessor<'a> {
                 continue;
             }
 
+            let explosion_signature = GoalExplosionSignature::from_attribute(&update.attribute);
+            if let (Some(signature), Some(previous)) =
+                (explosion_signature, self.last_goal_explosion_signature)
+                && signature.matches_previous(previous)
+            {
+                continue;
+            }
+
             let score_updates = self.goal_score_updates_from_frame(frame);
             let scoring_team_is_team_0 = self
                 .scoring_team_from_score_updates(score_updates)
@@ -58,10 +66,13 @@ impl<'a> ReplayProcessor<'a> {
             let Some(scoring_team_is_team_0) = scoring_team_is_team_0 else {
                 continue;
             };
-            let (team_zero_score, team_one_score) = observed_scores.map_or_else(
-                || self.derived_goal_score_tuple(scoring_team_is_team_0),
-                |(team_zero, team_one)| (Some(team_zero), Some(team_one)),
-            );
+            let previous_scores = self.last_known_goal_score_tuple();
+            let (team_zero_score, team_one_score) = observed_scores
+                .filter(|&scores| scores != previous_scores)
+                .map_or_else(
+                    || self.derived_goal_score_tuple(scoring_team_is_team_0),
+                    |(team_zero, team_one)| (Some(team_zero), Some(team_one)),
+                );
 
             let event = GoalEvent {
                 time: frame.time,
@@ -74,6 +85,7 @@ impl<'a> ReplayProcessor<'a> {
             };
             self.current_frame_goal_events.push(event.clone());
             self.goal_events.push(event);
+            self.last_goal_explosion_signature = explosion_signature;
         }
 
         Ok(())
@@ -91,6 +103,9 @@ impl<'a> ReplayProcessor<'a> {
         self.goal_events
             .last()
             .map(|event| {
+                if (frame_time - event.time).abs() > GOAL_EVENT_DEDUPE_WINDOW_SECONDS {
+                    return false;
+                }
                 match (
                     team_zero_score,
                     team_one_score,
@@ -103,10 +118,7 @@ impl<'a> ReplayProcessor<'a> {
                         Some(prev_team_zero),
                         Some(prev_team_one),
                     ) => team_zero == prev_team_zero && team_one == prev_team_one,
-                    _ => {
-                        event.scoring_team_is_team_0 == scoring_team_is_team_0
-                            && (frame_time - event.time).abs() <= GOAL_EVENT_DEDUPE_WINDOW_SECONDS
-                    }
+                    _ => event.scoring_team_is_team_0 == scoring_team_is_team_0,
                 }
             })
             .unwrap_or(false)

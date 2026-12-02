@@ -66,9 +66,9 @@ impl<'a, C: Collector> Collector for FrameRateDecorator<'a, C> {
 
         let next_target_time = match original_advance {
             TimeAdvance::NextFrame => TimeAdvance::Time(next_target),
-            TimeAdvance::Time(t) => {
-                TimeAdvance::Time(f32::max(t, current_time + self.target_frame_duration))
-            }
+            TimeAdvance::Time(t) if !t.is_finite() => TimeAdvance::Time(t),
+            TimeAdvance::Time(_) if !next_target.is_finite() => TimeAdvance::Time(next_target),
+            TimeAdvance::Time(t) => TimeAdvance::Time(f32::max(t, next_target)),
         };
 
         Ok(next_target_time)

@@ -732,3 +732,134 @@ fn time_after_kickoff_uses_kickoff_first_touch_not_latest_touch() {
         "expected time_after_kickoff to measure from the kickoff first touch, got {time_after_kickoff}"
     );
 }
+
+#[test]
+fn delayed_scoreboard_goal_attribution_preserves_scorer_last_touch() {
+    let mut calculator = MatchStatsCalculator::new();
+    let scorer = PlayerId::Steam(1);
+    let touch_ball_pos = glam::Vec3::new(120.0, 4200.0, 300.0);
+
+    // Frame 1: live play, scorer touches the ball.
+    calculator
+        .update_parts(
+            &frame(10, 1.0),
+            &GameplayState {
+                ball_has_been_hit: Some(true),
+                team_zero_score: Some(0),
+                team_one_score: Some(0),
+                ..GameplayState::default()
+            },
+            &ball_with_state(touch_ball_pos, glam::Vec3::new(0.0, 1800.0, 0.0)),
+            &PlayerFrameState {
+                players: vec![player(scorer.clone(), true, 0)],
+            },
+            &FrameEventsState::default(),
+            &LivePlayState {
+                gameplay_phase: GameplayPhase::ActivePlay,
+                is_live_play: true,
+            },
+            &TouchState {
+                touch_events: vec![TouchEvent {
+                    touch_id: Some(42),
+                    time: 1.0,
+                    frame: 10,
+                    team_is_team_0: true,
+                    player: Some(scorer.clone()),
+                    player_position: None,
+                    closest_approach_distance: Some(100.0),
+                    contact_local_ball_position: None,
+                    contact_local_hitbox_point: None,
+                    contact_world_hitbox_point: None,
+                    dodge_contact: false,
+                }],
+                ..TouchState::default()
+            },
+        )
+        .unwrap();
+
+    // Frame 2: goal event arrives on a non-live frame before the scoreboard attributes a scorer.
+    calculator
+        .update_parts(
+            &frame(20, 2.0),
+            &GameplayState {
+                ball_has_been_hit: Some(true),
+                team_zero_score: Some(1),
+                team_one_score: Some(0),
+                ..GameplayState::default()
+            },
+            &ball_with_state(glam::Vec3::new(0.0, 5200.0, 200.0), glam::Vec3::ZERO),
+            &PlayerFrameState {
+                players: vec![player(scorer.clone(), true, 0)],
+            },
+            &FrameEventsState {
+                goal_events: vec![unattributed_goal_event(2.0, 20)],
+                ..FrameEventsState::default()
+            },
+            &LivePlayState {
+                gameplay_phase: GameplayPhase::PostGoal,
+                is_live_play: false,
+            },
+            &TouchState::default(),
+        )
+        .unwrap();
+
+    assert_eq!(calculator.goal_context_events().len(), 1);
+    assert_eq!(calculator.goal_context_events()[0].scorer, None);
+    assert_eq!(calculator.goal_context_events()[0].scorer_last_touch, None);
+
+    // Frame 3 (G+1): non-live frame with empty goal_events, scoreboard finally increments scorer's goals.
+    calculator
+        .update_parts(
+            &frame(21, 2.1),
+            &GameplayState {
+                ball_has_been_hit: Some(true),
+                team_zero_score: Some(1),
+                team_one_score: Some(0),
+                ..GameplayState::default()
+            },
+            &BallFrameState::Missing,
+            &PlayerFrameState {
+                players: vec![player(scorer.clone(), true, 1)],
+            },
+            &FrameEventsState::default(),
+            &LivePlayState {
+                gameplay_phase: GameplayPhase::PostGoal,
+                is_live_play: false,
+            },
+            &TouchState::default(),
+        )
+        .unwrap();
+
+    let goal_context = &calculator.goal_context_events()[0];
+    assert_eq!(goal_context.scorer.as_ref(), Some(&scorer));
+    let scorer_last_touch = goal_context
+        .scorer_last_touch
+        .as_ref()
+        .expect("delayed reconciliation must preserve scorer_last_touch");
+    assert_eq!(scorer_last_touch.touch_id, Some(42));
+    assert_eq!(scorer_last_touch.frame, 10);
+    assert_eq!(
+        scorer_last_touch.ball_position,
+        Some(GoalContextPosition::from(touch_ball_pos))
+    );
+}
+
+#[test]
+fn last_defender_ignores_non_finite_positions() {
+    let calculator = MatchStatsCalculator::new();
+    let mut nan_defender = player(PlayerId::Steam(1), true, 0);
+    nan_defender.rigid_body = Some(rigid_body(glam::Vec3::new(0.0, f32::NAN, 17.0)));
+    let mut real_defender = player(PlayerId::Steam(2), true, 0);
+    real_defender.rigid_body = Some(rigid_body(glam::Vec3::new(0.0, -3000.0, 17.0)));
+    let mut forward = player(PlayerId::Steam(3), true, 0);
+    forward.rigid_body = Some(rigid_body(glam::Vec3::new(0.0, 1000.0, 17.0)));
+
+    let players = PlayerFrameState {
+        players: vec![nan_defender, forward, real_defender],
+    };
+
+    assert_eq!(
+        calculator.last_defender(&players, true),
+        Some(PlayerId::Steam(2))
+    );
+}

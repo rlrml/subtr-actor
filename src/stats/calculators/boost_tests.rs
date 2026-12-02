@@ -1036,3 +1036,197 @@ fn nonfinite_positions_do_not_guess_boost_pad_identity_or_size() {
         );
     }
 }
+
+#[test]
+fn expired_deferred_reported_pickup_preserves_original_frame_and_time() {
+    let mut calculator = BoostCalculator::new();
+    let player_id = PlayerId::Steam(77);
+    let active_gameplay = GameplayState {
+        ball_has_been_hit: Some(true),
+        ..GameplayState::default()
+    };
+    let pickup_position = standard_soccar_boost_pad_position(0);
+    let later_position = glam::Vec3::new(0.0, 0.0, 17.0);
+
+    // Frame 1: establish player at 100 boost (no visible boost jump will occur on pickup).
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 1,
+                time: 1.0,
+                dt: 1.0 / 30.0,
+                seconds_remaining: None,
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    player_id.clone(),
+                    BOOST_MAX_AMOUNT,
+                    BOOST_MAX_AMOUNT,
+                    pickup_position,
+                )],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Frame 2: reported pickup occurs while player is at 100 boost, so it is deferred.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 2,
+                time: 1.1,
+                dt: 1.0 / 30.0,
+                seconds_remaining: None,
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    player_id.clone(),
+                    BOOST_MAX_AMOUNT,
+                    BOOST_MAX_AMOUNT,
+                    pickup_position,
+                )],
+            },
+            &FrameEventsState {
+                boost_pad_events: vec![BoostPadEvent {
+                    time: 1.1,
+                    frame: 2,
+                    pad_id: "big-pad-0".to_string(),
+                    player: Some(player_id.clone()),
+                    player_position: Some(glam_to_vec(&pickup_position)),
+                    kind: BoostPadEventKind::PickedUp { sequence: 1 },
+                }],
+                ..FrameEventsState::default()
+            },
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+    assert!(calculator.pickup_events().is_empty());
+
+    // Frame 2 + PICKUP_MATCH_FRAME_WINDOW + 1: deferred pickup expires with no visible gain.
+    let expiry_frame = 2 + BoostCalculator::PICKUP_MATCH_FRAME_WINDOW + 1;
+    let expiry_time = 2.5;
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: expiry_frame,
+                time: expiry_time,
+                dt: 1.0 / 30.0,
+                seconds_remaining: None,
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    player_id.clone(),
+                    BOOST_MAX_AMOUNT,
+                    BOOST_MAX_AMOUNT,
+                    later_position,
+                )],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    assert_eq!(calculator.pickup_events().len(), 1);
+    let pickup = &calculator.pickup_events()[0];
+    assert_eq!(pickup.frame, 2);
+    assert!((pickup.time - 1.1).abs() < 1e-6);
+    assert_eq!(pickup.player_position, Some(pickup_position.to_array()));
+}
+
+#[test]
+fn first_seen_player_with_demo_respawn_does_not_double_award_kickoff_boost() {
+    let mut calculator = BoostCalculator::new();
+    let player_id = PlayerId::Steam(88);
+    let active_gameplay = GameplayState {
+        ball_has_been_hit: Some(true),
+        ..GameplayState::default()
+    };
+
+    // Frame 1: demo event recorded for player before they ever had a boost_amount sample.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 1,
+                time: 1.0,
+                dt: 1.0 / 30.0,
+                seconds_remaining: None,
+            },
+            &active_gameplay,
+            &PlayerFrameState::default(),
+            &FrameEventsState {
+                demo_events: vec![DemolishInfo {
+                    time: 1.0,
+                    seconds_remaining: 299,
+                    frame: 1,
+                    attacker: PlayerId::Steam(99),
+                    victim: player_id.clone(),
+                    attacker_velocity: boxcars::Vector3f {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                    victim_velocity: boxcars::Vector3f {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                    attacker_location: None,
+                    victim_location: boxcars::Vector3f {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 17.0,
+                    },
+                }],
+                ..FrameEventsState::default()
+            },
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Frame 2 (after DEMO_RESPAWN_WINDOW_SECONDS): player appears for the very first time
+    // with boost_amount and demo_respawn_ready simultaneously true.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 100,
+                time: 5.0,
+                dt: 1.0 / 30.0,
+                seconds_remaining: None,
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    player_id.clone(),
+                    BOOST_KICKOFF_START_AMOUNT,
+                    BOOST_KICKOFF_START_AMOUNT,
+                    glam::Vec3::new(0.0, -3000.0, 17.0),
+                )],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    let stats = calculator.boost_stats().player_stats_for(&player_id);
+    assert!(
+        (stats.amount_respawned - BOOST_KICKOFF_START_AMOUNT).abs() < 1e-4,
+        "expected single respawn grant {}, got {}",
+        BOOST_KICKOFF_START_AMOUNT,
+        stats.amount_respawned
+    );
+    assert_eq!(calculator.respawn_events().len(), 1);
+    assert_eq!(calculator.respawn_events()[0].kind, RespawnKind::Demo);
+    assert_eq!(
+        calculator.respawn_events()[0].boost_granted,
+        Some(BOOST_KICKOFF_START_AMOUNT)
+    );
+}

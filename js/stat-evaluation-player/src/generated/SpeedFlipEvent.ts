@@ -2,8 +2,8 @@
 import type { RemoteIdTs } from "./RemoteIdTs.ts";
 
 /**
- * A forward diagonal dodge whose flip is cancelled into a roll-to-recover,
- * keeping the car pointed along its travel direction (a speed flip).
+ * A ground-initiated forward-diagonal dodge whose pitch rotation is rapidly
+ * and sustainably cancelled into a clean longitudinal roll (a speed flip).
  */
 export type SpeedFlipEvent = { time: number, frame: number, resolved_time: number, resolved_frame: number, player: RemoteIdTs, is_team_0: boolean,
 /**
@@ -12,24 +12,23 @@ export type SpeedFlipEvent = { time: number, frame: number, resolved_time: numbe
  */
 time_since_kickoff_start: number, start_position: [number, number, number], end_position: [number, number, number], start_speed: number, max_speed: number,
 /**
- * (b) Peak gain in speed measured along the car's dodge-start heading
- * (uu/s). Tops out near zero when the car was already supersonic.
+ * Peak gain in speed measured along the car's dodge-start heading (uu/s).
+ * Reported as telemetry; not a gate on detection.
  */
 forward_speed_gain: number,
 /**
- * (c) Minimum cosine alignment between the car's horizontal forward and its
- * horizontal travel direction across the window. Higher means the nose
- * stayed pointed where the car was going.
+ * Minimum cosine alignment between the car's horizontal forward and its
+ * horizontal travel direction across the active dodge window.
  */
 min_travel_alignment: number,
 /**
- * (d) Largest angle (degrees) the nose swept from its dodge-start heading.
- * Small means there was no end-over-end tumble.
+ * Largest angle (degrees) the nose swept from its dodge-start heading
+ * across the active dodge window.
  */
 max_forward_deviation_degrees: number,
 /**
- * (d) Largest angle (degrees) the car's up vector swept from dodge start:
- * the roll about the nose-to-tail axis that recovers the flip.
+ * Largest angle (degrees) the car's up vector swept from dodge start
+ * across the active dodge window.
  */
 roll_sweep_degrees: number,
 /**

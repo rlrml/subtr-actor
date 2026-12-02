@@ -9,6 +9,7 @@ impl<'a> ReplayProcessor<'a> {
         frame: &boxcars::Frame,
         frame_index: usize,
     ) -> SubtrActorResult<()> {
+        self.current_frame_demolishes.clear();
         if self.demolish_format.is_none() {
             self.demolish_format = self.detect_demolish_format();
         }
@@ -70,6 +71,7 @@ impl<'a> ReplayProcessor<'a> {
             Ok(info) => {
                 self.failed_demolishes
                     .retain(|failed| &failed.attribute != demolish);
+                self.current_frame_demolishes.push(info.clone());
                 self.demolishes.push(info);
             }
             Err(error) => {

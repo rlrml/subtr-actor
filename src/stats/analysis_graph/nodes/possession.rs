@@ -49,8 +49,8 @@ impl AnalysisNode for PossessionNode {
         )
     }
 
-    fn finish(&mut self, _ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-        self.calculator.flush_pending_event();
+    fn finish(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
+        self.calculator.finish(ctx.get::<PossessionState>()?);
         Ok(())
     }
 
