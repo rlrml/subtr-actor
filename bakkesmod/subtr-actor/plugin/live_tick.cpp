@@ -138,6 +138,8 @@ void SubtrActorPlugin::resetReplayAnnotations() {
   if (gameWrapper && gameWrapper->IsInReplay()) {
     sampledPlayers.clear();
     sampledPlayerNames.clear();
+    playerNamesByIndex.clear();
+    playerTeamsByIndex.clear();
   }
 }
 

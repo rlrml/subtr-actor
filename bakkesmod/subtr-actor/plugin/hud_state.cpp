@@ -530,7 +530,8 @@ void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapp
 
   std::unordered_map<std::string, Vector> carLocations;
   ArrayWrapper<CarWrapper> cars = server.GetCars();
-  for (int index = 0; index < cars.Count(); index += 1) {
+  const int carCount = cars.IsNull() ? 0 : cars.Count();
+  for (int index = 0; index < carCount; index += 1) {
     CarWrapper car = cars.Get(index);
     if (car.IsNull()) {
       continue;
