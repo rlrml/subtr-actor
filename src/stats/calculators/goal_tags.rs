@@ -341,11 +341,11 @@ pub const ALL_GOAL_TAG_DEFINITIONS: &[GoalTagDefinition] = &[
         GoalTagKind::OneTimerGoal,
         "one_timer_goal",
         "One-Timer Goal",
-        "A goal linked to a recent one-timer event.",
+        "A goal scored by a one-timer.",
         &[
             "Compare recent one-timer events against each goal's scorer-last-touch context.",
             "Require the one timer to fall within the configured event-to-goal window.",
-            "Prefer by-scorer evidence when the one-timer receiver matches the scorer's last touch.",
+            "Require the one-timer to be the scorer's final touch.",
         ],
     ),
     goal_tag_definition(
@@ -1326,13 +1326,10 @@ impl OneTimerGoalCalculator {
         &mut self,
         match_stats: &MatchStatsCalculator,
         one_timer: &OneTimerCalculator,
-        touch: &TouchCalculator,
     ) -> SubtrActorResult<()> {
-        self.events.replace_all_assuming_append_only(self.tag_goals(
-            match_stats.goal_context_events(),
-            one_timer.events(),
-            touch.events(),
-        ));
+        self.events.replace_all_assuming_append_only(
+            self.tag_goals(match_stats.goal_context_events(), one_timer.events()),
+        );
         Ok(())
     }
 
@@ -1340,12 +1337,12 @@ impl OneTimerGoalCalculator {
         &self,
         goals: &[GoalContextEvent],
         events: &[OneTimerEvent],
-        touch_events: &[TouchClassificationEvent],
     ) -> Vec<GoalTagAssignment> {
-        tag_goals_by_point_mechanic_event(
+        // The one-timer must be the goal itself, not an earlier shot a
+        // teammate followed up.
+        tag_goals_by_scoring_touch_event(
             goals,
             events,
-            touch_events,
             GoalTagKind::OneTimerGoal,
             self.config.max_event_to_goal_seconds,
         )

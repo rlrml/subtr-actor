@@ -365,11 +365,33 @@ pub(super) fn pass_event_matches_goal(event: &PassEvent, goal: &GoalContextEvent
     event.is_team_0 == goal.scoring_team_is_team_0
         && event_time_is_in_goal_play(event.time, goal)
         && event.frame <= goal.frame
-        && goal.scorer.as_ref() == Some(&event.receiver)
+        && is_scoring_touch(&event.receiver, event.frame, goal)
+}
+
+/// Whether `player`'s touch on `frame` is the goal scorer's final touch.
+pub(super) fn is_scoring_touch(player: &PlayerId, frame: usize, goal: &GoalContextEvent) -> bool {
+    goal.scorer.as_ref() == Some(player)
         && goal
             .scorer_last_touch
             .as_ref()
-            .is_some_and(|touch| touch.player == event.receiver && touch.frame == event.frame)
+            .is_some_and(|touch| &touch.player == player && touch.frame == frame)
+}
+
+/// Tags goals scored by the point mechanic's own touch: the event must be the
+/// scorer's final touch.
+pub(super) fn tag_goals_by_scoring_touch_event<E: GoalMechanicPointEvent>(
+    goals: &[GoalContextEvent],
+    events: &[E],
+    kind: GoalTagKind,
+    max_event_to_goal_seconds: f32,
+) -> Vec<GoalTagAssignment> {
+    tag_goals_by_point_mechanic_event_matching(
+        goals,
+        events,
+        kind,
+        max_event_to_goal_seconds,
+        |event, goal| is_scoring_touch(event.event_player(), event.event_frame(), goal),
+    )
 }
 
 pub(super) fn tag_goals_by_air_dribble_event(

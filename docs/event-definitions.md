@@ -1612,13 +1612,13 @@ A goal linked to a recent double-tap event.
 
 **Summary**
 
-A goal linked to a recent one-timer event.
+A goal scored by a one-timer.
 
 **Approach**
 
 - Compare recent one-timer events against each goal's scorer-last-touch context.
 - Require the one timer to fall within the configured event-to-goal window.
-- Prefer by-scorer evidence when the one-timer receiver matches the scorer's last touch.
+- Require the one-timer to be the scorer's final touch.
 
 ### Passing Goal (`passing_goal`)
 
