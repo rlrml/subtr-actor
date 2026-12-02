@@ -16,7 +16,7 @@ struct MappingUpdateContext {
     camera_settings_profile_object_id: Option<boxcars::ObjectId>,
 }
 
-fn synthetic_bot_player_id(actor_id: boxcars::ActorId) -> PlayerId {
+fn synthetic_player_id(actor_id: boxcars::ActorId) -> PlayerId {
     let actor_id = u32::try_from(actor_id.0).unwrap_or(0);
     boxcars::RemoteId::SplitScreen(u32::MAX - actor_id)
 }
@@ -155,16 +155,8 @@ impl<'a> ReplayProcessor<'a> {
                 }
                 object_id if Some(object_id) == ctx.bot_object_id && is_player_actor => {
                     let is_bot = *attribute_match!(&update.attribute, boxcars::Attribute::Boolean)?;
-                    if is_bot
-                        && !self
-                            .player_to_actor_id
-                            .values()
-                            .any(|actor_id| *actor_id == update.actor_id)
-                    {
-                        self.insert_player_actor_id(
-                            synthetic_bot_player_id(update.actor_id),
-                            update.actor_id,
-                        );
+                    if is_bot {
+                        self.ensure_synthetic_player_id(update.actor_id);
                     }
                 }
                 object_id
@@ -186,6 +178,10 @@ impl<'a> ReplayProcessor<'a> {
                             .insert(active_actor.actor, update.actor_id);
                         self.car_to_player
                             .insert(update.actor_id, active_actor.actor);
+                        // Offline local drivers can own a car without ever replicating UniqueId.
+                        if self.game_type_details.game_type == ReplayGameType::Offline {
+                            self.ensure_synthetic_player_id(active_actor.actor);
+                        }
                     }
                 }
                 // The two camera-settings attributes only ever appear on
@@ -264,6 +260,12 @@ impl<'a> ReplayProcessor<'a> {
         self.sync_player_order_from_known_mappings();
 
         Ok(())
+    }
+
+    fn ensure_synthetic_player_id(&mut self, actor: boxcars::ActorId) {
+        if !self.player_to_actor_id.values().any(|id| *id == actor) {
+            self.insert_player_actor_id(synthetic_player_id(actor), actor);
+        }
     }
 
     fn clear_actor_mappings(&mut self, actor_id: boxcars::ActorId) {

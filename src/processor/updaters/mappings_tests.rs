@@ -231,3 +231,44 @@ fn reused_actor_ids_do_not_resolve_previous_players() {
         assert!(processor.get_car_actor_id(&player).is_err());
     }
 }
+
+#[test]
+fn offline_driver_without_a_network_id_remains_in_the_roster() {
+    let bytes =
+        std::fs::read("assets/colonelpanic8-double-tap-third-goal-2026-05-24.replay").unwrap();
+    let mut replay = boxcars::ParserBuilder::new(&bytes)
+        .must_parse_network_data()
+        .parse()
+        .unwrap();
+    let known = ReplayProcessor::new(&replay).unwrap().team_zero[0].clone();
+    let frames = &mut replay.network_frames.as_mut().unwrap().frames;
+    let mut delayed_identity = None;
+    for frame in frames.iter_mut() {
+        frame.updated_actors.retain(|update| {
+            if let boxcars::Attribute::UniqueId(unique) = &update.attribute
+                && unique.remote_id == known
+            {
+                delayed_identity = Some(update.clone());
+                return false;
+            }
+            true
+        });
+    }
+    let identity = delayed_identity.unwrap();
+    let anonymous = synthetic_player_id(identity.actor_id);
+    let processor = ReplayProcessor::new(&replay).unwrap();
+    assert_eq!(processor.team_zero, std::slice::from_ref(&anonymous));
+    assert_eq!(processor.team_one.len(), 1);
+    let car = processor.get_car_actor_id(&anonymous).unwrap();
+    assert_eq!(
+        processor.get_player_id_from_car_id(&car).unwrap(),
+        anonymous
+    );
+
+    replay.network_frames.as_mut().unwrap().frames[20]
+        .updated_actors
+        .push(identity);
+    let processor = ReplayProcessor::new(&replay).unwrap();
+    assert_eq!(processor.team_zero, std::slice::from_ref(&known));
+    assert_eq!(processor.get_player_id_from_car_id(&car).unwrap(), known);
+}
