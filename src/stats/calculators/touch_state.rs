@@ -992,6 +992,53 @@ impl TouchStateCalculator {
             .collect()
     }
 
+    fn add_reported_contest_contacts(
+        &self,
+        frame: &FrameInfo,
+        ball: &BallFrameState,
+        players: &PlayerFrameState,
+        reports: &[(PlayerId, f32)],
+        candidates: &mut Vec<TouchEvent>,
+    ) {
+        // A replay sample can carry both counter increments after the ball has
+        // already moved away from one challenger.
+        if reports.len() < 2 {
+            return;
+        }
+        let reported_teams = candidates
+            .iter()
+            .filter(|touch| {
+                reports.iter().any(|(player, time)| {
+                    Some(player) == touch.player.as_ref() && *time == frame.time
+                })
+            })
+            .fold([false; 2], |mut teams, touch| {
+                teams[usize::from(!touch.team_is_team_0)] = true;
+                teams
+            });
+        for (player, time) in reports {
+            if *time != frame.time
+                || candidates
+                    .iter()
+                    .any(|touch| touch.player.as_ref() == Some(player))
+            {
+                continue;
+            }
+            let Some(touch) = self.current_frame_touch_for_player(
+                player,
+                *time,
+                frame.frame_number,
+                ball,
+                players,
+            ) else {
+                continue;
+            };
+            if reported_teams[usize::from(touch.team_is_team_0)] {
+                candidates.push(touch);
+            }
+        }
+    }
+
     fn update_with_reports(
         &mut self,
         frame: &FrameInfo,
@@ -1009,7 +1056,9 @@ impl TouchStateCalculator {
         let candidates = if active {
             self.prune_recent_touch_candidates(frame.frame_number);
             self.update_recent_touch_candidates(frame, ball, players);
-            self.confirmed_touch_events(frame, ball, players, events)
+            let mut candidates = self.confirmed_touch_events(frame, ball, players, events);
+            self.add_reported_contest_contacts(frame, ball, players, reports, &mut candidates);
+            candidates
         } else if live_play_state.gameplay_phase == GameplayPhase::PostGoal
             && let Some(start) = self.previous_active_time
         {
