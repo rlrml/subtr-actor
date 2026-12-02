@@ -235,16 +235,29 @@ fn rust_exported_function_names() -> BTreeSet<String> {
         .collect()
 }
 
-#[test]
-fn checked_in_header_matches_no_player_index() {
-    let header = checked_in_header_text();
-    let value = header
+fn header_define(name: &str) -> String {
+    let prefix = format!("#define {name} ");
+    checked_in_header_text()
         .lines()
-        .find_map(|line| line.trim().strip_prefix("#define SA_NO_PLAYER_INDEX "))
-        .expect("header defines SA_NO_PLAYER_INDEX");
-    let value = u32::from_str_radix(value.trim_start_matches("0x").trim_end_matches('u'), 16)
-        .expect("SA_NO_PLAYER_INDEX is a hex literal");
-    assert_eq!(value, SA_NO_PLAYER_INDEX);
+        .find_map(|line| line.trim().strip_prefix(&prefix).map(str::to_owned))
+        .unwrap_or_else(|| panic!("header defines {name}"))
+}
+
+#[test]
+fn checked_in_header_matches_abi_constants() {
+    let no_player = header_define("SA_NO_PLAYER_INDEX");
+    let no_player =
+        u32::from_str_radix(no_player.trim_start_matches("0x").trim_end_matches('u'), 16)
+            .expect("SA_NO_PLAYER_INDEX is a hex literal");
+    assert_eq!(no_player, SA_NO_PLAYER_INDEX);
+    assert_eq!(
+        header_define("SA_PROCESS_FRAME_ACCEPTED_UNPUBLISHED").parse::<i32>(),
+        Ok(SA_PROCESS_FRAME_ACCEPTED_UNPUBLISHED)
+    );
+    assert_eq!(
+        header_define("SA_PROCESS_FRAME_ENGINE_UNUSABLE").parse::<i32>(),
+        Ok(SA_PROCESS_FRAME_ENGINE_UNUSABLE)
+    );
 }
 
 #[test]

@@ -9,7 +9,7 @@ bool SubtrActorPlugin::finishAndDrainPendingEvents(std::string_view context) {
     cvarManager->log(std::format(
         "subtr-actor: live graph finalization failed during {}: {}",
         context,
-        finishResult));
+        engineLastErrorText()));
     return false;
   }
 

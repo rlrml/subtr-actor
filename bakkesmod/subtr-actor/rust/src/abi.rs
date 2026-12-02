@@ -289,6 +289,12 @@ pub enum SaMechanicKind {
 /// a goal whose scorer is unknown.
 pub const SA_NO_PLAYER_INDEX: u32 = u32::MAX;
 
+/// `process_frame` result for a frame that was analysed but whose events could
+/// not be published yet.
+pub const SA_PROCESS_FRAME_ACCEPTED_UNPUBLISHED: i32 = 1;
+/// Result of an engine call when the engine is unusable until it is reset.
+pub const SA_PROCESS_FRAME_ENGINE_UNUSABLE: i32 = -3;
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct SaMechanicEvent {

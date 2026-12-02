@@ -173,6 +173,7 @@ private:
   using EngineCreate = SaEngine *(*)();
   using EngineDestroy = void (*)(SaEngine *);
   using EngineReset = void (*)(SaEngine *);
+  using EngineLastError = size_t (*)(const SaEngine *, char *, size_t);
   using EngineFinish = int32_t (*)(SaEngine *);
   using ProcessFrame = int32_t (*)(SaEngine *, const SaLiveFrame *);
   using EventsJsonLen = JsonLen;
@@ -426,6 +427,7 @@ private:
   EngineCreate engineCreate = nullptr;
   EngineDestroy engineDestroy = nullptr;
   EngineReset engineReset = nullptr;
+  EngineLastError engineLastError = nullptr;
   EngineFinish engineFinish = nullptr;
   ProcessFrame processFrame = nullptr;
   EventsJsonLen eventsJsonLen = nullptr;
@@ -530,6 +532,10 @@ private:
   bool statsPanelFullMatch = false;
   bool liveMatchEnded = false;
   bool liveMatchFinished = false;
+  // Set when the engine reports itself unusable; cleared by resetLiveState.
+  bool liveEngineUnusable = false;
+  bool liveFrameFailureLogged = false;
+  bool livePublishFailureLogged = false;
   uintptr_t liveGameEventAddress = 0;
   struct StatsPanelView {
     bool open = false;
@@ -694,6 +700,8 @@ private:
   void stepStatsPanelPage(int direction);
   void setHudStatus(std::string text, bool busy, float holdSeconds);
   void appendLiveHudEvent(const SaReplayAnnotation &event);
+  std::string engineLastErrorText() const;
+  void trimPendingFrameEvents();
   void completeLiveFlipReset(const SaReplayAnnotation &used, float now);
   bool hudKindEnabled(SaMechanicKind kind);
   void buildHudCallout(HudFrame &frame, float now);
