@@ -212,22 +212,41 @@ These are the non-obvious failures the script works around:
 - **Unloading.** Windows locks a loaded DLL, so `reload` unloads the plugin
   before copying the new build.
 
-## Two-instance LAN test bed (untested in game)
+## Two-instance LAN test bed
 
-Before either game starts, run `rl-testbed --instance 2 prepare-instance`.
-This copies the stopped Heroic Proton prefix and sets the copy's RCON port
-to 9003. Each instance has its own prefix, steam-run session, compositor,
-audio sink, command FIFO, logs and captures. They share the game installation.
-Instance 1 retains port 9002. Use a second machine and account if the game
-refuses the duplicate offline identity.
+Two offline instances can play a LAN match on one machine using the same
+game installation. Each has its own Proton prefix, compositor, audio sink,
+RCON port (9002 and 9003), logs, replays and captures. With both games stopped,
+prepare the second prefix once. Then start and reload each instance in turn.
 
-Use `rl-testbed up`, `rl-testbed allow-rcon unreal_command` and
-`rl-testbed reload` for each instance, adding `--instance 2` before each
-subcommand for the second. Build sequentially. On instance 1,
-`rl-testbed lan-host 3 Stadium_P` requests a soccar listen server with bots.
-On instance 2, `rl-testbed --instance 2 lan-join 127.0.0.1:7777` requests
-travel and confirms standard soccar rules. Select a team through the game UI.
-`subtr_actor_hud_status` logs raw hook counts, including ignored calls.
+```sh
+bed=bakkesmod/dev/rl-testbed
+"$bed" --instance 2 prepare-instance
+for i in 1 2; do
+  "$bed" --instance "$i" up
+  "$bed" --instance "$i" allow-rcon ranked_autosavereplay_all
+  "$bed" --instance "$i" reload
+  "$bed" --instance "$i" rcon "subtr_actor_record_frames 1" "ranked_autosavereplay_all 1"
+done
+"$bed" lan-host 3 Stadium_P
+# Once the host displays Choose Team, join from the second instance.
+"$bed" --instance 2 lan-join 127.0.0.1:7777
+```
+
+Choose a team on each instance, or spectate on the host and join a team on
+the client. Bots fill the remaining slots. The host uses BakkesMod's
+`CreateLanMatch` to publish a passwordless session named **Subtr Actor Test**.
+The client uses `JoinLanMatch` and confirms standard soccar rules for the
+plugin. You can also join from the game's Private Match → Join LAN Match
+browser. Raw Unreal travel produced a locked session and a password mismatch
+on this setup.
+
+At match end, each plugin log names its own `frames-*.saf` under
+`data/subtr-actor/`. Each game saves its replay under
+`TAGame/DemosEpic/` in the corresponding prefix. Run
+`"$bed" --instance 2 rcon subtr_actor_hud_status` and then
+`"$bed" --instance 2 log` to inspect client hook counts. When finished, set
+`ranked_autosavereplay_all` back to its previous value on each instance.
 
 For a simulated client, run `match` before setting `subtr_actor_simulate_client 1`.
 Changing the switch resets analysis and closes the capture. For a native

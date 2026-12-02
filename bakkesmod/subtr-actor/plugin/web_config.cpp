@@ -529,6 +529,33 @@ void SubtrActorPlugin::onLoad() {
       PERMISSION_ALL);
 #ifdef SUBTR_ACTOR_TESTBED
   cvarManager->registerNotifier(
+      "subtr_actor_lan_host", [this](std::vector<std::string> params) {
+        if (params.size() != 3 || gameWrapper->IsInOnlineGame()) {
+          return;
+        }
+        auto matchmaking = gameWrapper->GetMatchmakingWrapper();
+        if (matchmaking.IsNull() || params[1].size() != 1 ||
+            params[1][0] < '1' || params[1][0] > '4') {
+          return;
+        }
+        CustomMatchSettings settings{};
+        settings.MapName = params[2];
+        settings.GameTags = "BotsHard";
+        settings.MaxPlayerCount = 2 * (params[1][0] - '0');
+        settings.ServerName = "Subtr Actor Test";
+        matchmaking.CreateLanMatch(Region::USW, settings);
+      }, "Host a LAN soccar match. Usage: subtr_actor_lan_host <team size> <map>", PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_lan_join", [this](std::vector<std::string> params) {
+        if (params.size() != 2 || gameWrapper->IsInOnlineGame()) {
+          return;
+        }
+        auto matchmaking = gameWrapper->GetMatchmakingWrapper();
+        if (!matchmaking.IsNull()) {
+          matchmaking.JoinLanMatch(params[1], "");
+        }
+      }, "Join a test-bed LAN match. Usage: subtr_actor_lan_join <host:port>", PERMISSION_ALL);
+  cvarManager->registerNotifier(
       "subtr_actor_offline_join", [this](auto params) { offlineJoinCommand(std::move(params)); },
       "Request or confirm the blue team in a new locally hosted bot match.", PERMISSION_ALL);
   cvarManager->registerNotifier(
