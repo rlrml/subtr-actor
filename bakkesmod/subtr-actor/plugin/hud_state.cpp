@@ -469,14 +469,15 @@ void SubtrActorPlugin::ensureHudFonts(HudFrame &frame, float pixelScale) {
       "subtr-actor/BarlowCondensed-Medium.ttf",
       static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.78f)));
   gui.LoadFont(frame.valueFont, "subtr-actor/BarlowCondensed-SemiBold.ttf", labelPixels);
+  // Floors keep the smallest text legible at 720p.
   gui.LoadFont(
       frame.smallFont,
       "subtr-actor/BarlowCondensed-SemiBold.ttf",
-      static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.65f)));
+      std::max(11, static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.65f))));
   gui.LoadFont(
       frame.monoFont,
       "subtr-actor/JetBrainsMono-Medium.ttf",
-      static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.60f)));
+      std::max(11, static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.60f))));
   gui.LoadFont(
       frame.calloutFont,
       "subtr-actor/BarlowCondensed-SemiBoldItalic.ttf",

@@ -68,6 +68,35 @@ void hudDrawText(
   drawList->AddText(font.font, font.pixels, position, hudColor(rgb, alpha), begin, end);
 }
 
+// A dark rim under the text, so it stays legible over bright backgrounds
+// without a panel behind it.
+void hudDrawOutlinedText(
+    ImDrawList *drawList,
+    const HudFont &font,
+    ImVec2 position,
+    const int rgb[3],
+    float alpha,
+    const std::string &text) {
+  if (text.empty()) {
+    return;
+  }
+  const float radius = std::max(1.0f, std::round(font.pixels / 30.0f));
+  const ImU32 rim = IM_COL32(0, 0, 0, static_cast<int>(std::clamp(alpha, 0.0f, 1.0f) * 110.0f));
+  constexpr float offsets[8][2] = {
+      {-1.0f, -1.0f}, {0.0f, -1.0f}, {1.0f, -1.0f}, {-1.0f, 0.0f},
+      {1.0f, 0.0f}, {-1.0f, 1.0f}, {0.0f, 1.0f}, {1.0f, 1.0f}};
+  for (const auto &offset : offsets) {
+    drawList->AddText(
+        font.font,
+        font.pixels,
+        ImVec2{position.x + offset[0] * radius, position.y + offset[1] * radius},
+        rim,
+        text.data(),
+        text.data() + text.size());
+  }
+  hudDrawText(drawList, font, position, rgb, alpha, text);
+}
+
 std::string hudFitText(const HudFont &font, std::string text, float maxWidth) {
   // Callers often size the space from the same text; allow for rounding.
   maxWidth += 0.5f;
@@ -557,7 +586,7 @@ ImVec2 hudDrawStatsPanel(
   const ImVec2 max{min.x + width, min.y + height};
   const float rounding = 6.0f * scale;
 
-  drawList->AddRectFilled(min, max, hudColor(HUD_PANEL, panel.postGame ? 1.0f : 0.92f), rounding);
+  drawList->AddRectFilled(min, max, hudColor(HUD_PANEL, panel.postGame ? 1.0f : 0.96f), rounding);
   constexpr int titleBand[3] = {16, 21, 30};
   drawList->AddRectFilled(
       min,
@@ -803,7 +832,7 @@ void hudDrawCallout(
   const float alpha = std::clamp(callout.presence, 0.0f, 1.0f);
   const float top = std::round(anchor.y - (1.0f - callout.enter) * 14.0f * scale);
   const float wordWidth = hudTextWidth(wordFont, callout.label);
-  hudDrawText(
+  hudDrawOutlinedText(
       drawList,
       wordFont,
       ImVec2{std::round(anchor.x - wordWidth * 0.5f), top},
@@ -839,9 +868,9 @@ void hudDrawCallout(
   drawList->AddRectFilled(
       ImVec2{x, squareTop}, ImVec2{x + square, squareTop + square}, hudColor(team.accent, alpha));
   x += square + gap;
-  hudDrawText(drawList, subFont, ImVec2{x, subTop - scale}, team.name, alpha, callout.player);
+  hudDrawOutlinedText(drawList, subFont, ImVec2{x, subTop - scale}, team.name, alpha, callout.player);
   x += playerWidth + gap;
-  hudDrawText(
+  hudDrawOutlinedText(
       drawList,
       subFont,
       ImVec2{x, subTop - scale},
