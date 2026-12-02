@@ -182,12 +182,12 @@ SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper car, uint32_t playerInde
     playerTeamsByIndex.try_emplace(playerIndex, player.is_team_0);
   }
   carPlayerIndices[car.memory_address] = playerIndex;
-  recordDodgeRefreshFromJumpState(car, playerIndex, player.is_team_0);
 
   player.has_rigid_body = 1;
   player.rigid_body = sampleRigidBody(car);
   player.jump_active = car.GetbJumped() != 0;
   player.double_jump_active = car.GetbDoubleJumped() != 0;
+  recordWheelDodgeRefresh(car, player);
   player.dodge_active =
       car.GetDodgeComponent().IsNull() ? 0 : car.GetDodgeComponent().GetbActive();
   player.powerslide_active = car.GetbReplicatedHandbrake() != 0;
@@ -233,8 +233,7 @@ void SubtrActorPlugin::resetLiveState() {
   playerNamesByIndex.clear();
   playerTeamsByIndex.clear();
   lastPlayerStats.clear();
-  lastCanJump.clear();
-  lastBallTouchFrames.clear();
+  airborneDodges.clear();
   dodgeRefreshCounters.clear();
   boostPadIds.clear();
   boostPadSequences.clear();
@@ -339,39 +338,62 @@ void SubtrActorPlugin::recordTouch(CarWrapper car) {
         event.player_index,
         event.is_team_0,
     };
-    lastBallTouchFrames[event.player_index] = frameNumber;
   }
   pendingTouches.push_back(event);
 }
 
-void SubtrActorPlugin::recordDodgeRefreshFromJumpState(
-    CarWrapper car,
-    uint32_t playerIndex,
-    uint8_t isTeam0) {
-  if (car.IsNull()) {
+void SubtrActorPlugin::recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFrame &player) {
+  const auto playerIndex = player.player_index;
+  // The game also reports "on ground" when the wheels rest on the ball.
+  if (!car.HasFlip() || player.jump_active || player.double_jump_active) {
+    airborneDodges[playerIndex] = {car.memory_address, frameNumber};
     return;
   }
-
-  const bool canJump = car.GetbCanJump() != 0;
-  const bool onGround = car.GetbOnGround() != 0 || car.IsOnGround();
-  const auto previousCanJump = lastCanJump.find(playerIndex);
-  const bool canJumpWasKnown = previousCanJump != lastCanJump.end();
-  const bool regainedJump = canJumpWasKnown && !previousCanJump->second && canJump;
-  lastCanJump[playerIndex] = canJump;
-
-  const auto touchFrame = lastBallTouchFrames.find(playerIndex);
-  const bool recentlyTouchedBall =
-      touchFrame != lastBallTouchFrames.end() &&
-      frameNumber >= touchFrame->second &&
-      frameNumber - touchFrame->second <= DODGE_REFRESH_TOUCH_FRAME_WINDOW;
-  if (!regainedJump || onGround || !recentlyTouchedBall) {
+  const auto pending = airborneDodges.find(playerIndex);
+  if (pending == airborneDodges.end()) {
     return;
   }
+  // The jump flags can clear one physics tick before the fourth wheel reports contact.
+  if (pending->second.car != car.memory_address || frameNumber - pending->second.frame > 2 ||
+      car.GetNumWheelWorldContacts() != 0) {
+    airborneDodges.erase(pending);
+    return;
+  }
+  auto server = gameWrapper->GetGameEventAsServer();
+  auto ball = server.IsNull() ? BallWrapper(0) : server.GetBall();
+  auto sim = car.GetVehicleSim();
+  if (ball.IsNull() || sim.IsNull()) {
+    return;
+  }
+  auto wheels = sim.GetWheels();
+  if (wheels.IsNull() || wheels.Count() != 4) {
+    return;
+  }
+  int ballWheels = 0;
+  for (int index = 0; index < wheels.Count(); ++index) {
+    auto wheel = wheels.Get(index);
+    if (wheel.IsNull()) {
+      return;
+    }
+    const auto contact = wheel.GetContact();
+    if (contact.bHasContact) {
+      if (contact.bHasContactWithWorldGeometry ||
+          reinterpret_cast<uintptr_t>(contact.Actor) != ball.memory_address) {
+        airborneDodges.erase(pending);
+        return;
+      }
+      ++ballWheels;
+    }
+  }
+  if (ballWheels != 4) {
+    return;
+  }
+  airborneDodges.erase(pending);
 
   SaDodgeRefreshedEvent event{};
   event.timing = currentEventTiming();
   event.player_index = playerIndex;
-  event.is_team_0 = isTeam0;
+  event.is_team_0 = player.is_team_0;
   event.counter_value = ++dodgeRefreshCounters[playerIndex];
   pendingDodgeRefreshes.push_back(event);
 }

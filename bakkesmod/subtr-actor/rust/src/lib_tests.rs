@@ -11,3 +11,4 @@ include!("lib_tests/live_event_input.rs");
 include!("lib_tests/live_perf.rs");
 include!("lib_tests/annotation_drain.rs");
 include!("lib_tests/backboard_drain.rs");
+include!("lib_tests/wheel_contact_tests.rs");

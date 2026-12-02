@@ -7,9 +7,10 @@
 #include <ostream>
 #include <type_traits>
 
-// Capture v1 stores little-endian scalar fields, without ABI padding or pointers.
+// Both versions store little-endian scalar fields, without ABI padding or pointers.
 namespace live_capture {
-constexpr char magic[] = "SAFRAME1";
+constexpr char legacyMagic[] = "SAFRAME1";
+constexpr char magic[] = "SAFRAME2";
 static_assert(std::endian::native == std::endian::little);
 
 template <class Archive> void fields(Archive &archive, SaVec3 &v) { archive(v.x, v.y, v.z); }

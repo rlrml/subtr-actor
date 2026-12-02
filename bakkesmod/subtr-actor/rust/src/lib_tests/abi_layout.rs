@@ -802,3 +802,6 @@ fn live_analysis_node_names_json_value(engine: *const SaEngine) -> serde_json::V
     assert_eq!(written, json_len);
     serde_json::from_slice(&bytes).expect("analysis node names json should be valid")
 }
+
+const _: unsafe extern "C" fn(*mut SaEngine, *const SaLiveFrame) -> i32 =
+    subtr_actor_bakkesmod_process_wheel_contact_frame;

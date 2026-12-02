@@ -111,6 +111,9 @@ In the test-bed build, set `subtr_actor_record_frames 1` after reloading and
 before starting the match. The plugin writes one `frames-*.saf` file per
 session under BakkesMod's `data/subtr-actor/` and logs the path. A capture
 includes player names, the ball, cars, clock and all six explicit event arrays.
+The runner reads both capture versions. In `SAFRAME2`, the live sampler verifies
+dodge refreshes against the four wheel contacts. `SAFRAME1` uses the original
+geometry fallback when the refresh counter is unavailable.
 Recording defaults to off and requires a local offline game. Set
 `subtr_actor_profile_enabled 1` and `subtr_actor_profile_log_every 600` for
 batch timings. The `process` measurement excludes capture I/O and event drains.

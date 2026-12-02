@@ -388,7 +388,7 @@ bool SubtrActorPlugin::processLiveSample() {
 #else
   const auto processStarted = sampled;
 #endif
-  const int32_t processResult = processFrame(engine, &frame);
+  const int32_t processResult = processWheelContactFrame(engine, &frame);
   const auto drainStarted = std::chrono::steady_clock::now();
   if (processResult < 0) {
     // Only the first failure of a match is logged; a failing engine would

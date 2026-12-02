@@ -18,6 +18,8 @@
 #include <unordered_set>
 
 #include "imgui/imgui.h"
+#include "bakkesmod/wrappers/GameObject/CarComponent/VehicleSimWrapper.h"
+#include "bakkesmod/wrappers/GameObject/CarComponent/WheelWrapper.h"
 
 // Needs the ImGui types above; the SDK header does not include them itself.
 #include "bakkesmod/wrappers/GuiManagerWrapper.h"

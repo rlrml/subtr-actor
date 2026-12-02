@@ -7,6 +7,8 @@ namespace {
 #define SA_OFFSETOF(type, member) offsetof(type, member)
 #endif
 
+static_assert(std::is_same_v<decltype(&subtr_actor_bakkesmod_process_wheel_contact_frame),
+                             decltype(&subtr_actor_bakkesmod_process_frame)>);
 static_assert(sizeof(SaBoostPadEventKind) == 4);
 static_assert(sizeof(SaPlayerStatEventKind) == 4);
 

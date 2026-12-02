@@ -345,6 +345,9 @@ size_t subtr_actor_bakkesmod_engine_last_error(
     size_t max_bytes);
 int32_t subtr_actor_bakkesmod_finish(SaEngine *engine);
 int32_t subtr_actor_bakkesmod_process_frame(SaEngine *engine, const SaLiveFrame *frame);
+/* The sampler reports every observed four-wheel dodge refresh in dodge_refreshes. */
+int32_t subtr_actor_bakkesmod_process_wheel_contact_frame(
+    SaEngine *engine, const SaLiveFrame *frame);
 SaRigidBody subtr_actor_bakkesmod_rigid_body_from_unreal(
     SaVec3 location,
     int32_t pitch,

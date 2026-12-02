@@ -89,6 +89,11 @@ pub struct FrameInput {
 }
 
 impl FrameInput {
+    /// Disable geometric reset inference when the sampler observes dodge refreshes directly.
+    pub fn mark_dodge_refresh_source_available(&mut self) {
+        self.frame_events_state.dodge_refreshed_counter_available = true;
+    }
+
     /// Builds a frame input from already-materialized frame component states.
     ///
     /// Replay callers should usually use [`ReplayFrameInputBuilder`]. Live

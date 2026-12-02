@@ -236,6 +236,12 @@ class SaGoalContextEvent(ctypes.Structure):
     ]
 
 
+PROCESS_FRAME_SYMBOLS = (
+    "subtr_actor_bakkesmod_process_frame",
+    "subtr_actor_bakkesmod_process_wheel_contact_frame",
+)
+
+
 class RustAbi:
     def __init__(self, path: Path):
         self.dll = ctypes.CDLL(str(path.resolve()))
@@ -248,11 +254,10 @@ class RustAbi:
         self.dll.subtr_actor_bakkesmod_engine_destroy.restype = None
         self.dll.subtr_actor_bakkesmod_finish.argtypes = [ctypes.c_void_p]
         self.dll.subtr_actor_bakkesmod_finish.restype = ctypes.c_int32
-        self.dll.subtr_actor_bakkesmod_process_frame.argtypes = [
-            ctypes.c_void_p,
-            ctypes.POINTER(SaLiveFrame),
-        ]
-        self.dll.subtr_actor_bakkesmod_process_frame.restype = ctypes.c_int32
+        for symbol in PROCESS_FRAME_SYMBOLS:
+            process = getattr(self.dll, symbol)
+            process.argtypes = [ctypes.c_void_p, ctypes.POINTER(SaLiveFrame)]
+            process.restype = ctypes.c_int32
 
         for name in (
             "events",
@@ -538,18 +543,19 @@ def drain_pending_events(abi: RustAbi, engine: int) -> tuple[int, int, int]:
     return mechanic_count, team_count, goal_context_count
 
 
-def run_smoke_test(path: Path) -> None:
+def run_smoke_test(path: Path, symbol: str) -> None:
     abi = RustAbi(path)
     engine = abi.dll.subtr_actor_bakkesmod_engine_create()
     if not engine:
         raise AssertionError("subtr_actor_bakkesmod_engine_create returned null")
     try:
         frames, keepalive = build_synthetic_frames()
+        process = getattr(abi.dll, symbol)
         for frame in frames:
-            status = abi.dll.subtr_actor_bakkesmod_process_frame(engine, ctypes.byref(frame))
+            status = process(engine, ctypes.byref(frame))
             if status != 0:
                 raise AssertionError(
-                    f"subtr_actor_bakkesmod_process_frame failed for frame "
+                    f"{symbol} failed for frame "
                     f"{frame.frame_number}: {status}"
                 )
         if abi.dll.subtr_actor_bakkesmod_finish(engine) != 0:
@@ -614,7 +620,8 @@ def main() -> int:
     errors: list[str] = []
     for dll_path in args.dll:
         try:
-            run_smoke_test(dll_path)
+            for symbol in PROCESS_FRAME_SYMBOLS:
+                run_smoke_test(dll_path, symbol)
         except Exception as exc:
             errors.append(f"{dll_path}: {exc}")
     if errors:

@@ -227,6 +227,7 @@ back to the local car when that list is unavailable. That is enough to test
 mechanics whose first pass can work from live kinematics, explicit BakkesMod
 events, dodge-refresh transitions, and control state:
 
+- flip reset when jump state is restored with all four wheels contacting the ball
 - speed flip
 - half flip
 - wavedash
