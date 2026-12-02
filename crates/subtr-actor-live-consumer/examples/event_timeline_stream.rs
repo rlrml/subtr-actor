@@ -25,8 +25,10 @@ use clap::{Parser, ValueEnum};
 use subtr_actor::{
     Event, EventLifecycle, EventPropertyValue, EventTiming, EventTransaction, PlayerId,
 };
-use subtr_actor_live::Encoding;
-use subtr_actor_live_consumer::{DriverOutput, LiveClient, LiveGraphDriver, LiveStateStore};
+use subtr_actor_live::{Encoding, LiveMatchMeta};
+use subtr_actor_live_consumer::{
+    AnalysisCoverage, DriverOutput, LiveClient, LiveGraphDriver, LiveStateStore,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Format {
@@ -141,6 +143,10 @@ struct TimelinePrinter {
     /// Stream of every currently-live printed id, for revision detection and
     /// the per-stream match-end summary.
     stream_by_id: HashMap<String, String>,
+    /// Roster of the match whose outputs are currently being rendered, so
+    /// finalized events emitted right before `MatchEnded` always resolve their
+    /// player names even if the store has already moved on.
+    roster: Option<LiveMatchMeta>,
 }
 
 impl TimelinePrinter {
@@ -148,37 +154,73 @@ impl TimelinePrinter {
         Self {
             json,
             stream_by_id: HashMap::new(),
+            roster: None,
         }
     }
 
     fn print_output(&mut self, store: &LiveStateStore, output: DriverOutput) {
         match output {
-            DriverOutput::MatchStarted { meta } => {
+            DriverOutput::MatchStarted { match_id, meta } => {
                 self.reset();
-                eprintln!("match started with {} players:", meta.players.len());
+                self.roster = Some(meta.clone());
+                match match_id {
+                    Some(id) => {
+                        eprintln!("match #{id} started with {} players:", meta.players.len())
+                    }
+                    None => eprintln!("match started with {} players:", meta.players.len()),
+                }
                 print_roster(&meta);
             }
-            DriverOutput::RosterChanged { meta } => {
+            DriverOutput::MatchResumed { match_id, coverage } => {
+                eprintln!(
+                    "resumed match {:?} ({})",
+                    match_id,
+                    format_coverage(coverage)
+                );
+            }
+            DriverOutput::RosterChanged { meta, .. } => {
+                self.roster = Some(meta.clone());
                 eprintln!("roster changed:");
                 print_roster(&meta);
             }
-            DriverOutput::EventTransactions(transactions) => {
+            DriverOutput::EventTransactions { transactions, .. } => {
                 for transaction in &transactions {
                     self.print_transaction(store, transaction);
                 }
             }
-            DriverOutput::MatchEnded => {
-                self.print_match_summary();
+            DriverOutput::MatchEnded { match_id, coverage } => {
+                self.print_match_summary(match_id, coverage);
                 self.reset();
             }
-            DriverOutput::ServerRestarted => {
-                eprintln!("server restarted; state reset");
+            DriverOutput::ServerRestarted { server_session_id } => {
+                eprintln!(
+                    "server restarted (session {:?}); state reset",
+                    server_session_id
+                );
                 self.reset();
             }
             DriverOutput::Resubscribed => {
                 eprintln!("reconnected; state reset");
                 self.reset();
             }
+        }
+    }
+
+    fn resolve_player_name(&self, store: &LiveStateStore, player_id: &PlayerId) -> String {
+        if let Some(name) = self
+            .roster
+            .as_ref()
+            .and_then(|meta| {
+                meta.players
+                    .iter()
+                    .find(|player| &player.player_id == player_id)
+                    .and_then(|player| player.name.as_deref())
+            })
+            .or_else(|| store.player_name(player_id))
+        {
+            name.to_owned()
+        } else {
+            format!("{player_id:?}")
         }
     }
 
@@ -202,7 +244,7 @@ impl TimelinePrinter {
                         (false, EventLifecycle::Confirmed) => "●",
                         (true, EventLifecycle::Confirmed) => "~",
                     };
-                    print_event_line(store, event, marker);
+                    print_event_line(self, store, event, marker);
                 }
             }
             EventTransaction::Retract { id, .. } => {
@@ -214,14 +256,25 @@ impl TimelinePrinter {
         }
     }
 
-    fn print_match_summary(&self) {
+    fn print_match_summary(&self, match_id: Option<u64>, coverage: AnalysisCoverage) {
         let mut counts_by_stream: HashMap<&str, usize> = HashMap::new();
         for stream in self.stream_by_id.values() {
             *counts_by_stream.entry(stream.as_str()).or_insert(0) += 1;
         }
         let mut counts: Vec<(&str, usize)> = counts_by_stream.into_iter().collect();
         counts.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(right.0)));
-        eprintln!("match ended ({} timeline events)", self.stream_by_id.len());
+        match match_id {
+            Some(id) => eprintln!(
+                "match #{id} ended ({} timeline events, {})",
+                self.stream_by_id.len(),
+                format_coverage(coverage)
+            ),
+            None => eprintln!(
+                "match ended ({} timeline events, {})",
+                self.stream_by_id.len(),
+                format_coverage(coverage)
+            ),
+        }
         for (stream, count) in counts {
             eprintln!("  {count:>5}  {stream}");
         }
@@ -229,6 +282,24 @@ impl TimelinePrinter {
 
     fn reset(&mut self) {
         self.stream_by_id.clear();
+        self.roster = None;
+    }
+}
+
+fn format_coverage(coverage: AnalysisCoverage) -> String {
+    match coverage {
+        AnalysisCoverage::Complete => "complete coverage".to_owned(),
+        AnalysisCoverage::Partial {
+            missed_frames,
+            throttled,
+            joined_mid_match,
+            interrupted,
+            large_dt_jumps,
+        } => format!(
+            "partial coverage: missed_frames={missed_frames}, throttled={throttled}, \
+             joined_mid_match={joined_mid_match}, interrupted={interrupted}, \
+             large_dt_jumps={large_dt_jumps}"
+        ),
     }
 }
 
@@ -242,14 +313,12 @@ fn print_roster(meta: &subtr_actor_live::LiveMatchMeta) {
     }
 }
 
-fn player_name(store: &LiveStateStore, player_id: &PlayerId) -> String {
-    store
-        .player_name(player_id)
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("{player_id:?}"))
-}
-
-fn print_event_line(store: &LiveStateStore, event: &Event, marker: &str) {
+fn print_event_line(
+    printer: &TimelinePrinter,
+    store: &LiveStateStore,
+    event: &Event,
+    marker: &str,
+) {
     // Span events show `start–end`; the end keeps updating on `~` revision
     // lines while the span is open.
     let clock = match event.meta.timing {
@@ -264,10 +333,13 @@ fn print_event_line(store: &LiveStateStore, event: &Event, marker: &str) {
         .meta
         .primary_player
         .as_ref()
-        .map(|player| player_name(store, player))
+        .map(|player| printer.resolve_player_name(store, player))
         .unwrap_or_default();
     if let Some(secondary) = &event.meta.secondary_player {
-        players = format!("{players} → {}", player_name(store, secondary));
+        players = format!(
+            "{players} → {}",
+            printer.resolve_player_name(store, secondary)
+        );
     }
     let team = event
         .meta

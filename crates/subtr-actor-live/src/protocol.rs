@@ -27,7 +27,7 @@ use crate::wire::{WireEventHistory, WireFrameEventsState};
 /// Wire protocol major version; must match exactly for every client.
 pub const PROTOCOL_MAJOR: u16 = 1;
 /// Wire protocol minor version; must match exactly for postcard clients.
-pub const PROTOCOL_MINOR: u16 = 0;
+pub const PROTOCOL_MINOR: u16 = 1;
 
 /// Recommended TCP port for live game-state export servers.
 ///
@@ -98,6 +98,12 @@ pub struct FramePayload {
 /// client's stream is strictly increasing in `seq`; gaps appear only when a
 /// message was intentionally not sent to that client (frame downsampling, or
 /// seqs consumed by another client's subscription messages).
+///
+/// `server_session_id` uniquely identifies one server instance so consumers can
+/// detect server restarts even when a restarted server's `seq` is larger than
+/// the client's last observed value. `match_id` is `0` when no match is active
+/// (or on legacy v1.0 JSON streams) and increments monotonically (`1, 2, ...`)
+/// for each match started within a server session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ServerMessage {
     /// First message after a successful subscription.
@@ -105,16 +111,32 @@ pub enum ServerMessage {
         protocol_major: u16,
         protocol_minor: u16,
         server: String,
+        /// Unique identifier for this running server instance (`0` on legacy
+        /// v1.0 JSON streams).
+        #[serde(default)]
+        server_session_id: u64,
+        /// Active match identifier at subscription time (`0` when no match is
+        /// live or on legacy v1.0 JSON streams).
+        #[serde(default)]
+        match_id: u64,
+        /// Whether this subscription negotiated a `max_frame_hz` cap on
+        /// event-free frames.
+        #[serde(default)]
+        frame_rate_capped: bool,
         seq: u64,
     },
     /// A match roster was first observed.
     MatchStart {
         seq: u64,
+        #[serde(default)]
+        match_id: u64,
         meta: LiveMatchMeta,
     },
     /// The roster changed mid-match (join/leave/rename/team change).
     RosterChange {
         seq: u64,
+        #[serde(default)]
+        match_id: u64,
         meta: LiveMatchMeta,
     },
     /// Cumulative event history at subscription time, so mid-match joiners
@@ -122,22 +144,25 @@ pub enum ServerMessage {
     /// beginning.
     EventHistorySnapshot {
         seq: u64,
+        #[serde(default)]
+        match_id: u64,
         history: WireEventHistory,
         latest_frame: Option<Box<FramePayload>>,
     },
     Frame {
         seq: u64,
+        #[serde(default)]
+        match_id: u64,
         payload: Box<FramePayload>,
     },
     MatchEnd {
         seq: u64,
+        #[serde(default)]
+        match_id: u64,
     },
     /// Emitted periodically when no frames are flowing. `time` is unix epoch
     /// seconds on the server.
-    Heartbeat {
-        seq: u64,
-        time: f64,
-    },
+    Heartbeat { seq: u64, time: f64 },
 }
 
 impl ServerMessage {
@@ -148,9 +173,33 @@ impl ServerMessage {
             | ServerMessage::RosterChange { seq, .. }
             | ServerMessage::EventHistorySnapshot { seq, .. }
             | ServerMessage::Frame { seq, .. }
-            | ServerMessage::MatchEnd { seq }
+            | ServerMessage::MatchEnd { seq, .. }
             | ServerMessage::Heartbeat { seq, .. } => *seq,
         }
+    }
+
+    /// Server session identifier carried by `ServerInfo` when non-zero.
+    pub fn server_session_id(&self) -> Option<u64> {
+        match self {
+            ServerMessage::ServerInfo {
+                server_session_id, ..
+            } if *server_session_id != 0 => Some(*server_session_id),
+            _ => None,
+        }
+    }
+
+    /// Match identifier carried by this message when non-zero.
+    pub fn match_id(&self) -> Option<u64> {
+        let id = match self {
+            ServerMessage::ServerInfo { match_id, .. }
+            | ServerMessage::MatchStart { match_id, .. }
+            | ServerMessage::RosterChange { match_id, .. }
+            | ServerMessage::EventHistorySnapshot { match_id, .. }
+            | ServerMessage::Frame { match_id, .. }
+            | ServerMessage::MatchEnd { match_id, .. } => *match_id,
+            ServerMessage::Heartbeat { .. } => 0,
+        };
+        (id != 0).then_some(id)
     }
 
     /// Encodes this message; JSON is returned as UTF-8 text bytes.
