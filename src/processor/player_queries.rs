@@ -57,15 +57,50 @@ impl<'a> ReplayProcessor<'a> {
         .cloned()
     }
 
-    /// Returns whether the replay currently reports that the ball has been hit.
+    /// Returns whether the ball has been hit since the last kickoff.
+    ///
+    /// The game event replicates this flag only once it differs from its
+    /// initial `false`, so a replay carries no value before the opening touch
+    /// (later kickoffs replicate the reset to `false`). Without a replicated
+    /// value, a match in its kickoff countdown or active play whose ball rests
+    /// untouched on the kickoff spot is reported as not yet hit. Otherwise the
+    /// flag stays unknown, which keeps the pre-match wait, and replays or clips
+    /// that start during play, unchanged.
     pub fn get_ball_has_been_hit(&self) -> SubtrActorResult<bool> {
-        get_actor_attribute_matching!(
-            self,
-            &self.get_metadata_actor_id()?,
-            BALL_HAS_BEEN_HIT_KEY,
-            boxcars::Attribute::Boolean
-        )
-        .cloned()
+        let replicated = self.get_metadata_actor_id().and_then(|actor_id| {
+            get_actor_attribute_matching!(
+                self,
+                &actor_id,
+                BALL_HAS_BEEN_HIT_KEY,
+                boxcars::Attribute::Boolean
+            )
+            .cloned()
+        });
+        if replicated.is_err() && self.ball_waiting_on_kickoff_spot() {
+            return Ok(false);
+        }
+        replicated
+    }
+
+    fn ball_waiting_on_kickoff_spot(&self) -> bool {
+        const SPOT_TOLERANCE: f32 = 1.0;
+        let match_started = self
+            .get_replicated_state_name()
+            .ok()
+            .and_then(|index| self.replay.names.get(usize::try_from(index).ok()?))
+            .is_some_and(|name| matches!(name.as_str(), "Countdown" | "Active"));
+        if !match_started || self.get_ball_hit_team_num().is_ok() {
+            return false;
+        }
+        let Ok(ball) = self.get_ball_rigid_body() else {
+            return false;
+        };
+        let horizontal_speed = ball
+            .linear_velocity
+            .map_or(0.0, |velocity| velocity.x.hypot(velocity.y));
+        ball.location.x.abs() <= SPOT_TOLERANCE
+            && ball.location.y.abs() <= SPOT_TOLERANCE
+            && horizontal_speed <= SPOT_TOLERANCE
     }
 
     /// Returns the ball actor's ignore-syncing flag.

@@ -17,7 +17,7 @@ use subtr_actor::{
 const WORLDCUP_REPLAY: &str = "assets/replay-format-2026-06-02-v868-32-net11-worldcup-ball.replay";
 
 /// Kickoff start times measured from a full-replay run, in replay seconds.
-const KICKOFF_START_TIMES: [f32; 5] = [13.94, 37.01, 62.30, 95.98, 141.84];
+const KICKOFF_START_TIMES: [f32; 5] = [12.90, 37.01, 62.30, 95.98, 141.84];
 
 fn assert_clip_kickoff_resolves(clip: &ReplayClip, expected_start_time: f32) {
     let timeline = StatsTimelineCollector::new()
