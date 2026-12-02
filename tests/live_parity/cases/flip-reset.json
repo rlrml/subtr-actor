@@ -1,0 +1,15 @@
+{
+  "saf": "flip-reset.saf",
+  "replay": "flip-reset.json",
+  "resample": "period",
+  "offset": -0.0084,
+  "window": [62.5, 70.0],
+  "expect": {
+    "dodge": [
+      { "player": "Samara", "onset": 63.87 },
+      { "player": "Player", "onset": 66.3 }
+    ],
+    "dodge_reset": [{ "player": "Player", "onset": 66.1 }],
+    "flip_reset": [{ "player": "Player", "onset": 66.1 }]
+  }
+}
