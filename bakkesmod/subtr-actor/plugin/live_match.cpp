@@ -64,7 +64,7 @@ float SubtrActorPlugin::sampleTime(ServerWrapper game) {
 }
 
 bool SubtrActorPlugin::clientSoccar(ServerWrapper game) {
-  // The SDK only exposes the playlist id; private matches can use any rules.
+  // Private and LAN matches can use any rules.
   auto playlist = game.GetPlaylist();
   const int id = playlist.IsNull() ? -1 : playlist.GetPlaylistId();
   switch (static_cast<PlaylistIds>(id)) {
@@ -86,10 +86,13 @@ bool SubtrActorPlugin::clientSoccar(ServerWrapper game) {
     case PlaylistIds::Casual:
     case PlaylistIds::Unknown:
     case static_cast<PlaylistIds>(-1):
-      return activeMode == LiveMode::SimulatedClient || cvarBool("subtr_actor_client_soccar", false);
+      break;
     default:
-      return false;
+      if (playlist.IsNull() || !playlist.IsLanMatch()) {
+        return false;
+      }
   }
+  return activeMode == LiveMode::SimulatedClient || cvarBool("subtr_actor_client_soccar", false);
 }
 
 void SubtrActorPlugin::updateClientFeeds(const SaLiveFrame &frame, CarWrapper localCar) {
