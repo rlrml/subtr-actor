@@ -30,16 +30,17 @@ pub(super) fn tag_goals_by_height(
     tags
 }
 
-pub(super) fn tag_goals_by_possession_touch_height(
+pub(super) fn tag_goals_by_possession_touch_height<'a>(
     goals: &[GoalContextEvent],
     touch_events: &[TouchClassificationEvent],
-    possession_events: &[PossessionEvent],
+    possession_events: impl DoubleEndedIterator<Item = &'a PossessionEvent> + Clone,
     kind: GoalTagKind,
     min_ball_z: f32,
 ) -> Vec<GoalTagAssignment> {
     let mut tags = Vec::new();
     for (goal_index, goal) in goals.iter().enumerate() {
-        let possession_start_frame = scoring_possession_start_frame(goal, possession_events);
+        let possession_start_frame =
+            scoring_possession_start_frame(goal, possession_events.clone());
         let Some((event_index, touch)) =
             highest_possession_touch(goal, touch_events, possession_start_frame, min_ball_z)
         else {
@@ -68,9 +69,9 @@ pub(super) fn tag_goals_by_possession_touch_height(
 /// turnover, kickoff, or prior goal. If the scoring team has no possession span
 /// at the scoring touch, fall back to that touch so stale earlier possessions
 /// stay out of scope.
-fn scoring_possession_start_frame(
+fn scoring_possession_start_frame<'a>(
     goal: &GoalContextEvent,
-    possession_events: &[PossessionEvent],
+    possession_events: impl DoubleEndedIterator<Item = &'a PossessionEvent>,
 ) -> usize {
     let anchor_frame = goal
         .scorer_last_touch
@@ -84,27 +85,19 @@ fn scoring_possession_start_frame(
     };
     let is_scoring_possession = |event: &PossessionEvent| event.possession_state == scoring_state;
 
-    let anchored_scoring_index = possession_events
-        .iter()
-        .enumerate()
-        .filter(|(_, event)| {
-            is_scoring_possession(event)
-                && event.frame <= anchor_frame
-                && event.end_frame >= anchor_frame
-        })
-        .map(|(index, _)| index)
-        .max();
-
-    match anchored_scoring_index {
-        Some(last_index) => {
-            let mut start_index = last_index;
-            while start_index > 0 && is_scoring_possession(&possession_events[start_index - 1]) {
-                start_index -= 1;
-            }
-            possession_events[start_index].frame
-        }
-        None => anchor_frame,
-    }
+    let mut spans = possession_events.rev();
+    let Some(anchor) = spans.find(|event| {
+        is_scoring_possession(event)
+            && event.frame <= anchor_frame
+            && event.end_frame >= anchor_frame
+    }) else {
+        return anchor_frame;
+    };
+    spans
+        .take_while(|event| is_scoring_possession(event))
+        .last()
+        .unwrap_or(anchor)
+        .frame
 }
 
 /// The scoring-team touch within the goal's possession (and at or before the

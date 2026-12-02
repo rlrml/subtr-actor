@@ -302,6 +302,10 @@ impl MatchStatsCalculator {
         self.goal_context_events.all()
     }
 
+    pub(crate) fn goal_contexts_changed(&self) -> bool {
+        self.goal_context_events.changed()
+    }
+
     pub fn new_goal_context_events(&self) -> &[GoalContextEvent] {
         self.goal_context_events.new_events()
     }
@@ -376,7 +380,9 @@ impl MatchStatsCalculator {
             });
         }
 
-        self.timeline.sort_by(|a, b| a.time.total_cmp(&b.time));
+        if !self.timeline.new_events().is_empty() {
+            self.timeline.sort_by(|a, b| a.time.total_cmp(&b.time));
+        }
 
         Ok(())
     }
@@ -1405,7 +1411,9 @@ impl MatchStatsCalculator {
             self.previous_team_scores = Some((team_zero_score, team_one_score));
         }
 
-        self.timeline.sort_by(|a, b| a.time.total_cmp(&b.time));
+        if !self.timeline.new_events().is_empty() {
+            self.timeline.sort_by(|a, b| a.time.total_cmp(&b.time));
+        }
         Ok(())
     }
 }

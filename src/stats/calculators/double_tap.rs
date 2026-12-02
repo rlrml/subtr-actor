@@ -83,6 +83,10 @@ impl DoubleTapCalculator {
         self.events.all()
     }
 
+    pub(crate) fn events_changed(&self) -> bool {
+        self.events.changed()
+    }
+
     pub fn new_events(&self) -> &[DoubleTapEvent] {
         self.events.new_events()
     }

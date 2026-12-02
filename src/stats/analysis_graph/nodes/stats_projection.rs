@@ -604,6 +604,7 @@ impl StatsProjectionNode {
         frame: &FrameInfo,
         players: &PlayerFrameState,
     ) {
+        let empty = BoostStats::default();
         for player in &players.players {
             if player.boost_active {
                 continue;
@@ -614,12 +615,17 @@ impl StatsProjectionNode {
             else {
                 continue;
             };
-            let stats = self.state.boost.player_stats_for(&player.player_id);
+            let stats = self
+                .state
+                .boost
+                .player_stats()
+                .get(&player.player_id)
+                .unwrap_or(&empty);
             self.boost_current_amount_consistency.observe(
                 frame.frame_number,
                 frame.time,
                 &player.player_id,
-                &stats,
+                stats,
                 observed_byte,
             );
         }

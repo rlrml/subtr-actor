@@ -66,6 +66,10 @@ impl PassCalculator {
         self.events.all()
     }
 
+    pub(crate) fn events_changed(&self) -> bool {
+        self.events.changed()
+    }
+
     pub fn new_events(&self) -> &[PassEvent] {
         self.events.new_events()
     }

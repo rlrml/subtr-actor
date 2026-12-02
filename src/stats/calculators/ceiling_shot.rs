@@ -68,6 +68,10 @@ impl CeilingShotCalculator {
         self.events.all()
     }
 
+    pub(crate) fn events_changed(&self) -> bool {
+        self.events.changed()
+    }
+
     pub fn new_events(&self) -> &[CeilingShotEvent] {
         self.events.new_events()
     }

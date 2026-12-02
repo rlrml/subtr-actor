@@ -391,6 +391,10 @@ impl FlickCalculator {
         self.events.all()
     }
 
+    pub(crate) fn events_changed(&self) -> bool {
+        self.events.changed()
+    }
+
     pub fn new_events(&self) -> &[FlickEvent] {
         self.events.new_events()
     }

@@ -860,14 +860,17 @@ impl PossessionCalculator {
     /// All committed events plus the in-progress open/inactive span. Used by
     /// goal tagging to walk the possession that led to a goal.
     pub fn projected_events(&self) -> Vec<PossessionEvent> {
-        let mut events = self.events.all().to_vec();
-        if let Some(open) = &self.open_event {
-            events.push(open.clone());
-        }
-        if let Some(inactive) = &self.inactive_pending {
-            events.push(inactive.clone());
-        }
-        events
+        self.projected_event_iter().cloned().collect()
+    }
+
+    pub(super) fn projected_event_iter(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = &PossessionEvent> + Clone {
+        self.events
+            .all()
+            .iter()
+            .chain(&self.open_event)
+            .chain(&self.inactive_pending)
     }
 
     /// Segments the resolver finalized on the most recent frame.
