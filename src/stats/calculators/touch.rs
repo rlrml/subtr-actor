@@ -807,7 +807,6 @@ impl TouchCalculator {
         duration: f32,
         player_id: &PlayerId,
         team_is_team_0: bool,
-        player_position: Option<[f32; 3]>,
         delta: glam::Vec3,
         travel_distance: f32,
     ) {
@@ -829,15 +828,10 @@ impl TouchCalculator {
             retreat_distance,
             finalized: false,
         };
-        self.record_ball_movement_credit(player_id, player_position, movement);
+        self.record_ball_movement_credit(player_id, movement);
     }
 
-    fn record_ball_movement_credit(
-        &mut self,
-        player_id: &PlayerId,
-        player_position: Option<[f32; 3]>,
-        movement: TouchBallMovement,
-    ) {
+    fn record_ball_movement_credit(&mut self, player_id: &PlayerId, movement: TouchBallMovement) {
         let Some(&touch_index) = self.active_touch_index_by_player.get(player_id) else {
             return;
         };
@@ -859,7 +853,6 @@ impl TouchCalculator {
                 pending.movement.clone()
             };
             if let Some(event) = self.events.get_mut(touch_index) {
-                event.player_position = player_position.or(event.player_position);
                 event.ball_movement = Some(merged);
             }
             return;
@@ -872,7 +865,6 @@ impl TouchCalculator {
             self.write_finalized_ball_movement(finalized);
         }
         if let Some(event) = self.events.get_mut(touch_index) {
-            event.player_position = player_position.or(event.player_position);
             event.ball_movement = Some(movement.clone());
         }
         self.ball_movement.arm(PendingTouchBallMovementCredit {
@@ -945,15 +937,7 @@ impl TouchCalculator {
             finalized: false,
         };
         self.flush_pending_ball_movement_credit();
-        self.record_ball_movement_credit(
-            player_id,
-            if team_is_team_0 {
-                Some(event.team_zero_position)
-            } else {
-                Some(event.team_one_position)
-            },
-            movement,
-        );
+        self.record_ball_movement_credit(player_id, movement);
         self.flush_pending_ball_movement_credit();
     }
 
@@ -961,7 +945,6 @@ impl TouchCalculator {
         &mut self,
         frame: &FrameInfo,
         ball: &BallFrameState,
-        players: &PlayerFrameState,
         possession_state: &PossessionState,
         fifty_fifty_state: &FiftyFiftyState,
         live_play_state: &LivePlayState,
@@ -1020,7 +1003,6 @@ impl TouchCalculator {
             frame.dt,
             player_id,
             team_is_team_0,
-            players.player_position(player_id),
             delta,
             travel_distance,
         );
@@ -1078,7 +1060,6 @@ impl TouchCalculator {
         self.credit_ball_movement(
             frame,
             ball,
-            players,
             possession_state,
             fifty_fifty_state,
             live_play_state,
