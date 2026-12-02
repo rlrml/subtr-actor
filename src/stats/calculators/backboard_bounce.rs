@@ -30,6 +30,10 @@ pub struct BackboardBounceState {
 /// the last bounce), not only the previous one.
 const BACKBOARD_CONTACT_WINDOW_SECONDS: f32 = 0.05;
 
+/// A ball pinched between a car and the board reverses several times within a
+/// few ticks; that is one bounce for the player, not one per reversal.
+const BACKBOARD_REPEAT_BOUNCE_COOLDOWN_SECONDS: f32 = 0.2;
+
 /// Detects backboard bounces and attributes them to the player who sent the ball.
 #[derive(Default)]
 pub struct BackboardBounceCalculator {
@@ -69,6 +73,13 @@ impl BackboardBounceCalculator {
         let previous_ball_velocity = self.previous_ball_velocity?;
 
         if (frame.time - last_touch.time).max(0.0) > BACKBOARD_TOUCH_ATTRIBUTION_MAX_SECONDS {
+            return None;
+        }
+
+        if self.last_bounce_event.as_ref().is_some_and(|bounce| {
+            bounce.player == player
+                && (frame.time - bounce.time).abs() < BACKBOARD_REPEAT_BOUNCE_COOLDOWN_SECONDS
+        }) {
             return None;
         }
 

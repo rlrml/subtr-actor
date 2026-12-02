@@ -4,6 +4,46 @@ use super::*;
 /// far. Only the nodes owning `LIVE_DRAINED_STREAMS` are projected, so this
 /// mostly sets HUD latency.
 const LIVE_PROJECTION_INTERVAL_SECONDS: f32 = 0.25;
+/// Longest wait between retries of a failing projection.
+const LIVE_PROJECTION_MAX_BACKOFF_SECONDS: f32 = 8.0;
+
+/// When the live engine next publishes. A failing projection is retried with
+/// doubling backoff rather than on every frame.
+#[derive(Debug, Default)]
+pub(crate) struct ProjectionSchedule {
+    last_success: Option<f32>,
+    last_failure: Option<f32>,
+    backoff: f32,
+}
+
+impl ProjectionSchedule {
+    pub(crate) fn due(&self, time: f32) -> bool {
+        if !time.is_finite() {
+            return false;
+        }
+        // Game time going backwards starts a new schedule.
+        if let Some(failed) = self.last_failure {
+            return time < failed || time - failed >= self.backoff;
+        }
+        self.last_success
+            .is_none_or(|last| time < last || time - last >= LIVE_PROJECTION_INTERVAL_SECONDS)
+    }
+
+    pub(crate) fn succeeded(&mut self, time: f32) {
+        *self = Self {
+            last_success: Some(time),
+            ..Self::default()
+        };
+    }
+
+    pub(crate) fn failed(&mut self, time: f32) {
+        self.backoff = (self.backoff * 2.0).clamp(
+            LIVE_PROJECTION_INTERVAL_SECONDS,
+            LIVE_PROJECTION_MAX_BACKOFF_SECONDS,
+        );
+        self.last_failure = Some(time);
+    }
+}
 
 pub(crate) fn refresh_timeline_graph_state(engine: &mut SaEngine) {
     refresh_timeline_events(engine);
@@ -16,37 +56,21 @@ fn refresh_timeline_events(engine: &mut SaEngine) {
     if engine.graph.state::<StatsTimelineEventsState>().is_none() {
         return;
     }
-    let first_new_event = engine.pending_events.len();
     engine.drain_index.push_new_events(
         engine.graph.event_transaction_log(),
         DrainQueues {
-            events: &mut engine.pending_events,
-            emitted_mechanic_ids: &mut engine.emitted_mechanic_ids,
+            mechanics: MechanicSink {
+                events: &mut engine.pending_events,
+                annotations: &mut engine.pending_annotations,
+                emitted_ids: &mut engine.emitted_mechanic_ids,
+                player_indices: None,
+            },
             team_events: &mut engine.pending_team_events,
             emitted_team_event_ids: &mut engine.emitted_team_event_ids,
             goal_context_events: &mut engine.pending_goal_context_events,
             emitted_goal_context_ids: &mut engine.emitted_goal_context_ids,
         },
     );
-
-    // The drained mechanic events only carry a start; pair each new one with
-    // the extent of the span it came from.
-    for event in &engine.pending_events[first_new_event..] {
-        let (end_frame, end_time) = engine
-            .drain_index
-            .span_end(event.kind, event.player_index, event.frame_number)
-            .unwrap_or((event.frame_number, event.time));
-        engine.pending_annotations.push(SaReplayAnnotation {
-            kind: event.kind,
-            player_index: event.player_index,
-            is_team_0: event.is_team_0,
-            start_frame: event.frame_number,
-            end_frame,
-            start_time: event.time,
-            end_time,
-            confidence: event.confidence,
-        });
-    }
 }
 
 struct LiveEventRollbackSnapshot {
@@ -484,14 +508,49 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_engine_reset(engine: *mut SaEngin
 }
 
 #[unsafe(no_mangle)]
+/// Writes a description of the engine's most recent failure into `out_text`,
+/// NUL-terminated and truncated to fit `max_bytes`, and returns the full
+/// description's length in bytes, or `0` if nothing has failed since the
+/// engine was created or reset.
+///
+/// # Safety
+///
+/// `engine` must either be null or a valid engine pointer. `out_text` must
+/// either be null or point to writable storage for at least `max_bytes` bytes.
+pub unsafe extern "C" fn subtr_actor_bakkesmod_engine_last_error(
+    engine: *const SaEngine,
+    out_text: *mut c_char,
+    max_bytes: usize,
+) -> usize {
+    crate::ffi_guard(0, || {
+        let Some(error) = unsafe { raw_ref(engine) }.and_then(|engine| engine.last_error.as_ref())
+        else {
+            return 0;
+        };
+        if !out_text.is_null() && max_bytes > 0 {
+            let mut length = error.len().min(max_bytes - 1);
+            while !error.is_char_boundary(length) {
+                length -= 1;
+            }
+            unsafe {
+                ptr::copy_nonoverlapping(error.as_ptr(), out_text.cast::<u8>(), length);
+                *out_text.add(length) = 0;
+            }
+        }
+        error.len()
+    })
+}
+
+#[unsafe(no_mangle)]
 /// Finishes live graph evaluation and refreshes exported graph views.
 ///
 /// This mirrors replay collectors' end-of-replay `AnalysisGraph::finish` call,
 /// allowing delayed calculators to flush active state before a live engine is
 /// reset or destroyed.
 ///
-/// Returns `0` on success, `-1` for an invalid engine pointer, and `-2` if graph
-/// finalization fails.
+/// Returns `0` on success, `-1` for an invalid engine pointer, `-2` if graph
+/// finalization fails, and `-3` if the engine is unusable until reset.
+/// `subtr_actor_bakkesmod_engine_last_error` describes a failure.
 ///
 /// # Safety
 ///
@@ -501,15 +560,15 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_finish(engine: *mut SaEngine) -> 
         let Some(engine) = (unsafe { raw_mut(engine) }) else {
             return -1;
         };
-        crate::engine_guard(engine, |engine| {
+        crate::engine_guard(engine, "finish", |engine| {
             if !engine.live_replay_meta_initialized {
                 return 0;
             }
             if engine.live_graph_finished {
                 return 0;
             }
-            if engine.graph.finish().is_err() {
-                return -2;
+            if let Err(error) = engine.graph.finish() {
+                return engine.fail(-2, "finish", error.variant);
             }
             refresh_timeline_graph_state(engine);
             engine.live_graph_finished = true;
@@ -521,10 +580,13 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_finish(engine: *mut SaEngine) -> 
 #[unsafe(no_mangle)]
 /// Feeds one sampled Rocket League frame into the live mechanics engine.
 ///
-/// Returns `0` on success, `-1` for invalid pointers, malformed arrays,
-/// duplicate `player_index` values, or invalid explicit-event kind
-/// discriminants, and `-2` if detector evaluation fails. After a panic during
-/// evaluation the engine stays poisoned, returning `-2` until it is reset.
+/// Returns `0` on success; `1` if the frame was analysed but its events could
+/// not be published yet (publication is retried with backoff); `-1` for invalid
+/// pointers, malformed arrays, duplicate `player_index` values, or invalid
+/// explicit-event kind discriminants; `-2` if detector evaluation fails, in
+/// which case the frame's inputs were not consumed; and `-3` if the engine is
+/// unusable (after a panic during evaluation) until it is reset.
+/// `subtr_actor_bakkesmod_engine_last_error` describes any of these.
 ///
 /// # Safety
 ///
@@ -540,23 +602,24 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
             return -1;
         };
         let Some(frame) = (unsafe { raw_ref(frame) }) else {
-            return -1;
+            return engine.fail(-1, "process_frame", "null frame");
         };
+        let context = format!("frame {}", frame.frame_number);
         let Ok(players) = (unsafe { checked_slice(frame.players, frame.player_count) }) else {
-            return -1;
+            return engine.fail(-1, &context, "invalid player array");
         };
         if has_duplicate_player_indices(players) {
-            return -1;
+            return engine.fail(-1, &context, "duplicate player_index");
         }
         let Ok(explicit_events) = (unsafe { frame_event_slices(frame) }) else {
-            return -1;
+            return engine.fail(-1, &context, "invalid explicit event array");
         };
         let Ok(live_frame) = live_frame_from_abi(frame, players, &explicit_events) else {
-            return -1;
+            return engine.fail(-1, &context, "invalid explicit event kind");
         };
-        crate::engine_guard(engine, |engine| {
-            if sync_live_replay_meta(engine, players).is_err() {
-                return -2;
+        crate::engine_guard(engine, &context, |engine| {
+            if let Err(error) = sync_live_replay_meta(engine, players) {
+                return engine.fail(-2, &context, error.variant);
             }
             let frame_time = live_frame.time;
             let rollback = LiveEventRollbackSnapshot::capture(engine);
@@ -566,26 +629,33 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
                 engine.live_replay_meta.as_ref(),
                 live_frame,
             );
-            if engine.graph.evaluate_with_state(&frame_input).is_err() {
+            if let Err(error) = engine.graph.evaluate_with_state(&frame_input) {
                 rollback.rollback(engine);
-                return -2;
+                return engine.fail(-2, &context, error.variant);
             }
 
             // Without interim projections nothing is published until the
             // match finishes, which is useless to a live overlay.
-            let projection_due = frame_time.is_finite()
-                && engine.last_projection_time.is_none_or(|last| {
-                    frame_time < last || frame_time - last >= LIVE_PROJECTION_INTERVAL_SECONDS
-                });
             let mut projected = false;
-            if projection_due
-                && engine
+            let mut result = 0;
+            if engine.projection.due(frame_time) {
+                match engine
                     .graph
                     .project_events_now_for_streams(LIVE_DRAINED_STREAMS)
-                    .is_ok()
-            {
-                engine.last_projection_time = Some(frame_time);
-                projected = true;
+                {
+                    Ok(()) => {
+                        engine.projection.succeeded(frame_time);
+                        projected = true;
+                    }
+                    Err(error) => {
+                        engine.projection.failed(frame_time);
+                        result = engine.fail(
+                            SA_PROCESS_FRAME_ACCEPTED_UNPUBLISHED,
+                            &context,
+                            format!("publishing events failed: {}", error.variant),
+                        );
+                    }
+                }
             }
 
             engine.live_graph_finished = false;
@@ -595,7 +665,7 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
             if projected {
                 refresh_timeline_events(engine);
             }
-            0
+            result
         })
     })
 }

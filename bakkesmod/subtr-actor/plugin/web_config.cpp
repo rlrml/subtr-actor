@@ -731,6 +731,8 @@ bool SubtrActorPlugin::loadRustLibrary() {
       GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_engine_destroy"));
   engineReset = reinterpret_cast<EngineReset>(
       GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_engine_reset"));
+  engineLastError = reinterpret_cast<EngineLastError>(
+      GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_engine_last_error"));
   engineFinish = reinterpret_cast<EngineFinish>(
       GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_finish"));
   processFrame = reinterpret_cast<ProcessFrame>(
@@ -820,8 +822,8 @@ bool SubtrActorPlugin::loadRustLibrary() {
   pollReplayAnnotations = reinterpret_cast<PollReplayAnnotations>(
       GetProcAddress(rustLibrary, "subtr_actor_bakkesmod_poll_replay_annotations"));
 
-  if (!engineCreate || !engineDestroy || !engineReset || !engineFinish || !processFrame ||
-      !rigidBodyFromUnreal ||
+  if (!engineCreate || !engineDestroy || !engineReset || !engineLastError || !engineFinish ||
+      !processFrame || !rigidBodyFromUnreal ||
       !eventsJsonLen || !writeEventsJson || !frameJsonLen || !writeFrameJson ||
       !timelineJsonLen || !writeTimelineJson || !statsJsonLen || !writeStatsJson ||
       !statsModuleJsonLen || !writeStatsModuleJson || !statsModuleFrameJsonLen ||
@@ -862,6 +864,7 @@ void SubtrActorPlugin::unloadRustLibrary() {
   engineCreate = nullptr;
   engineDestroy = nullptr;
   engineReset = nullptr;
+  engineLastError = nullptr;
   engineFinish = nullptr;
   processFrame = nullptr;
   rigidBodyFromUnreal = nullptr;

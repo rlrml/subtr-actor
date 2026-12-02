@@ -241,6 +241,9 @@ void SubtrActorPlugin::resetLiveState() {
   nextBoostPadId = 1;
   goalReplayActive = false;
   liveMatchFinished = false;
+  liveEngineUnusable = false;
+  liveFrameFailureLogged = false;
+  livePublishFailureLogged = false;
   if (!hudEventsAreReplay) {
     hudEvents.clear();
   }

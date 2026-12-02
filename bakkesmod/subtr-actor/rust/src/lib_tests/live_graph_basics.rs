@@ -974,12 +974,86 @@ fn panicking_evaluation_poisons_engine_until_reset() {
         ..SaLiveFrame::default()
     };
 
-    let status = engine_guard(unsafe { &mut *engine }, |_| panic!("simulated detector panic"));
-    assert_eq!(status, -2);
-    assert_eq!(unsafe { subtr_actor_bakkesmod_process_frame(engine, &frame) }, -2);
-    assert_eq!(unsafe { subtr_actor_bakkesmod_finish(engine) }, -2);
+    let status = engine_guard(unsafe { &mut *engine }, "frame 1", |_| {
+        panic!("simulated detector panic")
+    });
+    assert_eq!(status, -3);
+    assert_eq!(unsafe { subtr_actor_bakkesmod_process_frame(engine, &frame) }, -3);
+    assert_eq!(unsafe { subtr_actor_bakkesmod_finish(engine) }, -3);
+    let error = engine_last_error(engine).unwrap();
+    assert!(
+        error.starts_with("frame 1: ") && error.contains("simulated detector panic"),
+        "{error}"
+    );
 
     unsafe { subtr_actor_bakkesmod_engine_reset(engine) };
+    assert_eq!(engine_last_error(engine), None);
     assert_eq!(unsafe { subtr_actor_bakkesmod_process_frame(engine, &frame) }, 0);
     unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
+}
+
+fn engine_last_error(engine: *const SaEngine) -> Option<String> {
+    let length = unsafe { subtr_actor_bakkesmod_engine_last_error(engine, ptr::null_mut(), 0) };
+    if length == 0 {
+        return None;
+    }
+    let mut bytes = vec![0u8; length + 1];
+    let reported = unsafe {
+        subtr_actor_bakkesmod_engine_last_error(engine, bytes.as_mut_ptr().cast(), bytes.len())
+    };
+    assert_eq!(reported, length);
+    assert_eq!(bytes[length], 0);
+    bytes.truncate(length);
+    Some(String::from_utf8(bytes).unwrap())
+}
+
+#[test]
+fn rejected_frame_reports_why_and_truncates_safely() {
+    let engine = subtr_actor_bakkesmod_engine_create();
+    let players = [
+        player_at_index(3, true, SaVec3::default()),
+        player_at_index(3, false, SaVec3::default()),
+    ];
+    let frame = SaLiveFrame {
+        frame_number: 42,
+        players: players.as_ptr(),
+        player_count: players.len(),
+        ..SaLiveFrame::default()
+    };
+    assert_eq!(unsafe { subtr_actor_bakkesmod_process_frame(engine, &frame) }, -1);
+    assert_eq!(
+        engine_last_error(engine).as_deref(),
+        Some("frame 42: duplicate player_index")
+    );
+
+    let mut short = [0x7fu8; 6];
+    let length = unsafe {
+        subtr_actor_bakkesmod_engine_last_error(engine, short.as_mut_ptr().cast(), short.len())
+    };
+    assert_eq!(length, "frame 42: duplicate player_index".len());
+    assert_eq!(&short, b"frame\0");
+    unsafe { subtr_actor_bakkesmod_engine_destroy(engine) };
+}
+
+#[test]
+fn failing_projection_backs_off_and_recovers() {
+    let mut schedule = ProjectionSchedule::default();
+    assert!(schedule.due(10.0));
+    schedule.failed(10.0);
+    assert!(!schedule.due(10.1), "a failed projection is not retried every frame");
+    assert!(schedule.due(10.25));
+    schedule.failed(10.25);
+    schedule.failed(10.75);
+    assert!(!schedule.due(11.5));
+    assert!(schedule.due(11.75));
+    for time in [12.0, 13.0, 14.0, 15.0, 16.0, 17.0] {
+        schedule.failed(time);
+    }
+    assert!(!schedule.due(24.9), "backoff is capped but still waits");
+    assert!(schedule.due(25.0), "backoff is capped at eight seconds");
+
+    schedule.succeeded(25.0);
+    assert!(!schedule.due(25.1));
+    assert!(schedule.due(25.25), "success restores the normal interval");
+    assert!(schedule.due(3.0), "game time going backwards projects again");
 }

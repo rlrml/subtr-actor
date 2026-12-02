@@ -73,7 +73,13 @@ Live play (`subtr_actor_enabled 1`) feeds sampled frames to the same detectors
 and publishes what they have found four times a second. A mechanic shows up
 once its detector is sure of it, which for spans is when they end: a ball carry
 appears with its final duration when the carry is over, and a flip reset
-appears at the reset and again, marked used, if it is converted.
+appears once, at the reset. If it is used while it is still on screen, it
+switches to how long it was held; the stats panel counts the reset at the reset
+and its use when it happens.
+
+The feed shows a live event when it is found, but the stats panel and the
+timeline place it at its match time, so a pause does not stretch the timeline
+and an event found late lands where it happened.
 
 Settings are in BakkesMod's plugin settings (F2 > Plugins > subtr-actor) or as
 cvars:
@@ -331,8 +337,9 @@ acceptance check for live graph callability and event-generation parity.
    pad, generate shot/save/assist match-stat deltas, score a goal, and trigger
    a demolition when possible. Overlay labels should appear for drainable graph
    events.
-   If the console logs `subtr-actor: live frame processing failed`, the plugin
-   preserves queued BakkesMod events and retries them on the next sampled frame.
+   If the console logs `subtr-actor: live frame N rejected (...)`, the line
+   names the first frame the engine refused and why; an unusable engine is not
+   fed again until the next match.
    After exercising the available event families, run:
 
    ```text

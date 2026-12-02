@@ -1038,3 +1038,148 @@ fn finish_resolves_pending_flip_reset_as_replay_ended() {
         1
     );
 }
+
+/// Whether a lone attributed touch, with no dodge-refresh counter in the feed,
+/// is taken as a flip reset.
+fn touch_seeds_counterless_reset(touch: TouchEvent) -> bool {
+    let player_id = touch.player.clone().expect("attributed touch");
+    let mut calculator = DodgeResetCalculator::new();
+    update_live(
+        &mut calculator,
+        &frame_info(1.0, 10),
+        &players(player_id, false),
+        &FrameEventsState::default(),
+        &touch_state(vec![touch]),
+    );
+    calculator.events().iter().any(|event| event.on_ball)
+}
+
+fn underside_touch(local_ball_position: [f32; 3], gap: f32, height: f32) -> TouchEvent {
+    TouchEvent {
+        player_position: Some(boxcars::Vector3f {
+            x: 0.0,
+            y: 0.0,
+            z: height,
+        }),
+        closest_approach_distance: Some(gap),
+        contact_local_ball_position: Some(local_ball_position),
+        ..touch_event(boxcars::RemoteId::Steam(1), 1.0, 10)
+    }
+}
+
+#[test]
+fn counterless_reset_gate_bounds_each_axis_alone() {
+    let seeds = |local: [f32; 3], gap: f32, height: f32| {
+        touch_seeds_counterless_reset(underside_touch(local, gap, height))
+    };
+    // Below the car.
+    assert!(seeds([0.0, 0.0, -70.0], 0.0, 500.0));
+    assert!(!seeds([0.0, 0.0, -69.9], 0.0, 500.0));
+    // Along the car, both ways.
+    assert!(seeds([110.0, 0.0, -80.0], 0.0, 500.0));
+    assert!(!seeds([110.1, 0.0, -80.0], 0.0, 500.0));
+    assert!(seeds([-110.0, 0.0, -80.0], 0.0, 500.0));
+    assert!(!seeds([-110.1, 0.0, -80.0], 0.0, 500.0));
+    // Across the car, both ways.
+    assert!(seeds([0.0, 90.0, -80.0], 0.0, 500.0));
+    assert!(!seeds([0.0, 90.1, -80.0], 0.0, 500.0));
+    assert!(seeds([0.0, -90.0, -80.0], 0.0, 500.0));
+    assert!(!seeds([0.0, -90.1, -80.0], 0.0, 500.0));
+    // Contact gap.
+    assert!(seeds([0.0, 0.0, -80.0], 25.0, 500.0));
+    assert!(!seeds([0.0, 0.0, -80.0], 25.1, 500.0));
+    // Car height.
+    assert!(seeds([0.0, 0.0, -80.0], 0.0, 95.0));
+    assert!(!seeds([0.0, 0.0, -80.0], 0.0, 94.9));
+}
+
+#[test]
+fn counterless_reset_gate_rejects_dodge_contact() {
+    let touch = TouchEvent {
+        dodge_contact: true,
+        ..underside_touch([0.0, 0.0, -80.0], 0.0, 500.0)
+    };
+    assert!(!touch_seeds_counterless_reset(touch));
+}
+
+/// Runs a live touch through touch-state enrichment for a car with
+/// `rotation` and the ball at `hitbox_local_ball` relative to its hitbox, then
+/// through the dodge-reset gate.
+fn enriched_touch_seeds_counterless_reset(
+    rotation: glam::Quat,
+    hitbox_local_ball: glam::Vec3,
+) -> bool {
+    let player_id = boxcars::RemoteId::Steam(1);
+    let hitbox = default_car_hitbox();
+    let car_position = glam::Vec3::new(500.0, -1200.0, 1000.0);
+    let hitbox_center = glam::Vec3::new(hitbox.offset, 0.0, hitbox.elevation);
+    let hitbox_rotation = glam::Quat::from_rotation_y(hitbox.angle.to_radians());
+    let ball_position =
+        car_position + rotation * (hitbox_center + hitbox_rotation * hitbox_local_ball);
+
+    let mut car_body = rigid_body(car_position);
+    car_body.rotation = boxcars::Quaternion {
+        x: rotation.x,
+        y: rotation.y,
+        z: rotation.z,
+        w: rotation.w,
+    };
+    let players = PlayerFrameState {
+        players: vec![PlayerSample {
+            rigid_body: Some(car_body),
+            ..player(player_id.clone(), false)
+        }],
+    };
+    let ball = BallFrameState::Present(BallSample {
+        rigid_body: rigid_body(ball_position),
+    });
+    let frame = frame_info(1.0, 10);
+    let events = FrameEventsState {
+        touch_events: vec![TouchEvent {
+            closest_approach_distance: None,
+            ..touch_event(player_id, 1.0, 10)
+        }],
+        ..FrameEventsState::default()
+    };
+    let live_play = LivePlayState::active_play();
+    let touches = TouchStateCalculator::new().update(&frame, &ball, &players, &events, &live_play);
+    assert_eq!(touches.touch_events.len(), 1, "the live touch is enriched");
+
+    let mut calculator = DodgeResetCalculator::new();
+    calculator
+        .update(&frame, &ball, &players, &events, &touches, &live_play)
+        .unwrap();
+    calculator.events().iter().any(|event| event.on_ball)
+}
+
+#[test]
+fn counterless_reset_gate_uses_car_local_geometry_of_rotated_cars() {
+    let hitbox = default_car_hitbox();
+    let underside = -(hitbox.height / 2.0 + BALL_COLLISION_RADIUS + 5.0);
+    let roof = hitbox.height / 2.0 + BALL_COLLISION_RADIUS + 5.0;
+    let upside_down = glam::Quat::from_rotation_x(std::f32::consts::PI);
+    let tilted = glam::Quat::from_rotation_z(1.1)
+        * glam::Quat::from_rotation_y(0.6)
+        * glam::Quat::from_rotation_x(2.4);
+
+    // Upside down, the underside faces the sky: a ball above the car in world
+    // space is under it, and one below is on its roof.
+    assert!(enriched_touch_seeds_counterless_reset(
+        upside_down,
+        glam::Vec3::new(0.0, 0.0, underside),
+    ));
+    assert!(!enriched_touch_seeds_counterless_reset(
+        upside_down,
+        glam::Vec3::new(0.0, 0.0, roof),
+    ));
+    // Pressed into the underside near its edge, inside and just past the
+    // lateral bound; the ball overlaps the hitbox either way.
+    assert!(enriched_touch_seeds_counterless_reset(
+        tilted,
+        glam::Vec3::new(40.0, 85.0, -75.0),
+    ));
+    assert!(!enriched_touch_seeds_counterless_reset(
+        tilted,
+        glam::Vec3::new(40.0, 95.0, -75.0),
+    ));
+}

@@ -27,27 +27,27 @@ use subtr_actor::EventLifecycle;
 use subtr_actor::ReplayFrameInputBuilder;
 #[cfg(test)]
 use subtr_actor::default_stats_module_names;
+#[cfg(test)]
 use subtr_actor::{
-    BackboardBounceEvent, BoostPickupEvent, BumpEvent, DemolitionEvent, Event, EventPayload,
-    EventTiming, EventTransaction, FiftyFiftyEvent, FrameInput, GoalBuildupKind, GoalContextEvent,
-    GoalTagKind, ReplayMeta, ReplayStatsFrame, ReplayStatsTimeline, ReplayStatsTimelineEvents,
-    RushEvent, StatsTimelineCollector, StatsTimelineEventCollector, SubtrActorError,
-    SubtrActorErrorVariant, SubtrActorResult, TimelineEvent, TimelineEventKind,
-    TimelineTransactionLog, WhiffEvent, WhiffEventKind, builtin_analysis_node_json,
-    builtin_stats_graph_snapshot_json, builtin_stats_module_config_json,
-    builtin_stats_module_frame_json, builtin_stats_module_json, builtin_stats_module_names,
-    default_stats_timeline_config,
+    BackboardBounceEvent, BoostPadEvent, BoostPadEventKind, BoostPickupEvent, BumpEvent,
+    DemoEventSample, DemolishInfo, DemolitionEvent, DodgeRefreshedEvent, DodgeResetEvent,
+    FiftyFiftyEvent, FrameEventsState, FrameInfo, GameplayPhase, GameplayState, GoalContextEvent,
+    GoalEvent, GoalTag, GoalTagMetadata, LivePlayState, PlayerFrameState, PlayerStatEvent,
+    PlayerStatEventKind, ProcessorView, TimelineEvent, TouchEvent, WhiffEvent,
+    boost_amount_to_percent, car_hitbox_for_body_id,
+};
+use subtr_actor::{
+    Event, EventPayload, EventTiming, EventTransaction, FrameInput, GoalBuildupKind, GoalTagKind,
+    ReplayMeta, ReplayStatsFrame, ReplayStatsTimeline, ReplayStatsTimelineEvents, RushEvent,
+    StatsTimelineCollector, StatsTimelineEventCollector, SubtrActorError, SubtrActorErrorVariant,
+    SubtrActorResult, TimelineEventKind, TimelineTransactionLog, WhiffEventKind,
+    builtin_analysis_node_json, builtin_stats_graph_snapshot_json,
+    builtin_stats_module_config_json, builtin_stats_module_frame_json, builtin_stats_module_json,
+    builtin_stats_module_names, default_stats_timeline_config,
     stats::analysis_graph::{
         AnalysisGraph, StatsTimelineEventsState, StatsTimelineFrameState,
         builtin_analysis_node_names, graph_with_all_analysis_nodes,
     },
-};
-#[cfg(test)]
-use subtr_actor::{
-    BoostPadEvent, BoostPadEventKind, DemoEventSample, DemolishInfo, DodgeRefreshedEvent,
-    DodgeResetEvent, FrameEventsState, FrameInfo, GameplayPhase, GameplayState, GoalEvent, GoalTag,
-    GoalTagMetadata, LivePlayState, PlayerFrameState, PlayerStatEvent, PlayerStatEventKind,
-    ProcessorView, TouchEvent, boost_amount_to_percent, car_hitbox_for_body_id,
 };
 #[cfg(test)]
 use subtr_actor_live::LiveProcessorView;
@@ -95,12 +95,14 @@ pub struct SaEngine {
     timeline_frames: TimelineFrames,
     pending_events: Vec<SaMechanicEvent>,
     pending_annotations: Vec<SaReplayAnnotation>,
-    last_projection_time: Option<f32>,
+    projection: ProjectionSchedule,
     pending_team_events: Vec<SaTeamEvent>,
     pending_goal_context_events: Vec<SaGoalContextEvent>,
     /// Set when graph evaluation panicked mid-update; the engine refuses
     /// further frames until reset rather than evaluating half-updated state.
     poisoned: bool,
+    /// What the most recent failed call went wrong with.
+    last_error: Option<String>,
 }
 
 pub struct SaReplayAnnotations {
@@ -186,10 +188,11 @@ impl Default for SaEngine {
             timeline_frames: TimelineFrames::default(),
             pending_events: Vec::new(),
             pending_annotations: Vec::new(),
-            last_projection_time: None,
+            projection: ProjectionSchedule::default(),
             pending_team_events: Vec::new(),
             pending_goal_context_events: Vec::new(),
             poisoned: false,
+            last_error: None,
         }
     }
 }
@@ -221,17 +224,37 @@ fn serialize_graph_info(graph: &mut AnalysisGraph) -> Vec<u8> {
 #[path = "lib_tests.rs"]
 mod tests;
 
-/// Runs a graph-mutating engine operation, returning `-2` and poisoning the
-/// engine if it panics (or if an earlier operation already did).
-fn engine_guard(engine: &mut SaEngine, body: impl FnOnce(&mut SaEngine) -> i32) -> i32 {
+impl SaEngine {
+    fn fail(&mut self, code: i32, context: &str, error: impl std::fmt::Display) -> i32 {
+        self.last_error = Some(format!("{context}: {error}"));
+        code
+    }
+}
+
+/// Runs a graph-mutating engine operation, poisoning the engine if it panics.
+/// A poisoned engine returns `SA_PROCESS_FRAME_ENGINE_UNUSABLE` until reset.
+fn engine_guard(
+    engine: &mut SaEngine,
+    context: &str,
+    body: impl FnOnce(&mut SaEngine) -> i32,
+) -> i32 {
     if engine.poisoned {
-        return -2;
+        return SA_PROCESS_FRAME_ENGINE_UNUSABLE;
     }
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(&mut *engine))) {
         Ok(code) => code,
-        Err(_) => {
+        Err(payload) => {
             engine.poisoned = true;
-            -2
+            let message = payload
+                .downcast_ref::<&str>()
+                .map(|message| message.to_string())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unknown panic".to_owned());
+            engine.fail(
+                SA_PROCESS_FRAME_ENGINE_UNUSABLE,
+                context,
+                format!("analysis panicked ({message}); the engine needs a reset"),
+            )
         }
     }
 }

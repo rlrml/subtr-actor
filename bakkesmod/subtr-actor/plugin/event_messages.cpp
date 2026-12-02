@@ -9,7 +9,7 @@ bool SubtrActorPlugin::finishAndDrainPendingEvents(std::string_view context) {
     cvarManager->log(std::format(
         "subtr-actor: live graph finalization failed during {}: {}",
         context,
-        finishResult));
+        engineLastErrorText()));
     return false;
   }
 
@@ -62,6 +62,9 @@ std::string SubtrActorPlugin::teamLabel(uint8_t isTeam0) const {
 }
 
 std::string SubtrActorPlugin::playerLabel(uint32_t playerIndex, uint8_t isTeam0) const {
+  if (playerIndex == SA_NO_PLAYER_INDEX) {
+    return teamLabel(isTeam0);
+  }
   const auto name = playerNamesByIndex.find(playerIndex);
   if (name != playerNamesByIndex.end() && !name->second.empty()) {
     return name->second;

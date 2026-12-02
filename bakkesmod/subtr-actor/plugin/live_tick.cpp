@@ -356,10 +356,33 @@ bool SubtrActorPlugin::processLiveSample() {
   const auto processStarted = std::chrono::steady_clock::now();
   const int32_t processResult = processFrame(engine, &frame);
   const auto drainStarted = std::chrono::steady_clock::now();
-  if (processResult != 0) {
-    cvarManager->log(
-        std::format("subtr-actor: live frame processing failed: {}", processResult));
+  if (processResult < 0) {
+    // Only the first failure of a match is logged; a failing engine would
+    // otherwise log every sample.
+    if (!liveFrameFailureLogged) {
+      liveFrameFailureLogged = true;
+      cvarManager->log(std::format(
+          "subtr-actor: live frame {} rejected ({}): {}",
+          frame.frame_number,
+          processResult,
+          engineLastErrorText()));
+    }
+    if (processResult == SA_PROCESS_FRAME_ENGINE_UNUSABLE) {
+      cvarManager->log("subtr-actor: live analysis stopped until the next match");
+      liveEngineUnusable = true;
+      clearPendingFrameEvents();
+    } else {
+      // A rejected frame's hook events are sent again with the next sample.
+      trimPendingFrameEvents();
+    }
     return false;
+  }
+  if (processResult > 0 && !livePublishFailureLogged) {
+    livePublishFailureLogged = true;
+    cvarManager->log(std::format(
+        "subtr-actor: publishing live events failed at frame {}, retrying with backoff: {}",
+        frame.frame_number,
+        engineLastErrorText()));
   }
   cachedStatsJson.clear();
   cachedStatsJsonFrameNumber = std::numeric_limits<uint64_t>::max();
@@ -383,8 +406,32 @@ bool SubtrActorPlugin::processLiveSample() {
   return true;
 }
 
+std::string SubtrActorPlugin::engineLastErrorText() const {
+  if (!engine || !engineLastError) {
+    return "no description";
+  }
+  std::array<char, 512> text{};
+  return engineLastError(engine, text.data(), text.size()) == 0 ? "no description"
+                                                                : std::string(text.data());
+}
+
+void SubtrActorPlugin::trimPendingFrameEvents() {
+  constexpr size_t limit = 512;
+  auto trim = [](auto &events) {
+    if (events.size() > limit) {
+      events.erase(events.begin(), events.end() - static_cast<std::ptrdiff_t>(limit));
+    }
+  };
+  trim(pendingTouches);
+  trim(pendingDodgeRefreshes);
+  trim(pendingBoostPadEvents);
+  trim(pendingGoals);
+  trim(pendingPlayerStatEvents);
+  trim(pendingDemolishes);
+}
+
 bool SubtrActorPlugin::liveHookEventsAccepted(bool goal) {
-  if (!liveProcessingEnabled() || liveMatchFinished) {
+  if (!liveProcessingEnabled() || liveMatchFinished || liveEngineUnusable) {
     return false;
   }
   if (goal || !gameWrapper->IsInGame()) {
@@ -443,6 +490,10 @@ void SubtrActorPlugin::tick(std::string) {
   }
   wasInGame = true;
   liveGameEventAddress = gameEventAddress;
+
+  if (liveEngineUnusable) {
+    return;
+  }
 
   // Bots keep driving on the post-game screen; that is not match play. One
   // last sample delivers the hook events and scoreboard since the previous one.

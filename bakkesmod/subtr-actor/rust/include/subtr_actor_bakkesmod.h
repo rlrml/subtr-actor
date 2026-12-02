@@ -225,7 +225,13 @@ typedef enum SaMechanicKind {
   SaMechanicKindSustainedPressureGoal = 44,
   SaMechanicKindKickoffGoal = 45,
   SaMechanicKindFlipIntoBallGoal = 46,
+  SaMechanicKindFlipResetUsed = 47,
 } SaMechanicKind;
+
+#define SA_NO_PLAYER_INDEX 0xFFFFFFFFu
+
+#define SA_PROCESS_FRAME_ACCEPTED_UNPUBLISHED 1
+#define SA_PROCESS_FRAME_ENGINE_UNUSABLE -3
 
 typedef struct SaMechanicEvent {
   SaMechanicKind kind;
@@ -333,6 +339,10 @@ size_t subtr_actor_bakkesmod_poll_replay_annotations(
     size_t max_events);
 void subtr_actor_bakkesmod_engine_destroy(SaEngine *engine);
 void subtr_actor_bakkesmod_engine_reset(SaEngine *engine);
+size_t subtr_actor_bakkesmod_engine_last_error(
+    const SaEngine *engine,
+    char *out_text,
+    size_t max_bytes);
 int32_t subtr_actor_bakkesmod_finish(SaEngine *engine);
 int32_t subtr_actor_bakkesmod_process_frame(SaEngine *engine, const SaLiveFrame *frame);
 SaRigidBody subtr_actor_bakkesmod_rigid_body_from_unreal(
