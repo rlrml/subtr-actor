@@ -98,3 +98,16 @@ cargo run --release -p subtr-actor-tools --bin extract_clip -- "$pair/match-1.re
   --start-time 104.6 --end-time 106.9 --lead-in 0 --tail 0 --compact -o /tmp/contested-counter.json
 xz -6c /tmp/contested-counter.json > tests/live_parity/contested-counter.json.xz
 ```
+
+## Cases
+
+Each `cases/*.json` file is a paired window checked without editing
+`check.py`. It names its capture slice and replay clip (`.xz` files beside
+it), the 30 Hz resampling (`stride4`, or `period` for the first frame of each
+1/30 s of capture time), the live-minus-replay clock `offset`, and an optional
+`window` on the replay clock. `expect` lists each compared stream's events in
+onset order, each with an optional `player`, `participants` (the stream's
+named participant roles) and `onset`. All three pipelines must report exactly
+those events and agree pairwise. An adjacent `.md` file explains the window
+and how to regenerate its fixtures. `dump-capture --times` prints each frame's
+byte offset for choosing a slice.
