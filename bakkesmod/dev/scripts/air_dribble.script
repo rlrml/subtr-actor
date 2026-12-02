@@ -1,0 +1,10 @@
+# Boost up into the ball, then pitch down and follow it across midfield.
+car 0 -2000 17.01  0 90 0
+ball 2500 0 93
+0:   boost_amount=100
+15:  car 0 -1600 450  65 90 0  0 550 480  ball 0 -1520 599  0 510 420
+16:  boost=1
+40:  pitch=-1
+87:  pitch=0
+147: boost=0
+400: end

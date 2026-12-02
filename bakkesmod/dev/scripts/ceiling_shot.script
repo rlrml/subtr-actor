@@ -1,0 +1,9 @@
+# Start wheels against the ceiling, jump off it, then strike the falling ball.
+car 0 -2000 17.01  0 90 0
+ball 2500 0 93
+0:   boost_amount=100
+15:  car 0 -1600 2027  0 90 180  0 1450 50  ball 0 -950 1885  0 420 0
+32:  jump=1 boost=1
+36:  jump=0
+110: boost=0
+220: end

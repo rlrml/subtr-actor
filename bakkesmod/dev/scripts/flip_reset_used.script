@@ -1,0 +1,14 @@
+# Spend the double jump, catch the falling ball with the wheels, then dodge into it.
+car 0 -2000 17.01  0 90 0
+ball 2500 2500 93
+0:   boost_amount=100
+9:   jump=1
+19:  jump=0
+24:  jump=1
+28:  jump=0
+30:  ball 0 -175 955  0 605 -44
+60:  car 0 0 799  0 90 180  0 300 0
+96:  jump=1 pitch=-1 boost=1
+100: jump=0 pitch=0
+128: boost=0
+260: end
