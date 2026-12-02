@@ -107,7 +107,8 @@ it), the 30 Hz resampling (`stride4`, or `period` for the first frame of each
 1/30 s of capture time), the live-minus-replay clock `offset`, and an optional
 `window` on the replay clock. `expect` lists each compared stream's events in
 onset order, each with an optional `player`, `participants` (the stream's
-named participant roles) and `onset`. All three pipelines must report exactly
+named participant roles), `labels` (the stream's `LABELS` fields) and `onset`.
+All three pipelines must report exactly
 those events and agree pairwise. An adjacent `.md` file explains the window
 and how to regenerate its fixtures. `dump-capture --times` prints each frame's
 byte offset for choosing a slice.

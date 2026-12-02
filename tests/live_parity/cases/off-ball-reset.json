@@ -1,0 +1,11 @@
+{
+  "saf": "off-ball-reset.saf",
+  "replay": "off-ball-reset.json",
+  "resample": "period",
+  "offset": -0.0125,
+  "window": [3.0, 8.5],
+  "expect": {
+    "dodge_reset": [{ "player": "Chipper", "onset": 5.27, "labels": [false] }],
+    "flip_reset": []
+  }
+}
