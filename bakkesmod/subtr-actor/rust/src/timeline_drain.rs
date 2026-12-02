@@ -323,67 +323,6 @@ pub(crate) fn push_timeline_events_from_timeline(
     }
 }
 
-pub(crate) fn push_repeated_core_player_stat_events(
-    pending_events: &mut Vec<SaMechanicEvent>,
-    emitted_mechanic_ids: &mut HashSet<String>,
-    event: &CorePlayerScoreboardEvent,
-    kind: SaMechanicKind,
-    count: i32,
-) {
-    for index in 0..count.max(0) {
-        push_pending_graph_event(
-            pending_events,
-            emitted_mechanic_ids,
-            PendingGraphEvent {
-                id: format!(
-                    "core_player:{:?}:{}:{}:{}",
-                    kind,
-                    event.frame,
-                    player_index(&event.player),
-                    index
-                ),
-                kind,
-                player_id: event.player.clone(),
-                is_team_0: event.is_team_0,
-                frame_number: event.frame,
-                time: event.time,
-                confidence: 1.0,
-            },
-        );
-    }
-}
-
-pub(crate) fn push_core_player_events_from_timeline(
-    pending_events: &mut Vec<SaMechanicEvent>,
-    emitted_mechanic_ids: &mut HashSet<String>,
-    core_player: impl IntoIterator<Item = impl std::borrow::Borrow<CorePlayerScoreboardEvent>>,
-) {
-    for event in core_player {
-        let event = event.borrow();
-        push_repeated_core_player_stat_events(
-            pending_events,
-            emitted_mechanic_ids,
-            event,
-            SaMechanicKind::Shot,
-            event.shots_delta,
-        );
-        push_repeated_core_player_stat_events(
-            pending_events,
-            emitted_mechanic_ids,
-            event,
-            SaMechanicKind::Save,
-            event.saves_delta,
-        );
-        push_repeated_core_player_stat_events(
-            pending_events,
-            emitted_mechanic_ids,
-            event,
-            SaMechanicKind::Assist,
-            event.assists_delta,
-        );
-    }
-}
-
 pub(crate) fn push_fifty_fifty_events_from_timeline(
     pending_events: &mut Vec<SaMechanicEvent>,
     emitted_mechanic_ids: &mut HashSet<String>,
@@ -826,36 +765,6 @@ pub(crate) fn replay_annotations_from_timeline(
                     },
                 );
             }
-            EventPayload::CorePlayer(event) => {
-                for (kind, count) in [
-                    (SaMechanicKind::Shot, event.shots_delta),
-                    (SaMechanicKind::Save, event.saves_delta),
-                    (SaMechanicKind::Assist, event.assists_delta),
-                ] {
-                    for repeated_index in 0..count.max(0) {
-                        push_replay_annotation(
-                            &mut events,
-                            &mut emitted_ids,
-                            &index_map,
-                            PendingGraphEvent {
-                                id: format!(
-                                    "replay_core_player:{:?}:{}:{}:{}",
-                                    kind,
-                                    event.frame,
-                                    replay_player_index(&index_map, &event.player),
-                                    repeated_index
-                                ),
-                                kind,
-                                player_id: event.player.clone(),
-                                is_team_0: event.is_team_0,
-                                frame_number: event.frame,
-                                time: event.time,
-                                confidence: 1.0,
-                            },
-                        );
-                    }
-                }
-            }
             EventPayload::FiftyFifty(event) => {
                 let Some(winning_team_is_team_0) = event.winning_team_is_team_0 else {
                     continue;
@@ -997,17 +906,6 @@ pub(crate) fn push_drainable_events_from_timeline(
             .iter()
             .filter_map(|event| match &event.payload {
                 EventPayload::Demolition(payload) => Some(payload),
-                _ => None,
-            }),
-    );
-    push_core_player_events_from_timeline(
-        pending_events,
-        emitted_mechanic_ids,
-        events
-            .events
-            .iter()
-            .filter_map(|event| match &event.payload {
-                EventPayload::CorePlayer(payload) => Some(payload),
                 _ => None,
             }),
     );

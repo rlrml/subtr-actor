@@ -20,18 +20,20 @@ use flate2::{
 #[cfg(test)]
 use subtr_actor::BoostPickupPadZone;
 #[cfg(test)]
+use subtr_actor::CorePlayerScoreboardEvent;
+#[cfg(test)]
 use subtr_actor::EventLifecycle;
 #[cfg(test)]
 use subtr_actor::ReplayFrameInputBuilder;
 #[cfg(test)]
 use subtr_actor::default_stats_module_names;
 use subtr_actor::{
-    BackboardBounceEvent, BoostPickupEvent, BumpEvent, CorePlayerScoreboardEvent, DemolitionEvent,
-    Event, EventPayload, EventTiming, FiftyFiftyEvent, FrameInput, GoalBuildupKind,
-    GoalContextEvent, GoalTagKind, ReplayMeta, ReplayStatsFrame, ReplayStatsTimeline,
-    ReplayStatsTimelineEvents, RushEvent, StatsTimelineCollector, StatsTimelineEventCollector,
-    SubtrActorError, SubtrActorErrorVariant, SubtrActorResult, TimelineEvent, TimelineEventKind,
-    WhiffEvent, WhiffEventKind, builtin_analysis_node_json, builtin_stats_graph_snapshot_json,
+    BackboardBounceEvent, BoostPickupEvent, BumpEvent, DemolitionEvent, Event, EventPayload,
+    EventTiming, FiftyFiftyEvent, FrameInput, GoalBuildupKind, GoalContextEvent, GoalTagKind,
+    ReplayMeta, ReplayStatsFrame, ReplayStatsTimeline, ReplayStatsTimelineEvents, RushEvent,
+    StatsTimelineCollector, StatsTimelineEventCollector, SubtrActorError, SubtrActorErrorVariant,
+    SubtrActorResult, TimelineEvent, TimelineEventKind, WhiffEvent, WhiffEventKind,
+    builtin_analysis_node_json, builtin_stats_graph_snapshot_json,
     builtin_stats_module_config_json, builtin_stats_module_frame_json, builtin_stats_module_json,
     builtin_stats_module_names, default_stats_timeline_config,
     stats::analysis_graph::{
