@@ -10,6 +10,11 @@ const HALF_VOLLEY_FLOOR_BOUNCE_MIN_REBOUND_SPEED_Z: f32 = 150.0;
 /// carries only part of the rebound. The approach is read from the previous
 /// sample and from any sample this recent since the last touch or bounce.
 const HALF_VOLLEY_FLOOR_CONTACT_WINDOW_SECONDS: f32 = 0.05;
+/// A touch's impulse can reach the ball a physics tick or two after the frame
+/// the touch is reported on, so at 120 Hz the touch frame may still hold the
+/// ball's incoming velocity. The strike's speed and direction are read from the
+/// fastest ball sample within this long after the touch, until the next touch.
+const HALF_VOLLEY_IMPULSE_WINDOW_SECONDS: f32 = 0.05;
 const HALF_VOLLEY_MAX_DODGE_TO_TOUCH_SECONDS: f32 = 0.35;
 const HALF_VOLLEY_MAX_GROUND_TO_DODGE_SECONDS: f32 = 0.45;
 const HALF_VOLLEY_GOAL_CENTER_Y: f32 = 5120.0;
@@ -84,6 +89,8 @@ pub struct HalfVolleyCalculator {
     /// within [`HALF_VOLLEY_FLOOR_CONTACT_WINDOW_SECONDS`].
     recent_ball_velocities_z: VecDeque<(f32, f32)>,
     previous_ball_velocity: Option<glam::Vec3>,
+    /// Half-volley touches whose ball speed is still being measured.
+    pending_strikes: Vec<HalfVolleyEvent>,
 }
 
 impl HalfVolleyCalculator {
@@ -189,22 +196,7 @@ impl HalfVolleyCalculator {
         }
 
         let ball = ball.sample()?;
-        let ball_position = ball.position();
-        let ball_velocity = ball.velocity();
-        let ball_speed = ball_velocity.length();
-        if ball_speed < self.config.min_ball_speed {
-            return None;
-        }
-
-        let target_y = if touch.team_is_team_0 {
-            HALF_VOLLEY_GOAL_CENTER_Y
-        } else {
-            -HALF_VOLLEY_GOAL_CENTER_Y
-        };
-        let goal_direction = glam::Vec3::new(0.0, target_y, ball_position.z) - ball_position;
-        let goal_alignment = goal_direction
-            .normalize_or_zero()
-            .dot(ball_velocity.normalize_or_zero());
+        let (ball_speed, goal_alignment) = Self::strike_measurement(ball, touch.team_is_team_0);
 
         Some(HalfVolleyEvent {
             time: touch.time,
@@ -224,10 +216,82 @@ impl HalfVolleyCalculator {
         })
     }
 
-    fn record_half_volley(&mut self, frame: &FrameInfo, mut event: HalfVolleyEvent) {
+    fn strike_measurement(ball: &BallSample, team_is_team_0: bool) -> (f32, f32) {
+        let ball_position = ball.position();
+        let ball_velocity = ball.velocity();
+        let target_y = if team_is_team_0 {
+            HALF_VOLLEY_GOAL_CENTER_Y
+        } else {
+            -HALF_VOLLEY_GOAL_CENTER_Y
+        };
+        let goal_direction = glam::Vec3::new(0.0, target_y, ball_position.z) - ball_position;
+        let goal_alignment = goal_direction
+            .normalize_or_zero()
+            .dot(ball_velocity.normalize_or_zero());
+        (ball_velocity.length(), goal_alignment)
+    }
+
+    /// Feed this frame's ball to the pending strikes and settle those whose
+    /// window closed. A touch on this frame closes every window before its own
+    /// impulse is sampled.
+    fn advance_pending_strikes(
+        &mut self,
+        frame: &FrameInfo,
+        ball: &BallFrameState,
+        touched_this_frame: bool,
+    ) {
+        let mut settled = Vec::new();
+        let mut still_pending = Vec::new();
+        for mut strike in std::mem::take(&mut self.pending_strikes) {
+            let elapsed = frame.time - strike.time;
+            if touched_this_frame || elapsed > HALF_VOLLEY_IMPULSE_WINDOW_SECONDS {
+                settled.push(strike);
+                continue;
+            }
+            if let Some(ball) = ball.sample() {
+                let (ball_speed, goal_alignment) = Self::strike_measurement(ball, strike.is_team_0);
+                if ball_speed > strike.ball_speed {
+                    strike.ball_speed = ball_speed;
+                    strike.goal_alignment = goal_alignment;
+                }
+            }
+            if elapsed >= HALF_VOLLEY_IMPULSE_WINDOW_SECONDS {
+                settled.push(strike);
+            } else {
+                still_pending.push(strike);
+            }
+        }
+        self.pending_strikes = still_pending;
+        for strike in settled {
+            self.settle_strike(frame, strike);
+        }
+    }
+
+    fn settle_strike(&mut self, frame: &FrameInfo, mut event: HalfVolleyEvent) {
+        if event.ball_speed < self.config.min_ball_speed {
+            return;
+        }
         event.sample_time = frame.time;
         event.sample_frame = frame.frame_number;
         self.events.push(event);
+    }
+
+    fn settle_all_pending_strikes(&mut self, frame: &FrameInfo) {
+        for strike in std::mem::take(&mut self.pending_strikes) {
+            self.settle_strike(frame, strike);
+        }
+    }
+
+    pub fn finish(&mut self) {
+        let Some(last) = self.pending_strikes.last() else {
+            return;
+        };
+        let frame = FrameInfo {
+            frame_number: last.frame,
+            time: last.time,
+            ..FrameInfo::default()
+        };
+        self.settle_all_pending_strikes(&frame);
     }
 
     fn update_player_movement_state(&mut self, frame: &FrameInfo, players: &PlayerFrameState) {
@@ -278,6 +342,7 @@ impl HalfVolleyCalculator {
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
         if !live_play_state.is_live_play {
+            self.settle_all_pending_strikes(frame);
             self.last_floor_bounce = None;
             self.last_ground_contacts.clear();
             self.recent_dodge_starts.clear();
@@ -294,9 +359,10 @@ impl HalfVolleyCalculator {
             self.last_floor_bounce = bounce;
         }
 
+        self.advance_pending_strikes(frame, ball, !touch_state.touch_events.is_empty());
         for touch in chronological_touch_events(&touch_state.touch_events) {
             if let Some(event) = self.event_for_touch(ball, touch) {
-                self.record_half_volley(frame, event);
+                self.pending_strikes.push(event);
             }
             if let Some(bounce) = self.last_floor_bounce.as_mut() {
                 let (first_frame, first_players) = bounce
