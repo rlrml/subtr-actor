@@ -306,6 +306,7 @@ void SubtrActorPlugin::resetLiveState() {
   statsPanelHeldKeys.clear();
   boostPadIds.clear();
   boostPadSequences.clear();
+  activePadPickups.clear();
   lastTeamScores.reset();
   lastGoalEvent.reset();
   sampledPadStates.clear();
@@ -524,7 +525,8 @@ void SubtrActorPlugin::samplePadState(ActorWrapper actor) {
   }
 }
 
-void SubtrActorPlugin::recordBoostPadEvent(ActorWrapper pickup, SaBoostPadEventKind kind) {
+void SubtrActorPlugin::recordBoostPadEvent(ActorWrapper pickup, SaBoostPadEventKind kind,
+                                           uintptr_t picker) {
   if (pickup.IsNull()) {
     return;
   }
@@ -535,7 +537,14 @@ void SubtrActorPlugin::recordBoostPadEvent(ActorWrapper pickup, SaBoostPadEventK
   event.kind = kind;
   if (kind == SaBoostPadEventKindPickedUp) {
     event.sequence = ++boostPadSequences[pickup.memory_address];
-    if (auto playerIndex = playerIndexForNearestCar(pickup, BOOST_PICKUP_ATTRIBUTION_RADIUS)) {
+    std::optional<uint32_t> playerIndex;
+    if (picker != 0) {
+      playerIndex = playerIndexForCar(CarWrapper(picker));
+    }
+    if (!playerIndex) {
+      playerIndex = playerIndexForNearestCar(pickup, BOOST_PICKUP_ATTRIBUTION_RADIUS);
+    }
+    if (playerIndex) {
       event.player_index = *playerIndex;
       event.has_player = 1;
     }

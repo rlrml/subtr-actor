@@ -4327,6 +4327,64 @@ def main() -> int:
         errors.append(f"required Rust ABI exports not loaded by C++ plugin: {missing_loaded_exports}")
     if unexpected_loaded_exports:
         errors.append(f"C++ plugin loads unexpected Rust ABI exports: {unexpected_loaded_exports}")
+    require_contains(
+        plugin_source,
+        'BOOST_PICKUP_EVENT[] = "Function TAGame.VehiclePickup_TA.Pickup"',
+        "host pad pickup hook names VehiclePickup_TA.Pickup",
+        errors,
+    )
+    require_contains(
+        plugin_source,
+        "struct VehiclePickupParams {\n  uintptr_t car;\n};",
+        "Pickup's only parameter is the collecting car",
+        errors,
+    )
+    for needle, count, label in (
+        ("HookEventWithCaller<ActorWrapper>(\n      BOOST_PICKUP_EVENT,", 1, "Pickup pre-hook"),
+        ("HookEventWithCallerPost<ActorWrapper>(\n      BOOST_PICKUP_EVENT,", 1, "Pickup post-hook"),
+        ("UnhookEvent(BOOST_PICKUP_EVENT)", 1, "Pickup pre-hook removal"),
+        ("UnhookEventPost(BOOST_PICKUP_EVENT)", 1, "Pickup post-hook removal"),
+        # A second hook on a function replaces the first, including test-bed probes.
+        ("(\n      BOOST_PICKED_UP_EVENT,", 1, "single EventPickedUp hook"),
+        ('"Function TAGame.VehiclePickup_TA.Pickup"', 1, "single name for the Pickup hooks"),
+        ("PAD_PROBE_PICKUP_EVENT", 0, "separate test-bed Pickup hook"),
+        ('padProbe("Pickup:pre", pickup, params, true);', 1, "test-bed probe in the Pickup pre-hook"),
+        ('padProbe("Pickup:post", pickup, params, true);', 1, "test-bed probe in the Pickup post-hook"),
+    ):
+        if plugin_source.count(needle) != count:
+            errors.append(f"expected {count} {label}: {needle!r}")
+    pad_start = plugin_source.find("void SubtrActorPlugin::recordBoostPadEvent(")
+    pad_body = plugin_source[pad_start : plugin_source.find("\n}\n", pad_start)]
+    picker = pad_body.find("if (picker != 0) {\n      playerIndex = playerIndexForCar(CarWrapper(picker));")
+    fallback = pad_body.find(
+        "if (!playerIndex) {\n      playerIndex = playerIndexForNearestCar("
+    )
+    if pad_start < 0 or picker < 0 or fallback < 0:
+        errors.append("recordBoostPadEvent must credit the Pickup car, then the nearest car")
+    elif picker > fallback:
+        errors.append("recordBoostPadEvent must prefer the Pickup car over the nearest car")
+    for needle, label in (
+        # Every call with a pad is recorded, so a nested call without a car pairs with its own post.
+        (
+            "if (!pickup.IsNull()) {\n"
+            "          const uintptr_t car = params ? "
+            "static_cast<const VehiclePickupParams *>(params)->car : 0;\n"
+            "          activePadPickups.emplace_back(pickup.memory_address, car);",
+            "Pickup pre-hook records every call, with or without a car",
+        ),
+        (
+            "recordBoostPadEvent(pickup, SaBoostPadEventKindPickedUp,\n"
+            "                            active == activePadPickups.rend() ? 0 : active->second);",
+            "host EventPickedUp passes the innermost Pickup car for its pad",
+        ),
+        (
+            "recordBoostPadEvent(actor, pickedUp ? SaBoostPadEventKindPickedUp : "
+            "SaBoostPadEventKindAvailable);",
+            "client pad polling keeps nearest-car attribution",
+        ),
+    ):
+        require_contains(plugin_source, needle, label, errors)
+
     refresh_start = plugin_source.find("void SubtrActorPlugin::recordWheelDodgeRefresh(")
     refresh_body = plugin_source[refresh_start : plugin_source.find("\n}\n", refresh_start)]
     for needle, label in (

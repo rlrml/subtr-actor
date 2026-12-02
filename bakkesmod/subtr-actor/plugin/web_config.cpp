@@ -765,15 +765,32 @@ void SubtrActorPlugin::hookGameEvents() {
         !server.IsNull() && server.GetbRoundActive()));
   };
   cvarManager->registerCvar("subtr_actor_pad_probe", "0", "Log boost pad pickup hooks.", true, true, 0, true, 1);
+#endif
+  // On the host, Pickup(Car) wraps the EventPickedUp it causes on the same pad.
+  // One hook per function and phase: a second registration would replace this one.
   gameWrapper->HookEventWithCaller<ActorWrapper>(
-      PAD_PROBE_PICKUP_EVENT, [this](ActorWrapper pickup, void *params, std::string) {
+      BOOST_PICKUP_EVENT, [this](ActorWrapper pickup, void *params, std::string) {
+        std::lock_guard<std::recursive_mutex> lock(stateMutex);
+#ifdef SUBTR_ACTOR_TESTBED
         padProbe("Pickup:pre", pickup, params, true);
+#endif
+        if (!pickup.IsNull()) {
+          const uintptr_t car = params ? static_cast<const VehiclePickupParams *>(params)->car : 0;
+          activePadPickups.emplace_back(pickup.memory_address, car);
+        }
       });
   gameWrapper->HookEventWithCallerPost<ActorWrapper>(
-      PAD_PROBE_PICKUP_EVENT, [this](ActorWrapper pickup, void *params, std::string) {
+      BOOST_PICKUP_EVENT, [this](ActorWrapper pickup, void *params, std::string) {
+        std::lock_guard<std::recursive_mutex> lock(stateMutex);
+#ifdef SUBTR_ACTOR_TESTBED
         padProbe("Pickup:post", pickup, params, true);
-      });
 #endif
+        const auto active = std::find_if(activePadPickups.rbegin(), activePadPickups.rend(),
+                                         [&](const auto &entry) { return entry.first == pickup.memory_address; });
+        if (active != activePadPickups.rend()) {
+          activePadPickups.erase(std::next(active).base());
+        }
+      });
   gameWrapper->HookEventWithCallerPost<ActorWrapper>(
       BOOST_PICKED_UP_EVENT,
       [this](ActorWrapper pickup, void *params, std::string) {
@@ -786,7 +803,10 @@ void SubtrActorPlugin::hookGameEvents() {
         if (!liveHookEventsAccepted(false)) {
           return;
         }
-        recordBoostPadEvent(pickup, SaBoostPadEventKindPickedUp);
+        const auto active = std::find_if(activePadPickups.rbegin(), activePadPickups.rend(),
+                                         [&](const auto &entry) { return entry.first == pickup.memory_address; });
+        recordBoostPadEvent(pickup, SaBoostPadEventKindPickedUp,
+                            active == activePadPickups.rend() ? 0 : active->second);
       });
   gameWrapper->HookEventWithCallerPost<ActorWrapper>(
       BOOST_SPAWNED_EVENT,
@@ -849,11 +869,9 @@ void SubtrActorPlugin::unhookGameEvents() {
   }
   gameWrapper->UnhookEventPost(STAT_TICKER_EVENT);
   gameWrapper->UnhookEventPost(BALL_TOUCH_EVENT);
+  gameWrapper->UnhookEvent(BOOST_PICKUP_EVENT);
+  gameWrapper->UnhookEventPost(BOOST_PICKUP_EVENT);
   gameWrapper->UnhookEventPost(BOOST_PICKED_UP_EVENT);
-#ifdef SUBTR_ACTOR_TESTBED
-  gameWrapper->UnhookEvent(PAD_PROBE_PICKUP_EVENT);
-  gameWrapper->UnhookEventPost(PAD_PROBE_PICKUP_EVENT);
-#endif
   gameWrapper->UnhookEventPost(BOOST_SPAWNED_EVENT);
   gameWrapper->UnhookEventPost(GOAL_SCORED_EVENT);
   gameWrapper->UnhookEventPost(CAR_DEMOLISHED_EVENT);

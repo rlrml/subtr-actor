@@ -16,6 +16,11 @@ struct CarDemolishedParams {
   uintptr_t demolisher;
 };
 
+// VehiclePickup_TA.Pickup(Car_TA Car), as the SDK's Pickup2 proxy passes it.
+struct VehiclePickupParams {
+  uintptr_t car;
+};
+
 struct StandardBoostPad {
   uint32_t id;
   Vector location;
