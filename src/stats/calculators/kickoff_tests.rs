@@ -2461,6 +2461,7 @@ fn kickoff_tie_breaks_expected_taker_by_actual_touch_then_left_goes() {
             },
         ],
         true,
+        None,
     );
     assert_eq!(left_goes_index, Some(0));
 }
@@ -2518,7 +2519,7 @@ fn kickoff_taker_prefers_ball_committer_when_no_touch() {
 
     // Legacy `relative_left_value` tiebreak would have returned Some(0).
     assert_eq!(
-        KickoffCalculator::expected_taker_by_team(&players, false),
+        KickoffCalculator::expected_taker_by_team(&players, false, None),
         Some(1)
     );
 }

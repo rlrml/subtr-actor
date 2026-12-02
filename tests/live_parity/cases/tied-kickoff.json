@@ -1,0 +1,10 @@
+{
+  "saf": "tied-kickoff.saf",
+  "replay": "tied-kickoff.json",
+  "resample": "stride4",
+  "offset": -0.0125,
+  "expect": {
+    "kickoff": [{ "player": "Jester", "onset": 433.39 }],
+    "kickoff/participants": [{ "onset": 433.39 }]
+  }
+}
