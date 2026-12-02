@@ -952,8 +952,6 @@ private:
   void pushGoalContextEventMessage(const SaGoalContextEvent &event);
   void pushPlayerStatEventMessage(const SaPlayerStatEvent &event);
   std::optional<std::pair<int32_t, int32_t>> currentScoreboardScore() const;
-  bool overlayCategoryEnabled(std::string_view category);
-  bool overlayMechanicEnabled(SaMechanicKind kind);
   std::string playerLabel(uint32_t playerIndex, uint8_t isTeam0) const;
   std::string teamLabel(uint8_t isTeam0) const;
   bool finishAndDrainPendingEvents(std::string_view context);

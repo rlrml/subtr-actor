@@ -60,8 +60,9 @@ digits, `_`, and `-`. Applying a preset writes every event's route into
 `subtr_actor_hud_routes`; `subtr_actor_hud_preset_name` remembers which preset
 that was, and becomes `custom` once a single route is changed.
 
-`subtr_actor_overlay_event_types` and the per-category switches still apply
-on top of the routing: an event they exclude is not shown anywhere.
+`subtr_actor_overlay_event_types` and the per-category switches are older
+filters that only apply to the [workbench](#workbench) windows; the HUD, the
+timeline, and the stats panel ignore them.
 
 While a replay plays, the plugin analyses the replay file in the background and
 shows the full offline detections, so they stay correct when you pause, seek,
@@ -87,7 +88,7 @@ cvars:
 | `subtr_actor_overlay_scale` | `1` | HUD scale |
 | `subtr_actor_overlay_message_seconds` | `3` | How long an event stays in the feed |
 | `subtr_actor_overlay_max_messages` | `8` | Most feed lines at once |
-| `subtr_actor_overlay_event_types` | `all` | Comma-separated filter (see `subtr_actor_overlay_options`) |
+| `subtr_actor_overlay_event_types` | `all` | Comma-separated filter for the workbench windows (see `subtr_actor_overlay_options`) |
 | `subtr_actor_stats_style` | `table` | Stats panel view: `table` or `bars` |
 | `subtr_actor_stats_timeline_events` | (empty) | Per-event timeline filter, see [Timeline](#timeline) |
 

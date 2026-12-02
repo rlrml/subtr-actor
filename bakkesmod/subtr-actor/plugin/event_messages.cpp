@@ -57,42 +57,6 @@ void SubtrActorPlugin::drainPendingEvents() {
   } while (count == 16);
 }
 
-bool SubtrActorPlugin::overlayCategoryEnabled(std::string_view category) {
-  const std::string normalizedCategory = normalizeEventFilterToken(category);
-  if (normalizedCategory == "mechanics") {
-    auto cvar = cvarManager->getCvar("subtr_actor_overlay_mechanics_enabled");
-    if (static_cast<bool>(cvar) && !cvar.getBoolValue()) {
-      return false;
-    }
-  } else if (normalizedCategory == "team") {
-    auto cvar = cvarManager->getCvar("subtr_actor_overlay_team_events_enabled");
-    if (static_cast<bool>(cvar) && !cvar.getBoolValue()) {
-      return false;
-    }
-  } else if (normalizedCategory == "goal_context") {
-    auto cvar = cvarManager->getCvar("subtr_actor_overlay_goal_context_enabled");
-    if (static_cast<bool>(cvar) && !cvar.getBoolValue()) {
-      return false;
-    }
-  }
-
-  auto filterCvar = cvarManager->getCvar("subtr_actor_overlay_event_types");
-  const std::string filter =
-      static_cast<bool>(filterCvar) ? filterCvar.getStringValue() : "all";
-  return eventFilterAllows(filter, normalizedCategory, normalizedCategory);
-}
-
-bool SubtrActorPlugin::overlayMechanicEnabled(SaMechanicKind kind) {
-  auto cvar = cvarManager->getCvar("subtr_actor_overlay_mechanics_enabled");
-  if (static_cast<bool>(cvar) && !cvar.getBoolValue()) {
-    return false;
-  }
-  auto filterCvar = cvarManager->getCvar("subtr_actor_overlay_event_types");
-  const std::string filter =
-      static_cast<bool>(filterCvar) ? filterCvar.getStringValue() : "all";
-  return eventFilterAllows(filter, "mechanics", mechanicToken(kind));
-}
-
 std::string SubtrActorPlugin::teamLabel(uint8_t isTeam0) const {
   return isTeam0 != 0 ? "Blue" : "Orange";
 }

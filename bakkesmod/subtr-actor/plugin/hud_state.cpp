@@ -269,16 +269,9 @@ std::optional<float> SubtrActorPlugin::hudNowSeconds() {
 }
 
 bool SubtrActorPlugin::hudKindEnabled(SaMechanicKind kind) {
-  if (!hudGoalTagKind(kind) && hudRouteFor(kind) == HudRoute::Off) {
-    return false;
-  }
-  if (corePlayerStatMechanicKind(kind) || kind == SaMechanicKindGoal || hudGoalTagKind(kind)) {
-    return eventFilterAllows(
-        cvarString("subtr_actor_overlay_event_types", "all"),
-        "core",
-        mechanicToken(kind));
-  }
-  return overlayMechanicEnabled(kind);
+  // Routing alone decides the passive HUD; the legacy overlay filters only
+  // apply to the workbench windows.
+  return hudGoalTagKind(kind) || hudRouteFor(kind) != HudRoute::Off;
 }
 
 void SubtrActorPlugin::setHudStatus(std::string text, bool busy, float holdSeconds) {
