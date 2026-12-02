@@ -598,6 +598,8 @@ private:
   std::vector<SaMechanicKind> statsTimelineKeyKinds;
   std::optional<SaMechanicKind> statsTimelineCursor;
   int hudFontPixelHeight = 0;
+  int hudFontPendingPixels = 0;
+  std::chrono::steady_clock::time_point hudFontPendingSince{};
   // Game-thread cache of subtr_actor_hud_routes, indexed by SaMechanicKind.
   std::optional<std::string> hudRoutesSource;
   std::array<HudRoute, 64> hudRoutes{};

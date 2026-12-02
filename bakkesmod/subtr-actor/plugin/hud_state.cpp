@@ -15,6 +15,7 @@ constexpr float HUD_OWN_CAR_TAG_HEIGHT = 55.0f;
 constexpr float HUD_EVENT_LOOKBACK_SECONDS = 90.0f;
 constexpr size_t HUD_TIMELINE_MAX_MARKS_PER_LANE = 400;
 constexpr float HUD_CALLOUT_HOLD_SECONDS = 2.6f;
+constexpr auto HUD_FONT_SETTLE = std::chrono::milliseconds(500);
 
 bool hudGoalTagKind(SaMechanicKind kind) {
   switch (kind) {
@@ -438,7 +439,18 @@ void SubtrActorPlugin::ensureHudMenuOpen() {
 }
 
 void SubtrActorPlugin::ensureHudFonts(HudFrame &frame, float pixelScale) {
-  const int labelPixels = std::clamp(static_cast<int>(std::lround(23.0f * pixelScale)), 12, 80);
+  // Loaded fonts stay in BakkesMod's shared atlas until the game exits, so a
+  // size is loaded only once it stops changing: dragging the scale slider or
+  // resizing the window would otherwise load every size it passes through.
+  const int wantedPixels = std::clamp(static_cast<int>(std::lround(23.0f * pixelScale)), 12, 80);
+  const auto now = std::chrono::steady_clock::now();
+  if (wantedPixels != hudFontPendingPixels) {
+    hudFontPendingPixels = wantedPixels;
+    hudFontPendingSince = now;
+  }
+  const bool settled = now - hudFontPendingSince >= HUD_FONT_SETTLE;
+  const int labelPixels =
+      hudFontPixelHeight == 0 || settled ? wantedPixels : hudFontPixelHeight;
   frame.labelFont = std::format("subtr-actor-label-{}", labelPixels);
   frame.nameFont = std::format("subtr-actor-name-{}", labelPixels);
   frame.smallFont = std::format("subtr-actor-small-{}", labelPixels);
