@@ -874,6 +874,21 @@ impl KickoffCalculator {
         frame: &FrameInfo,
         players: &PlayerFrameState,
     ) {
+        // Cars can spawn after the kickoff is armed (the first sampled frame of
+        // a match often precedes them), so a player first seen before the
+        // first touch still starts this kickoff from their spawn.
+        if active.first_touch_time.is_none() {
+            for player in &players.players {
+                if active
+                    .players
+                    .iter()
+                    .all(|snapshot| snapshot.player != player.player_id)
+                    && let Some(snapshot) = Self::kickoff_player_snapshot(player)
+                {
+                    active.players.push(snapshot);
+                }
+            }
+        }
         for snapshot in &mut active.players {
             if snapshot.first_touch_time.is_some() {
                 continue;
