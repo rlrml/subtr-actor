@@ -1,0 +1,11 @@
+{
+  "saf": "reported-contest.saf",
+  "replay": "reported-contest.json",
+  "resample": "period",
+  "offset": -0.0083,
+  "window": [4.60, 4.80],
+  "expect": {
+    "touch": [{ "player": "Wolfman" }, { "player": "Mountain" }],
+    "fifty_fifty": [{ "participants": ["Mountain", "Wolfman"], "onset": 4.65 }]
+  }
+}
