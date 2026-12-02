@@ -103,6 +103,8 @@ pub mod movement;
 pub use movement::*;
 pub mod one_timer;
 pub use one_timer::*;
+mod ball_contact_history;
+pub(crate) use ball_contact_history::*;
 pub mod pass;
 pub use pass::*;
 #[allow(dead_code)]
