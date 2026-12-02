@@ -4,4 +4,20 @@ import type { RemoteIdTs } from "./RemoteIdTs.ts";
 /**
  * A player-on-player bump with attacker/victim and impact context.
  */
-export type BumpEvent = { time: number, frame: number, initiator: RemoteIdTs, victim: RemoteIdTs, initiator_is_team_0: boolean, victim_is_team_0: boolean, is_team_bump: boolean, strength: number, confidence: number, contact_distance: number, closing_speed: number, victim_impulse: number, initiator_position: [number, number, number], victim_position: [number, number, number], };
+export type BumpEvent = {
+/**
+ * Physical contact timestamp (seconds), refined via swept hitbox contact.
+ */
+time: number,
+/**
+ * Replay frame at physical contact.
+ */
+frame: number,
+/**
+ * Replay timestamp (seconds) when the bump was confirmed and committed.
+ */
+resolved_time: number,
+/**
+ * Replay frame when the bump was confirmed and committed.
+ */
+resolved_frame: number, initiator: RemoteIdTs, victim: RemoteIdTs, initiator_is_team_0: boolean, victim_is_team_0: boolean, is_team_bump: boolean, strength: number, confidence: number, contact_distance: number, closing_speed: number, victim_impulse: number, initiator_position: [number, number, number], victim_position: [number, number, number], };

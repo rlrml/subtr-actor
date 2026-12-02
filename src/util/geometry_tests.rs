@@ -442,6 +442,53 @@ fn car_hitbox_pair_contact_gap_uses_car_orientation() {
 }
 
 #[test]
+fn car_hitbox_pair_contact_returns_lateral_normal_for_oblique_side_swipe() {
+    let hitbox = default_car_hitbox();
+    let left = sample_rotated_rigid_body(0.0, 0.0, 17.0, glam::Quat::IDENTITY);
+    // Offset both forward (+30) and laterally (+95) so centers are oblique, but
+    // the closest surfaces are the left/right side panels along +Y.
+    let right = sample_rotated_rigid_body(30.0, 95.0, 17.0, glam::Quat::IDENTITY);
+
+    let contact = car_hitbox_pair_contact(&left, hitbox, &right, hitbox).unwrap();
+
+    assert!(
+        contact.gap > 5.0 && contact.gap < 15.0,
+        "expected small lateral gap, got {:?}",
+        contact.gap
+    );
+    assert!(
+        contact.normal_left_to_right.y > 0.99 && contact.normal_left_to_right.x.abs() < 0.05,
+        "expected lateral +Y contact normal, got {:?}",
+        contact.normal_left_to_right
+    );
+    assert!(
+        (contact.right_point - contact.left_point).length() - contact.gap <= 0.01,
+        "expected closest witness points to match gap: {contact:?}"
+    );
+}
+
+#[test]
+fn car_hitbox_pair_contact_returns_sat_normal_and_overlap_witness_when_intersecting() {
+    let hitbox = default_car_hitbox();
+    let left = sample_rotated_rigid_body(0.0, 0.0, 17.0, glam::Quat::IDENTITY);
+    let right = sample_rotated_rigid_body(110.0, 0.0, 17.0, glam::Quat::IDENTITY);
+
+    let contact = car_hitbox_pair_contact(&left, hitbox, &right, hitbox).unwrap();
+
+    assert_eq!(contact.gap, 0.0);
+    assert!(
+        contact.normal_left_to_right.x > 0.99,
+        "expected head-on +X SAT normal, got {:?}",
+        contact.normal_left_to_right
+    );
+    assert!(
+        contact.left_point.x > 40.0 && contact.left_point.x < 80.0,
+        "expected contact witness on left's front bumper overlap, got {:?}",
+        contact.left_point
+    );
+}
+
+#[test]
 fn car_hitbox_distance_applies_hitbox_offset_elevation_and_slope() {
     let hitbox = default_car_hitbox();
     let car = sample_rotated_rigid_body(0.0, 0.0, 0.0, glam::Quat::IDENTITY);

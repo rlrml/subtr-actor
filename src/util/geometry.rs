@@ -750,7 +750,20 @@ fn oriented_car_hitbox(
     }
 }
 
-fn point_oriented_box_distance(point: glam::Vec3, hitbox: OrientedCarHitbox) -> f32 {
+/// Geometric contact summary between two oriented car hitboxes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CarHitboxPairContact {
+    /// Non-negative surface separation between the two oriented hitboxes (`0.0` when intersecting).
+    pub gap: f32,
+    /// Closest (or overlap witness) world-space contact point on the left hitbox.
+    pub left_point: glam::Vec3,
+    /// Closest (or overlap witness) world-space contact point on the right hitbox.
+    pub right_point: glam::Vec3,
+    /// Unit contact normal pointing from the left hitbox toward the right hitbox.
+    pub normal_left_to_right: glam::Vec3,
+}
+
+fn closest_point_on_oriented_box(point: glam::Vec3, hitbox: OrientedCarHitbox) -> glam::Vec3 {
     let delta = point - hitbox.center;
     let mut closest = hitbox.center;
     for (axis, half_extent) in hitbox.axes.into_iter().zip([
@@ -761,15 +774,15 @@ fn point_oriented_box_distance(point: glam::Vec3, hitbox: OrientedCarHitbox) -> 
         let distance_on_axis = delta.dot(axis).clamp(-half_extent, half_extent);
         closest += axis * distance_on_axis;
     }
-    (point - closest).length()
+    closest
 }
 
-fn segment_segment_distance(
+fn segment_segment_closest_points(
     left_start: glam::Vec3,
     left_end: glam::Vec3,
     right_start: glam::Vec3,
     right_end: glam::Vec3,
-) -> f32 {
+) -> (f32, glam::Vec3, glam::Vec3) {
     let left_delta = left_end - left_start;
     let right_delta = right_end - right_start;
     let offset = left_start - right_start;
@@ -801,7 +814,11 @@ fn segment_segment_distance(
 
     let left_closest = left_start + left_delta * left_t;
     let right_closest = right_start + right_delta * right_t;
-    (left_closest - right_closest).length()
+    (
+        (left_closest - right_closest).length(),
+        left_closest,
+        right_closest,
+    )
 }
 
 fn projected_interval(points: &[glam::Vec3; 8], axis: glam::Vec3) -> (f32, f32) {
@@ -813,61 +830,180 @@ fn projected_interval(points: &[glam::Vec3; 8], axis: glam::Vec3) -> (f32, f32) 
         })
 }
 
-fn separated_on_axis(
+fn sat_minimum_penetration_axis(
+    left: OrientedCarHitbox,
     left_corners: &[glam::Vec3; 8],
+    right: OrientedCarHitbox,
     right_corners: &[glam::Vec3; 8],
-    axis: glam::Vec3,
-) -> bool {
-    if axis.length_squared() <= f32::EPSILON {
-        return false;
+) -> Option<glam::Vec3> {
+    let center_delta = right.center - left.center;
+    let mut best_penetration = f32::INFINITY;
+    let mut best_axis: Option<glam::Vec3> = None;
+
+    let mut test_axis = |raw_axis: glam::Vec3, is_edge_axis: bool| -> bool {
+        let min_len_sq = if is_edge_axis { 1e-4 } else { f32::EPSILON };
+        let len_sq = raw_axis.length_squared();
+        if len_sq <= min_len_sq {
+            return true;
+        }
+        let mut axis = raw_axis / len_sq.sqrt();
+        if center_delta.dot(axis) < 0.0 {
+            axis = -axis;
+        }
+        let (left_min, left_max) = projected_interval(left_corners, axis);
+        let (right_min, right_max) = projected_interval(right_corners, axis);
+        let overlap = left_max.min(right_max) - left_min.max(right_min);
+        if overlap < 0.0 {
+            return false;
+        }
+        let bias = if is_edge_axis { 1e-3 } else { 0.0 };
+        if overlap + bias < best_penetration {
+            best_penetration = overlap;
+            best_axis = Some(axis);
+        }
+        true
+    };
+
+    for axis in left.axes.into_iter().chain(right.axes) {
+        if !test_axis(axis, false) {
+            return None;
+        }
     }
-    let axis = axis.normalize();
-    let (left_min, left_max) = projected_interval(left_corners, axis);
-    let (right_min, right_max) = projected_interval(right_corners, axis);
-    left_max < right_min || right_max < left_min
-}
-
-fn oriented_boxes_intersect(left: OrientedCarHitbox, right: OrientedCarHitbox) -> bool {
-    let left_corners = left.corners();
-    let right_corners = right.corners();
-    let face_axes = left.axes.into_iter().chain(right.axes);
-    let edge_axes = left
-        .axes
-        .into_iter()
-        .flat_map(|left_axis| right.axes.map(|right_axis| left_axis.cross(right_axis)));
-
-    face_axes
-        .chain(edge_axes)
-        .all(|axis| !separated_on_axis(&left_corners, &right_corners, axis))
-}
-
-fn oriented_box_distance(left: OrientedCarHitbox, right: OrientedCarHitbox) -> f32 {
-    if oriented_boxes_intersect(left, right) {
-        return 0.0;
-    }
-
-    let left_corners = left.corners();
-    let right_corners = right.corners();
-    let mut distance = f32::INFINITY;
-
-    for corner in left_corners {
-        distance = distance.min(point_oriented_box_distance(corner, right));
-    }
-    for corner in right_corners {
-        distance = distance.min(point_oriented_box_distance(corner, left));
-    }
-    for (left_start, left_end) in left.edge_segments() {
-        for (right_start, right_end) in right.edge_segments() {
-            distance = distance.min(segment_segment_distance(
-                left_start,
-                left_end,
-                right_start,
-                right_end,
-            ));
+    for left_axis in left.axes {
+        for right_axis in right.axes {
+            if !test_axis(left_axis.cross(right_axis), true) {
+                return None;
+            }
         }
     }
 
-    distance
+    best_axis.or_else(|| {
+        (center_delta.length_squared() > 1e-8)
+            .then(|| center_delta.normalize())
+            .or(Some(glam::Vec3::X))
+    })
+}
+
+fn support_centroid(corners: &[glam::Vec3; 8], axis: glam::Vec3, maximize: bool) -> glam::Vec3 {
+    let extreme = corners.iter().map(|corner| corner.dot(axis)).fold(
+        if maximize {
+            f32::NEG_INFINITY
+        } else {
+            f32::INFINITY
+        },
+        |acc, value| {
+            if maximize {
+                acc.max(value)
+            } else {
+                acc.min(value)
+            }
+        },
+    );
+    let mut sum = glam::Vec3::ZERO;
+    let mut count = 0.0_f32;
+    for &corner in corners {
+        let proj = corner.dot(axis);
+        if (proj - extreme).abs() <= 1.0 {
+            sum += corner;
+            count += 1.0;
+        }
+    }
+    if count > 0.0 { sum / count } else { corners[0] }
+}
+
+fn oriented_box_contact(
+    left: OrientedCarHitbox,
+    right: OrientedCarHitbox,
+) -> Option<CarHitboxPairContact> {
+    let left_corners = left.corners();
+    let right_corners = right.corners();
+
+    if let Some(normal) = sat_minimum_penetration_axis(left, &left_corners, right, &right_corners) {
+        let left_support = support_centroid(&left_corners, normal, true);
+        let right_support = support_centroid(&right_corners, normal, false);
+        let clamped_on_left = closest_point_on_oriented_box(right_support, left);
+        let clamped_on_right = closest_point_on_oriented_box(left_support, right);
+        let midpoint = 0.5 * (clamped_on_left + clamped_on_right);
+        let left_point = closest_point_on_oriented_box(midpoint, left);
+        let right_point = closest_point_on_oriented_box(midpoint, right);
+        if normal.is_finite() && left_point.is_finite() && right_point.is_finite() {
+            return Some(CarHitboxPairContact {
+                gap: 0.0,
+                left_point,
+                right_point,
+                normal_left_to_right: normal,
+            });
+        }
+        return None;
+    }
+
+    let mut best_distance = f32::INFINITY;
+    let mut best_left_point = left.center;
+    let mut best_right_point = right.center;
+
+    for corner in left_corners {
+        let closest = closest_point_on_oriented_box(corner, right);
+        let distance = (corner - closest).length();
+        if distance < best_distance {
+            best_distance = distance;
+            best_left_point = corner;
+            best_right_point = closest;
+        }
+    }
+    for corner in right_corners {
+        let closest = closest_point_on_oriented_box(corner, left);
+        let distance = (corner - closest).length();
+        if distance < best_distance {
+            best_distance = distance;
+            best_left_point = closest;
+            best_right_point = corner;
+        }
+    }
+    for (left_start, left_end) in left.edge_segments() {
+        for (right_start, right_end) in right.edge_segments() {
+            let (distance, left_closest, right_closest) =
+                segment_segment_closest_points(left_start, left_end, right_start, right_end);
+            if distance < best_distance {
+                best_distance = distance;
+                best_left_point = left_closest;
+                best_right_point = right_closest;
+            }
+        }
+    }
+
+    if !best_distance.is_finite() || !best_left_point.is_finite() || !best_right_point.is_finite() {
+        return None;
+    }
+
+    let diff = best_right_point - best_left_point;
+    let normal_left_to_right = if diff.length_squared() > 1e-8 {
+        diff.normalize()
+    } else {
+        let center_delta = right.center - left.center;
+        if center_delta.length_squared() > 1e-8 {
+            center_delta.normalize()
+        } else {
+            glam::Vec3::X
+        }
+    };
+
+    Some(CarHitboxPairContact {
+        gap: best_distance,
+        left_point: best_left_point,
+        right_point: best_right_point,
+        normal_left_to_right,
+    })
+}
+
+pub fn car_hitbox_pair_contact(
+    left_body: &boxcars::RigidBody,
+    left_hitbox: CarHitbox,
+    right_body: &boxcars::RigidBody,
+    right_hitbox: CarHitbox,
+) -> Option<CarHitboxPairContact> {
+    let left = oriented_car_hitbox(left_body, left_hitbox)?;
+    let right = oriented_car_hitbox(right_body, right_hitbox)?;
+    oriented_box_contact(left, right)
 }
 
 pub fn car_hitbox_pair_contact_gap(
@@ -876,10 +1012,8 @@ pub fn car_hitbox_pair_contact_gap(
     right_body: &boxcars::RigidBody,
     right_hitbox: CarHitbox,
 ) -> Option<f32> {
-    let left = oriented_car_hitbox(left_body, left_hitbox)?;
-    let right = oriented_car_hitbox(right_body, right_hitbox)?;
-    let distance = oriented_box_distance(left, right);
-    distance.is_finite().then_some(distance)
+    car_hitbox_pair_contact(left_body, left_hitbox, right_body, right_hitbox)
+        .map(|contact| contact.gap)
 }
 
 pub fn car_hitbox_min_world_z(player_body: &boxcars::RigidBody, hitbox: CarHitbox) -> Option<f32> {

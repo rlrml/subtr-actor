@@ -287,8 +287,10 @@ fn assert_bump_events_reconstruct_serialized_partial_sums(
 ) {
     let mut events = timeline_payloads_by_stream(timeline, "bump", |payload| match payload { EventPayload::Bump(event) => Some(event), _ => None });
     events.sort_by(|left, right| {
-        left.frame
-            .cmp(&right.frame)
+        left.resolved_frame
+            .cmp(&right.resolved_frame)
+            .then_with(|| left.resolved_time.total_cmp(&right.resolved_time))
+            .then_with(|| left.frame.cmp(&right.frame))
             .then_with(|| left.time.total_cmp(&right.time))
     });
 
@@ -298,7 +300,7 @@ fn assert_bump_events_reconstruct_serialized_partial_sums(
     let mut team_one = BumpTeamStats::default();
 
     for frame in &timeline.frames {
-        while event_index < events.len() && events[event_index].frame <= frame.frame_number {
+        while event_index < events.len() && events[event_index].resolved_frame <= frame.frame_number {
             let event = &events[event_index];
             players
                 .entry(event.initiator.clone())

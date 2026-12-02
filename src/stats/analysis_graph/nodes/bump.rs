@@ -36,6 +36,7 @@ impl AnalysisNode for BumpNode {
     fn dependencies(&self) -> NodeDependencies {
         vec![
             frame_info_dependency(),
+            ball_frame_state_dependency(),
             player_frame_state_dependency(),
             frame_events_state_dependency(),
             fifty_fifty_state_dependency(),
@@ -44,13 +45,19 @@ impl AnalysisNode for BumpNode {
     }
 
     fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-        self.calculator.update_with_fifty_fifty_state(
+        self.calculator.update_with_context(
             ctx.get::<FrameInfo>()?,
+            ctx.get::<BallFrameState>()?,
             ctx.get::<PlayerFrameState>()?,
             ctx.get::<FrameEventsState>()?,
             ctx.get::<FiftyFiftyState>()?,
             ctx.get::<LivePlayState>()?,
         )
+    }
+
+    fn finish(&mut self, _ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
+        self.calculator.finish();
+        Ok(())
     }
 
     fn project_events(&self, _ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<Vec<Event>> {

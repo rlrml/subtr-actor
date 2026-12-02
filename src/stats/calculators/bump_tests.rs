@@ -122,6 +122,7 @@ fn bump_detector_credits_player_with_clear_directional_impulse() {
             &LivePlayState::active_play(),
         )
         .unwrap();
+    calculator.finish();
 
     assert_eq!(calculator.events().len(), 1);
     let event = &calculator.events()[0];
@@ -250,13 +251,14 @@ fn bump_detector_credits_clear_victim_impulse_without_sampled_initiator_slowdown
             &LivePlayState::active_play(),
         )
         .unwrap();
+    calculator.finish();
 
     assert_eq!(calculator.events().len(), 1);
     let event = &calculator.events()[0];
     assert_eq!(event.initiator, initiator_id);
     assert_eq!(event.victim, victim_id);
-    assert!(event.victim_impulse >= BUMP_MIN_VICTIM_IMPULSE);
-    assert!(event.closing_speed >= BUMP_MIN_CLOSING_SPEED);
+    assert!(event.victim_impulse >= BUMP_ONE_SIDED_MIN_VICTIM_PUSH);
+    assert!(event.closing_speed >= BUMP_ONE_SIDED_MIN_CLOSING_SPEED);
 }
 
 #[test]
@@ -421,48 +423,53 @@ fn bump_detector_ignores_ambiguous_or_weak_contacts() {
 
 #[test]
 fn bump_detector_suppresses_same_pair_repeats() {
-    let mut calculator = BumpCalculator::new();
-
     let samples = [
-        (
-            glam::Vec3::new(0.0, 0.0, 17.0),
-            glam::Vec3::new(1200.0, 0.0, 0.0),
-            glam::Vec3::new(260.0, 0.0, 17.0),
-            glam::Vec3::ZERO,
-        ),
-        (
-            glam::Vec3::new(120.0, 0.0, 17.0),
-            glam::Vec3::new(1200.0, 0.0, 0.0),
-            glam::Vec3::new(245.0, 0.0, 17.0),
-            glam::Vec3::new(700.0, 0.0, 0.0),
-        ),
-        (
-            glam::Vec3::new(240.0, 0.0, 17.0),
-            glam::Vec3::new(650.0, 0.0, 0.0),
-            glam::Vec3::new(365.0, 0.0, 17.0),
-            glam::Vec3::new(1400.0, 0.0, 0.0),
-        ),
+        (0.0, 1200.0, 260.0, 0.0),
+        (120.0, 650.0, 245.0, 700.0),
+        (185.0, 650.0, 345.0, 1000.0),
+        (250.0, 650.0, 435.0, 900.0),
+        (325.0, 1500.0, 495.0, 100.0),
+        (470.0, 950.0, 595.0, 800.0),
+        (565.0, 950.0, 700.0, 850.0),
+        (660.0, 950.0, 795.0, 950.0),
     ];
 
-    for (
-        frame_number,
-        (initiator_position, initiator_velocity, victim_position, victim_velocity),
-    ) in samples.into_iter().enumerate()
-    {
+    let run = |start_frame| {
+        let mut calculator = BumpCalculator::new();
+        for (frame_number, (initiator_x, initiator_vx, victim_x, victim_vx)) in
+            samples.into_iter().enumerate().skip(start_frame)
+        {
+            calculator
+                .update(
+                    &frame(frame_number, frame_number as f32 * 0.1),
+                    &players(vec![
+                        player(
+                            1,
+                            true,
+                            glam::Vec3::new(initiator_x, 0.0, 17.0),
+                            glam::Vec3::X * initiator_vx,
+                        ),
+                        player(
+                            2,
+                            false,
+                            glam::Vec3::new(victim_x, 0.0, 17.0),
+                            glam::Vec3::X * victim_vx,
+                        ),
+                    ]),
+                    &FrameEventsState::default(),
+                    &LivePlayState::active_play(),
+                )
+                .unwrap();
+        }
         calculator
-            .update(
-                &frame(frame_number, frame_number as f32 * 0.1),
-                &players(vec![
-                    player(1, true, initiator_position, initiator_velocity),
-                    player(2, false, victim_position, victim_velocity),
-                ]),
-                &FrameEventsState::default(),
-                &LivePlayState::active_play(),
-            )
-            .unwrap();
-    }
+    };
 
+    let calculator = run(0);
     assert_eq!(calculator.events().len(), 1);
+    assert_eq!(calculator.events()[0].resolved_frame, 3);
+    let repeat_only = run(4);
+    assert_eq!(repeat_only.events().len(), 1);
+    assert_eq!(repeat_only.events()[0].resolved_frame, 7);
 }
 
 #[test]
@@ -471,6 +478,8 @@ fn bump_stats_accumulator_derives_summaries_from_events() {
         BumpEvent {
             time: 1.0,
             frame: 10,
+            resolved_time: 1.0,
+            resolved_frame: 10,
             initiator: boxcars::RemoteId::Steam(1),
             victim: boxcars::RemoteId::Steam(2),
             initiator_is_team_0: true,
@@ -487,6 +496,8 @@ fn bump_stats_accumulator_derives_summaries_from_events() {
         BumpEvent {
             time: 2.0,
             frame: 20,
+            resolved_time: 2.0,
+            resolved_frame: 20,
             initiator: boxcars::RemoteId::Steam(1),
             victim: boxcars::RemoteId::Steam(3),
             initiator_is_team_0: true,
@@ -535,6 +546,1175 @@ fn bump_stats_accumulator_derives_summaries_from_events() {
     assert_eq!(stats.team_zero_stats().bumps_inflicted, 2);
     assert_eq!(stats.team_zero_stats().team_bumps_inflicted, 1);
     assert_eq!(stats.team_one_stats().bumps_inflicted, 0);
+}
+
+fn frame_dt(frame_number: usize, time: f32, dt: f32) -> FrameInfo {
+    FrameInfo {
+        frame_number,
+        time,
+        dt,
+        seconds_remaining: None,
+    }
+}
+
+fn player_with_flags(
+    id: u64,
+    is_team_0: bool,
+    position: glam::Vec3,
+    velocity: glam::Vec3,
+    dodge_active: bool,
+) -> PlayerSample {
+    let mut sample = player(id, is_team_0, position, velocity);
+    sample.dodge_active = dodge_active;
+    sample
+}
+
+#[test]
+fn bump_detector_handles_staggered_replication_without_reverse_duplicate() {
+    let mut calculator = BumpCalculator::new();
+    let p1 = boxcars::RemoteId::Steam(1);
+    let p2 = boxcars::RemoteId::Steam(2);
+
+    // 30 Hz frames: attacker updates on frame 1 (slowing down), victim updates
+    // one frame later on frame 2 (launched forward + popped up). Must emit ONE
+    // bump with p1 -> p2, never a reversed p2 -> p1 duplicate.
+    let timeline = [
+        (
+            glam::Vec3::new(0.0, 0.0, 17.0),
+            glam::Vec3::new(1800.0, 0.0, 0.0),
+            glam::Vec3::new(190.0, 0.0, 17.0),
+            glam::Vec3::new(200.0, 0.0, 0.0),
+        ),
+        (
+            glam::Vec3::new(60.0, 0.0, 17.0),
+            glam::Vec3::new(1200.0, 0.0, 0.0),
+            glam::Vec3::new(195.0, 0.0, 17.0),
+            glam::Vec3::new(200.0, 0.0, 0.0),
+        ),
+        (
+            glam::Vec3::new(105.0, 0.0, 17.0),
+            glam::Vec3::new(1200.0, 0.0, 0.0),
+            glam::Vec3::new(245.0, 0.0, 28.0),
+            glam::Vec3::new(1600.0, 0.0, 340.0),
+        ),
+        (
+            glam::Vec3::new(150.0, 0.0, 17.0),
+            glam::Vec3::new(1180.0, 0.0, 0.0),
+            glam::Vec3::new(305.0, 0.0, 40.0),
+            glam::Vec3::new(1590.0, 0.0, 315.0),
+        ),
+        (
+            glam::Vec3::new(195.0, 0.0, 17.0),
+            glam::Vec3::new(1170.0, 0.0, 0.0),
+            glam::Vec3::new(365.0, 0.0, 51.0),
+            glam::Vec3::new(1580.0, 0.0, 290.0),
+        ),
+    ];
+
+    for (idx, (pos1, vel1, pos2, vel2)) in timeline.into_iter().enumerate() {
+        calculator
+            .update(
+                &frame_dt(idx, idx as f32 * 0.035, 0.035),
+                &players(vec![
+                    player(1, true, pos1, vel1),
+                    player(2, false, pos2, vel2),
+                ]),
+                &FrameEventsState::default(),
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+    }
+
+    assert_eq!(calculator.events().len(), 1);
+    let event = &calculator.events()[0];
+    assert_eq!(event.initiator, p1);
+    assert_eq!(event.victim, p2);
+}
+
+#[test]
+fn bump_detector_suppresses_demo_replicated_one_frame_after_contact() {
+    let mut calculator = BumpCalculator::new();
+    let p1 = boxcars::RemoteId::Steam(1);
+    let p2 = boxcars::RemoteId::Steam(2);
+
+    // Frame 0: approaching supersonic
+    calculator
+        .update(
+            &frame_dt(0, 0.0, 0.034),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(0.0, 0.0, 17.0),
+                    glam::Vec3::new(2250.0, 0.0, 0.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(180.0, 0.0, 17.0),
+                    glam::Vec3::new(100.0, 0.0, 0.0),
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Frame 1: contact + attacker recoil shows up BEFORE demo attribute replicates
+    calculator
+        .update(
+            &frame_dt(1, 0.034, 0.034),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(75.0, 0.0, 17.0),
+                    glam::Vec3::new(1000.0, 200.0, 300.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(185.0, 0.0, 17.0),
+                    glam::Vec3::new(100.0, 0.0, 0.0),
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Frame 2: demo event arrives
+    let demo_events = FrameEventsState {
+        active_demos: vec![DemoEventSample {
+            attacker: p1,
+            victim: p2,
+        }],
+        ..FrameEventsState::default()
+    };
+    for idx in 2..=6 {
+        calculator
+            .update(
+                &frame_dt(idx, idx as f32 * 0.034, 0.034),
+                &players(vec![player(
+                    1,
+                    true,
+                    glam::Vec3::new(75.0 + (idx - 1) as f32 * 34.0, 0.0, 25.0),
+                    glam::Vec3::new(1000.0, 200.0, 260.0),
+                )]),
+                &demo_events,
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+    }
+
+    assert!(calculator.events().is_empty());
+}
+
+#[test]
+fn bump_detector_detects_3d_aerial_and_head_on_collisions() {
+    let mut calculator = BumpCalculator::new();
+    let diver = boxcars::RemoteId::Steam(1);
+    let target = boxcars::RemoteId::Steam(2);
+
+    // Mid-air collision at z ~ 1000: fast diver slams straight down into slower
+    // hovering car below.
+    let timeline = [
+        (
+            glam::Vec3::new(0.0, 0.0, 1080.0),
+            glam::Vec3::new(400.0, 0.0, -1800.0),
+            glam::Vec3::new(10.0, 0.0, 960.0),
+            glam::Vec3::new(100.0, 0.0, 300.0),
+        ),
+        (
+            glam::Vec3::new(14.0, 0.0, 1010.0),
+            glam::Vec3::new(400.0, 0.0, -50.0),
+            glam::Vec3::new(14.0, 0.0, 970.0),
+            glam::Vec3::new(500.0, 0.0, -1600.0),
+        ),
+        (
+            glam::Vec3::new(28.0, 0.0, 1008.0),
+            glam::Vec3::new(400.0, 0.0, -72.0),
+            glam::Vec3::new(32.0, 0.0, 914.0),
+            glam::Vec3::new(500.0, 0.0, -1622.0),
+        ),
+        (
+            glam::Vec3::new(42.0, 0.0, 1005.0),
+            glam::Vec3::new(400.0, 0.0, -95.0),
+            glam::Vec3::new(50.0, 0.0, 858.0),
+            glam::Vec3::new(500.0, 0.0, -1645.0),
+        ),
+        (
+            glam::Vec3::new(56.0, 0.0, 1002.0),
+            glam::Vec3::new(400.0, 0.0, -118.0),
+            glam::Vec3::new(68.0, 0.0, 800.0),
+            glam::Vec3::new(500.0, 0.0, -1668.0),
+        ),
+    ];
+
+    for (idx, (pos1, vel1, pos2, vel2)) in timeline.into_iter().enumerate() {
+        calculator
+            .update(
+                &frame_dt(idx, idx as f32 * 0.035, 0.035),
+                &players(vec![
+                    player(1, true, pos1, vel1),
+                    player(2, false, pos2, vel2),
+                ]),
+                &FrameEventsState::default(),
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+    }
+
+    assert_eq!(calculator.events().len(), 1);
+    assert_eq!(calculator.events()[0].initiator, diver);
+    assert_eq!(calculator.events()[0].victim, target);
+}
+
+#[test]
+fn bump_detector_rejects_victim_dodge_pass_by_with_unperturbed_other_car() {
+    let mut calculator = BumpCalculator::new();
+
+    // Car 1 moves at constant velocity (zero collision force); Car 2 starts a
+    // dodge right next to Car 1 and jumps 550 uu/s away.
+    let timeline = [
+        (
+            glam::Vec3::new(0.0, 0.0, 100.0),
+            glam::Vec3::new(500.0, 0.0, 0.0),
+            false,
+            glam::Vec3::new(150.0, 60.0, 60.0),
+            glam::Vec3::new(-1500.0, 0.0, 0.0),
+            false,
+        ),
+        (
+            glam::Vec3::new(18.0, 0.0, 99.0),
+            glam::Vec3::new(500.0, 0.0, -23.0),
+            false,
+            glam::Vec3::new(100.0, 75.0, 60.0),
+            glam::Vec3::new(-1200.0, 500.0, 0.0),
+            true,
+        ),
+        (
+            glam::Vec3::new(36.0, 0.0, 97.0),
+            glam::Vec3::new(500.0, 0.0, -46.0),
+            false,
+            glam::Vec3::new(55.0, 95.0, 60.0),
+            glam::Vec3::new(-1200.0, 500.0, -23.0),
+            true,
+        ),
+        (
+            glam::Vec3::new(54.0, 0.0, 94.0),
+            glam::Vec3::new(500.0, 0.0, -69.0),
+            false,
+            glam::Vec3::new(10.0, 115.0, 58.0),
+            glam::Vec3::new(-1200.0, 500.0, -46.0),
+            true,
+        ),
+        (
+            glam::Vec3::new(72.0, 0.0, 90.0),
+            glam::Vec3::new(500.0, 0.0, -92.0),
+            false,
+            glam::Vec3::new(-35.0, 135.0, 55.0),
+            glam::Vec3::new(-1200.0, 500.0, -69.0),
+            true,
+        ),
+    ];
+
+    for (idx, (p1, v1, d1, p2, v2, d2)) in timeline.into_iter().enumerate() {
+        calculator
+            .update(
+                &frame_dt(idx, idx as f32 * 0.035, 0.035),
+                &players(vec![
+                    player_with_flags(1, true, p1, v1, d1),
+                    player_with_flags(2, false, p2, v2, d2),
+                ]),
+                &FrameEventsState::default(),
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+    }
+
+    assert!(calculator.events().is_empty());
+}
+
+#[test]
+fn bump_detector_rejects_wall_bounce_and_floor_landing_false_positives() {
+    // Case 1: Car 2 slams into the back wall (y = -5120) and rebounds along +Y
+    // while Car 1 drives parallel along the wall.
+    let mut wall_calc = BumpCalculator::new();
+    let wall_timeline = [
+        (
+            glam::Vec3::new(1500.0, -5100.0, 350.0),
+            glam::Vec3::new(-1800.0, 0.0, 0.0),
+            glam::Vec3::new(1490.0, -5040.0, 440.0),
+            glam::Vec3::new(-1500.0, -1600.0, 0.0),
+        ),
+        (
+            glam::Vec3::new(1437.0, -5100.0, 350.0),
+            glam::Vec3::new(-1800.0, 0.0, 0.0),
+            glam::Vec3::new(1435.0, -5100.0, 440.0),
+            glam::Vec3::new(-1500.0, 450.0, 0.0),
+        ),
+        (
+            glam::Vec3::new(1374.0, -5100.0, 350.0),
+            glam::Vec3::new(-1800.0, 0.0, 0.0),
+            glam::Vec3::new(1380.0, -5084.0, 440.0),
+            glam::Vec3::new(-1500.0, 450.0, 0.0),
+        ),
+        (
+            glam::Vec3::new(1311.0, -5100.0, 350.0),
+            glam::Vec3::new(-1800.0, 0.0, 0.0),
+            glam::Vec3::new(1325.0, -5068.0, 440.0),
+            glam::Vec3::new(-1500.0, 450.0, 0.0),
+        ),
+    ];
+    for (idx, (p1, v1, p2, v2)) in wall_timeline.into_iter().enumerate() {
+        wall_calc
+            .update(
+                &frame_dt(idx, idx as f32 * 0.035, 0.035),
+                &players(vec![player(1, true, p1, v1), player(2, false, p2, v2)]),
+                &FrameEventsState::default(),
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+    }
+    assert!(wall_calc.events().is_empty());
+
+    // Case 2: Car 2 lands hard on the floor from high downward speed and skids
+    // while Car 1 passes nearby untouched.
+    let mut floor_calc = BumpCalculator::new();
+    let floor_timeline = [
+        (
+            glam::Vec3::new(0.0, 0.0, 80.0),
+            glam::Vec3::new(0.0, -2000.0, 0.0),
+            glam::Vec3::new(90.0, 10.0, 55.0),
+            glam::Vec3::new(1000.0, 1400.0, -1100.0),
+        ),
+        (
+            glam::Vec3::new(0.0, -70.0, 78.0),
+            glam::Vec3::new(0.0, -2000.0, -23.0),
+            glam::Vec3::new(125.0, 55.0, 16.0),
+            glam::Vec3::new(1100.0, 600.0, 40.0),
+        ),
+        (
+            glam::Vec3::new(0.0, -140.0, 75.0),
+            glam::Vec3::new(0.0, -2000.0, -46.0),
+            glam::Vec3::new(165.0, 75.0, 17.0),
+            glam::Vec3::new(1100.0, 600.0, 10.0),
+        ),
+        (
+            glam::Vec3::new(0.0, -210.0, 71.0),
+            glam::Vec3::new(0.0, -2000.0, -69.0),
+            glam::Vec3::new(205.0, 95.0, 17.0),
+            glam::Vec3::new(1100.0, 600.0, 0.0),
+        ),
+    ];
+    for (idx, (p1, v1, p2, v2)) in floor_timeline.into_iter().enumerate() {
+        floor_calc
+            .update(
+                &frame_dt(idx, idx as f32 * 0.035, 0.035),
+                &players(vec![player(1, true, p1, v1), player(2, false, p2, v2)]),
+                &FrameEventsState::default(),
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+    }
+    assert!(floor_calc.events().is_empty());
+}
+
+#[test]
+fn bump_detector_works_at_120hz_live_sampling_without_double_counting() {
+    let mut calculator = BumpCalculator::new();
+    let p1 = boxcars::RemoteId::Steam(1);
+    let p2 = boxcars::RemoteId::Steam(2);
+    let dt = 1.0 / 120.0;
+
+    let mut pos1 = glam::Vec3::new(0.0, 0.0, 17.0);
+    let mut vel1 = glam::Vec3::new(1800.0, 0.0, 0.0);
+    let mut pos2 = glam::Vec3::new(145.0, 0.0, 17.0);
+    let mut vel2 = glam::Vec3::new(200.0, 0.0, 0.0);
+
+    for step in 0..30 {
+        let time = step as f32 * dt;
+        // Multi-tick collision impulse ramps over ticks 3..=5.
+        if step == 3 {
+            vel1.x = 1550.0;
+            vel2 = glam::Vec3::new(700.0, 0.0, 120.0);
+        } else if step == 4 {
+            vel1.x = 1250.0;
+            vel2 = glam::Vec3::new(1350.0, 0.0, 260.0);
+        } else if step == 5 {
+            vel1.x = 1100.0;
+            vel2 = glam::Vec3::new(1650.0, 0.0, 340.0);
+        } else if step > 5 {
+            vel2.z += CAR_GRAVITY_Z * dt;
+        }
+        if step > 0 {
+            pos1 += vel1 * dt;
+            pos2 += vel2 * dt;
+        }
+        calculator
+            .update(
+                &frame_dt(step, time, dt),
+                &players(vec![
+                    player(1, true, pos1, vel1),
+                    player(2, false, pos2, vel2),
+                ]),
+                &FrameEventsState::default(),
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+    }
+
+    assert_eq!(calculator.events().len(), 1);
+    assert_eq!(calculator.events()[0].initiator, p1);
+    assert_eq!(calculator.events()[0].victim, p2);
+}
+
+#[test]
+fn bump_detector_flushes_pending_bump_when_goal_ends_live_play() {
+    let mut calculator = BumpCalculator::new();
+    let p1 = boxcars::RemoteId::Steam(1);
+    let p2 = boxcars::RemoteId::Steam(2);
+
+    calculator
+        .update(
+            &frame_dt(0, 0.0, 0.035),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(0.0, 0.0, 17.0),
+                    glam::Vec3::new(1600.0, 0.0, 0.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(160.0, 0.0, 17.0),
+                    glam::Vec3::ZERO,
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    calculator
+        .update(
+            &frame_dt(1, 0.035, 0.035),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(56.0, 0.0, 17.0),
+                    glam::Vec3::new(900.0, 0.0, 0.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(165.0, 0.0, 26.0),
+                    glam::Vec3::new(1200.0, 0.0, 320.0),
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Goal scored immediately on the next frame (before the 0.085s window elapsed).
+    calculator
+        .update(
+            &frame_dt(2, 0.070, 0.035),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(88.0, 0.0, 17.0),
+                    glam::Vec3::new(900.0, 0.0, 0.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(207.0, 0.0, 37.0),
+                    glam::Vec3::new(1200.0, 0.0, 300.0),
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::default(),
+        )
+        .unwrap();
+
+    assert_eq!(calculator.events().len(), 1);
+    assert_eq!(calculator.events()[0].initiator, p1);
+    assert_eq!(calculator.events()[0].victim, p2);
+}
+
+#[test]
+fn bump_detector_suppresses_third_party_bystander_in_multi_car_crash() {
+    let mut calculator = BumpCalculator::new();
+    let attacker = boxcars::RemoteId::Steam(1);
+    let victim = boxcars::RemoteId::Steam(2);
+
+    // Car 1 smashes Car 2 violently mid-air while bystander Car 3 flies nearby
+    // with minimal velocity change. Only Car 1 -> Car 2 should be emitted.
+    let timeline = [
+        (
+            glam::Vec3::new(0.0, 180.0, 500.0),
+            glam::Vec3::new(0.0, -2100.0, 0.0),
+            glam::Vec3::new(0.0, 0.0, 500.0),
+            glam::Vec3::new(0.0, 200.0, 0.0),
+            glam::Vec3::new(120.0, -30.0, 500.0),
+            glam::Vec3::new(-100.0, 200.0, 0.0),
+        ),
+        (
+            glam::Vec3::new(0.0, 100.0, 500.0),
+            glam::Vec3::new(0.0, -900.0, 0.0),
+            glam::Vec3::new(0.0, -5.0, 500.0),
+            glam::Vec3::new(0.0, -1800.0, 0.0),
+            glam::Vec3::new(112.0, -23.0, 500.0),
+            glam::Vec3::new(-40.0, 180.0, 0.0),
+        ),
+        (
+            glam::Vec3::new(0.0, 68.0, 498.0),
+            glam::Vec3::new(0.0, -900.0, -23.0),
+            glam::Vec3::new(0.0, -68.0, 498.0),
+            glam::Vec3::new(0.0, -1800.0, -23.0),
+            glam::Vec3::new(110.0, -16.0, 498.0),
+            glam::Vec3::new(-40.0, 180.0, -23.0),
+        ),
+        (
+            glam::Vec3::new(0.0, 36.0, 495.0),
+            glam::Vec3::new(0.0, -900.0, -46.0),
+            glam::Vec3::new(0.0, -131.0, 495.0),
+            glam::Vec3::new(0.0, -1800.0, -46.0),
+            glam::Vec3::new(108.0, -9.0, 495.0),
+            glam::Vec3::new(-40.0, 180.0, -46.0),
+        ),
+        (
+            glam::Vec3::new(0.0, 4.0, 491.0),
+            glam::Vec3::new(0.0, -900.0, -69.0),
+            glam::Vec3::new(0.0, -194.0, 491.0),
+            glam::Vec3::new(0.0, -1800.0, -69.0),
+            glam::Vec3::new(106.0, -2.0, 491.0),
+            glam::Vec3::new(-40.0, 180.0, -69.0),
+        ),
+        (
+            glam::Vec3::new(0.0, -28.0, 486.0),
+            glam::Vec3::new(0.0, -900.0, -92.0),
+            glam::Vec3::new(0.0, -257.0, 486.0),
+            glam::Vec3::new(0.0, -1800.0, -92.0),
+            glam::Vec3::new(104.0, 5.0, 486.0),
+            glam::Vec3::new(-40.0, 180.0, -92.0),
+        ),
+    ];
+
+    for (idx, (p1, v1, p2, v2, p3, v3)) in timeline.into_iter().enumerate() {
+        calculator
+            .update(
+                &frame_dt(idx, idx as f32 * 0.035, 0.035),
+                &players(vec![
+                    player(1, true, p1, v1),
+                    player(2, false, p2, v2),
+                    player(3, false, p3, v3),
+                ]),
+                &FrameEventsState::default(),
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+    }
+
+    assert_eq!(calculator.events().len(), 1);
+    assert_eq!(calculator.events()[0].initiator, attacker);
+    assert_eq!(calculator.events()[0].victim, victim);
+}
+
+#[test]
+fn bump_detector_does_not_credit_stationary_car_when_approaching_car_decelerates() {
+    let mut calculator = BumpCalculator::new();
+
+    // Car 1 drives toward stationary Car 2 and decelerates from 1200 -> 500 while
+    // Car 2 remains completely stationary. Car 2 must never be credited with bumping Car 1.
+    calculator
+        .update(
+            &frame_dt(0, 0.0, 0.035),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(0.0, 0.0, 17.0),
+                    glam::Vec3::new(1200.0, 0.0, 0.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(170.0, 0.0, 17.0),
+                    glam::Vec3::ZERO,
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    for idx in 1..=5 {
+        let x1 = 42.0 + (idx - 1) as f32 * 17.5;
+        calculator
+            .update(
+                &frame_dt(idx, idx as f32 * 0.035, 0.035),
+                &players(vec![
+                    player(
+                        1,
+                        true,
+                        glam::Vec3::new(x1, 0.0, 17.0),
+                        glam::Vec3::new(500.0, 0.0, 0.0),
+                    ),
+                    player(
+                        2,
+                        false,
+                        glam::Vec3::new(170.0, 0.0, 17.0),
+                        glam::Vec3::ZERO,
+                    ),
+                ]),
+                &FrameEventsState::default(),
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+    }
+    calculator.finish();
+
+    assert!(
+        calculator.events().is_empty(),
+        "stationary car must not be credited as initiator: {:?}",
+        calculator.events()
+    );
+}
+
+#[test]
+fn bump_detector_suppresses_one_frame_late_demo_at_10hz() {
+    let mut calculator = BumpCalculator::new();
+    let p1 = boxcars::RemoteId::Steam(1);
+    let p2 = boxcars::RemoteId::Steam(2);
+
+    // 10 Hz (dt = 0.1s): contact occurs on frame 1 and the demo replicates on
+    // frame 2. The detector must wait for frame 2 rather than immediately
+    // finalizing on frame 1.
+    calculator
+        .update(
+            &frame_dt(0, 0.0, 0.1),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(0.0, 0.0, 17.0),
+                    glam::Vec3::new(2250.0, 0.0, 0.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(260.0, 0.0, 17.0),
+                    glam::Vec3::new(100.0, 0.0, 0.0),
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    calculator
+        .update(
+            &frame_dt(1, 0.1, 0.1),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(140.0, 0.0, 17.0),
+                    glam::Vec3::new(1000.0, 200.0, 300.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(265.0, 0.0, 17.0),
+                    glam::Vec3::new(100.0, 0.0, 0.0),
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    assert!(
+        calculator.events().is_empty(),
+        "must not commit before next 10 Hz sample can report a demolition"
+    );
+
+    let demo_events = FrameEventsState {
+        active_demos: vec![DemoEventSample {
+            attacker: p1,
+            victim: p2,
+        }],
+        ..FrameEventsState::default()
+    };
+    calculator
+        .update(
+            &frame_dt(2, 0.2, 0.1),
+            &players(vec![player(
+                1,
+                true,
+                glam::Vec3::new(240.0, 0.0, 40.0),
+                glam::Vec3::new(1000.0, 200.0, 235.0),
+            )]),
+            &demo_events,
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+    calculator.finish();
+
+    assert!(calculator.events().is_empty());
+}
+
+#[test]
+fn bump_detector_finish_matches_non_live_play_flush_at_end_of_stream() {
+    let mut eof_calc = BumpCalculator::new();
+    let mut goal_calc = BumpCalculator::new();
+
+    let f0_players = players(vec![
+        player(
+            1,
+            true,
+            glam::Vec3::new(0.0, 0.0, 17.0),
+            glam::Vec3::new(1600.0, 0.0, 0.0),
+        ),
+        player(
+            2,
+            false,
+            glam::Vec3::new(160.0, 0.0, 17.0),
+            glam::Vec3::ZERO,
+        ),
+    ]);
+    let f1_players = players(vec![
+        player(
+            1,
+            true,
+            glam::Vec3::new(56.0, 0.0, 17.0),
+            glam::Vec3::new(900.0, 0.0, 0.0),
+        ),
+        player(
+            2,
+            false,
+            glam::Vec3::new(165.0, 0.0, 26.0),
+            glam::Vec3::new(1200.0, 0.0, 320.0),
+        ),
+    ]);
+
+    for calc in [&mut eof_calc, &mut goal_calc] {
+        calc.update(
+            &frame_dt(0, 0.0, 0.035),
+            &f0_players,
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+        calc.update(
+            &frame_dt(1, 0.035, 0.035),
+            &f1_players,
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+    }
+
+    // Stream 1 ends at EOF on frame 1; Stream 2 exits live play on frame 2.
+    eof_calc.finish();
+    goal_calc
+        .update(
+            &frame_dt(2, 0.070, 0.035),
+            &f1_players,
+            &FrameEventsState::default(),
+            &LivePlayState::default(),
+        )
+        .unwrap();
+
+    assert_eq!(eof_calc.events().len(), 1);
+    assert_eq!(goal_calc.events().len(), 1);
+    let eof_event = &eof_calc.events()[0];
+    let goal_event = &goal_calc.events()[0];
+    assert_eq!(eof_event.initiator, goal_event.initiator);
+    assert_eq!(eof_event.victim, goal_event.victim);
+    assert_eq!(eof_event.frame, 1);
+    assert_eq!(goal_event.frame, 1);
+    assert_eq!(eof_event.resolved_frame, 1);
+    assert_eq!(goal_event.resolved_frame, 2);
+}
+
+#[test]
+fn bump_detector_preserves_contact_time_and_matches_goal_when_confirmed_after_goal() {
+    let mut calculator = BumpCalculator::new();
+    let p1 = boxcars::RemoteId::Steam(1);
+    let p2 = boxcars::RemoteId::Steam(2);
+
+    // Contact occurs on frame 10 (t = 10.035), goal is scored on frame 11 (t = 10.070),
+    // and live play ends / confirmation flushes on frame 12 (t = 10.105).
+    calculator
+        .update(
+            &frame_dt(9, 10.0, 0.035),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(0.0, 0.0, 17.0),
+                    glam::Vec3::new(1600.0, 0.0, 0.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(160.0, 0.0, 17.0),
+                    glam::Vec3::ZERO,
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    calculator
+        .update(
+            &frame_dt(10, 10.035, 0.035),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(56.0, 0.0, 17.0),
+                    glam::Vec3::new(900.0, 0.0, 0.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(165.0, 0.0, 26.0),
+                    glam::Vec3::new(1200.0, 0.0, 320.0),
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    calculator
+        .update(
+            &frame_dt(11, 10.070, 0.035),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(88.0, 0.0, 17.0),
+                    glam::Vec3::new(900.0, 0.0, 0.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(207.0, 0.0, 37.0),
+                    glam::Vec3::new(1200.0, 0.0, 300.0),
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Non-live frame 12 flushes confirmation AFTER goal frame 11.
+    calculator
+        .update(
+            &frame_dt(12, 10.105, 0.035),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(120.0, 0.0, 17.0),
+                    glam::Vec3::new(900.0, 0.0, 0.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(249.0, 0.0, 46.0),
+                    glam::Vec3::new(1200.0, 0.0, 280.0),
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::default(),
+        )
+        .unwrap();
+
+    assert_eq!(calculator.events().len(), 1);
+    let event = &calculator.events()[0];
+    assert_eq!(event.initiator, p1);
+    assert_eq!(event.victim, p2);
+    assert_eq!(event.frame, 10);
+    assert!(event.time <= 10.035 + 1e-4);
+    assert_eq!(event.resolved_frame, 12);
+    assert!((event.resolved_time - 10.105).abs() < 1e-4);
+
+    let goal = GoalContextEvent {
+        time: 10.070,
+        frame: 11,
+        scoring_team_is_team_0: true,
+        scorer: Some(p1),
+        scoring_team_most_back_player: None,
+        defending_team_most_back_player: None,
+        ball_position: None,
+        ball_speed_at_goal: None,
+        ball_air_time_before_goal: None,
+        pressure_duration_before_goal: None,
+        time_after_kickoff: None,
+        goal_buildup: GoalBuildupKind::Other,
+        scorer_last_touch: None,
+        players: Vec::new(),
+        tags: Vec::new(),
+    };
+    assert!(
+        crate::stats::calculators::goal_tags::bump_event_matches_goal(event, &goal),
+        "pre-goal bump confirmed after goal must still match goal tagging"
+    );
+}
+
+#[test]
+fn bump_detector_is_deterministic_under_permuted_player_order_in_symmetric_3_car_crash() {
+    let run = |order: [usize; 3]| -> Vec<BumpEvent> {
+        let mut calculator = BumpCalculator::new();
+        let make_frame_players = |positions: [glam::Vec3; 3], velocities: [glam::Vec3; 3]| {
+            let base = [
+                player(10, true, positions[0], velocities[0]),
+                player(20, false, positions[1], velocities[1]),
+                player(30, true, positions[2], velocities[2]),
+            ];
+            players(order.into_iter().map(|i| base[i].clone()).collect())
+        };
+
+        // Perfectly symmetric head-on crash between car 10 and car 20 (with car 30
+        // nearby as a third car) so tie-breaking and batch ordering are exercised.
+        let mut rot_20 = rigid_body(glam::Vec3::ZERO, glam::Vec3::ZERO);
+        rot_20.rotation = glam_to_quat(&glam::Quat::from_rotation_z(std::f32::consts::PI));
+        let timeline = [
+            (
+                [
+                    glam::Vec3::new(-90.0, 0.0, 17.0),
+                    glam::Vec3::new(90.0, 0.0, 17.0),
+                    glam::Vec3::new(0.0, 115.0, 17.0),
+                ],
+                [
+                    glam::Vec3::new(1200.0, 0.0, 0.0),
+                    glam::Vec3::new(-1200.0, 0.0, 0.0),
+                    glam::Vec3::new(0.0, -50.0, 0.0),
+                ],
+            ),
+            (
+                [
+                    glam::Vec3::new(-60.0, 0.0, 17.0),
+                    glam::Vec3::new(60.0, 0.0, 17.0),
+                    glam::Vec3::new(0.0, 113.0, 17.0),
+                ],
+                [
+                    glam::Vec3::new(-400.0, 0.0, 0.0),
+                    glam::Vec3::new(400.0, 0.0, 0.0),
+                    glam::Vec3::new(0.0, -50.0, 0.0),
+                ],
+            ),
+            (
+                [
+                    glam::Vec3::new(-74.0, 0.0, 17.0),
+                    glam::Vec3::new(74.0, 0.0, 17.0),
+                    glam::Vec3::new(0.0, 111.0, 17.0),
+                ],
+                [
+                    glam::Vec3::new(-400.0, 0.0, 0.0),
+                    glam::Vec3::new(400.0, 0.0, 0.0),
+                    glam::Vec3::new(0.0, -50.0, 0.0),
+                ],
+            ),
+            (
+                [
+                    glam::Vec3::new(-88.0, 0.0, 17.0),
+                    glam::Vec3::new(88.0, 0.0, 17.0),
+                    glam::Vec3::new(0.0, 109.0, 17.0),
+                ],
+                [
+                    glam::Vec3::new(-400.0, 0.0, 0.0),
+                    glam::Vec3::new(400.0, 0.0, 0.0),
+                    glam::Vec3::new(0.0, -50.0, 0.0),
+                ],
+            ),
+            (
+                [
+                    glam::Vec3::new(-102.0, 0.0, 17.0),
+                    glam::Vec3::new(102.0, 0.0, 17.0),
+                    glam::Vec3::new(0.0, 107.0, 17.0),
+                ],
+                [
+                    glam::Vec3::new(-400.0, 0.0, 0.0),
+                    glam::Vec3::new(400.0, 0.0, 0.0),
+                    glam::Vec3::new(0.0, -50.0, 0.0),
+                ],
+            ),
+        ];
+
+        for (idx, (pos, vel)) in timeline.into_iter().enumerate() {
+            let mut p = make_frame_players(pos, vel);
+            for sample in &mut p.players {
+                if sample.player_id == boxcars::RemoteId::Steam(20)
+                    && let Some(rb) = sample.rigid_body.as_mut()
+                {
+                    rb.rotation = rot_20.rotation;
+                }
+            }
+            calculator
+                .update(
+                    &frame_dt(idx, idx as f32 * 0.035, 0.035),
+                    &p,
+                    &FrameEventsState::default(),
+                    &LivePlayState::active_play(),
+                )
+                .unwrap();
+        }
+        calculator.finish();
+        calculator.events().to_vec()
+    };
+
+    let baseline = run([0, 1, 2]);
+    assert_eq!(baseline.len(), 1);
+    // Symmetric zero-margin crash must not claim near-1.0 directional confidence.
+    assert!(
+        baseline[0].confidence < 0.7,
+        "zero-margin symmetric crash confidence should be bounded: {}",
+        baseline[0].confidence
+    );
+    for perm in [[0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+        assert_eq!(
+            run(perm),
+            baseline,
+            "output varied for permutation {perm:?}"
+        );
+    }
+}
+
+#[test]
+fn bump_detector_does_not_merge_unrelated_staggered_kicks_into_mutual_bump() {
+    let mut calculator = BumpCalculator::new();
+
+    // Frame 1: Car 1 decelerates briefly while Car 2 is untouched.
+    // Frame 2: Car 1 recovers its original velocity, while Car 2 separately
+    // accelerates away (e.g., boost/dodge after separating). Because no single
+    // synchronized interval shows both cars reacting together, must emit 0 bumps.
+    let timeline = [
+        (
+            glam::Vec3::new(0.0, 0.0, 17.0),
+            glam::Vec3::new(600.0, 0.0, 0.0),
+            glam::Vec3::new(150.0, 0.0, 17.0),
+            glam::Vec3::new(200.0, 0.0, 0.0),
+        ),
+        (
+            glam::Vec3::new(15.0, 0.0, 17.0),
+            glam::Vec3::new(350.0, 0.0, 0.0),
+            glam::Vec3::new(157.0, 0.0, 17.0),
+            glam::Vec3::new(200.0, 0.0, 0.0),
+        ),
+        (
+            glam::Vec3::new(36.0, 0.0, 17.0),
+            glam::Vec3::new(600.0, 0.0, 0.0),
+            glam::Vec3::new(175.0, 0.0, 17.0),
+            glam::Vec3::new(450.0, 0.0, 0.0),
+        ),
+        (
+            glam::Vec3::new(57.0, 0.0, 17.0),
+            glam::Vec3::new(600.0, 0.0, 0.0),
+            glam::Vec3::new(191.0, 0.0, 17.0),
+            glam::Vec3::new(450.0, 0.0, 0.0),
+        ),
+        (
+            glam::Vec3::new(78.0, 0.0, 17.0),
+            glam::Vec3::new(600.0, 0.0, 0.0),
+            glam::Vec3::new(207.0, 0.0, 17.0),
+            glam::Vec3::new(450.0, 0.0, 0.0),
+        ),
+    ];
+
+    for (idx, (p1, v1, p2, v2)) in timeline.into_iter().enumerate() {
+        calculator
+            .update(
+                &frame_dt(idx, idx as f32 * 0.035, 0.035),
+                &players(vec![player(1, true, p1, v1), player(2, false, p2, v2)]),
+                &FrameEventsState::default(),
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+    }
+    calculator.finish();
+
+    assert!(
+        calculator.events().is_empty(),
+        "unrelated staggered velocity changes must not merge into a mutual bump: {:?}",
+        calculator.events()
+    );
+}
+
+#[test]
+fn bump_detector_preserves_real_bump_150_uu_from_wall() {
+    let mut calculator = BumpCalculator::new();
+    let p1 = boxcars::RemoteId::Steam(1);
+    let p2 = boxcars::RemoteId::Steam(2);
+
+    // Car 2 is 150 uu from the right side wall (x = 3946 vs wall at 4096) moving
+    // toward the wall at +900 uu/s. Car 1 rams Car 2 inward (-X) before Car 2
+    // reaches the wall. Surface-contact-gated wall compensation must NOT subtract
+    // this mid-field collision impulse.
+    let timeline = [
+        (
+            glam::Vec3::new(4050.0, 0.0, 17.0),
+            glam::Vec3::new(-900.0, 0.0, 0.0),
+            glam::Vec3::new(3946.0, 0.0, 17.0),
+            glam::Vec3::new(900.0, 0.0, 0.0),
+        ),
+        (
+            glam::Vec3::new(4020.0, 0.0, 17.0),
+            glam::Vec3::new(-450.0, 0.0, 0.0),
+            glam::Vec3::new(3935.0, 0.0, 26.0),
+            glam::Vec3::new(-300.0, 0.0, 260.0),
+        ),
+        (
+            glam::Vec3::new(4004.0, 0.0, 17.0),
+            glam::Vec3::new(-450.0, 0.0, 0.0),
+            glam::Vec3::new(3924.0, 0.0, 35.0),
+            glam::Vec3::new(-300.0, 0.0, 237.0),
+        ),
+        (
+            glam::Vec3::new(3988.0, 0.0, 17.0),
+            glam::Vec3::new(-450.0, 0.0, 0.0),
+            glam::Vec3::new(3913.0, 0.0, 42.0),
+            glam::Vec3::new(-300.0, 0.0, 214.0),
+        ),
+        (
+            glam::Vec3::new(3972.0, 0.0, 17.0),
+            glam::Vec3::new(-450.0, 0.0, 0.0),
+            glam::Vec3::new(3902.0, 0.0, 48.0),
+            glam::Vec3::new(-300.0, 0.0, 191.0),
+        ),
+    ];
+
+    for (idx, (pos1, vel1, pos2, vel2)) in timeline.into_iter().enumerate() {
+        let mut s1 = player(1, true, pos1, vel1);
+        if let Some(rb) = s1.rigid_body.as_mut() {
+            rb.rotation = glam_to_quat(&glam::Quat::from_rotation_z(std::f32::consts::PI));
+        }
+        calculator
+            .update(
+                &frame_dt(idx, idx as f32 * 0.035, 0.035),
+                &players(vec![s1, player(2, false, pos2, vel2)]),
+                &FrameEventsState::default(),
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+    }
+    calculator.finish();
+
+    assert_eq!(calculator.events().len(), 1);
+    assert_eq!(calculator.events()[0].initiator, p1);
+    assert_eq!(calculator.events()[0].victim, p2);
 }
 
 type RecordedCar = (u64, [f32; 3], [f32; 4], [f32; 3], [f32; 3]);
@@ -742,6 +1922,7 @@ fn live_collision_counts_once_when_it_qualifies_in_both_directions() {
             .unwrap();
         previous_time = Some(time);
     }
+    calculator.finish();
 
     assert_eq!(calculator.events().len(), 1, "{:?}", calculator.events());
 }

@@ -356,6 +356,8 @@ fn bump_event(time: f32, frame: usize, initiator: PlayerId, victim: PlayerId) ->
     BumpEvent {
         time,
         frame,
+        resolved_time: time,
+        resolved_frame: frame,
         initiator,
         victim,
         initiator_is_team_0: true,

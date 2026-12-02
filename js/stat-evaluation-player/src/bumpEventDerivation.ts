@@ -36,10 +36,28 @@ function defaultBumpTeamStats(): BumpTeamStats {
   };
 }
 
+function bumpResolvedFrame(event: BumpEvent): number {
+  return event.resolved_frame ?? event.frame;
+}
+
+function bumpResolvedTime(event: BumpEvent): number {
+  return event.resolved_time ?? event.time;
+}
+
 function sortBumpEvents(events: readonly BumpEvent[]): BumpEvent[] {
   return events
     .map((event, index) => ({ event, index }))
     .sort((left, right) => {
+      const leftFrame = bumpResolvedFrame(left.event);
+      const rightFrame = bumpResolvedFrame(right.event);
+      if (leftFrame !== rightFrame) {
+        return leftFrame - rightFrame;
+      }
+      const leftTime = bumpResolvedTime(left.event);
+      const rightTime = bumpResolvedTime(right.event);
+      if (leftTime !== rightTime) {
+        return leftTime - rightTime;
+      }
       if (left.event.frame !== right.event.frame) {
         return left.event.frame - right.event.frame;
       }
@@ -109,7 +127,10 @@ export function createBumpEventDerivedStatsAccumulator(timeline: MaterializedSta
 
   return {
     applyFrame(frame: StatsFrame): void {
-      while (eventIndex < events.length && events[eventIndex]!.frame <= frame.frame_number) {
+      while (
+        eventIndex < events.length &&
+        bumpResolvedFrame(events[eventIndex]!) <= frame.frame_number
+      ) {
         const event = events[eventIndex] as BumpEvent;
         const initiatorKey = remoteIdKey(event.initiator);
         const initiatorStats = players.get(initiatorKey) ?? defaultBumpPlayerStats();

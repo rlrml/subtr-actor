@@ -423,7 +423,7 @@ pub(super) fn air_dribble_event_matches_goal(
         && event.end_frame <= goal.frame
 }
 
-pub(super) fn bump_event_matches_goal(event: &BumpEvent, goal: &GoalContextEvent) -> bool {
+pub(crate) fn bump_event_matches_goal(event: &BumpEvent, goal: &GoalContextEvent) -> bool {
     !event.is_team_bump
         && event.initiator_is_team_0 == goal.scoring_team_is_team_0
         && event_time_is_in_goal_play(event.time, goal)

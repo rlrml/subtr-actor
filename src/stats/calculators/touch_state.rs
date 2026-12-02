@@ -89,7 +89,7 @@ fn touch_event_score(event: &TouchEvent) -> f32 {
     )
 }
 
-fn player_sort_key(player: &PlayerId) -> (u8, u64, String) {
+pub(crate) fn player_sort_key(player: &PlayerId) -> (u8, u64, String) {
     match player {
         boxcars::RemoteId::PlayStation(id) => (0, id.online_id, id.name.clone()),
         boxcars::RemoteId::PsyNet(id) => (1, id.online_id, format!("{:?}", id.unknown1)),
