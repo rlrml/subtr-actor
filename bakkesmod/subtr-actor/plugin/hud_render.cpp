@@ -108,7 +108,11 @@ void hudDrawStatsPanel(
                        rowHeight * static_cast<float>(rowCount) + footerHeight;
   const ImVec2 min{
       std::round((display.x - width) * 0.5f),
-      std::round(std::max(display.y * 0.10f, (display.y - height) * 0.42f)),
+      // A fixed top edge keeps the tabs still while paging between pages
+      // of different lengths.
+      std::round(std::max(
+          display.y * 0.02f,
+          std::min(display.y * 0.17f, display.y * 0.96f - height))),
   };
   const ImVec2 max{min.x + width, min.y + height};
   const float rounding = 6.0f * scale;

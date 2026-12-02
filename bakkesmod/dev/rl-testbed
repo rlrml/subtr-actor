@@ -256,8 +256,12 @@ case "$cmd" in
     echo "$out"
     ;;
   key)
-    # rl-testbed key <wtype args...>, e.g. `rl-testbed key -k Return`
-    WAYLAND_DISPLAY="$(sway_wayland)" wtype "$@"
+    # rl-testbed key <xdotool args...>, e.g. `rl-testbed key key F6`.
+    # XTEST on the game's Xwayland display; virtual-keyboard input from the
+    # Wayland side does not reach the game.
+    game_pid="$(pgrep -f 'RocketLeague[.]exe -AUTH' | tail -1)"
+    [[ -n "$game_pid" ]] || die "the game is not running"
+    DISPLAY="$(tr '\0' '\n' <"/proc/$game_pid/environ" | sed -n 's/^DISPLAY=//p')" xdotool "$@"
     ;;
   log)
     tail -n "${1:-40}" "$bakkesmod_dir/bakkesmod.log"

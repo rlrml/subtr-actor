@@ -14,7 +14,7 @@ controls it through BakkesMod's RCON plugin.
 
 - Rocket League installed through Heroic, and BakkesMod installed in the same
   prefix (`plugin load rconplugin` in its `cfg/plugins.cfg`).
-- `nix`, `steam-run`, `legendary`, `jq`, `grim`, `wtype`, `pactl`, and Python
+- `nix`, `steam-run`, `legendary`, `jq`, `grim`, `xdotool`, `pactl`, and Python
   with `websockets`. `sway`, `libxcomposite`, and `wf-recorder` are fetched
   from nixpkgs on first use.
 
@@ -29,6 +29,7 @@ bakkesmod/dev/rl-testbed seek 115
 bakkesmod/dev/rl-testbed shot /tmp/hud.png
 bakkesmod/dev/rl-testbed record 20 /tmp/hud.mp4
 bakkesmod/dev/rl-testbed rcon subtr_actor_stats_toggle
+bakkesmod/dev/rl-testbed key key Next    # xdotool arguments; Page Down
 bakkesmod/dev/rl-testbed stop --all    # game, compositor, null sink
 ```
 
