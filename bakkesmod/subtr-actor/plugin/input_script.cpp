@@ -118,6 +118,12 @@ void SubtrActorPlugin::runInputScriptCommand(std::vector<std::string> params) {
         return left.tick < right.tick;
       });
 
+  ServerWrapper gameEvent = gameWrapper->GetCurrentGameState();
+  if (gameEvent.IsNull()) {
+    cvarManager->log("subtr-actor: input scripts need a running game");
+    return;
+  }
+  script.gameEventAddress = gameEvent.memory_address;
   inputScript = std::move(script);
   gameWrapper->HookEventWithCaller<CarWrapper>(
       SET_VEHICLE_INPUT_EVENT,
@@ -138,6 +144,7 @@ bool SubtrActorPlugin::inputScriptAllowed() {
 }
 
 void SubtrActorPlugin::stopInputScript() {
+  inputScriptFinished = false;
   if (!inputScript) {
     return;
   }
@@ -145,8 +152,25 @@ void SubtrActorPlugin::stopInputScript() {
   gameWrapper->UnhookEvent(SET_VEHICLE_INPUT_EVENT);
 }
 
+bool SubtrActorPlugin::inputScriptSessionChanged() {
+  if (!inputScript) {
+    return false;
+  }
+  if (!gameWrapper->IsInGame() && !gameWrapper->IsInFreeplay()) {
+    return true;
+  }
+  // A briefly missing wrapper is not a new session.
+  ServerWrapper gameEvent = gameWrapper->GetCurrentGameState();
+  return !gameEvent.IsNull() && gameEvent.memory_address != inputScript->gameEventAddress;
+}
+
 void SubtrActorPlugin::tickInputScript(CarWrapper car, ControllerInput *input) {
   if (!inputScript || inputScriptFinished || !input || car.IsNull() || !inputScriptAllowed()) {
+    return;
+  }
+  if (inputScriptSessionChanged()) {
+    // Unhooking from inside the hook is not safe; frameTick stops it.
+    inputScriptFinished = true;
     return;
   }
   CarWrapper localCar = gameWrapper->GetLocalCar();

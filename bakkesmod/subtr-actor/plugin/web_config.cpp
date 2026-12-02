@@ -910,9 +910,12 @@ void SubtrActorPlugin::frameTick() {
     return;
   }
   ensureHudMenuOpen();
+  if (inputScriptSessionChanged()) {
+    cvarManager->log("subtr-actor: input script cancelled; the game session changed");
+    stopInputScript();
+  }
   if (inputScriptFinished) {
     stopInputScript();
-    inputScriptFinished = false;
   }
   tick("");
   const bool replayPolling = replayAnnotationsEnabled() && gameWrapper->IsInReplay();

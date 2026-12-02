@@ -283,6 +283,7 @@ private:
     ControllerInput input{};
     bool jumpWasDown = false;
     std::optional<std::array<float, 3>> follow;
+    uintptr_t gameEventAddress = 0;
   };
 
   struct ReplayAnnotationJob {
@@ -937,6 +938,7 @@ private:
   bool processLiveSample();
   bool liveHookEventsAccepted(bool goal);
   void stopInputScript();
+  bool inputScriptSessionChanged();
   void tickInputScript(CarWrapper car, ControllerInput *input);
   void logHudEventsCommand(std::vector<std::string> params);
   void playReplayCommand(std::vector<std::string> params);
