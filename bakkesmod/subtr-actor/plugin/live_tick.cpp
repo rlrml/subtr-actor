@@ -542,6 +542,9 @@ void SubtrActorPlugin::tick(std::string) {
   const bool newMatch = !wasInGame || activeMode != match.mode || gameEventAddress != liveGameEventAddress ||
                         (liveMatchFinished && !liveMatchEnded);
   if (newMatch && engineReset) {
+    if (wasInGame && clientSampling() && !liveMatchFinished) {
+      finishAndDrainPendingEvents("client match replaced");
+    }
     engineReset(engine);
     resetLiveState();
     startLiveMatch();

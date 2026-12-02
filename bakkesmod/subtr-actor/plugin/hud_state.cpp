@@ -963,7 +963,10 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
                     : HudStatsStyle::Table;
   panel.isTimeline = statsPanelPage == timelinePage;
   panel.page = statsPanelPage;
-  panel.scope = clientSampling() ? "SINCE JOIN" : statsPanelFullMatch ? "FULL MATCH" : "SO FAR";
+  panel.scope = statsPanelFullMatch ? "FULL MATCH" : "SO FAR";
+  if (clientSampling()) {
+    panel.scope = statsPanelPage == statsPanelScoringPage() ? "MATCH SCORE | TAGS SINCE JOIN" : "SINCE JOIN";
+  }
   for (const HudStatPageSpec &page : pages) {
     panel.pages.emplace_back(page.title);
   }
@@ -971,8 +974,14 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
 
   // Blue players first, then orange, each in scoreboard order.
   std::vector<uint32_t> playerIndices;
-  for (const auto &[playerIndex, isTeam0] : playerTeamsByIndex) {
-    playerIndices.push_back(playerIndex);
+  if (clientSampling() && !panel.isTimeline) {
+    for (const auto &player : sampledPlayers) {
+      playerIndices.push_back(player.player_index);
+    }
+  } else {
+    for (const auto &[playerIndex, isTeam0] : playerTeamsByIndex) {
+      playerIndices.push_back(playerIndex);
+    }
   }
   std::sort(playerIndices.begin(), playerIndices.end(), [this](uint32_t left, uint32_t right) {
     const uint8_t leftTeam = playerTeamsByIndex.at(left);
