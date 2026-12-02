@@ -561,6 +561,15 @@ private:
   bool liveFrameFailureLogged = false;
   bool livePublishFailureLogged = false;
   uintptr_t liveGameEventAddress = 0;
+  struct LiveSessionKey {
+    bool inGame = false;
+    bool inOnlineGame = false;
+    bool inFreeplay = false;
+    bool inReplay = false;
+    uintptr_t gameAddress = 0;
+    bool operator==(const LiveSessionKey &) const = default;
+  };
+  std::optional<LiveSessionKey> loggedLiveSession;
   struct StatsPanelView {
     bool open = false;
     bool fullMatch = false;
@@ -707,6 +716,7 @@ private:
   void tick(std::string eventName);
   void frameTick();
   bool liveProcessingEnabled();
+  void logLiveSessionSources();
   void startLiveMatch();
   bool replayAnnotationsEnabled();
   float sampleIntervalSeconds();
