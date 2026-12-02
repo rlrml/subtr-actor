@@ -193,6 +193,7 @@ impl RecentTeamTouch {
 #[derive(Debug, Clone, Default)]
 pub struct TouchStateCalculator {
     previous_ball_rigid_body: Option<(boxcars::RigidBody, f32)>,
+    previous_active_time: Option<f32>,
     current_last_touch: Option<TouchEvent>,
     recent_touch_candidates: HashMap<PlayerId, TouchEvent>,
     last_touch_times: HashMap<TouchCooldownKey, LastCooldownTouch>,
@@ -399,22 +400,17 @@ impl TouchStateCalculator {
             })
     }
 
-    /// Finds a concrete current-frame contact for a dodge refresh when no
-    /// trajectory-deviation candidate was cached. Flip-reset underside contacts
-    /// can refresh the dodge without producing a replay `BallHitTeamNum` marker
-    /// or enough ball deviation to enter the candidate cache.
-    fn current_frame_touch_candidate_for_dodge_refresh(
+    fn current_frame_touch_for_player(
         &self,
-        dodge_refresh: &DodgeRefreshedEvent,
+        id: &PlayerId,
+        time: f32,
+        frame: usize,
         ball: &BallFrameState,
         players: &PlayerFrameState,
     ) -> Option<TouchEvent> {
         self.previous_ball_rigid_body?;
         let ball = ball.sample()?;
-        let player = players
-            .players
-            .iter()
-            .find(|player| player.player_id == dodge_refresh.player)?;
+        let player = players.player(id)?;
         let rigid_body = player.rigid_body.as_ref()?;
         let (closest_contact_gap, _current_contact_gap) =
             touch_candidate_contact_gap_rank_with_hitbox(
@@ -428,10 +424,10 @@ impl TouchStateCalculator {
         let contact_fields = touch_event_contact_fields(ball.position(), rigid_body, player.hitbox);
         Some(TouchEvent {
             touch_id: None,
-            time: dodge_refresh.time,
-            frame: dodge_refresh.frame,
-            team_is_team_0: dodge_refresh.is_team_0,
-            player: Some(dodge_refresh.player.clone()),
+            time,
+            frame,
+            team_is_team_0: player.is_team_0,
+            player: Some(id.clone()),
             player_position: Some(rigid_body.location),
             closest_approach_distance: Some(closest_contact_gap),
             contact_local_ball_position: contact_fields.local_ball_position,
@@ -757,8 +753,10 @@ impl TouchStateCalculator {
             let Some(candidate) = self
                 .candidate_for_player(&dodge_refresh.player)
                 .or_else(|| {
-                    self.current_frame_touch_candidate_for_dodge_refresh(
-                        dodge_refresh,
+                    self.current_frame_touch_for_player(
+                        &dodge_refresh.player,
+                        dodge_refresh.time,
+                        dodge_refresh.frame,
                         ball,
                         players,
                     )
@@ -841,6 +839,25 @@ impl TouchStateCalculator {
         accepted
     }
 
+    pub(crate) fn update_from_input(
+        &mut self,
+        input: &FrameInput,
+        frame: &FrameInfo,
+        ball: &BallFrameState,
+        players: &PlayerFrameState,
+        events: &FrameEventsState,
+        live_play_state: &LivePlayState,
+    ) -> TouchState {
+        self.update_with_reports(
+            frame,
+            ball,
+            players,
+            events,
+            live_play_state,
+            &input.reported_ball_contacts,
+        )
+    }
+
     pub fn update(
         &mut self,
         frame: &FrameInfo,
@@ -849,24 +866,69 @@ impl TouchStateCalculator {
         events: &FrameEventsState,
         live_play_state: &LivePlayState,
     ) -> TouchState {
-        let touch_events = if live_play_state.counts_toward_player_motion() {
+        self.update_with_reports(frame, ball, players, events, live_play_state, &[])
+    }
+
+    fn goal_line_contacts(
+        &self,
+        frame: &FrameInfo,
+        ball: &BallFrameState,
+        players: &PlayerFrameState,
+        events: &FrameEventsState,
+        reports: &[(PlayerId, f32)],
+        start: f32,
+    ) -> Vec<TouchEvent> {
+        let end = events
+            .goal_events
+            .iter()
+            .map(|goal| goal.time)
+            .fold(frame.time, f32::min);
+        reports
+            .iter()
+            .filter(|(_, time)| *time > start && *time <= end)
+            .filter_map(|(id, time)| {
+                // The scoreboard can replicate an old counter increment at the goal.
+                self.current_frame_touch_for_player(id, *time, frame.frame_number, ball, players)
+            })
+            .collect()
+    }
+
+    fn update_with_reports(
+        &mut self,
+        frame: &FrameInfo,
+        ball: &BallFrameState,
+        players: &PlayerFrameState,
+        events: &FrameEventsState,
+        live_play_state: &LivePlayState,
+        reports: &[(PlayerId, f32)],
+    ) -> TouchState {
+        let active = live_play_state.counts_toward_player_motion();
+        let candidates = if active {
             self.prune_recent_touch_candidates(frame.frame_number);
             self.update_recent_touch_candidates(frame, ball, players);
-            let touch_events = self.confirmed_touch_events(frame, ball, players, events);
-            let mut touch_events = self.apply_touch_cooldown(touch_events);
-            for event in &mut touch_events {
-                event.touch_id = Some(self.next_touch_id);
-                self.next_touch_id += 1;
-            }
+            self.confirmed_touch_events(frame, ball, players, events)
+        } else if live_play_state.gameplay_phase == GameplayPhase::PostGoal
+            && let Some(start) = self.previous_active_time
+        {
+            // The last contact and the goal can arrive in the same sample.
+            self.goal_line_contacts(frame, ball, players, events, reports, start)
+        } else {
+            Vec::new()
+        };
+        self.previous_active_time = live_play_state.is_live_play.then_some(frame.time);
+        let mut touch_events = self.apply_touch_cooldown(candidates);
+        for event in &mut touch_events {
+            event.touch_id = Some(self.next_touch_id);
+            self.next_touch_id += 1;
+        }
+        if active {
             self.record_recent_team_touches(frame, &touch_events);
-            touch_events
         } else {
             self.current_last_touch = None;
             self.recent_touch_candidates.clear();
             self.last_touch_times.clear();
             self.recent_team_touches.clear();
-            Vec::new()
-        };
+        }
 
         if let Some(last_touch) = primary_touch_event(touch_events.iter()) {
             self.current_last_touch = Some(last_touch.clone());

@@ -2029,3 +2029,69 @@ fn confirmed_touches_receive_unique_monotonic_touch_ids() {
         second_id
     );
 }
+
+#[test]
+fn final_contacts_stop_at_the_goal_time_even_with_multiple_reports_in_one_sample() {
+    let before = PlayerId::Steam(1);
+    let after = PlayerId::Steam(2);
+    let distant = PlayerId::Steam(3);
+    let players = PlayerFrameState {
+        players: vec![
+            player_sample(before.clone(), true, glam::Vec3::ZERO, glam::Vec3::ZERO),
+            player_sample(after.clone(), false, glam::Vec3::ZERO, glam::Vec3::ZERO),
+            player_sample(
+                distant.clone(),
+                true,
+                glam::Vec3::new(650.0, 0.0, 0.0),
+                glam::Vec3::ZERO,
+            ),
+        ],
+    };
+    let mut calculator = TouchStateCalculator::new();
+    let ball = ball_at(glam::Vec3::new(0.0, 0.0, 93.0), glam::Vec3::ZERO);
+    calculator.update(
+        &frame(0),
+        &ball,
+        &players,
+        &FrameEventsState::default(),
+        &LivePlayState::active_play(),
+    );
+    let goal_frame = FrameEventsState {
+        goal_events: vec![GoalEvent {
+            time: 0.06,
+            frame: 1,
+            scoring_team_is_team_0: true,
+            player: Some(before.clone()),
+            player_position: None,
+            team_zero_score: Some(1),
+            team_one_score: Some(0),
+        }],
+        ..Default::default()
+    };
+    let phase = LivePlayState::new(GameplayPhase::PostGoal);
+    let touches = calculator.update_with_reports(
+        &frame(1),
+        &ball,
+        &players,
+        &goal_frame,
+        &phase,
+        &[
+            (distant, 0.04),
+            (before.clone(), 0.05),
+            (after.clone(), 0.07),
+        ],
+    );
+    assert_eq!(touches.touch_events.len(), 1);
+    assert_eq!(touches.touch_events[0].player, Some(before));
+    assert_eq!(touches.touch_events[0].time, 0.05);
+
+    let celebration = calculator.update_with_reports(
+        &frame(2),
+        &ball,
+        &players,
+        &FrameEventsState::default(),
+        &phase,
+        &[(after, 0.15)],
+    );
+    assert!(celebration.touch_events.is_empty());
+}

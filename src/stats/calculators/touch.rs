@@ -1078,16 +1078,30 @@ impl TouchCalculator {
         live_play_state: &LivePlayState,
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
-        // A scored goal makes the scorer's most recent touch a shot regardless
-        // of trajectory. Resolve it before any live-play boundary reset, since
-        // the goal frame is often the frame play stops.
-        self.confirm_goal_shots(events_state);
         // The kickoff contact itself starts live play; a sampled feed can see it
         // before the ball-hit flag that ends the kickoff phase.
         self.kickoff_contact_seen = live_play_state.gameplay_phase
             == GameplayPhase::KickoffWaitingForTouch
             && (self.kickoff_contact_seen || !touch_state.touch_events.is_empty());
         let is_live_play = live_play_state.is_live_play || self.kickoff_contact_seen;
+        if is_live_play
+            || (live_play_state.gameplay_phase == GameplayPhase::PostGoal
+                && !touch_state.touch_events.is_empty())
+        {
+            self.intention_classifier
+                .begin_frame(frame, &events_state.player_stat_events);
+            self.apply_touch_events(
+                frame,
+                ball,
+                players,
+                vertical_state,
+                rotation,
+                &touch_state.touch_events,
+                fifty_fifty_state,
+            );
+        }
+        // A contact coalesced with the score is eligible to be the scorer's last shot.
+        self.confirm_goal_shots(events_state);
         if !is_live_play {
             self.finalize_ball_movement_at_boundary(Boundary::LivePlayEnded);
             self.previous_ball_velocity = ball.velocity();
@@ -1101,17 +1115,6 @@ impl TouchCalculator {
             self.apply_shot_projection_resolution(shot_resolution);
             return Ok(());
         }
-        self.intention_classifier
-            .begin_frame(frame, &events_state.player_stat_events);
-        self.apply_touch_events(
-            frame,
-            ball,
-            players,
-            vertical_state,
-            rotation,
-            &touch_state.touch_events,
-            fifty_fifty_state,
-        );
         // Replay shot/save stat events that land after their touch (the common
         // case) are attached here; the classifier handles ones that precede it.
         self.confirm_stat_event_actions(events_state);
