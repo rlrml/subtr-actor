@@ -1,0 +1,9 @@
+{
+  "saf": "goal-line-touch.saf",
+  "replay": "goal-line-touch.json",
+  "resample": "stride4",
+  "offset": -0.0125,
+  "expect": {
+    "touch": [{ "player": "Imp", "onset": 425.989 }]
+  }
+}

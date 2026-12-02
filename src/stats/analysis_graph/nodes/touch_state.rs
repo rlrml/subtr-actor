@@ -22,11 +22,12 @@ impl_analysis_node! {
     state = TouchState,
     name = "touch_state",
     dependencies = [
+        AnalysisDependency::required::<FrameInput>() => FrameInput,
         frame_info_dependency() => FrameInfo,
         ball_frame_state_dependency() => BallFrameState,
         player_frame_state_dependency() => PlayerFrameState,
         frame_events_state_dependency() => FrameEventsState,
         live_play_dependency() => LivePlayState,
     ],
-    update_state = calculator.update,
+    update_state = calculator.update_from_input,
 }
