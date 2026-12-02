@@ -337,8 +337,9 @@ acceptance check for live graph callability and event-generation parity.
    pad, generate shot/save/assist match-stat deltas, score a goal, and trigger
    a demolition when possible. Overlay labels should appear for drainable graph
    events.
-   If the console logs `subtr-actor: live frame processing failed`, the plugin
-   preserves queued BakkesMod events and retries them on the next sampled frame.
+   If the console logs `subtr-actor: live frame N rejected (...)`, the line
+   names the first frame the engine refused and why; an unusable engine is not
+   fed again until the next match.
    After exercising the available event families, run:
 
    ```text

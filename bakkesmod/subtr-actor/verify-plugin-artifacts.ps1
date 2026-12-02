@@ -143,7 +143,7 @@ $PluginNeedles = @(
     "goal_events",
     "demo_events",
     "active_demos",
-    "live frame processing failed",
+    "subtr-actor: live frame {} rejected",
     "live graph finalization failed during",
     "plugin unload",
     "subtr_actor_dump_graph_output <events|frame|timeline|stats|analysis_nodes|event_history|graph_info> [finish]",
