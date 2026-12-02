@@ -82,6 +82,7 @@ cvars:
 | `subtr_actor_overlay_message_seconds` | `3` | How long an event stays in the feed |
 | `subtr_actor_overlay_max_messages` | `8` | Most feed lines at once |
 | `subtr_actor_overlay_event_types` | `all` | Comma-separated filter (see `subtr_actor_overlay_options`) |
+| `subtr_actor_stats_style` | `table` | Stats panel view: `table` or `bars` |
 
 ## Advanced stats panel
 
@@ -89,7 +90,7 @@ cvars:
 same detections, one column per player. Bind it to a key or controller button,
 for example `bind F7 subtr_actor_stats_toggle`. While it is open, Page Up /
 Page Down or D-pad left / right change the page (Mechanics, Ball control,
-Playmaking, Physical, Scoring); `subtr_actor_stats_next` and
+Playmaking, Physical, Scoring, Timeline); `subtr_actor_stats_next` and
 `subtr_actor_stats_prev` do the same. In a replay the totals cover the match up
 to the current playback time; `subtr_actor_stats_scope` switches to full-match
 totals.
@@ -99,6 +100,13 @@ the game's post-game screen, and closes again when you leave the match or
 the next one starts. `subtr_actor_stats_auto_show 0` turns this off. Live
 analysis stops at the end of the match, so the bots driving around on the
 post-game screen do not add to the totals.
+
+Set `subtr_actor_stats_style bars` to replace the table cells with horizontal
+bars scaled to each row's leader (gold for the leader, team colour for others)
+paired with monospaced values. The **Timeline** page plots one lane per player
+against a playhead, showing highlight mechanics (gold diamonds), standard
+mechanics (ticks), goals (rings), and timed spans (translucent gold bars), along
+with each player's highlight count; it respects `subtr_actor_stats_scope`.
 
 ## Replay commands
 
