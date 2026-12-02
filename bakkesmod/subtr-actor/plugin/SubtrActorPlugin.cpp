@@ -44,6 +44,7 @@ BAKKESMOD_PLUGIN(
 #include "input_script.cpp"
 #include "event_messages.cpp"
 #include "hud_state.cpp"
+#include "hud_routes.cpp"
 #include "hud_render.cpp"
 #include "overlay_layout.cpp"
 #include "launcher_windows.cpp"
