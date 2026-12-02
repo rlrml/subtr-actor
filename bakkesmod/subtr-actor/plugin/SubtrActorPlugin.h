@@ -1085,6 +1085,7 @@ private:
   void recordPlayerStatDeltas(PriWrapper pri, uint32_t playerIndex, uint8_t isTeam0);
   std::optional<uint32_t> playerIndexForCar(CarWrapper car);
   std::optional<uint32_t> playerIndexForPri(PriWrapper pri);
+  std::optional<uint32_t> clientBoostPadId(ActorWrapper actor);
   void samplePadState(ActorWrapper pickup);
   std::optional<uint32_t> playerIndexForNearestCar(ActorWrapper actor, float maxDistance);
   uint32_t stablePlayerIndexForPri(PriWrapper pri, uint32_t fallbackIndex);

@@ -511,17 +511,21 @@ void SubtrActorPlugin::recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFra
   pendingDodgeRefreshes.push_back(event);
 }
 
-void SubtrActorPlugin::samplePadState(ActorWrapper actor) {
+std::optional<uint32_t> SubtrActorPlugin::clientBoostPadId(ActorWrapper actor) {
   if (!clientSampling() || !clientMechanics || !liveProcessingEnabled() ||
       liveMatchFinished || liveEngineUnusable || actor.IsNull()) {
-    return;
+    return std::nullopt;
   }
   auto match = liveMatch();
   if (match.game.IsNull() || match.mode != activeMode || match.game.memory_address != liveGameEventAddress ||
       actor.GetWorldInfo().IsNull() || actor.GetWorldInfo().memory_address != match.game.GetWorldInfo().memory_address) {
-    return;
+    return std::nullopt;
   }
-  const auto pad = nearestStandardBoostPadId(actor.GetLocation());
+  return nearestStandardBoostPadId(actor.GetLocation());
+}
+
+void SubtrActorPlugin::samplePadState(ActorWrapper actor) {
+  const auto pad = clientBoostPadId(actor);
   if (!pad) {
     return;
   }

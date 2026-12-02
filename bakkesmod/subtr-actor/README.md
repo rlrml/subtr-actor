@@ -181,9 +181,9 @@ demolition notifications.
 The client estimates touches from ball motion and car geometry. Goals, shots,
 saves and assists come from scoreboard changes. A disappearing car with a remaining player
 record and one nearby supersonic opponent can establish a demolition. A HUD
-ticker notification can confirm it. A standard pad's sampled picked-up bit or a
-gain in a nearby car's readable boost amount identifies a pickup. Where neither
-source is visible, the client estimates pickups from cars entering standard pad
+ticker notification can confirm it. A replicated pickup notification, a change
+in a standard pad's picked-up bit or a nearby car's boost gain identifies a
+pickup. Where none of these sources is visible, the client estimates pickups from cars entering standard pad
 locations, with separate cooldowns for large and small pads. Remote boost
 stays unknown until the component supplies a nonzero replicated value. Remote
 flip resets and dodge-dependent mechanics are unavailable. While spectating, the plugin

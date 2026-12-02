@@ -800,6 +800,12 @@ void SubtrActorPlugin::hookGameEvents() {
         // A second hook on this function would replace this one.
         padProbe("EventPickedUp:post", pickup, params, false);
 #endif
+        if (activeMode == LiveMode::Client) {
+          if (!goalReplayActive && clientBoostPadId(pickup)) {
+            recordBoostPadEvent(pickup, SaBoostPadEventKindPickedUp);
+          }
+          return;
+        }
         if (!liveHookEventsAccepted(false)) {
           return;
         }
