@@ -57,6 +57,7 @@ pub(crate) static MATCH_ASSISTS_KEY: &str = "TAGame.PRI_TA:MatchAssists";
 pub(crate) static MATCH_GOALS_KEY: &str = "TAGame.PRI_TA:MatchGoals";
 pub(crate) static MATCH_SAVES_KEY: &str = "TAGame.PRI_TA:MatchSaves";
 pub(crate) static MATCH_SCORE_KEY: &str = "TAGame.PRI_TA:MatchScore";
+pub(crate) static MATCH_FIRST_TOUCHES_KEY: &str = "TAGame.PRI_TA:MatchFirstTouches";
 pub(crate) static MATCH_SHOTS_KEY: &str = "TAGame.PRI_TA:MatchShots";
 pub(crate) static PLAYER_NAME_KEY: &str = "Engine.PlayerReplicationInfo:PlayerName";
 pub(crate) static REPLICATED_SCORED_ON_TEAM_KEY: &str =

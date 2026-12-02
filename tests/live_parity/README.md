@@ -60,3 +60,17 @@ Both sample rates must credit both players in that order.
 ```sh
 { head -c 8 "$pair/match-2.saf"; dd if="$pair/match-2.saf" bs=1 skip=21678729 count=82013 status=none; } | xz -6 > tests/live_parity/geometric-contest.saf.xz
 ```
+
+In match 1 at 43.59 s, Storm and Samara's callbacks share a timestamp. Storm's
+callback arrives first, and only Storm's replicated `MatchFirstTouches` total
+increases. A five-second clip checks that both capture rates and the saved
+replay credit Storm. The replay clip starts with an actor-state keyframe and
+runs through the regular processor.
+
+```sh
+pair="$HOME/.cache/subtr-actor/demo/followups/flip-false-positives/pairs/1"
+{ head -c 8 "$pair/match-1.saf"; dd if="$pair/match-1.saf" bs=1 skip=3901773 count=499189 status=none; } | xz -6 > tests/live_parity/contested-kickoff.saf.xz
+cargo run --release -p subtr-actor-tools --bin extract_clip -- "$pair/match-1.replay" \
+  --start-time 41.016 --end-time 46.033 --lead-in 0 --tail 0 --compact -o /tmp/contested-kickoff.json
+xz -6c /tmp/contested-kickoff.json > tests/live_parity/contested-kickoff.json.xz
+```

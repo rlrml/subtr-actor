@@ -535,6 +535,14 @@ pub struct PlayerCameraStateChange {
     pub driving: Option<bool>,
 }
 
+/// Named contact from a first-touch award or an ordered live ball-hit callback.
+#[derive(Debug, Clone)]
+pub struct KickoffTouchCredit {
+    pub player: PlayerId,
+    pub is_team_0: bool,
+    pub time: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[ts(export)]
 pub struct TouchEvent {

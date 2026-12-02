@@ -422,6 +422,8 @@ pub struct ReplayProcessor<'a> {
     /// All shot/save/assist-style stat events observed so far in the replay.
     pub player_stat_events: Vec<PlayerStatEvent>,
     current_frame_player_stat_events: Vec<PlayerStatEvent>,
+    first_touch_counters: HashMap<PlayerId, i32>,
+    last_first_touch_award: Option<KickoffTouchCredit>,
     player_stat_counters: HashMap<(PlayerId, PlayerStatEventKind), i32>,
     /// All demolishes observed so far in the replay.
     pub demolishes: Vec<DemolishInfo>,
@@ -545,6 +547,8 @@ impl<'a> ReplayProcessor<'a> {
             last_goal_explosion_signature: None,
             player_stat_events: Vec::new(),
             current_frame_player_stat_events: Vec::new(),
+            first_touch_counters: HashMap::new(),
+            last_first_touch_award: None,
             player_stat_counters: HashMap::new(),
             demolishes: Vec::new(),
             current_frame_demolishes: Vec::new(),
@@ -860,6 +864,8 @@ impl<'a> ReplayProcessor<'a> {
         self.last_goal_explosion_signature = None;
         self.player_stat_events = Vec::new();
         self.current_frame_player_stat_events = Vec::new();
+        self.first_touch_counters.clear();
+        self.last_first_touch_award = None;
         self.player_stat_counters = HashMap::new();
         self.demolishes = Vec::new();
         self.current_frame_demolishes = Vec::new();

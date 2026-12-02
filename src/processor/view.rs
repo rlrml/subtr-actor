@@ -107,6 +107,10 @@ pub trait ProcessorView {
         &[]
     }
     fn current_frame_boost_pad_events(&self) -> &[BoostPadEvent];
+    /// A named kickoff award or the first timestamped ball-hit callback in this sample.
+    fn kickoff_touch_credit(&self, _since: f32) -> Option<KickoffTouchCredit> {
+        None
+    }
     fn current_frame_touch_events(&self) -> &[TouchEvent];
     fn current_frame_dodge_refreshed_events(&self) -> &[DodgeRefreshedEvent];
     fn current_frame_player_stat_events(&self) -> &[PlayerStatEvent];
@@ -364,6 +368,13 @@ impl ProcessorView for ReplayProcessor<'_> {
 
     fn current_frame_boost_pad_events(&self) -> &[BoostPadEvent] {
         ReplayProcessor::current_frame_boost_pad_events(self)
+    }
+
+    fn kickoff_touch_credit(&self, since: f32) -> Option<KickoffTouchCredit> {
+        self.last_first_touch_award
+            .as_ref()
+            .filter(|credit| credit.time >= since)
+            .cloned()
     }
 
     fn current_frame_touch_events(&self) -> &[TouchEvent] {
