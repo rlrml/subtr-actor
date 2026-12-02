@@ -1,0 +1,8 @@
+{
+  "saf": "bump-gap-control.saf",
+  "replay": "bump-gap-control.json",
+  "resample": "stride4",
+  "expect": {
+    "bump": []
+  }
+}

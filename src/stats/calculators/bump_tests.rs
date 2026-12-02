@@ -1049,6 +1049,84 @@ fn bump_detector_flushes_pending_bump_when_goal_ends_live_play() {
 }
 
 #[test]
+fn bump_detector_judges_pending_bump_at_a_sampling_gap() {
+    let mut calculator = BumpCalculator::new();
+    let p1 = boxcars::RemoteId::Steam(1);
+    let p2 = boxcars::RemoteId::Steam(2);
+
+    calculator
+        .update(
+            &frame_dt(0, 0.0, 0.035),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(0.0, 0.0, 17.0),
+                    glam::Vec3::new(1600.0, 0.0, 0.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(160.0, 0.0, 17.0),
+                    glam::Vec3::ZERO,
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    calculator
+        .update(
+            &frame_dt(1, 0.035, 0.035),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(56.0, 0.0, 17.0),
+                    glam::Vec3::new(900.0, 0.0, 0.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(165.0, 0.0, 26.0),
+                    glam::Vec3::new(1200.0, 0.0, 320.0),
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Play continues, but the next sample arrives after a 0.4 s gap.
+    calculator
+        .update(
+            &frame_dt(2, 0.470, 0.4),
+            &players(vec![
+                player(
+                    1,
+                    true,
+                    glam::Vec3::new(416.0, 0.0, 17.0),
+                    glam::Vec3::new(900.0, 0.0, 0.0),
+                ),
+                player(
+                    2,
+                    false,
+                    glam::Vec3::new(645.0, 0.0, 57.0),
+                    glam::Vec3::new(1200.0, 0.0, 300.0),
+                ),
+            ]),
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    assert_eq!(calculator.events().len(), 1);
+    assert_eq!(calculator.events()[0].initiator, p1);
+    assert_eq!(calculator.events()[0].victim, p2);
+}
+
+#[test]
 fn bump_detector_suppresses_third_party_bystander_in_multi_car_crash() {
     let mut calculator = BumpCalculator::new();
     let attacker = boxcars::RemoteId::Steam(1);
