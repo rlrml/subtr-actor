@@ -732,8 +732,7 @@ void SubtrActorPlugin::toggleStatsTimelineCursor() {
 }
 
 void SubtrActorPlugin::handleStatsPanelKey(void *params) {
-  if ((!gameWrapper->IsInReplay() && liveMatch().mode != LiveMode::Host) ||
-      !params || (!statsPanelOpen && statsPanelHeldKeys.empty())) {
+  if (!params || (!statsPanelOpen && statsPanelHeldKeys.empty())) {
     return;
   }
   struct KeyPrefix {
@@ -753,14 +752,24 @@ void SubtrActorPlugin::handleStatsPanelKey(void *params) {
   }
 }
 
+SubtrActorPlugin::StatsPanelKeys SubtrActorPlugin::statsPanelSessionKeys(LiveMode mode) const {
+  if (gameWrapper->IsInReplay() || (mode == LiveMode::Host && gameWrapper->IsInGame())) {
+    return StatsPanelKeys::All;
+  }
+  if (liveMatchEnded && (mode == LiveMode::Client || mode == LiveMode::SimulatedClient)) {
+    return StatsPanelKeys::PagingOnly;
+  }
+  return StatsPanelKeys::None;
+}
+
 SubtrActorPlugin::StatsPanelKeys SubtrActorPlugin::statsPanelKeysAccepted() {
-  if (!statsPanelOpen || workbenchRequested || !cvarBool("subtr_actor_overlay_enabled", true) ||
-      (!gameWrapper->IsInGame() && !gameWrapper->IsInReplay())) {
+  if (!statsPanelOpen || workbenchRequested || !cvarBool("subtr_actor_overlay_enabled", true)) {
     return StatsPanelKeys::None;
   }
   // 2: BakkesMod's console or menus (ImGui) own the keyboard.
   const int cursor = gameWrapper->IsCursorVisible();
-  if (cursor == 2 ||
+  const StatsPanelKeys session = statsPanelSessionKeys(liveMatch().mode);
+  if (session == StatsPanelKeys::None || cursor == 2 ||
       (imguiContext != 0 && ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput)) {
     return StatsPanelKeys::None;
   }
@@ -769,13 +778,10 @@ SubtrActorPlugin::StatsPanelKeys SubtrActorPlugin::statsPanelKeysAccepted() {
     return liveMatchEnded || gameWrapper->IsInReplay() ? StatsPanelKeys::PagingOnly
                                                        : StatsPanelKeys::None;
   }
-  return StatsPanelKeys::All;
+  return session;
 }
 
 bool SubtrActorPlugin::routeStatsKey(std::string_view key, unsigned type) {
-  if (clientSampling()) {
-    return false;
-  }
   // Two input paths can report the same press; a press long after the recorded
   // one means its release was lost.
   constexpr auto duplicatePressWindow = std::chrono::milliseconds(100);
@@ -1210,8 +1216,8 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
     const bool overlayEnabled = cvarBool("subtr_actor_overlay_enabled", true);
     const auto mode = liveMatch().mode;
     const bool inSession = gameWrapper->IsInReplay() || mode != LiveMode::None;
-    syncStatsKeyWindow(overlayEnabled && (mode == LiveMode::Host || gameWrapper->IsInReplay()) &&
-                       statsPanelOpen && !workbenchRequested);
+    syncStatsKeyWindow(overlayEnabled && statsPanelOpen && !workbenchRequested &&
+                       statsPanelSessionKeys(mode) != StatsPanelKeys::None);
     if (!overlayEnabled || !inSession || canvasSize.Y <= 0) {
       // Publish empty frame after releasing stateMutex to avoid lock nesting.
     } else {
