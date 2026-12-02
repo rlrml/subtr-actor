@@ -21,6 +21,7 @@ LABELS = {
     "ball_third": ("field_third",),
     "boost_pickups": ("pad_type",),
     "boost_respawn": ("kind",),
+    "dodge_reset": ("on_ball",),
     "goal_context": ("scoring_team_is_team_0",),
     "movement": ("speed_band", "height_band"),
     "possession": ("possession_state",),
@@ -234,6 +235,7 @@ def case_failures(name, case, groups):
                 ("player" in e and o[2][0] != e["player"])
                 or ("participants" in e and list(o[2][4]) != e["participants"])
                 or ("onset" in e and abs(o[0] - e["onset"]) > TIME_TOLERANCE)
+                or ("labels" in e and list(o[2][3]) != e["labels"])
                 for o, e in zip(found, expected)
             ):
                 failures.append(
