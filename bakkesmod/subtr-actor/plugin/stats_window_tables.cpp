@@ -262,7 +262,7 @@ void SubtrActorPlugin::renderGoalsOverviewStats(UiStatsWindow &window) {
     return leftEvent.time < rightEvent.time;
   });
 
-  ReplayServerWrapper replayServer = gameWrapper->GetGameEventAsReplay();
+  ReplayServerWrapper replayServer = replayForPlayback();
   const bool hasReplayServer = !replayServer.IsNull();
   auto renderGoalTagChip = [](std::string_view text, bool empty, size_t chipIndex) {
     const ImVec4 background = empty ? ImVec4{0.28f, 0.31f, 0.35f, 0.72f}

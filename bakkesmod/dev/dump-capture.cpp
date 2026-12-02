@@ -187,15 +187,10 @@ void flush(std::vector<T> &pending, const T *&items, size_t &count, uint64_t fra
 
 void run(std::istream &in, const std::filesystem::path &outDir, size_t stride) {
   Reader reader{in};
-  std::array<char, sizeof(live_capture::magic) - 1> header;
-  in.read(header.data(), header.size());
-  const std::string_view format(header.data(), header.size());
-  if (format != live_capture::magic && format != live_capture::legacyMagic) {
-    throw std::runtime_error("unknown capture format");
-  }
+  const auto format = live_capture::readFormat(in);
   std::unique_ptr<SaEngine, decltype(&subtr_actor_bakkesmod_engine_destroy)> engine(
       subtr_actor_bakkesmod_engine_create(), subtr_actor_bakkesmod_engine_destroy);
-  const auto process = format == live_capture::magic
+  const auto process = format.wheelContacts
                            ? subtr_actor_bakkesmod_process_wheel_contact_frame
                            : subtr_actor_bakkesmod_process_frame;
   std::filesystem::create_directories(outDir);
@@ -214,6 +209,10 @@ void run(std::istream &in, const std::filesystem::path &outDir, size_t stride) {
   float pendingDt = 0;
   uint64_t inputFrames = 0, outputFrames = 0;
   while (in.peek() != EOF) {
+    uint32_t localIndex = SA_NO_PLAYER_INDEX;
+    if (format.client()) {
+      reader.value(localIndex);
+    }
     SaLiveFrame frame{};
     reader.value(frame);
     std::vector<SaPlayerFrame> playerFrames(reader.size(1024));
@@ -274,7 +273,10 @@ void run(std::istream &in, const std::filesystem::path &outDir, size_t stride) {
     flush(pendingDemos, frame.demolishes, frame.demolish_count, frame.frame_number);
     ++outputFrames;
     writeFrame(frames, frame);
-    if (process(engine.get(), &frame) < 0) {
+    const int status = format.client()
+        ? subtr_actor_bakkesmod_process_client_frame(engine.get(), &frame, localIndex)
+        : process(engine.get(), &frame);
+    if (status < 0) {
       throw std::runtime_error("frame rejected at " + std::to_string(frame.frame_number));
     }
     drainEvents(engine.get(), drained);

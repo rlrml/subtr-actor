@@ -651,7 +651,7 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
     engine: *mut SaEngine,
     frame: *const SaLiveFrame,
 ) -> i32 {
-    unsafe { process_frame(engine, frame, false) }
+    unsafe { process_frame(engine, frame, false, None) }
 }
 
 #[unsafe(no_mangle)]
@@ -665,13 +665,28 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_wheel_contact_frame(
     engine: *mut SaEngine,
     frame: *const SaLiveFrame,
 ) -> i32 {
-    unsafe { process_frame(engine, frame, true) }
+    unsafe { process_frame(engine, frame, true, None) }
+}
+
+#[unsafe(no_mangle)]
+/// Processes replicated match state and local-car wheel contacts. The sampler
+/// supplies ticker demolitions. Other event families come from sampled state.
+///
+/// # Safety
+/// Same pointer requirements as [`subtr_actor_bakkesmod_process_frame`].
+pub unsafe extern "C" fn subtr_actor_bakkesmod_process_client_frame(
+    engine: *mut SaEngine,
+    frame: *const SaLiveFrame,
+    local_player_index: u32,
+) -> i32 {
+    unsafe { process_frame(engine, frame, true, Some(local_player_index)) }
 }
 
 unsafe fn process_frame(
     engine: *mut SaEngine,
     frame: *const SaLiveFrame,
     wheel_contacts_available: bool,
+    client_local_index: Option<u32>,
 ) -> i32 {
     crate::ffi_guard(-2, || {
         let Some(engine) = (unsafe { raw_mut(engine) }) else {
@@ -690,7 +705,7 @@ unsafe fn process_frame(
         let Ok(explicit_events) = (unsafe { frame_event_slices(frame) }) else {
             return engine.fail(-1, &context, "invalid explicit event array");
         };
-        let Ok(live_frame) = live_frame_from_abi(frame, players, &explicit_events) else {
+        let Ok(mut live_frame) = live_frame_from_abi(frame, players, &explicit_events) else {
             return engine.fail(-1, &context, "invalid explicit event kind");
         };
         crate::engine_guard(engine, &context, |engine| {
@@ -699,6 +714,17 @@ unsafe fn process_frame(
             if let Err(error) = sync_live_replay_meta(engine, &live_frame.players) {
                 return engine.fail(-2, &context, error.variant);
             }
+            let next_client = client_local_index.map(|local| {
+                live_frame
+                    .events
+                    .dodge_refreshes
+                    .retain(|e| e.player == player_id(local));
+                live_frame.events.touches.clear();
+                live_frame.events.goals.clear();
+                live_frame.events.player_stat_events.clear();
+                live_frame.events.boost_pad_events.clear();
+                engine.client_sample.derive(&mut live_frame, local)
+            });
             let frame_time = live_frame.time;
             let rollback = LiveEventRollbackSnapshot::capture(engine, &live_frame);
             let mut frame_input = frame_input_from_live_frame(
@@ -714,6 +740,10 @@ unsafe fn process_frame(
                 rollback.rollback(engine);
                 engine.timeline_frames.frame_rejected();
                 return engine.fail(-2, &context, error.variant);
+            }
+
+            if let Some(next) = next_client {
+                engine.client_sample = next;
             }
 
             // Without interim projections nothing is published until the

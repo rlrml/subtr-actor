@@ -210,7 +210,7 @@ void SubtrActorPlugin::renderEventPlaylistWindow() {
 
   ImGui::Separator();
 
-  ReplayServerWrapper replayServer = gameWrapper->GetGameEventAsReplay();
+  ReplayServerWrapper replayServer = replayForPlayback();
   const bool hasReplayServer = !replayServer.IsNull();
   const float currentPlaybackTime =
       hasReplayServer ? replayServer.GetReplayTimeElapsed() : playbackCurrentTime;
@@ -503,7 +503,7 @@ void SubtrActorPlugin::renderMechanicsReviewWindow() {
     mechanicsReviewStatus = std::format("Playing clip {:.2f}s to {:.2f}s", clipStart, clipEnd);
     showSingletonWindow(uiPlaybackControlsOpen, playbackControlsPlacement);
 
-    ReplayServerWrapper replayServer = gameWrapper->GetGameEventAsReplay();
+    ReplayServerWrapper replayServer = replayForPlayback();
     if (!replayServer.IsNull()) {
       replayServer.StartPlaybackAtTime(clipStart);
     } else {
@@ -634,7 +634,7 @@ void SubtrActorPlugin::renderReplayLoadingWindow() {
 
   const bool annotationsEnabled = replayAnnotationsEnabled();
   const bool inReplay = gameWrapper->IsInReplay();
-  ReplayServerWrapper replayServer = gameWrapper->GetGameEventAsReplay();
+  ReplayServerWrapper replayServer = replayForPlayback();
   const bool hasReplayServer = !replayServer.IsNull();
   const std::optional<std::string> replayPath =
       hasReplayServer ? currentReplayPath(replayServer) : std::nullopt;

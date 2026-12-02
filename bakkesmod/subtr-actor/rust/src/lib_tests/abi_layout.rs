@@ -809,3 +809,5 @@ const _: unsafe extern "C" fn(*mut SaEngine, *const SaLiveFrame) -> i32 =
     subtr_actor_bakkesmod_process_wheel_contact_frame;
 const _: extern "C" fn() -> u32 = subtr_actor_bakkesmod_abi_version;
 const _: unsafe extern "C" fn(*mut SaEngine, usize) = subtr_actor_bakkesmod_set_frame_history_limit;
+const _: unsafe extern "C" fn(*mut SaEngine, *const SaLiveFrame, u32) -> i32 =
+    subtr_actor_bakkesmod_process_client_frame;

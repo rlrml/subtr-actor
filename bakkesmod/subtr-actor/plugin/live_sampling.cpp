@@ -1,13 +1,14 @@
 // Included by SubtrActorPlugin.cpp; shares the plugin translation unit.
-SaLiveFrame SubtrActorPlugin::sampleFrame() {
-  ServerWrapper server = gameWrapper->GetGameEventAsServer();
+SaLiveFrame SubtrActorPlugin::sampleFrame(ServerWrapper server) {
   CarWrapper car = gameWrapper->GetLocalCar();
 
-  const float now = server.IsNull() ? lastTime : server.GetSecondsElapsed();
+  const float now = sampleTime(server);
   const float dt = frameNumber == 0 ? 0.0f : std::max(0.0f, now - lastTime);
   lastTime = now;
 
   samplePlayers(server, car);
+  const auto local = carPlayerIndices.find(car.memory_address);
+  localSampleIndex = local == carPlayerIndices.end() ? SA_NO_PLAYER_INDEX : local->second;
 
   SaLiveFrame frame{};
   frame.frame_number = frameNumber++;
@@ -24,6 +25,10 @@ SaLiveFrame SubtrActorPlugin::sampleFrame() {
   frame.players = sampledPlayers.empty() ? nullptr : sampledPlayers.data();
   frame.player_count = sampledPlayers.size();
   if (!server.IsNull()) {
+    if (clientSampling() && !frame.ball_has_been_hit && server.GetWaitTimeRemaining() > 0) {
+      frame.has_live_play = 1;
+      frame.live_play = 0;
+    }
     frame.seconds_remaining = server.GetSecondsRemaining();
     frame.has_seconds_remaining = 1;
     frame.kickoff_countdown_time = server.GetReplicatedGameStateTimeRemaining();
@@ -31,10 +36,10 @@ SaLiveFrame SubtrActorPlugin::sampleFrame() {
     // bPlayReplays is the "goal replays are enabled" setting, not "a goal
     // replay is playing"; using it marked every frame as dead time.
     if (goalReplayActive) {
-      frame.game_state = GAME_STATE_GOAL_SCORED_REPLAY;
+      frame.game_state = clientSampling() ? CLIENT_GOAL_REPLAY : GAME_STATE_GOAL_SCORED_REPLAY;
       frame.has_game_state = 1;
     } else if (frame.kickoff_countdown_time > 0) {
-      frame.game_state = GAME_STATE_KICKOFF_COUNTDOWN;
+      frame.game_state = clientSampling() ? CLIENT_KICKOFF_COUNTDOWN : GAME_STATE_KICKOFF_COUNTDOWN;
       frame.has_game_state = 1;
     }
     sampleTeamScores(server, frame);
@@ -48,7 +53,7 @@ SaLiveFrame SubtrActorPlugin::sampleFrame() {
 
   if (!server.IsNull()) {
     BallWrapper ball = server.GetBall();
-    if (!ball.IsNull()) {
+    if (!ball.IsNull() && (!clientSampling() || clientMechanics)) {
       frame.has_ball = 1;
       frame.ball = sampleRigidBody(ball);
       const unsigned char hitTeam = ball.GetHitTeamNum();
@@ -59,6 +64,9 @@ SaLiveFrame SubtrActorPlugin::sampleFrame() {
     }
   }
 
+  if (clientSampling()) {
+    updateClientFeeds(frame, car);
+  }
   attachPendingFrameEvents(frame);
   return frame;
 }
@@ -82,6 +90,13 @@ void SubtrActorPlugin::samplePlayers(ServerWrapper server, CarWrapper localCar) 
       for (int i = 0; i < carCount; i += 1) {
         CarWrapper car = cars.Get(i);
         if (!car.IsNull()) {
+          if (clientSampling()) {
+            auto pri = car.GetPRI();
+            if (pri.IsNull() || pri.IsSpectator() || pri.GetTeamNum() > 1 ||
+                priPlayerIndices.contains(pri.memory_address)) {
+              continue;
+            }
+          }
           sampledPlayers.push_back(samplePlayer(car, static_cast<uint32_t>(i)));
         }
       }
@@ -90,7 +105,8 @@ void SubtrActorPlugin::samplePlayers(ServerWrapper server, CarWrapper localCar) 
     if (!pris.IsNull()) {
       for (int i = 0; i < priCount; i += 1) {
         PriWrapper pri = pris.Get(i);
-        if (pri.IsNull() || priPlayerIndices.find(pri.memory_address) != priPlayerIndices.end()) {
+        if (pri.IsNull() || priPlayerIndices.contains(pri.memory_address) ||
+            (clientSampling() && (pri.IsSpectator() || pri.GetTeamNum() > 1))) {
           continue;
         }
         sampledPlayers.push_back(
@@ -99,10 +115,17 @@ void SubtrActorPlugin::samplePlayers(ServerWrapper server, CarWrapper localCar) 
     }
   }
 
-  if (sampledPlayers.empty() && !localCar.IsNull()) {
+  auto localPri = !clientSampling() || localCar.IsNull() ? PriWrapper(0) : localCar.GetPRI();
+  if (sampledPlayers.empty() && !localCar.IsNull() &&
+      (!clientSampling() || (!localPri.IsNull() && !localPri.IsSpectator() && localPri.GetTeamNum() <= 1))) {
     sampledPlayers.reserve(1);
     sampledPlayerNames.reserve(1);
     sampledPlayers.push_back(samplePlayer(localCar, 0));
+  }
+  if (clientSampling()) {
+    std::erase_if(clientRoster, [this](const auto &entry) {
+      return !priPlayerIndices.contains(entry.first);
+    });
   }
   // The server's car list is rebuilt in a new order at respawns; a stable
   // order keeps the engine's roster from being re-announced.
@@ -160,7 +183,9 @@ void SubtrActorPlugin::populatePlayerFromPri(
   player.match_shots = pri.GetMatchShots();
   player.match_score = pri.GetMatchScore();
   priPlayerIndices[pri.memory_address] = playerIndex;
-  recordPlayerStatDeltas(pri, playerIndex, player.is_team_0);
+  if (!clientSampling()) {
+    recordPlayerStatDeltas(pri, playerIndex, player.is_team_0);
+  }
 }
 
 SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper car, uint32_t playerIndex) {
@@ -183,13 +208,21 @@ SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper car, uint32_t playerInde
   }
   carPlayerIndices[car.memory_address] = playerIndex;
 
+  if (clientSampling() && !clientMechanics) {
+    player.boost_amount = -1.0f;
+    return player;
+  }
   player.has_rigid_body = 1;
   player.rigid_body = sampleRigidBody(car);
-  player.jump_active = car.GetbJumped() != 0;
-  player.double_jump_active = car.GetbDoubleJumped() != 0;
-  recordWheelDodgeRefresh(car, player);
-  player.dodge_active =
-      car.GetDodgeComponent().IsNull() ? 0 : car.GetDodgeComponent().GetbActive();
+  const bool simulatedHere = !clientSampling() ||
+      car.memory_address == gameWrapper->GetLocalCar().memory_address;
+  if (simulatedHere) {
+    player.jump_active = car.GetbJumped() != 0;
+    player.double_jump_active = car.GetbDoubleJumped() != 0;
+    recordWheelDodgeRefresh(car, player);
+    player.dodge_active =
+        car.GetDodgeComponent().IsNull() ? 0 : car.GetDodgeComponent().GetbActive();
+  }
   player.powerslide_active = car.GetbReplicatedHandbrake() != 0;
   const int loadoutBody = car.GetLoadoutBody();
   if (loadoutBody > 0) {
@@ -197,10 +230,26 @@ SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper car, uint32_t playerInde
     player.has_car_body_id = 1;
   }
 
+  if (clientSampling()) {
+    player.boost_amount = -1.0f;
+    player.last_boost_amount = -1.0f;
+    if (!simulatedHere) {
+      return player;
+    }
+  }
   BoostWrapper boost = car.GetBoostComponent();
   if (!boost.IsNull()) {
     const auto previousBoost = lastBoostAmounts.find(playerIndex);
-    player.boost_amount = static_cast<float>(boost.GetReplicatedBoostAmount());
+    if (clientSampling()) {
+      const float current = boost.GetCurrentBoostAmount();
+      const float maximum = boost.GetMaxBoostAmount();
+      if (!std::isfinite(current) || !std::isfinite(maximum) || maximum <= 0.0f) {
+        return player;
+      }
+      player.boost_amount = 255.0f * std::clamp(current / maximum, 0.0f, 1.0f);
+    } else {
+      player.boost_amount = static_cast<float>(boost.GetReplicatedBoostAmount());
+    }
     player.last_boost_amount =
         previousBoost == lastBoostAmounts.end() ? player.boost_amount : previousBoost->second;
     player.boost_active = player.boost_amount < player.last_boost_amount ? 1 : 0;
@@ -211,6 +260,14 @@ SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper car, uint32_t playerInde
 }
 
 void SubtrActorPlugin::resetLiveState() {
+  statsPanelHeldKeys.clear();
+  activeMode = LiveMode::None;
+  clientFeeds = {};
+  reportedFeeds.clear();
+  clientTime = 0.0f;
+  clientClockWall = std::chrono::steady_clock::now();
+  clientWorldTime.reset();
+  localSampleIndex = SA_NO_PLAYER_INDEX;
   rejectNextLiveFrame = false;
   if (liveCapture.is_open()) {
     liveCapture.close();
@@ -230,6 +287,7 @@ void SubtrActorPlugin::resetLiveState() {
   uniqueIdPlayerIndices.clear();
   playerUniqueIdsByIndex.clear();
   stablePriPlayerIndices.clear();
+  clientRoster.clear();
   playerNamesByIndex.clear();
   playerTeamsByIndex.clear();
   lastPlayerStats.clear();
@@ -245,6 +303,9 @@ void SubtrActorPlugin::resetLiveState() {
   nextPlayerIndex = 0;
   nextBoostPadId = 1;
   goalReplayActive = false;
+#ifdef SUBTR_ACTOR_TESTBED
+  observedHooks.fill(0);
+#endif
   liveMatchFinished = false;
   liveEngineUnusable = false;
   liveFrameFailureLogged = false;
@@ -297,8 +358,8 @@ void SubtrActorPlugin::attachPendingFrameEvents(SaLiveFrame &frame) {
 SaEventTiming SubtrActorPlugin::currentEventTiming() {
   SaEventTiming timing{};
   timing.frame_number = frameNumber;
-  ServerWrapper server = gameWrapper->GetGameEventAsServer();
-  timing.time = server.IsNull() ? lastTime : server.GetSecondsElapsed();
+  ServerWrapper server = liveMatch().game;
+  timing.time = sampleTime(server);
   if (!server.IsNull()) {
     timing.seconds_remaining = server.GetSecondsRemaining();
     timing.has_seconds_remaining = 1;
@@ -320,7 +381,7 @@ void SubtrActorPlugin::recordTouch(CarWrapper car) {
   }
 
   bool hasHitTeam = false;
-  ServerWrapper server = gameWrapper->GetGameEventAsServer();
+  ServerWrapper server = liveMatch().game;
   if (!server.IsNull()) {
     BallWrapper ball = server.GetBall();
     if (!ball.IsNull()) {
@@ -346,7 +407,7 @@ void SubtrActorPlugin::recordTouch(CarWrapper car) {
 
 void SubtrActorPlugin::recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFrame &player) {
   const auto playerIndex = player.player_index;
-  auto server = gameWrapper->GetGameEventAsServer();
+  auto server = liveMatch().game;
   auto ball = server.IsNull() ? BallWrapper(0) : server.GetBall();
   auto sim = car.GetVehicleSim();
   auto wheels = sim.IsNull() ? ArrayWrapper<WheelWrapper>(0) : sim.GetWheels();
@@ -461,6 +522,42 @@ void SubtrActorPlugin::recordGoal(ServerWrapper server, GoalWrapper goal, int sc
   pendingGoals.push_back(event);
 }
 
+void SubtrActorPlugin::recordTickerDemolish(PriWrapper receiver, PriWrapper victim) {
+  const auto attackerIndex = playerIndexForPri(receiver);
+  const auto victimIndex = playerIndexForPri(victim);
+  if (!attackerIndex || !victimIndex || attackerIndex == victimIndex) {
+    return;
+  }
+  auto timing = currentEventTiming();
+  auto body = [&](PriWrapper pri, uint32_t index) -> std::optional<SaRigidBody> {
+    auto car = pri.GetCar();
+    if (!car.IsNull()) {
+      return sampleRigidBody(car);
+    }
+    if (timing.time - lastTime <= 0.25f) {
+      for (const auto &player : sampledPlayers) {
+        if (player.player_index == index && player.has_rigid_body) {
+          return player.rigid_body;
+        }
+      }
+    }
+    return std::nullopt;
+  };
+  const auto attacker = body(receiver, *attackerIndex);
+  const auto target = body(victim, *victimIndex);
+  if (attacker && target) {
+    SaDemolishEvent event{};
+    event.timing = timing;
+    event.attacker_index = *attackerIndex;
+    event.victim_index = *victimIndex;
+    event.attacker_velocity = attacker->linear_velocity;
+    event.victim_velocity = target->linear_velocity;
+    event.victim_location = target->location;
+    event.active_duration_seconds = DEMO_ACTIVE_DURATION_SECONDS;
+    pendingDemolishes.push_back(event);
+  }
+}
+
 void SubtrActorPlugin::recordDemolish(CarWrapper victim, ActorWrapper demolisher) {
   if (victim.IsNull() || demolisher.IsNull()) {
     return;
@@ -512,7 +609,7 @@ void SubtrActorPlugin::recordPlayerStatDeltas(
       event.is_team_0 = isTeam0;
       event.kind = kind;
       if (kind == SaPlayerStatEventKindShot) {
-        ServerWrapper server = gameWrapper->GetGameEventAsServer();
+        ServerWrapper server = liveMatch().game;
         if (!server.IsNull()) {
           BallWrapper ball = server.GetBall();
           if (!ball.IsNull()) {
@@ -595,7 +692,7 @@ std::optional<uint32_t> SubtrActorPlugin::playerIndexForNearestCar(
     return std::nullopt;
   }
 
-  ServerWrapper server = gameWrapper->GetGameEventAsServer();
+  ServerWrapper server = liveMatch().game;
   if (server.IsNull()) {
     return std::nullopt;
   }
@@ -632,7 +729,24 @@ uint32_t SubtrActorPlugin::stablePlayerIndexForPri(PriWrapper pri, uint32_t fall
     return fallbackIndex;
   }
 
-  const std::string uniqueId = pri.GetbBot() != 0 ? "" : pri.GetUniqueIdWrapper().GetIdString();
+  const bool bot = pri.GetbBot() != 0;
+  const std::string uniqueId = bot ? "" : pri.GetUniqueIdWrapper().GetIdString();
+  if (clientSampling()) {
+    // Two participants can share an offline account. A match PRI owns one slot.
+    const int matchPlayerId = pri.GetPlayerID();
+    const auto existing = clientRoster.find(pri.memory_address);
+    if (existing != clientRoster.end() && existing->second.matchPlayerId == matchPlayerId &&
+        existing->second.account == uniqueId && existing->second.bot == bot) {
+      return existing->second.index;
+    }
+    const uint32_t index = nextPlayerIndex++;
+    clientRoster.insert_or_assign(pri.memory_address, ClientRosterEntry{matchPlayerId, uniqueId, bot, index});
+    if (!uniqueId.empty()) {
+      uniqueIdPlayerIndices[uniqueId] = index;
+      playerUniqueIdsByIndex[index] = uniqueId;
+    }
+    return index;
+  }
   if (!uniqueId.empty()) {
     const auto existing = uniqueIdPlayerIndices.find(uniqueId);
     if (existing != uniqueIdPlayerIndices.end()) {

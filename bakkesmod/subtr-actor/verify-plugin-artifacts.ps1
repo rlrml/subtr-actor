@@ -87,7 +87,18 @@ finally {
 }
 
 $PluginText = Read-ArtifactText $PluginDll
+$Testbed = Select-String -Path (Join-Path $BuildRoot "CMakeCache.txt") -Pattern "^SUBTR_ACTOR_TESTBED:BOOL=ON$" -Quiet
+foreach ($Command in @("subtr_actor_simulate_client", "subtr_actor_record_frames", "subtr_actor_offline_clock",
+                       "subtr_actor_offline_join", "subtr_actor_offline_reject")) {
+    if ($PluginText.Contains($Command) -ne $Testbed) {
+        throw "Unexpected test-bed command availability in built DLL: $Command (test bed: $Testbed)"
+    }
+}
 $PluginNeedles = @(
+    "subtr-actor: live session mode=",
+    "subtr-actor: client feeds scoreboard=",
+    "subtr_actor_bakkesmod_process_client_frame",
+    "Function TAGame.GFxHUD_TA.HandleStatTickerMessage",
     "subtr_actor_verify_graph",
     "subtr_actor_self_test_graph",
     "subtr_actor_replay_annotations_enabled",

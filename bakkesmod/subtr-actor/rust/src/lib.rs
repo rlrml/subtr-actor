@@ -63,6 +63,7 @@ use subtr_actor_live::{
 
 mod abi;
 mod abi_convert;
+mod client_sampling;
 mod drain_index;
 mod ffi;
 mod ffi_graph_output;
@@ -85,6 +86,7 @@ pub(crate) use timeline_drain::*;
 
 pub struct SaEngine {
     graph: AnalysisGraph,
+    client_sample: client_sampling::ClientSample,
     live_events: SaLiveEventGenerator,
     live_event_history: SaLiveEventHistory,
     live_replay_meta_initialized: bool,
@@ -178,6 +180,7 @@ impl Default for SaEngine {
         let graph_info_json = serialize_graph_info(&mut graph);
         Self {
             graph,
+            client_sample: Default::default(),
             live_events: SaLiveEventGenerator::default(),
             live_event_history: SaLiveEventHistory::default(),
             live_replay_meta_initialized: false,

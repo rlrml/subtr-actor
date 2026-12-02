@@ -1,17 +1,47 @@
 #pragma once
 
 #include "subtr_actor_bakkesmod.h"
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <istream>
 #include <ostream>
+#include <stdexcept>
+#include <string_view>
 #include <type_traits>
 
-// Both versions store little-endian scalar fields, without ABI padding or pointers.
+// All versions store little-endian scalar fields, without ABI padding or pointers.
 namespace live_capture {
 constexpr char legacyMagic[] = "SAFRAME1";
-constexpr char magic[] = "SAFRAME2";
+constexpr char wheelMagic[] = "SAFRAME2";
+constexpr char magic[] = "SAFRAME3";
 static_assert(std::endian::native == std::endian::little);
+
+enum class Mode : uint8_t { Host, Client, SimulatedClient };
+
+struct Format {
+  Mode mode;
+  bool wheelContacts;
+  bool client() const { return mode != Mode::Host; }
+};
+
+inline Format readFormat(std::istream &in) {
+  std::array<char, sizeof(magic) - 1> header{};
+  in.read(header.data(), header.size());
+  const std::string_view version(header.data(), header.size());
+  if (version == legacyMagic || version == wheelMagic) {
+    return {Mode::Host, version == wheelMagic};
+  }
+  if (version != magic) {
+    throw std::runtime_error("unknown capture version");
+  }
+  const int mode = in.get();
+  if (mode < 0 || mode > static_cast<int>(Mode::SimulatedClient)) {
+    throw std::runtime_error("unknown capture mode");
+  }
+  return {static_cast<Mode>(mode), true};
+}
 
 template <class Archive> void fields(Archive &archive, SaVec3 &v) { archive(v.x, v.y, v.z); }
 
