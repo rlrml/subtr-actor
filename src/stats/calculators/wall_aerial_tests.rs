@@ -728,7 +728,7 @@ fn rejects_ground_jump_aerial_that_climbs_through_the_near_wall_band() {
 }
 
 // Riding the wall requires actual surface contact: proximity to the wall plane
-// (or corner arc) plus the car roof leaning into the field.
+// (or corner wall) plus the car roof leaning into the field.
 
 #[test]
 fn surface_contact_requires_wall_proximity() {
@@ -789,14 +789,22 @@ fn surface_contact_follows_each_walls_own_normal() {
         )),
         None,
     );
-    // Mid corner arc: the inward normal is the 45° diagonal toward the field
-    // (the coarse surface tie-breaks to Side).
+    // Corner wall (pivot ~17uu off the |x| + |y| = 8064 plane): the inward
+    // normal is the 45° diagonal (the coarse surface tie-breaks to Side).
     assert_eq!(
         wall_aerial_surface_contact(&wall_rigid_body(
-            glam::Vec3::new(3746.6, 4770.6, 600.0),
+            glam::Vec3::new(3378.0, 4662.0, 417.0),
             glam::Vec3::new(-1.0, -1.0, 0.0),
         )),
         Some(WallSurface::Side),
+    );
+    // On the fillet blending the corner into the end wall, past its midpoint.
+    assert_eq!(
+        wall_aerial_surface_contact(&wall_rigid_body(
+            glam::Vec3::new(2724.0, 5090.0, 600.0),
+            glam::Vec3::new(-0.17, -0.98, 0.0),
+        )),
+        Some(WallSurface::Back),
     );
     // The goal mouth is an opening, not a wall surface.
     assert_eq!(
@@ -808,8 +816,8 @@ fn surface_contact_follows_each_walls_own_normal() {
     );
 }
 
-// Which wall a position is on follows from the position alone: the residual of
-// each axis beyond the corner-arc start is the outward wall normal.
+// Which wall a position is on follows from the position alone: the outward
+// normal of the nearest wall surface.
 
 #[test]
 fn classifies_side_walls_relative_to_attack_direction() {
@@ -852,10 +860,9 @@ fn classifies_end_walls_as_front_or_back() {
 }
 
 #[test]
-fn classifies_corner_arc_positions_as_corners() {
-    // The midpoint of the +x/+y corner arc: the radial (outward-normal)
-    // direction is a 45° diagonal.
-    let mid_corner = glam::Vec3::new(3758.6, 4782.6, 600.0);
+fn classifies_corner_wall_positions_as_corners() {
+    // On the +x/+y corner wall: the outward normal is a 45° diagonal.
+    let mid_corner = glam::Vec3::new(3520.0, 4520.0, 600.0);
     assert_eq!(
         wall_aerial_wall_classification(true, mid_corner),
         WallAerialWall::FrontLeft,
@@ -868,15 +875,113 @@ fn classifies_corner_arc_positions_as_corners() {
 
 #[test]
 fn side_wall_positions_near_a_corner_stay_side_walls() {
-    // Deep along the flat side wall, short of the corner-arc start: still side.
+    // On the flat side wall just short of the fillet into the corner.
     assert_eq!(
-        wall_aerial_wall_classification(true, glam::Vec3::new(4096.0, 3800.0, 600.0)),
+        wall_aerial_wall_classification(true, glam::Vec3::new(4079.0, 3550.0, 600.0)),
         WallAerialWall::Left,
     );
-    // Just onto the corner arc near its side-wall end: the outward normal still
-    // points mostly sideways.
+    // On the fillet, still facing mostly sideways.
     assert_eq!(
-        wall_aerial_wall_classification(true, glam::Vec3::new(4050.0, 4300.0, 600.0)),
+        wall_aerial_wall_classification(true, glam::Vec3::new(4000.0, 3900.0, 600.0)),
         WallAerialWall::Left,
+    );
+    // Further round the fillet, facing the corner.
+    assert_eq!(
+        wall_aerial_wall_classification(true, glam::Vec3::new(3961.0, 4036.0, 600.0)),
+        WallAerialWall::FrontLeft,
+    );
+}
+
+/// A car climbing the +x/+y corner wall and riding round onto the side wall
+/// (epic-BA38F257…, every third replay frame from 12053): (position,
+/// rotation quaternion x, y, z, w).
+#[allow(clippy::excessive_precision)]
+const RECORDED_CORNER_TO_SIDE_WALL_RIDE: &[([f32; 3], [f32; 4])] = &[
+    (
+        [3437.32, 4596.25, 228.38],
+        [0.4205, -0.4938, 0.0371, 0.7602],
+    ),
+    (
+        [3523.10, 4519.77, 366.41],
+        [0.4594, -0.5486, 0.0666, 0.6954],
+    ),
+    (
+        [3587.00, 4453.40, 489.59],
+        [0.4688, -0.5297, 0.0476, 0.7053],
+    ),
+    (
+        [3659.21, 4380.79, 609.53],
+        [0.4914, -0.5059, 0.0148, 0.7088],
+    ),
+    (
+        [3766.95, 4272.96, 759.70],
+        [0.5177, -0.4785, -0.0228, 0.7089],
+    ),
+    (
+        [3823.75, 4215.20, 825.48],
+        [0.5258, -0.4717, -0.0509, 0.7060],
+    ),
+    (
+        [3919.72, 4101.27, 928.19],
+        [0.5275, -0.4713, -0.1498, 0.6908],
+    ),
+    (
+        [3978.57, 4006.73, 984.95],
+        [0.5259, -0.4762, -0.2403, 0.6625],
+    ),
+    (
+        [4042.60, 3850.51, 1046.82],
+        [0.4954, -0.5038, -0.3376, 0.6219],
+    ),
+    (
+        [4069.50, 3714.50, 1083.58],
+        [0.4720, -0.5266, -0.4000, 0.5830],
+    ),
+    (
+        [4078.95, 3591.92, 1110.88],
+        [0.4511, -0.5463, -0.4326, 0.5576],
+    ),
+    (
+        [4079.62, 3463.14, 1139.10],
+        [0.4329, -0.5579, -0.4311, 0.5617],
+    ),
+];
+
+#[test]
+fn recorded_corner_wall_ride_stays_in_surface_contact() {
+    for (index, (position, [x, y, z, w])) in RECORDED_CORNER_TO_SIDE_WALL_RIDE.iter().enumerate() {
+        let body = boxcars::RigidBody {
+            rotation: boxcars::Quaternion {
+                x: *x,
+                y: *y,
+                z: *z,
+                w: *w,
+            },
+            ..rigid_body(glam::Vec3::from_array(*position), glam::Vec3::ZERO)
+        };
+        assert_eq!(
+            wall_aerial_surface_contact(&body),
+            Some(WallSurface::Side),
+            "sample {index} at {position:?} left the wall"
+        );
+    }
+}
+
+#[test]
+fn recorded_corner_positions_are_corner_walls() {
+    // epic-6A2946F6… frame 7927: a car still riding the corner when it touched
+    // the ball, credited as a wall aerial while the corner was modelled as an arc.
+    assert!(player_is_on_wall(glam::Vec3::new(
+        3377.71, -4662.20, 416.68
+    )));
+    assert_eq!(
+        wall_aerial_wall_classification(true, glam::Vec3::new(3377.71, -4662.20, 416.68)),
+        WallAerialWall::BackLeft,
+    );
+    // epic-38EEDB44… a ball rebounding off the corner (both vx and vy reverse),
+    // which counted as a backboard bounce.
+    assert_eq!(
+        nearest_arena_wall(glam::Vec3::new(-3092.0, -4807.0, 802.0)).0,
+        ArenaWall::Corner
     );
 }

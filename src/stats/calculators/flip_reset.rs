@@ -531,7 +531,10 @@ impl FlipResetTracker {
         let x = location.x.abs() * scale_factor;
         let y = location.y.abs() * scale_factor;
         let z = location.z * scale_factor;
-        z >= 120.0 && (x >= 3600.0 || y >= 5000.0)
+        z >= 120.0
+            && (x >= 3600.0
+                || y >= 5000.0
+                || super::position_is_in_corner_wall_band(glam::Vec3::new(x, y, z)))
     }
 
     fn update_post_wall_dodge_events(

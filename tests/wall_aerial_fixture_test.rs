@@ -4,7 +4,7 @@
 //! aerial jumped from the **floor near** a wall read as a wall aerial, because
 //! "on the wall" was a loose position band (|x| >= 3600 against a wall at
 //! 4096) that airborne cars satisfied. The detector now requires genuine
-//! surface contact — proximity to the wall plane/corner arc plus the car roof
+//! surface contact — proximity to the wall or corner plane plus the car roof
 //! leaning into the field — so those false positives are gone while the real
 //! wall aerials remain. See `src/stats/calculators/wall_aerial.rs`.
 
@@ -70,20 +70,21 @@ fn assert_no_event_near(events: &[WallAerialEvent], lo: f32, hi: f32, descriptio
             replay (~18s). Asserts both reported floor-launch false positives are gone, every \
             wall aerial is launched from the wall, and the genuine wall aerials remain."]
 fn wall_aerials_require_real_wall_contact_and_keep_the_genuine_ones() {
-    // Reviewed ground truth: five genuine wall aerials.
-    //
-    // The loose-band detector reported two extra floor-launched aerials — one by
-    // VantaTV2 (~0:45.8 of viewer time, "wall contact" logged at |x|=3267,
-    // ~800uu off the wall) and one by Tapatio1776 (~3:11, a ground jump in the
-    // corner after riding the back wall down, never closer than ~266uu to the
-    // wall during the climb).
+    // Reviewed ground truth: five genuine wall aerials, plus one corner wall
+    // aerial by Tapatio1776 (~3:11). The loose-band detector reported an extra
+    // floor-launched aerial by VantaTV2 (~0:45.8 of viewer time, "wall contact"
+    // logged at |x|=3267, ~800uu off the wall). Tapatio1776's ~3:11 aerial was
+    // once reviewed as a ground jump because the corner was modelled as an arc
+    // it sat ~266uu inside; the recorded car drives up the corner wall
+    // (16-22uu off it, roof facing the field, z 200-600 for ~0.45s) and jumps
+    // off it at z~600 before touching the ball at z~1265 (~201.7s).
     let replay = parse_replay("assets/wall-aerial-false-positive-2026-06-26.replay");
     let events = wall_aerial_events(&replay);
 
     assert_eq!(
         events.len(),
-        5,
-        "expected 5 wall aerials, got {}: {:#?}",
+        6,
+        "expected 6 wall aerials, got {}: {:#?}",
         events.len(),
         events
             .iter()
@@ -93,7 +94,12 @@ fn wall_aerials_require_real_wall_contact_and_keep_the_genuine_ones() {
     assert_contacts_are_on_the_wall(&events);
     // Viewer time ~0:45.8 is ~56.5s of absolute processing time.
     assert_no_event_near(&events, 54.0, 59.0, "VantaTV2 (~0:45.8)");
-    assert_no_event_near(&events, 199.0, 204.0, "Tapatio1776 (~3:11)");
+    assert!(
+        events
+            .iter()
+            .any(|e| !e.is_team_0 && (201.0..=202.5).contains(&e.time)),
+        "missing Tapatio1776's corner wall aerial around 3:11",
+    );
 
     // The two genuine VantaTV2 wall aerials must remain: the one that ends ~1:27
     // and the one ~4:30 into the game.
@@ -117,7 +123,10 @@ fn wall_aerials_require_real_wall_contact_and_keep_the_genuine_ones() {
             replay (~25s). Asserts the reported ground-jump aerials near the wall are not \
             wall aerials while the genuine wall rides remain."]
 fn ground_jump_aerials_near_the_wall_are_not_wall_aerials() {
-    // Reviewed ground truth: eight genuine wall aerials.
+    // Reviewed ground truth: eight genuine wall aerials, less one (~557.5s)
+    // whose touch comes while the car is still riding the corner wall (51uu
+    // off it, roof facing the field); it read as airborne only while the corner
+    // was modelled as an arc.
     //
     // The loose-band detector reported two extra: colonelpanic8 (~1:47 of
     // viewer time) rode the left wall, *landed*, and then jumped an aerial from
@@ -130,8 +139,8 @@ fn ground_jump_aerials_near_the_wall_are_not_wall_aerials() {
 
     assert_eq!(
         events.len(),
-        8,
-        "expected 8 wall aerials, got {}: {:#?}",
+        7,
+        "expected 7 wall aerials, got {}: {:#?}",
         events.len(),
         events
             .iter()
