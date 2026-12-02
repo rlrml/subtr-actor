@@ -153,6 +153,18 @@ public:
     float enter = 0.0f;
   };
 
+  // An event at its match time (replay time in replays), and when the feed
+  // shows it: also replay time in replays, arrival on the plugin clock live.
+  struct HudEvent : SaReplayAnnotation {
+    float shownStart = 0.0f;
+    float shownEnd = 0.0f;
+  };
+
+  struct HudClock {
+    float shown = 0.0f;
+    float match = 0.0f;
+  };
+
 private:
   using JsonLen = size_t (*)(const SaEngine *);
   using WriteJson = size_t (*)(const SaEngine *, uint8_t *, size_t);
@@ -499,9 +511,9 @@ private:
   uint32_t nextBoostPadId = 1;
   std::mutex hudMutex;
   HudFrame hudFrame;
-  // Ordered by start time. Replay playback loads the whole replay's
+  // Ordered by shownStart. Replay playback loads the whole replay's
   // annotations; live play appends events as they are detected.
-  std::vector<SaReplayAnnotation> hudEvents;
+  std::vector<HudEvent> hudEvents;
   bool hudEventsAreReplay = false;
   std::optional<ReplayAnnotationJob> replayAnnotationJob;
   std::vector<ReplayAnnotationJob> abandonedReplayAnnotationJobs;
@@ -682,6 +694,7 @@ private:
   void stepStatsPanelPage(int direction);
   void setHudStatus(std::string text, bool busy, float holdSeconds);
   void appendLiveHudEvent(const SaReplayAnnotation &event);
+  void completeLiveFlipReset(const SaReplayAnnotation &used, float now);
   bool hudKindEnabled(SaMechanicKind kind);
   void buildHudCallout(HudFrame &frame, float now);
   void registerHudRouting();
@@ -703,7 +716,7 @@ private:
   std::vector<std::string> hudCustomPresetNames() const;
   void renderHudRouteSettings();
   float hudLiveSeconds() const;
-  std::optional<float> hudNowSeconds();
+  std::optional<HudClock> hudNowSeconds();
   void startReplayAnnotationJob(const std::string &replayPath);
   void finishReplayAnnotationJob();
   void reapAbandonedReplayAnnotationJobs(bool wait);

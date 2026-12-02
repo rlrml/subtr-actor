@@ -73,7 +73,13 @@ Live play (`subtr_actor_enabled 1`) feeds sampled frames to the same detectors
 and publishes what they have found four times a second. A mechanic shows up
 once its detector is sure of it, which for spans is when they end: a ball carry
 appears with its final duration when the carry is over, and a flip reset
-appears at the reset and again, marked used, if it is converted.
+appears once, at the reset. If it is used while it is still on screen, it
+switches to how long it was held; the stats panel counts the reset at the reset
+and its use when it happens.
+
+The feed shows a live event when it is found, but the stats panel and the
+timeline place it at its match time, so a pause does not stretch the timeline
+and an event found late lands where it happened.
 
 Settings are in BakkesMod's plugin settings (F2 > Plugins > subtr-actor) or as
 cvars:

@@ -91,26 +91,47 @@ bool hudKindHasTimer(SaMechanicKind kind) {
   }
 }
 
-bool hudIsSpan(const SaReplayAnnotation &event) {
-  return event.end_time - event.start_time > HUD_SPAN_MIN_SECONDS;
+bool hudIsSpan(SaMechanicKind kind, float start, float end) {
+  // A used flip reset is a span however soon it was used.
+  return kind == SaMechanicKindFlipReset ? end > start : end - start > HUD_SPAN_MIN_SECONDS;
+}
+
+bool hudShownIsSpan(const SubtrActorPlugin::HudEvent &event) {
+  return hudIsSpan(event.kind, event.shownStart, event.shownEnd);
+}
+
+bool hudMatchIsSpan(const SubtrActorPlugin::HudEvent &event) {
+  return hudIsSpan(event.kind, event.start_time, event.end_time);
 }
 
 // Every other span stream (flick, double tap, pass, ceiling shot, ...) covers
 // the setup and ends at the moment the mechanic is actually achieved, so it
-// is announced at its end.
-void hudNormalizeEvents(std::vector<SaReplayAnnotation> &events) {
-  for (SaReplayAnnotation &event : events) {
-    if (!hudKindHasTimer(event.kind)) {
-      event.start_time = event.end_time;
-      event.start_frame = event.end_frame;
-    }
+// is placed at its end. So is a flip reset's use.
+void hudPlaceAtEnd(SaReplayAnnotation &event) {
+  if (!hudKindHasTimer(event.kind)) {
+    event.start_time = event.end_time;
+    event.start_frame = event.end_frame;
+  }
+}
+
+std::vector<SubtrActorPlugin::HudEvent>
+hudReplayEvents(const std::vector<SaReplayAnnotation> &annotations) {
+  std::vector<SubtrActorPlugin::HudEvent> events;
+  events.reserve(annotations.size());
+  for (const SaReplayAnnotation &annotation : annotations) {
+    SubtrActorPlugin::HudEvent event{annotation};
+    hudPlaceAtEnd(event);
+    event.shownStart = event.start_time;
+    event.shownEnd = event.end_time;
+    events.push_back(event);
   }
   std::stable_sort(
       events.begin(),
       events.end(),
-      [](const SaReplayAnnotation &left, const SaReplayAnnotation &right) {
-        return left.start_time < right.start_time;
+      [](const SubtrActorPlugin::HudEvent &left, const SubtrActorPlugin::HudEvent &right) {
+        return left.shownStart < right.shownStart;
       });
+  return events;
 }
 
 float hudEaseOut(float value) {
@@ -127,18 +148,19 @@ std::string hudDurationText(float seconds) {
   return std::format("{:.1f}s", std::max(0.0f, seconds));
 }
 
-std::string hudSpanDetail(const SaReplayAnnotation &event, float now) {
+std::string hudSpanDetail(const SubtrActorPlugin::HudEvent &event, float now) {
   const std::string duration =
-      hudDurationText(std::min(now, event.end_time) - event.start_time);
-  return event.kind == SaMechanicKindFlipReset && now >= event.end_time ? "USED " + duration
+      hudDurationText(std::min(now, event.shownEnd) - event.shownStart);
+  return event.kind == SaMechanicKindFlipReset && now >= event.shownEnd ? "USED " + duration
                                                                        : duration;
 }
 
+// Tags share their goal's match time and team, whenever each was published.
 template <typename Iterator>
-std::string hudGoalDetail(const SaReplayAnnotation &goal, Iterator begin, Iterator end) {
+std::string hudGoalDetail(const SubtrActorPlugin::HudEvent &goal, Iterator begin, Iterator end) {
   std::string detail;
   for (auto tag = begin; tag != end; ++tag) {
-    if (hudGoalTagKind(tag->kind) && tag->player_index == goal.player_index &&
+    if (hudGoalTagKind(tag->kind) && tag->is_team_0 == goal.is_team_0 &&
         std::abs(tag->start_time - goal.start_time) <= HUD_GOAL_TAG_WINDOW_SECONDS) {
       if (!detail.empty()) {
         detail += "  \xC2\xB7  ";
@@ -152,8 +174,6 @@ std::string hudGoalDetail(const SaReplayAnnotation &goal, Iterator begin, Iterat
 enum class HudStatMetric {
   // Events of the kind that have started.
   Count,
-  // Only events with a real extent, e.g. flip resets that were used.
-  SpanCount,
   TotalSeconds,
   LongestSeconds,
 };
@@ -176,7 +196,7 @@ const std::vector<HudStatPageSpec> &hudStatPages() {
       {"MECHANICS",
        {
            {"Flip resets", SaMechanicKindFlipReset},
-           {"Flip resets used", SaMechanicKindFlipReset, HudStatMetric::SpanCount},
+           {"Flip resets used", SaMechanicKindFlipResetUsed},
            {"Flicks", SaMechanicKindFlick},
            {"Double taps", SaMechanicKindDoubleTap},
            {"Ceiling shots", SaMechanicKindCeilingShot},
@@ -254,7 +274,7 @@ float SubtrActorPlugin::hudLiveSeconds() const {
   return std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClockOrigin).count();
 }
 
-std::optional<float> SubtrActorPlugin::hudNowSeconds() {
+std::optional<SubtrActorPlugin::HudClock> SubtrActorPlugin::hudNowSeconds() {
   if (hudEventsAreReplay) {
     if (!gameWrapper->IsInReplay()) {
       return std::nullopt;
@@ -263,9 +283,12 @@ std::optional<float> SubtrActorPlugin::hudNowSeconds() {
     if (replayServer.IsNull()) {
       return std::nullopt;
     }
-    return replayServer.GetReplayTimeElapsed();
+    const float replayTime = replayServer.GetReplayTimeElapsed();
+    return HudClock{replayTime, replayTime};
   }
-  return hudLiveSeconds();
+  // The last sampled match time stops advancing when sampling stops at the
+  // end of the match.
+  return HudClock{hudLiveSeconds(), lastTime};
 }
 
 bool SubtrActorPlugin::hudKindEnabled(SaMechanicKind kind) {
@@ -281,24 +304,49 @@ void SubtrActorPlugin::setHudStatus(std::string text, bool busy, float holdSecon
   hudStatusSince = std::chrono::steady_clock::now();
 }
 
-void SubtrActorPlugin::appendLiveHudEvent(const SaReplayAnnotation &event) {
+void SubtrActorPlugin::appendLiveHudEvent(const SaReplayAnnotation &annotation) {
   if (hudEventsAreReplay) {
     return;
   }
-  // Live events arrive once they are detected, i.e. at their end. Place them
-  // on the HUD clock ending now, keeping the duration of timed spans.
+  // Live events arrive once they are detected, i.e. at their end. The feed
+  // shows them ending on arrival, keeping the duration of timed spans; the
+  // stats panel and timeline keep their match times.
   const float now = hudLiveSeconds();
-  SaReplayAnnotation shown = event;
-  shown.end_time = now;
-  shown.start_time =
-      hudKindHasTimer(event.kind) ? now - std::max(0.0f, event.end_time - event.start_time) : now;
+  if (annotation.kind == SaMechanicKindFlipResetUsed) {
+    completeLiveFlipReset(annotation, now);
+  }
+  HudEvent event{annotation};
+  hudPlaceAtEnd(event);
+  event.shownEnd = now;
+  event.shownStart = hudKindHasTimer(event.kind)
+                         ? now - std::max(0.0f, event.end_time - event.start_time)
+                         : now;
   hudEvents.insert(
       std::upper_bound(
           hudEvents.begin(),
           hudEvents.end(),
-          shown.start_time,
-          [](float time, const SaReplayAnnotation &other) { return time < other.start_time; }),
-      shown);
+          event.shownStart,
+          [](float time, const HudEvent &other) { return time < other.shownStart; }),
+      event);
+}
+
+void SubtrActorPlugin::completeLiveFlipReset(const SaReplayAnnotation &used, float now) {
+  const auto reset = std::find_if(hudEvents.rbegin(), hudEvents.rend(), [&](const HudEvent &event) {
+    return event.kind == SaMechanicKindFlipReset && event.player_index == used.player_index &&
+           event.start_frame == used.start_frame;
+  });
+  if (reset == hudEvents.rend()) {
+    return;
+  }
+  reset->end_frame = used.end_frame;
+  reset->end_time = used.end_time;
+  // Still on screen: show how long it was held. A reset that has already
+  // left the screen is not announced again.
+  const float hold = std::max(overlayMessageSeconds(), HUD_CALLOUT_HOLD_SECONDS);
+  if (now < reset->shownEnd + hold) {
+    reset->shownEnd =
+        std::max(reset->shownEnd, reset->shownStart + (reset->end_time - reset->start_time));
+  }
 }
 
 void SubtrActorPlugin::startReplayAnnotationJob(const std::string &replayPath) {
@@ -332,16 +380,16 @@ void SubtrActorPlugin::finishReplayAnnotationJob() {
   replayAnnotations = result;
   replayAnnotationLoadFailed = false;
   const size_t annotationCount = replayAnnotationCount(replayAnnotations);
-  hudEvents.assign(annotationCount, SaReplayAnnotation{});
-  hudEvents.resize(
-      writeReplayAnnotations(replayAnnotations, hudEvents.data(), hudEvents.size()));
-  hudNormalizeEvents(hudEvents);
+  std::vector<SaReplayAnnotation> annotations(annotationCount);
+  annotations.resize(
+      writeReplayAnnotations(replayAnnotations, annotations.data(), annotations.size()));
+  hudEvents = hudReplayEvents(annotations);
   hudEventsAreReplay = true;
 
   const size_t shownCount = static_cast<size_t>(std::count_if(
       hudEvents.begin(),
       hudEvents.end(),
-      [this](const SaReplayAnnotation &event) {
+      [this](const HudEvent &event) {
         return !hudGoalTagKind(event.kind) && hudKindEnabled(event.kind);
       }));
   setHudStatus(std::format("{} EVENTS", shownCount), false, 4.0f);
@@ -428,19 +476,19 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now) {
       hudEvents.begin(),
       hudEvents.end(),
       now - HUD_EVENT_LOOKBACK_SECONDS,
-      [](const SaReplayAnnotation &event, float time) { return event.start_time < time; });
+      [](const HudEvent &event, float time) { return event.shownStart < time; });
   const auto windowEnd = std::upper_bound(
       windowBegin,
       hudEvents.end(),
       now,
-      [](float time, const SaReplayAnnotation &event) { return time < event.start_time; });
+      [](float time, const HudEvent &event) { return time < event.shownStart; });
 
   for (auto event = windowBegin; event != windowEnd; ++event) {
     if (hudGoalTagKind(event->kind) || !hudKindEnabled(event->kind) ||
         hudRouteFor(event->kind) == HudRoute::Callout) {
       continue;
     }
-    const float visibleUntil = event->end_time + holdSeconds;
+    const float visibleUntil = event->shownEnd + holdSeconds;
     if (now >= visibleUntil) {
       continue;
     }
@@ -449,13 +497,13 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now) {
     toast.label = hudLabel(event->kind);
     toast.player = playerLabel(event->player_index, event->is_team_0);
     toast.isTeam0 = event->is_team_0 != 0;
-    toast.enter = hudEaseOut((now - event->start_time) / HUD_ENTER_SECONDS);
+    toast.enter = hudEaseOut((now - event->shownStart) / HUD_ENTER_SECONDS);
     toast.presence =
         toast.enter * (1.0f - hudEaseIn(1.0f - (visibleUntil - now) / HUD_EXIT_SECONDS));
 
-    if (hudIsSpan(*event)) {
+    if (hudShownIsSpan(*event)) {
       toast.span = true;
-      toast.live = now < event->end_time;
+      toast.live = now < event->shownEnd;
       toast.detail = hudSpanDetail(*event, now);
     } else if (event->kind == SaMechanicKindGoal) {
       toast.detail = hudGoalDetail(*event, windowBegin, windowEnd);
@@ -474,12 +522,12 @@ void SubtrActorPlugin::buildHudCallout(HudFrame &frame, float now) {
       hudEvents.begin(),
       hudEvents.end(),
       now - HUD_EVENT_LOOKBACK_SECONDS,
-      [](const SaReplayAnnotation &event, float time) { return event.start_time < time; });
+      [](const HudEvent &event, float time) { return event.shownStart < time; });
   const auto windowEnd = std::upper_bound(
       windowBegin,
       hudEvents.end(),
       now,
-      [](float time, const SaReplayAnnotation &event) { return time < event.start_time; });
+      [](float time, const HudEvent &event) { return time < event.shownStart; });
 
   for (auto event = windowEnd; event != windowBegin;) {
     --event;
@@ -487,7 +535,7 @@ void SubtrActorPlugin::buildHudCallout(HudFrame &frame, float now) {
         !hudKindEnabled(event->kind)) {
       continue;
     }
-    const float visibleUntil = event->end_time + HUD_CALLOUT_HOLD_SECONDS;
+    const float visibleUntil = event->shownEnd + HUD_CALLOUT_HOLD_SECONDS;
     if (now >= visibleUntil) {
       continue;
     }
@@ -497,17 +545,17 @@ void SubtrActorPlugin::buildHudCallout(HudFrame &frame, float now) {
     callout.label = hudLabel(event->kind);
     callout.player = playerLabel(event->player_index, event->is_team_0);
     callout.isTeam0 = event->is_team_0 != 0;
-    callout.enter = hudEaseOut((now - event->start_time) / HUD_ENTER_SECONDS);
+    callout.enter = hudEaseOut((now - event->shownStart) / HUD_ENTER_SECONDS);
     callout.presence =
         callout.enter * (1.0f - hudEaseIn(1.0f - (visibleUntil - now) / HUD_EXIT_SECONDS));
-    callout.live = hudKindHasTimer(event->kind) && now < event->end_time;
+    callout.live = hudKindHasTimer(event->kind) && now < event->shownEnd;
     // While a timed span runs the rule fills with it; afterwards it drains
     // over the hold.
-    callout.rule = callout.live ? (now - event->start_time) /
-                                      std::max(event->end_time - event->start_time, 0.001f)
+    callout.rule = callout.live ? (now - event->shownStart) /
+                                      std::max(event->shownEnd - event->shownStart, 0.001f)
                                 : (visibleUntil - now) / HUD_CALLOUT_HOLD_SECONDS;
     callout.rule = std::clamp(callout.rule, 0.0f, 1.0f);
-    if (hudIsSpan(*event)) {
+    if (hudShownIsSpan(*event)) {
       callout.detail = hudSpanDetail(*event, now);
     } else if (event->kind == SaMechanicKindGoal) {
       callout.detail = hudGoalDetail(*event, windowBegin, windowEnd);
@@ -580,12 +628,12 @@ void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapp
       hudEvents.begin(),
       hudEvents.end(),
       now - HUD_EVENT_LOOKBACK_SECONDS,
-      [](const SaReplayAnnotation &event, float time) { return event.start_time < time; });
-  for (auto event = windowBegin; event != hudEvents.end() && event->start_time <= now; ++event) {
+      [](const HudEvent &event, float time) { return event.shownStart < time; });
+  for (auto event = windowBegin; event != hudEvents.end() && event->shownStart <= now; ++event) {
     if (!hudKindHasWorldTag(event->kind) || !hudKindEnabled(event->kind)) {
       continue;
     }
-    const float visibleUntil = event->end_time + HUD_WORLD_TAG_HOLD_SECONDS;
+    const float visibleUntil = event->shownEnd + HUD_WORLD_TAG_HOLD_SECONDS;
     if (now >= visibleUntil) {
       continue;
     }
@@ -617,11 +665,11 @@ void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapp
     tag.ownCar = ownCar;
     tag.label = hudLabel(event->kind);
     tag.isTeam0 = event->is_team_0 != 0;
-    const float enter = hudEaseOut((now - event->start_time) / HUD_ENTER_SECONDS);
+    const float enter = hudEaseOut((now - event->shownStart) / HUD_ENTER_SECONDS);
     tag.alpha = enter * (1.0f - hudEaseIn(1.0f - (visibleUntil - now) / HUD_EXIT_SECONDS));
-    if (hudIsSpan(*event)) {
+    if (hudShownIsSpan(*event)) {
       tag.span = true;
-      tag.live = now < event->end_time;
+      tag.live = now < event->shownEnd;
       tag.detail = hudSpanDetail(*event, now);
     }
     tag.stack = tagsPerCar[player]++;
@@ -776,9 +824,12 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
       return;
     }
 
-    const float rangeStart = hudEvents.front().start_time;
+    float rangeStart = std::numeric_limits<float>::max();
+    for (const HudEvent &event : hudEvents) {
+      rangeStart = std::min(rangeStart, event.start_time);
+    }
     float rangeEnd = hudEventsAreReplay ? rangeStart : std::max(now, rangeStart);
-    for (const SaReplayAnnotation &event : hudEvents) {
+    for (const HudEvent &event : hudEvents) {
       rangeEnd = std::max(rangeEnd, event.end_time);
     }
     const float span = rangeEnd - rangeStart;
@@ -793,7 +844,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
     timeline.nowSeconds = std::clamp(now - rangeStart, 0.0f, timeline.durationSeconds);
 
     std::array<size_t, 64> kindCounts{};
-    for (const SaReplayAnnotation &event : hudEvents) {
+    for (const HudEvent &event : hudEvents) {
       if (event.start_time > horizon || !columnForPlayer.contains(event.player_index)) {
         continue;
       }
@@ -828,7 +879,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
     }
     timeline.hasEvents = !timeline.key.empty();
 
-    for (const SaReplayAnnotation &event : hudEvents) {
+    for (const HudEvent &event : hudEvents) {
       const auto kindIndex = static_cast<size_t>(event.kind);
       if (event.start_time > horizon || kindIndex >= shownKind.size() || !shownKind[kindIndex]) {
         continue;
@@ -843,7 +894,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
       mark.emphasis = event.kind == cursorKind;
       mark.start = toFraction(event.start_time);
       const float clippedEnd = std::min(horizon, event.end_time);
-      mark.hasSpan = hudIsSpan(event) && clippedEnd > event.start_time;
+      mark.hasSpan = hudMatchIsSpan(event) && clippedEnd > event.start_time;
       mark.end = mark.hasSpan ? toFraction(clippedEnd) : mark.start;
       timeline.lanes[column->second].marks.push_back(mark);
     }
@@ -860,9 +911,9 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
 
   for (const HudStatRowSpec &spec : pages[statsPanelPage].rows) {
     std::vector<float> totals(panel.columns.size(), 0.0f);
-    for (const SaReplayAnnotation &event : hudEvents) {
+    for (const HudEvent &event : hudEvents) {
       if (event.start_time > horizon) {
-        break;
+        continue;
       }
       if (event.kind != spec.kind) {
         continue;
@@ -876,9 +927,6 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
       switch (spec.metric) {
       case HudStatMetric::Count:
         total += 1.0f;
-        break;
-      case HudStatMetric::SpanCount:
-        total += hudIsSpan(event) ? 1.0f : 0.0f;
         break;
       case HudStatMetric::TotalSeconds:
         total += seconds;
@@ -936,11 +984,11 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
       refreshHudTimelineEvents();
 
       pollStatsPanelKeys();
-      if (const std::optional<float> now = hudNowSeconds()) {
-        buildHudToasts(frame, *now);
-        buildHudCallout(frame, *now);
-        buildHudWorldTags(frame, *now, canvas);
-        buildHudStatsPanel(frame, *now);
+      if (const std::optional<HudClock> now = hudNowSeconds()) {
+        buildHudToasts(frame, now->shown);
+        buildHudCallout(frame, now->shown);
+        buildHudWorldTags(frame, now->shown, canvas);
+        buildHudStatsPanel(frame, now->match);
       }
 
       if (cvarBool("subtr_actor_status_overlay_enabled", true) && !hudStatusText.empty()) {
