@@ -542,6 +542,8 @@ private:
   std::unordered_map<uint32_t, int32_t> dodgeRefreshCounters;
   std::unordered_map<uintptr_t, uint32_t> boostPadIds;
   std::unordered_map<uintptr_t, uint8_t> boostPadSequences;
+  // (pad, car or 0) for each VehiclePickup_TA.Pickup call in progress, innermost last.
+  std::vector<std::pair<uintptr_t, uintptr_t>> activePadPickups;
   std::optional<std::pair<int, int>> lastTeamScores;
   std::optional<SaGoalEvent> lastGoalEvent;
   std::unordered_map<uint32_t, bool> sampledPadStates;
@@ -1073,7 +1075,8 @@ private:
   SaEventTiming currentEventTiming();
   void recordTouch(CarWrapper car);
   void recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFrame &player);
-  void recordBoostPadEvent(ActorWrapper pickup, SaBoostPadEventKind kind);
+  // picker is the car the host's Pickup call names, or 0 when it names none.
+  void recordBoostPadEvent(ActorWrapper pickup, SaBoostPadEventKind kind, uintptr_t picker = 0);
   void recordGoal(ServerWrapper server, GoalWrapper goal);
   void recordTickerDemolish(PriWrapper receiver, PriWrapper victim);
   void recordDemolish(CarWrapper victim, ActorWrapper demolisher);
