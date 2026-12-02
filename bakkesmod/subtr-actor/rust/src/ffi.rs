@@ -908,10 +908,14 @@ unsafe fn process_frame(
                 }
                 live_frame.events.goals.clear();
                 live_frame.events.player_stat_events.clear();
-                engine.client_sample.derive(
+                let next = engine.client_sample.derive(
                     &mut live_frame,
                     (frame.has_replicated_car_components == 0).then_some(local),
-                )
+                );
+                if frame.has_replicated_car_components != 0 {
+                    next.advance_remote_cars(&mut live_frame, local);
+                }
+                next
             });
             let frame_time = live_frame.time;
             let rollback = LiveEventRollbackSnapshot::capture(engine, &live_frame);
