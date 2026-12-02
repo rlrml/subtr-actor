@@ -221,7 +221,10 @@ def case_groups(case, dumper, audit, tmp):
             shutil.copyfileobj(source, dest)
     groups = {}
     fields = LABELS | case.get("label_fields", {})
-    for mode, flags in (("120", []), ("30", RESAMPLE[case["resample"]])):
+    modes = [("120", []), ("30", RESAMPLE[case["resample"]])]
+    for phase in case.get("period_phases", []):
+        modes.append((f"30+{phase:g}s", [*RESAMPLE["period"], "--phase", str(phase)]))
+    for mode, flags in modes:
         output = tmp / f"{case['saf']}-{mode}"
         subprocess.run([dumper, tmp / case["saf"], output, *flags], check=True)
         groups[mode] = observations(output, case.get("offset", 0.0), roster(output), fields)
@@ -252,7 +255,10 @@ def case_failures(name, case, groups):
                     f"{name} {stream} {mode}: "
                     f"{[(round(o[0], 2), o[2][0], o[2][4], o[2][3]) for o in found]}, expected {expected}"
                 )
-        for a, b in (("120", "30"), ("30", "replay"), ("120", "replay")):
+        comparisons = [("120", "replay")]
+        for mode in sorted(selected.keys() - {"120", "replay"}):
+            comparisons.extend((("120", mode), (mode, "replay")))
+        for a, b in comparisons:
             if agreement(selected[a], selected[b]) != (len(expected), 0):
                 failures.append(f"{name} {stream}: {a} and {b} disagree")
     return failures

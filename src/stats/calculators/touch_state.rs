@@ -60,7 +60,7 @@ const CARRIED_BALL_MAX_GAP: f32 = 5.0;
 const CARRIED_BALL_MAX_RELATIVE_SPEED: f32 = 10.0;
 
 /// The upright car carrying the ball on its roof, if any.
-fn carrying_car(
+pub(super) fn carrying_car(
     ball: &boxcars::RigidBody,
     players: &PlayerFrameState,
 ) -> Option<(PlayerId, boxcars::RigidBody)> {

@@ -2,6 +2,7 @@
   "saf": "real-client-side-flick.saf",
   "replay": "real-client-side-flick.json",
   "resample": "period",
+  "period_phases": [0.008, 0.016, 0.024, 0.032],
   "offset": -0.41283,
   "window": [43.9, 46.8],
   "label_fields": { "flick": ["kind", "direction", "dodge_torque"] },

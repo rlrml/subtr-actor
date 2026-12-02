@@ -1,0 +1,15 @@
+{
+  "saf": "real-client-contested-flick.saf",
+  "replay": "real-client-contested-flick.json",
+  "resample": "period",
+  "period_phases": [0.004, 0.008, 0.012, 0.016, 0.020, 0.024, 0.028, 0.032],
+  "offset": -0.41283,
+  "window": [55, 58.5],
+  "expect": {
+    "flick": [],
+    "dodge": [
+      { "player": "Squall", "onset": 57.31 },
+      { "player": "Armstrong", "onset": 57.47 }
+    ]
+  }
+}

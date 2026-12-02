@@ -1,3 +1,4 @@
+use super::touch_state::carrying_car;
 use super::*;
 
 /// Ball gravity (Unreal units / s²) used to remove the gravitational component
@@ -75,6 +76,12 @@ const FLICK_MAX_LOCAL_X_BEHIND: f32 = 95.0;
 const FLICK_MAX_LOCAL_X_FRONT: f32 = 210.0;
 const FLICK_MAX_LOCAL_Y: f32 = 170.0;
 const FLICK_MIN_IMPULSE_AWAY_ALIGNMENT: f32 = 0.15;
+const FLICK_CHALLENGE_MIN_HORIZONTAL_IMPULSE: f32 = 900.0;
+const FLICK_CHALLENGE_MAX_CAR_GAP: f32 = 220.0;
+const FLICK_CHALLENGE_MIN_IMPULSE_ALIGNMENT: f32 = 0.7;
+const FLICK_CHALLENGE_ALIGNMENT_MARGIN: f32 = 0.25;
+const FLICK_COUNTER_TOUCH_WINDOW_SECONDS: f32 = 0.10;
+const FLICK_COUNTER_TOUCH_MIN_IMPULSE_ALIGNMENT: f32 = 0.5;
 
 /// A flick's kind is read purely from the dodge's rotation — the `dodge_torque`
 /// axis, which is **car-relative** (the flip's rotation axis in the car's body
@@ -301,6 +308,7 @@ struct FlickControlObservation {
 #[derive(Debug, Clone, PartialEq)]
 struct ActiveFlickSetup {
     is_team_0: bool,
+    restarted: bool,
     start_time: f32,
     start_frame: usize,
     last_time: f32,
@@ -322,6 +330,7 @@ struct ActiveFlickSetup {
 #[derive(Debug, Clone, PartialEq)]
 struct FlickSetupSummary {
     is_team_0: bool,
+    restarted: bool,
     start_time: f32,
     start_frame: usize,
     last_time: f32,
@@ -355,6 +364,7 @@ struct RecentDodgeStart {
 #[derive(Debug, Clone)]
 struct PendingFlick {
     touch_event: TouchEvent,
+    sample_dt: f32,
     ball: BallFrameState,
     player: PlayerSample,
     /// Dodge start recorded by a genuine dodge-active transition, when present.
@@ -381,6 +391,13 @@ impl PartialEq for PendingFlick {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct ChallengedCarry {
+    time: f32,
+    setup: ActiveFlickSetup,
+    pending: Option<PendingFlick>,
+}
+
 /// Detects flicks from ball/player state and touches.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FlickCalculator {
@@ -389,6 +406,9 @@ pub struct FlickCalculator {
     recent_setups: HashMap<PlayerId, FlickSetupSummary>,
     recent_dodge_starts: HashMap<PlayerId, RecentDodgeStart>,
     pending_flicks: Vec<PendingFlick>,
+    recent_touch_times: HashMap<PlayerId, f32>,
+    challenged_carries: HashMap<PlayerId, ChallengedCarry>,
+    interrupted_carries: HashMap<PlayerId, f32>,
     /// `(time, velocity)` ball samples over [`FLICK_BALL_HISTORY_SECONDS`].
     recent_ball_velocities: VecDeque<(f32, glam::Vec3)>,
     previous_dodge_active: HashMap<PlayerId, bool>,
@@ -503,6 +523,7 @@ impl FlickCalculator {
     fn setup_summary(setup: &ActiveFlickSetup) -> FlickSetupSummary {
         FlickSetupSummary {
             is_team_0: setup.is_team_0,
+            restarted: setup.restarted,
             start_time: setup.start_time,
             start_frame: setup.start_frame,
             last_time: setup.last_time,
@@ -647,6 +668,127 @@ impl FlickCalculator {
             .cloned()
     }
 
+    fn update_carry_challenges(
+        &mut self,
+        frame: &FrameInfo,
+        ball: &BallFrameState,
+        players: &PlayerFrameState,
+        touch_events: &[TouchEvent],
+    ) {
+        self.recent_touch_times
+            .retain(|_, time| frame.time - *time <= FLICK_SETUP_GAP_GRACE_SECONDS);
+        for touch in touch_events {
+            if let Some(player) = &touch.player {
+                let time = self
+                    .recent_touch_times
+                    .entry(player.clone())
+                    .or_insert(touch.time);
+                *time = time.max(touch.time);
+            }
+        }
+        let impulse =
+            ball.velocity()
+                .zip(self.previous_ball_velocity)
+                .map(|(velocity, previous)| {
+                    Self::gravity_compensated_impulse(velocity, previous, frame.dt)
+                });
+        let push_away_from = |player: &PlayerSample| {
+            let offset = ball.position()? - player.position()?;
+            Some(impulse?.normalize_or_zero().dot(offset.normalize_or_zero()))
+        };
+
+        self.challenged_carries
+            .retain(|_, carry| frame.time - carry.time <= FLICK_COUNTER_TOUCH_WINDOW_SECONDS);
+        self.interrupted_carries
+            .retain(|_, time| frame.time - *time <= FLICK_MAX_SETUP_STALE_SECONDS);
+        if impulse.is_some_and(|impulse| impulse.length() >= FLICK_MIN_BALL_SPEED_CHANGE) {
+            for player in &players.players {
+                let id = &player.player_id;
+                let Some(carry) = self.challenged_carries.get(id) else {
+                    continue;
+                };
+                // A distinct returning strike can still finish the carry.
+                if touch_events
+                    .iter()
+                    .any(|touch| touch.player.as_ref() == Some(id) && touch.time > carry.time)
+                    && push_away_from(player).is_some_and(|alignment| {
+                        alignment >= FLICK_COUNTER_TOUCH_MIN_IMPULSE_ALIGNMENT
+                    })
+                {
+                    let carry = self.challenged_carries.remove(id).unwrap();
+                    self.interrupted_carries.remove(id);
+                    self.active_setups.insert(id.clone(), carry.setup);
+                    self.pending_flicks.extend(carry.pending);
+                }
+            }
+        }
+
+        let Some(impulse) = impulse else {
+            return;
+        };
+        if impulse.truncate().length() < FLICK_CHALLENGE_MIN_HORIZONTAL_IMPULSE {
+            return;
+        }
+        let Some(position) = ball.position() else {
+            return;
+        };
+        let direction = impulse.normalize();
+        let alignment = |offset: glam::Vec3| direction.dot(offset.normalize_or_zero());
+        for carrier in &players.players {
+            let id = &carrier.player_id;
+            if carrier.dodge_active
+                || self.challenged_carries.contains_key(id)
+                || self.active_setups.get(id).is_none_or(|setup| {
+                    setup.duration < FLICK_MIN_SETUP_SECONDS
+                        || (setup.observed_velocity
+                            && setup.min_relative_horizontal_speed
+                                > FLICK_MAX_CARRY_REL_HORIZONTAL_SPEED)
+                })
+            {
+                continue;
+            }
+            let Some(carrier_offset) = carrier
+                .position()
+                .map(|position_car| position - position_car)
+            else {
+                continue;
+            };
+            // A nearby car can knock the ball away before the carrier's dodge
+            // byte changes. Break the setup when that car better fits the impulse.
+            let carrier_alignment = alignment(carrier_offset);
+            let challenged = players.players.iter().any(|challenger| {
+                challenger.player_id != *id
+                    && self.recent_touch_times.contains_key(&challenger.player_id)
+                    && challenger.position().is_some_and(|challenger_position| {
+                        let offset = position - challenger_position;
+                        let challenger_alignment = alignment(offset);
+                        offset.length() <= FLICK_CHALLENGE_MAX_CAR_GAP
+                            && challenger_alignment >= FLICK_CHALLENGE_MIN_IMPULSE_ALIGNMENT
+                            && challenger_alignment - carrier_alignment
+                                >= FLICK_CHALLENGE_ALIGNMENT_MARGIN
+                    })
+            });
+            if challenged && let Some(setup) = self.active_setups.remove(id) {
+                let pending = self
+                    .pending_flicks
+                    .iter()
+                    .position(|flick| &flick.player.player_id == id)
+                    .map(|index| self.pending_flicks.remove(index));
+                self.challenged_carries.insert(
+                    id.clone(),
+                    ChallengedCarry {
+                        time: frame.time,
+                        setup,
+                        pending,
+                    },
+                );
+                self.interrupted_carries.insert(id.clone(), frame.time);
+                self.recent_setups.remove(id);
+                self.recent_dodge_starts.remove(id);
+            }
+        }
+    }
+
     fn update_control_setups(
         &mut self,
         frame: &FrameInfo,
@@ -663,25 +805,48 @@ impl FlickCalculator {
             return;
         };
 
+        let recovered_carrier = (!self.interrupted_carries.is_empty())
+            .then(|| carrying_car(&ball.rigid_body, players))
+            .flatten()
+            .map(|(id, _)| id);
         let mut observed_players = HashSet::new();
         for player in &players.players {
+            let restarting = self.interrupted_carries.contains_key(&player.player_id);
+            // A stable roof carry can resume before the next credited touch.
+            let controlling_player =
+                if restarting && recovered_carrier.as_ref() == Some(&player.player_id) {
+                    recovered_carrier.as_ref()
+                } else {
+                    controlling_player
+                };
             let Some(observation) = Self::control_observation(ball, player, controlling_player)
             else {
                 continue;
             };
+            // Start a fresh carry once ball and car move together again.
+            if restarting
+                && (player.dodge_active
+                    || observation
+                        .relative_horizontal_speed
+                        .is_none_or(|speed| speed > FLICK_MAX_CARRY_REL_HORIZONTAL_SPEED))
+            {
+                continue;
+            }
             observed_players.insert(player.player_id.clone());
+            let initial_dt = if restarting { 0.0 } else { frame.dt.max(0.0) };
             let setup = self
                 .active_setups
                 .entry(player.player_id.clone())
                 .or_insert_with(|| ActiveFlickSetup {
                     is_team_0: player.is_team_0,
-                    start_time: (frame.time - frame.dt).max(0.0),
-                    start_frame: frame.frame_number.saturating_sub(1),
+                    restarted: restarting,
+                    start_time: (frame.time - initial_dt).max(0.0),
+                    start_frame: frame.frame_number.saturating_sub(usize::from(!restarting)),
                     last_time: frame.time,
                     last_frame: frame.frame_number,
-                    duration: frame.dt.max(0.0),
-                    horizontal_gap_integral: observation.horizontal_gap * frame.dt.max(0.0),
-                    vertical_gap_integral: observation.vertical_gap * frame.dt.max(0.0),
+                    duration: initial_dt,
+                    horizontal_gap_integral: observation.horizontal_gap * initial_dt,
+                    vertical_gap_integral: observation.vertical_gap * initial_dt,
                     touch_count: 0,
                     min_relative_horizontal_speed: f32::INFINITY,
                     observed_velocity: false,
@@ -708,11 +873,20 @@ impl FlickCalculator {
             }
 
             if setup.last_frame != frame.frame_number {
+                let elapsed = frame.time - setup.last_time;
+                let dt = if restarting && elapsed <= FLICK_SETUP_GAP_GRACE_SECONDS {
+                    elapsed.max(0.0)
+                } else {
+                    frame.dt.max(0.0)
+                };
                 setup.last_time = frame.time;
                 setup.last_frame = frame.frame_number;
-                setup.duration += frame.dt.max(0.0);
-                setup.horizontal_gap_integral += observation.horizontal_gap * frame.dt.max(0.0);
-                setup.vertical_gap_integral += observation.vertical_gap * frame.dt.max(0.0);
+                setup.duration += dt;
+                setup.horizontal_gap_integral += observation.horizontal_gap * dt;
+                setup.vertical_gap_integral += observation.vertical_gap * dt;
+            }
+            if restarting && setup.duration >= FLICK_MIN_SETUP_SECONDS {
+                self.interrupted_carries.remove(&player.player_id);
             }
         }
 
@@ -809,6 +983,7 @@ impl FlickCalculator {
         touch_event: &TouchEvent,
         dodge_start: &RecentDodgeStart,
         ball_impulse: glam::Vec3,
+        sample_dt: f32,
     ) -> Option<FlickEvent> {
         let ball = ball.sample()?;
         let player_rigid_body = player.rigid_body.as_ref()?;
@@ -900,8 +1075,15 @@ impl FlickCalculator {
             underside_rotation,
         );
         let setup = &dodge_start.setup;
-        let timing_score =
-            1.0 - (time_since_dodge / FLICK_MAX_DODGE_TO_TOUCH_SECONDS).clamp(0.0, 1.0);
+        // The contact can fall anywhere within the submitted sample interval.
+        let timing_uncertainty = if setup.restarted {
+            sample_dt.clamp(0.0, 1.0 / 30.0)
+        } else {
+            0.0
+        };
+        let timing_score = 1.0
+            - ((time_since_dodge - timing_uncertainty) / FLICK_MAX_DODGE_TO_TOUCH_SECONDS)
+                .clamp(0.0, 1.0);
         let setup_duration_score =
             Self::normalize_score(setup.duration, FLICK_MIN_SETUP_SECONDS, 0.75);
         let horizontal_control_score =
@@ -999,6 +1181,9 @@ impl FlickCalculator {
         player: &PlayerSample,
         touch_event: &TouchEvent,
     ) -> Option<RecentDodgeStart> {
+        if self.interrupted_carries.contains_key(&player.player_id) {
+            return None;
+        }
         let setup = self.recent_setup_for_player(&player.player_id, touch_event.time)?;
         if setup.duration < FLICK_MIN_PENDING_DODGE_SETUP_SECONDS {
             return None;
@@ -1025,6 +1210,7 @@ impl FlickCalculator {
         player: &PlayerSample,
         touch_event: &TouchEvent,
         pre_velocity: glam::Vec3,
+        sample_dt: f32,
     ) {
         let already_tracked = self.pending_flicks.iter().any(|pending| {
             pending.touch_event.touch_id == touch_event.touch_id
@@ -1080,6 +1266,7 @@ impl FlickCalculator {
             ));
         self.pending_flicks.push(PendingFlick {
             touch_event: touch_event.clone(),
+            sample_dt,
             ball: ball.clone(),
             player: player.clone(),
             real_dodge_start: self.dodge_start_for_touch(player),
@@ -1148,6 +1335,12 @@ impl FlickCalculator {
                     touch_classification_events,
                 );
             }
+            if self
+                .challenged_carries
+                .contains_key(&flick.player.player_id)
+            {
+                return true;
+            }
 
             // A genuine dodge transition stands on its own; otherwise the touch
             // must have been classified as a dodge contact (the old pending
@@ -1208,6 +1401,7 @@ impl FlickCalculator {
                 &flick.touch_event,
                 &dodge_start,
                 flick.peak_impulse,
+                flick.sample_dt,
             ) {
                 emitted.push(event);
                 return false;
@@ -1262,7 +1456,7 @@ impl FlickCalculator {
 
     fn apply_touch_events(
         &mut self,
-        _frame: &FrameInfo,
+        frame: &FrameInfo,
         ball: &BallFrameState,
         players: &PlayerFrameState,
         touch_events: &[TouchEvent],
@@ -1286,7 +1480,7 @@ impl FlickCalculator {
             // Open a measurement window for any touch by a dribbling player; the
             // impulse, dodge, and confidence gates resolve over the window in
             // `update_and_resolve_pending_flicks`.
-            self.store_pending_flick(ball, player, touch_event, pre_velocity);
+            self.store_pending_flick(ball, player, touch_event, pre_velocity, frame.dt);
         }
     }
 
@@ -1295,6 +1489,9 @@ impl FlickCalculator {
         self.recent_setups.clear();
         self.recent_dodge_starts.clear();
         self.pending_flicks.clear();
+        self.recent_touch_times.clear();
+        self.challenged_carries.clear();
+        self.interrupted_carries.clear();
         self.recent_ball_velocities.clear();
         self.previous_dodge_active.clear();
         self.last_emitted_dodge.clear();
@@ -1316,6 +1513,7 @@ impl FlickCalculator {
             return Ok(());
         }
         self.prune_recent_state(frame.time);
+        self.update_carry_challenges(frame, ball, players, &touch_state.touch_events);
         self.update_control_setups(
             frame,
             ball,
