@@ -775,7 +775,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
     timeline.isReplay = hudEventsAreReplay;
     timeline.lanes.reserve(panel.columns.size());
     for (const HudStatsColumn &column : panel.columns) {
-      timeline.lanes.push_back(HudTimelineLane{column.name, column.isTeam0, {}});
+      timeline.lanes.push_back(HudTimelineLane{column.name, column.isTeam0, {}, 0});
     }
     if (hudEvents.empty()) {
       statsTimelineKeyKinds.clear();
@@ -854,6 +854,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
       timeline.lanes[column->second].marks.push_back(mark);
     }
     for (HudTimelineLane &lane : timeline.lanes) {
+      lane.markTotal = lane.marks.size();
       if (lane.marks.size() > HUD_TIMELINE_MAX_MARKS_PER_LANE) {
         lane.marks.erase(
             lane.marks.begin(),

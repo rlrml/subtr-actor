@@ -102,7 +102,9 @@ public:
   struct HudTimelineLane {
     std::string name;
     bool isTeam0 = true;
+    // The most recent marks; markTotal counts every shown event.
     std::vector<HudTimelineMark> marks;
+    size_t markTotal = 0;
   };
 
   struct HudTimelineKeyEntry {

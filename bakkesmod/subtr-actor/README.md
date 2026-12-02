@@ -117,7 +117,7 @@ paired with monospaced values.
 The **Timeline** page plots one lane per player against a playhead. Events
 routed to the callout are gold diamonds, every other shown event is a tick,
 goals are rings, and timed spans are translucent gold bars. Each lane ends with
-the number of marks it currently shows. It respects `subtr_actor_stats_scope`.
+the number of events it shows; only the most recent 400 are drawn. It respects `subtr_actor_stats_scope`.
 
 Under the lanes, a key lists every event kind that has happened so far, with
 its count, in wrapped rows. Shown kinds are lit and hidden kinds are dim. One
