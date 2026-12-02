@@ -509,13 +509,20 @@ ImVec2 hudDrawStatsPanel(
   } else {
     bodyHeight = columnHeaderHeight + rowHeight * static_cast<float>(rowCount);
   }
-  std::vector<std::string> hints;
+  // Each line is a run of (action, keys) pairs.
+  struct Hint {
+    const char *action;
+    const char *keys;
+  };
+  std::vector<std::vector<Hint>> hints;
   if (panel.isTimeline) {
-    hints.emplace_back(
-        "UP / DOWN  \xC2\xB7  D-PAD UP / DOWN  SELECT EVENT  \xC2\xB7  ENTER / R3  SHOW / HIDE");
+    hints.push_back({
+        {"SELECT EVENT", "UP / DOWN  \xC2\xB7  D-PAD UP / DOWN"},
+        {"SHOW / HIDE", "ENTER  \xC2\xB7  R3"},
+    });
   }
-  hints.emplace_back("PAGE UP / PAGE DOWN  \xC2\xB7  D-PAD LEFT / RIGHT");
-  const float hintLineHeight = smallFont.pixels + 4.0f * scale;
+  hints.push_back({{"CHANGE PAGE", "PAGE UP / PAGE DOWN  \xC2\xB7  D-PAD LEFT / RIGHT"}});
+  const float hintLineHeight = smallFont.pixels + 6.0f * scale;
   const float footerHeight =
       footerBaseHeight + static_cast<float>(hints.size() - 1) * hintLineHeight;
   float height = titleHeight + tabsHeight + bodyHeight + footerHeight;
@@ -756,17 +763,22 @@ ImVec2 hudDrawStatsPanel(
   const float hintsHeight =
       static_cast<float>(hints.size() - 1) * hintLineHeight + smallFont.pixels;
   const float hintsTop = max.y - footerHeight + (footerHeight - hintsHeight) * 0.5f;
+  const float hintWordGap = 8.0f * scale;
+  const float hintPairGap = 26.0f * scale;
   for (size_t index = 0; index < hints.size(); index += 1) {
-    hudDrawText(
-        drawList,
-        smallFont,
-        ImVec2{
-            max.x - padding - hudTextWidth(smallFont, hints[index]),
-            hintsTop + static_cast<float>(index) * hintLineHeight,
-        },
-        HUD_TEXT,
-        0.5f,
-        hints[index]);
+    float lineWidth = 0.0f;
+    for (const Hint &hint : hints[index]) {
+      lineWidth += hudTextWidth(smallFont, hint.action) + hintWordGap +
+                   hudTextWidth(smallFont, hint.keys) + hintPairGap;
+    }
+    float x = max.x - padding - (lineWidth - hintPairGap);
+    const float y = hintsTop + static_cast<float>(index) * hintLineHeight;
+    for (const Hint &hint : hints[index]) {
+      hudDrawText(drawList, smallFont, ImVec2{x, y}, HUD_GOLD, 0.95f, hint.action);
+      x += hudTextWidth(smallFont, hint.action) + hintWordGap;
+      hudDrawText(drawList, smallFont, ImVec2{x, y}, HUD_TEXT, 0.9f, hint.keys);
+      x += hudTextWidth(smallFont, hint.keys) + hintPairGap;
+    }
   }
   return ImVec2{width, height};
 }
