@@ -1,0 +1,17 @@
+{
+  "saf": "real-client-side-flick.saf",
+  "replay": "real-client-side-flick.json",
+  "resample": "period",
+  "offset": -0.41283,
+  "window": [43.9, 46.8],
+  "label_fields": { "flick": ["kind", "direction", "dodge_torque"] },
+  "expect": {
+    "flick": [
+      { "player": "Armstrong", "onset": 44.39, "labels": ["side", "right", [-2.6, 0, 0]] }
+    ],
+    "dodge": [
+      { "player": "Armstrong", "onset": 46.49 },
+      { "player": "Merlin", "onset": 46.55 }
+    ]
+  }
+}

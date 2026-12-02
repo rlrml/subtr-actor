@@ -179,21 +179,20 @@ soccar match in one of these playlists, set `subtr_actor_client_soccar 1`. Set i
 back to zero for custom rules. Other playlists use the scoreboard and available
 demolition notifications.
 
-The client reads the ball's replicated hit-team notifications and uses ball motion
-and car geometry to attribute touches. Goals, shots, saves and assists come from
-scoreboard changes. A disappearing car with a remaining player record and one
-nearby supersonic opponent can establish a demolition. A HUD ticker notification
-can confirm it. A replicated pickup notification, a change in a standard pad's
-picked-up bit or a nearby car's boost gain identifies a pickup. Where none of
-these sources is visible, the client estimates pickups from cars entering
-standard pad locations, with separate cooldowns for large and small pads.
-Remote boost stays unknown until the component supplies a nonzero replicated value.
-
-The remote car components supply jump, double-jump and dodge activity. Dodge
-torque supplies flip and flick directions. After a car's initial dodge-refresh
-notification, each counter update reports a refresh. The client uses the
-replicated ball and car transforms to classify its surface and subsequent use.
-Spectators receive the same remote car samples and scoreboard records.
+The client reads the ball’s replicated hit-team notifications and attributes touches
+using ball motion and car geometry. Goals, shots,
+saves and assists come from scoreboard changes. A disappearing car with a remaining player
+record and one nearby supersonic opponent can establish a demolition. A HUD
+ticker notification can confirm it. A replicated pickup notification, a change
+in a standard pad's picked-up bit or a nearby car's boost gain identifies a
+pickup. Where none of these sources is visible, the client estimates pickups from cars entering standard pad
+locations, with separate cooldowns for large and small pads. Remote boost
+stays unknown until the component supplies a nonzero replicated value. Remote
+cars supply jump, double-jump and dodge component activity. Dodge torque supplies
+flip and flick directions. After a car's initial dodge-refresh notification,
+each counter update reports a refresh. The client uses the replicated ball and
+car transforms to classify its surface and subsequent use. Spectators receive
+the same remote car samples and scoreboard records.
 
 ## Scripted inputs
 
