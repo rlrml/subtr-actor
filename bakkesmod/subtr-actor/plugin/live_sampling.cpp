@@ -483,8 +483,12 @@ void SubtrActorPlugin::recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFra
     airborneDodges.erase(pending);
     return;
   }
-  // The game counts a car with three wheels in contact as grounded.
+  // The game counts a car with three wheels in contact as grounded. Wheels
+  // settle onto a surface over several ticks, so stay armed while they do.
   if (!wheelsRead || std::max(ballWheels, carWheels) < 3) {
+    if (contactWheels > 0) {
+      pending->second.frame = frameNumber;
+    }
     return;
   }
   airborneDodges.erase(pending);
