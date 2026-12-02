@@ -1,44 +1,58 @@
 // Included by SubtrActorPlugin.cpp; shares the plugin translation unit.
 //
-// Per-event HUD routing (feed, callout, or off), its presets, and their
-// settings UI.
+// Per-event HUD routing (feed, callout, or off), its presets, the stats
+// timeline's per-event filter, and their settings UI.
 namespace {
 using HudRoute = SubtrActorPlugin::HudRoute;
-using HudTier = SubtrActorPlugin::HudTier;
 
-constexpr auto HUD_ROUTABLE_KINDS = std::to_array<SaMechanicKind>({
-    SaMechanicKindGoal,
-    SaMechanicKindFlipReset,
-    SaMechanicKindCeilingShot,
-    SaMechanicKindDoubleTap,
-    SaMechanicKindAirDribble,
-    SaMechanicKindFlick,
-    SaMechanicKindWallAerialShot,
-    SaMechanicKindBallCarry,
-    SaMechanicKindWallAerial,
-    SaMechanicKindSpeedFlip,
-    SaMechanicKindHalfFlip,
-    SaMechanicKindWavedash,
-    SaMechanicKindOneTimer,
-    SaMechanicKindPass,
-    SaMechanicKindHalfVolley,
-    SaMechanicKindBackboard,
-    SaMechanicKindBump,
-    SaMechanicKindDemo,
-    SaMechanicKindSave,
-    SaMechanicKindAssist,
-    SaMechanicKindBoostPickup,
-    SaMechanicKindFiftyFifty,
-    SaMechanicKindWhiff,
-    SaMechanicKindCenter,
-    SaMechanicKindShot,
-    SaMechanicKindDeath,
+struct HudKindRoute {
+  SaMechanicKind kind;
+  HudRoute route;
+};
+
+// Every routable kind, in settings order, with the route the standard preset
+// (and an empty subtr_actor_hud_routes) gives it.
+constexpr auto HUD_DEFAULT_ROUTES = std::to_array<HudKindRoute>({
+    {SaMechanicKindGoal, HudRoute::Callout},
+    {SaMechanicKindFlipReset, HudRoute::Callout},
+    {SaMechanicKindCeilingShot, HudRoute::Callout},
+    {SaMechanicKindDoubleTap, HudRoute::Callout},
+    {SaMechanicKindAirDribble, HudRoute::Callout},
+    {SaMechanicKindFlick, HudRoute::Callout},
+    {SaMechanicKindWallAerialShot, HudRoute::Callout},
+    {SaMechanicKindBallCarry, HudRoute::Feed},
+    {SaMechanicKindWallAerial, HudRoute::Feed},
+    {SaMechanicKindSpeedFlip, HudRoute::Feed},
+    {SaMechanicKindHalfFlip, HudRoute::Feed},
+    {SaMechanicKindWavedash, HudRoute::Feed},
+    {SaMechanicKindOneTimer, HudRoute::Feed},
+    {SaMechanicKindPass, HudRoute::Feed},
+    {SaMechanicKindHalfVolley, HudRoute::Feed},
+    {SaMechanicKindBackboard, HudRoute::Feed},
+    {SaMechanicKindBump, HudRoute::Feed},
+    {SaMechanicKindDemo, HudRoute::Feed},
+    {SaMechanicKindSave, HudRoute::Feed},
+    {SaMechanicKindAssist, HudRoute::Feed},
+    {SaMechanicKindBoostPickup, HudRoute::Off},
+    {SaMechanicKindFiftyFifty, HudRoute::Off},
+    {SaMechanicKindWhiff, HudRoute::Off},
+    {SaMechanicKindCenter, HudRoute::Off},
+    {SaMechanicKindShot, HudRoute::Off},
+    {SaMechanicKindDeath, HudRoute::Off},
 });
+
+constexpr auto HUD_ROUTABLE_KINDS = [] {
+  std::array<SaMechanicKind, HUD_DEFAULT_ROUTES.size()> kinds{};
+  for (size_t index = 0; index < kinds.size(); index += 1) {
+    kinds[index] = HUD_DEFAULT_ROUTES[index].kind;
+  }
+  return kinds;
+}();
 
 struct HudBuiltinPreset {
   const char *name;
-  // Indexed by HudTier: minor, standard, highlight.
-  std::array<HudRoute, 3> routeByTier;
+  // The route for a kind, looked up by its default route (off, feed, callout).
+  std::array<HudRoute, 3> routeForDefault;
 };
 
 constexpr auto HUD_BUILTIN_PRESETS = std::to_array<HudBuiltinPreset>({
@@ -77,31 +91,47 @@ std::optional<SaMechanicKind> hudRoutableKind(std::string_view text) {
   return std::nullopt;
 }
 
+HudRoute hudDefaultRoute(SaMechanicKind kind) {
+  for (const HudKindRoute &entry : HUD_DEFAULT_ROUTES) {
+    if (entry.kind == kind) {
+      return entry.route;
+    }
+  }
+  return HudRoute::Off;
+}
+
 HudRoute hudPresetRoute(const HudBuiltinPreset &preset, SaMechanicKind kind) {
-  return preset.routeByTier[static_cast<size_t>(hudTierForKind(kind))];
+  return preset.routeForDefault[static_cast<size_t>(hudDefaultRoute(kind))];
 }
 
 HudRoute hudEffectiveRoute(const HudRouteTable &table, SaMechanicKind kind) {
-  return table[static_cast<size_t>(kind)].value_or(hudPresetRoute(HUD_BUILTIN_PRESETS[0], kind));
+  return table[static_cast<size_t>(kind)].value_or(hudDefaultRoute(kind));
 }
 
-// `event=route` entries separated by commas or newlines; unknown entries are
+// `event=value` entries separated by commas or newlines; unknown entries are
 // ignored so a stale config never blocks the rest.
-HudRouteTable hudParseRoutes(std::string_view text) {
-  HudRouteTable table{};
+template <typename Visit>
+void hudForEachEventEntry(std::string_view text, Visit &&visit) {
   size_t begin = 0;
   while (begin <= text.size()) {
     const size_t end = std::min(text.find_first_of(",\n", begin), text.size());
     const std::string_view entry = text.substr(begin, end - begin);
     if (const size_t equals = entry.find('='); equals != std::string_view::npos) {
-      const auto kind = hudRoutableKind(entry.substr(0, equals));
-      const auto route = hudParseRoute(entry.substr(equals + 1));
-      if (kind && route) {
-        table[static_cast<size_t>(*kind)] = *route;
+      if (const auto kind = hudRoutableKind(entry.substr(0, equals))) {
+        visit(*kind, entry.substr(equals + 1));
       }
     }
     begin = end + 1;
   }
+}
+
+HudRouteTable hudParseRoutes(std::string_view text) {
+  HudRouteTable table{};
+  hudForEachEventEntry(text, [&table](SaMechanicKind kind, std::string_view value) {
+    if (const auto route = hudParseRoute(value)) {
+      table[static_cast<size_t>(kind)] = *route;
+    }
+  });
   return table;
 }
 
@@ -113,6 +143,32 @@ std::string hudFormatRoutes(const HudRouteTable &table, char separator) {
         text.push_back(separator);
       }
       text += std::format("{}={}", mechanicToken(kind), hudRouteName(*route));
+    }
+  }
+  return text;
+}
+
+using HudTimelineTable = std::array<std::optional<bool>, 64>;
+
+HudTimelineTable hudParseTimelineEvents(std::string_view text) {
+  HudTimelineTable table{};
+  hudForEachEventEntry(text, [&table](SaMechanicKind kind, std::string_view value) {
+    const std::string token = normalizeEventFilterToken(value);
+    if (token == "on" || token == "off") {
+      table[static_cast<size_t>(kind)] = token == "on";
+    }
+  });
+  return table;
+}
+
+std::string hudFormatTimelineEvents(const HudTimelineTable &table) {
+  std::string text;
+  for (const SaMechanicKind kind : HUD_ROUTABLE_KINDS) {
+    if (const auto shown = table[static_cast<size_t>(kind)]) {
+      if (!text.empty()) {
+        text.push_back(',');
+      }
+      text += std::format("{}={}", mechanicToken(kind), *shown ? "on" : "off");
     }
   }
   return text;
@@ -266,6 +322,49 @@ SubtrActorPlugin::HudRoute SubtrActorPlugin::hudRouteFor(SaMechanicKind kind) co
   return index < hudRoutes.size() ? hudRoutes[index] : HudRoute::Off;
 }
 
+void SubtrActorPlugin::refreshHudTimelineEvents() {
+  std::string source = cvarString("subtr_actor_stats_timeline_events", "");
+  if (source == hudTimelineEventsSource) {
+    return;
+  }
+  hudTimelineOverrides = hudParseTimelineEvents(source);
+  hudTimelineEventsSource = std::move(source);
+}
+
+bool SubtrActorPlugin::hudTimelineShows(SaMechanicKind kind) const {
+  const auto index = static_cast<size_t>(kind);
+  return index < hudTimelineOverrides.size() && hudTimelineOverrides[index]
+             ? *hudTimelineOverrides[index]
+             : hudRouteFor(kind) != HudRoute::Off;
+}
+
+void SubtrActorPlugin::setHudTimelineEvent(SaMechanicKind kind, std::optional<bool> shown) {
+  auto cvar = cvarManager->getCvar("subtr_actor_stats_timeline_events");
+  if (!static_cast<bool>(cvar)) {
+    return;
+  }
+  HudTimelineTable table = hudParseTimelineEvents(cvar.getStringValue());
+  table[static_cast<size_t>(kind)] = shown;
+  cvar.setValue(hudFormatTimelineEvents(table));
+}
+
+void SubtrActorPlugin::setHudTimelineEventCommand(std::vector<std::string> params) {
+  constexpr std::string_view usage =
+      "subtr-actor: usage: subtr_actor_stats_timeline_event <event> <on|off|default>";
+  if (params.size() < 3) {
+    cvarManager->log(std::string(usage));
+    return;
+  }
+  const auto kind = hudRoutableKind(params[1]);
+  const std::string value = normalizeEventFilterToken(params[2]);
+  if (!kind || (value != "on" && value != "off" && value != "default")) {
+    cvarManager->log(std::string(usage));
+    return;
+  }
+  setHudTimelineEvent(
+      *kind, value == "default" ? std::nullopt : std::optional<bool>(value == "on"));
+}
+
 void SubtrActorPlugin::setHudRoutes(const std::string &routes, const std::string &presetName) {
   if (auto cvar = cvarManager->getCvar("subtr_actor_hud_routes"); static_cast<bool>(cvar)) {
     cvar.setValue(routes);
@@ -404,7 +503,9 @@ void SubtrActorPlugin::renderHudRouteSettings() {
   }
 
   const HudRouteTable table = hudParseRoutes(cvarString("subtr_actor_hud_routes", ""));
-  ImGui::Columns(4, "subtr-actor-hud-routes", false);
+  const HudTimelineTable timeline =
+      hudParseTimelineEvents(cvarString("subtr_actor_stats_timeline_events", ""));
+  ImGui::Columns(5, "subtr-actor-hud-routes", false);
   for (const SaMechanicKind kind : HUD_ROUTABLE_KINDS) {
     const HudRoute current = hudEffectiveRoute(table, kind);
     ImGui::PushID(static_cast<int>(kind));
@@ -419,6 +520,11 @@ void SubtrActorPlugin::renderHudRouteSettings() {
       }
       ImGui::NextColumn();
     }
+    bool shown = timeline[static_cast<size_t>(kind)].value_or(current != HudRoute::Off);
+    if (ImGui::Checkbox("Timeline", &shown)) {
+      setHudTimelineEvent(kind, shown);
+    }
+    ImGui::NextColumn();
     ImGui::PopID();
   }
   ImGui::Columns(1);
