@@ -50,3 +50,11 @@ Byte 7,115,196 (zero based) begins the first SAF frame later than 90 s
 SAFRAME2 host inputs. They include verified wheel-on-ball refresh events and
 use the older replicated boost amount. The fixture does not exercise the
 current sampler's boost readings or online client sampling.
+
+The geometric-contest clip from the same match covers live frames 25384–25479
+(275.959–276.83 s). Cougar hits the ball and Junker reaches it 59 ms later.
+Both sample rates must credit both players in that order.
+
+```sh
+{ head -c 8 "$pair/match-2.saf"; dd if="$pair/match-2.saf" bs=1 skip=21678729 count=82013 status=none; } | xz -6 > tests/live_parity/geometric-contest.saf.xz
+```

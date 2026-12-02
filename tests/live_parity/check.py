@@ -138,6 +138,19 @@ def check(scores):
         raise SystemExit("\n".join(failures))
 
 
+def check_geometric_contest(dumper, tmp):
+    for stride in (1, 4):
+        output = tmp / f"contest-{stride}"
+        subprocess.run(
+            [dumper, tmp / "geometric-contest.saf", output, "--stride", str(stride)],
+            check=True,
+        )
+        touches = observations(output, 0.0, roster(output))["touch"]
+        players = [identity[0] for _, _, identity in touches]
+        if players != ["Cougar", "Junker"]:
+            raise SystemExit(f"geometric contest at stride {stride}: {players}")
+
+
 def run():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -185,7 +198,7 @@ def run():
             cwd=ROOT,
             check=True,
         )
-        for name in ("match-start.saf", "match.replay"):
+        for name in ("match-start.saf", "match.replay", "geometric-contest.saf"):
             with (
                 lzma.open(FIXTURE / (name + ".xz")) as source,
                 (tmp / name).open("wb") as dest,
@@ -223,6 +236,7 @@ def run():
         if len(rosters[0]) != 6 or any(r != rosters[0] for r in rosters[1:]):
             raise SystemExit(f"3v3 roster mismatch (120 Hz, 30 Hz, replay): {rosters}")
         check(measure(*groups))
+        check_geometric_contest(dumper, tmp)
 
 
 if __name__ == "__main__":
