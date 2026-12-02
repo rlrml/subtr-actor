@@ -673,12 +673,12 @@ define_stats_event!(
     "wall_aerial_shot",
     "Wall Shot",
     EventCategory::Mechanic,
-    summary = "A shot credited to a player shortly after taking off from a wall.",
+    summary = "A shot whose shooting touch came in the air shortly after the shooter took off from a wall.",
     approach = [
         "Track recent wall contact for each player and arm a candidate when the player leaves the wall while still above the ground threshold.",
         "Classify the takeoff wall relative to the player's attack direction (left/right side, front/back end, or a corner) from the car's surface normal at the last wall contact.",
-        "Match a subsequent shot stat event by that player within the takeoff-to-shot window.",
-        "Require the shot touch to occur off the wall with sufficient player and ball height, then score confidence from timing, height, goal alignment, and ball speed.",
+        "At each touch within the takeoff-to-touch window, require the player off the wall with sufficient player and ball height.",
+        "Resolve a later shot stat credit to the shooter's last touch, provided no teammate touched after it, and emit at that touch when it qualified; score confidence from timing, height, goal alignment, and ball speed at the touch.",
     ],
     scope = EventScope::Player
 );
@@ -1282,7 +1282,9 @@ pub(crate) const WALL_AERIAL_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
 pub(crate) const WALL_AERIAL_SHOT_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
     &WALL_AERIAL_SHOT_EVENT_DEFINITION,
     "wall_aerial_shot",
-    FinalizationHorizon::EndPlus(0.0),
+    // The event ends at the shooting touch but commits when the shot credit
+    // replicates, which has no fixed bound; pending touches drop at stoppages.
+    FinalizationHorizon::NextStoppage,
     "wall_aerial_shot",
     "WallAerialShotNode",
     "WallAerialShotCalculator",
