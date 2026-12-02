@@ -639,7 +639,7 @@ fn drain_snapshots_from_timeline_events(
     let mut emitted_team_event_ids = HashSet::new();
     let mut pending_goal_context_events = Vec::new();
     let mut emitted_goal_context_ids = HashSet::new();
-    push_drainable_events_from_timeline(
+    push_test_drainable_events(
         &mut pending_events,
         &mut emitted_mechanic_ids,
         &mut pending_team_events,
@@ -673,3 +673,31 @@ fn direct_full_graph_drain_event_snapshots(
     drain_snapshots_from_timeline_events(&timeline_events)
 }
 
+
+/// `push_drainable_events_from_timeline` with each queue passed separately
+/// and the annotations discarded.
+fn push_test_drainable_events(
+    pending_events: &mut Vec<SaMechanicEvent>,
+    emitted_mechanic_ids: &mut HashSet<String>,
+    pending_team_events: &mut Vec<SaTeamEvent>,
+    emitted_team_event_ids: &mut HashSet<String>,
+    pending_goal_context_events: &mut Vec<SaGoalContextEvent>,
+    emitted_goal_context_ids: &mut HashSet<String>,
+    events: &ReplayStatsTimelineEvents,
+) {
+    push_drainable_events_from_timeline(
+        DrainQueues {
+            mechanics: MechanicSink {
+                events: pending_events,
+                annotations: &mut Vec::new(),
+                emitted_ids: emitted_mechanic_ids,
+                player_indices: None,
+            },
+            team_events: pending_team_events,
+            emitted_team_event_ids,
+            goal_context_events: pending_goal_context_events,
+            emitted_goal_context_ids,
+        },
+        events,
+    );
+}

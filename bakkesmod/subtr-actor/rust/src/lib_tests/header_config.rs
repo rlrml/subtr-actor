@@ -236,6 +236,18 @@ fn rust_exported_function_names() -> BTreeSet<String> {
 }
 
 #[test]
+fn checked_in_header_matches_no_player_index() {
+    let header = checked_in_header_text();
+    let value = header
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("#define SA_NO_PLAYER_INDEX "))
+        .expect("header defines SA_NO_PLAYER_INDEX");
+    let value = u32::from_str_radix(value.trim_start_matches("0x").trim_end_matches('u'), 16)
+        .expect("SA_NO_PLAYER_INDEX is a hex literal");
+    assert_eq!(value, SA_NO_PLAYER_INDEX);
+}
+
+#[test]
 fn checked_in_header_matches_event_abi_enums() {
     assert_eq!(
         header_enum_values("SaBoostPadEventKind"),
@@ -380,6 +392,10 @@ fn checked_in_header_matches_event_abi_enums() {
             (
                 "SaMechanicKindFlipIntoBallGoal".to_owned(),
                 SaMechanicKind::FlipIntoBallGoal as i32,
+            ),
+            (
+                "SaMechanicKindFlipResetUsed".to_owned(),
+                SaMechanicKind::FlipResetUsed as i32,
             ),
             (
                 "SaMechanicKindFlickGoal".to_owned(),

@@ -523,8 +523,12 @@ fn emits_late_inserted_sorted_timeline_mechanics() {
     let mut emitted_mechanic_ids = HashSet::new();
 
     push_mechanic_events_from_timeline(
-        &mut pending_events,
-        &mut emitted_mechanic_ids,
+        &mut MechanicSink {
+            events: &mut pending_events,
+            annotations: &mut Vec::new(),
+            emitted_ids: &mut emitted_mechanic_ids,
+            player_indices: None,
+        },
         &[
             normalized_mechanic("speed_flip:10:0", "speed_flip", 10, 1.0),
             normalized_mechanic("wavedash:20:25:0", "wavedash", 20, 2.0),
@@ -534,8 +538,12 @@ fn emits_late_inserted_sorted_timeline_mechanics() {
 
     pending_events.clear();
     push_mechanic_events_from_timeline(
-        &mut pending_events,
-        &mut emitted_mechanic_ids,
+        &mut MechanicSink {
+            events: &mut pending_events,
+            annotations: &mut Vec::new(),
+            emitted_ids: &mut emitted_mechanic_ids,
+            player_indices: None,
+        },
         &[
             normalized_mechanic("speed_flip:10:0", "speed_flip", 10, 1.0),
             normalized_mechanic("center:15:30:0", "center", 15, 1.5),
@@ -611,7 +619,7 @@ fn drains_player_owned_events_from_timeline_events() {
         ],
     };
 
-    push_drainable_events_from_timeline(
+    push_test_drainable_events(
         &mut pending_events,
         &mut emitted_mechanic_ids,
         &mut pending_team_events,
@@ -621,7 +629,7 @@ fn drains_player_owned_events_from_timeline_events() {
         &timeline_events,
     );
 
-    assert_eq!(pending_events.len(), 12);
+    assert_eq!(pending_events.len(), 13);
     assert_eq!(pending_events[0].kind, SaMechanicKind::Goal);
     assert_eq!(pending_events[0].frame_number, 10);
     assert_eq!(pending_events[0].player_index, 0);
@@ -658,11 +666,15 @@ fn drains_player_owned_events_from_timeline_events() {
     assert_eq!(pending_events[9].frame_number, 13);
     assert_eq!(pending_events[9].player_index, 0);
     assert_eq!(pending_events[9].is_team_0, 1);
-    assert_eq!(pending_events[10].kind, SaMechanicKind::FiftyFifty);
-    assert_eq!(pending_events[10].frame_number, 14);
+    assert_eq!(pending_events[10].kind, SaMechanicKind::Death);
+    assert_eq!(pending_events[10].time, 1.35);
     assert_eq!(pending_events[10].player_index, 1);
     assert_eq!(pending_events[10].is_team_0, 0);
-    assert_eq!(pending_events[11].kind, SaMechanicKind::SpeedFlip);
+    assert_eq!(pending_events[11].kind, SaMechanicKind::FiftyFifty);
+    assert_eq!(pending_events[11].frame_number, 14);
+    assert_eq!(pending_events[11].player_index, 1);
+    assert_eq!(pending_events[11].is_team_0, 0);
+    assert_eq!(pending_events[12].kind, SaMechanicKind::SpeedFlip);
     assert_eq!(pending_team_events.len(), 1);
     assert_eq!(pending_team_events[0].kind, SaTeamEventKind::Rush);
     assert_eq!(pending_team_events[0].is_team_0, 1);
@@ -700,7 +712,7 @@ fn drains_player_owned_events_from_timeline_events() {
     pending_events.clear();
     pending_team_events.clear();
     pending_goal_context_events.clear();
-    push_drainable_events_from_timeline(
+    push_test_drainable_events(
         &mut pending_events,
         &mut emitted_mechanic_ids,
         &mut pending_team_events,
@@ -760,7 +772,10 @@ fn maps_normalized_timeline_mechanic_kinds_to_abi_kinds() {
     assert_eq!(mechanic_kind("center"), Some(SaMechanicKind::Center));
     assert_eq!(mechanic_kind("double_tap"), Some(SaMechanicKind::DoubleTap));
     assert_eq!(mechanic_kind("flick"), Some(SaMechanicKind::Flick));
-    assert_eq!(mechanic_kind("flip_reset"), Some(SaMechanicKind::FlipReset));
+    assert_eq!(
+        mechanic_kind("flip_reset"),
+        Some(SaMechanicKind::FlipResetUsed)
+    );
     assert_eq!(mechanic_kind("half_flip"), Some(SaMechanicKind::HalfFlip));
     assert_eq!(
         mechanic_kind("half_volley"),
@@ -943,7 +958,7 @@ fn scoreboard_deltas_do_not_duplicate_timeline_player_stats() {
     };
     let mut pending_events = Vec::new();
 
-    push_drainable_events_from_timeline(
+    push_test_drainable_events(
         &mut pending_events,
         &mut HashSet::new(),
         &mut Vec::new(),

@@ -225,7 +225,10 @@ typedef enum SaMechanicKind {
   SaMechanicKindSustainedPressureGoal = 44,
   SaMechanicKindKickoffGoal = 45,
   SaMechanicKindFlipIntoBallGoal = 46,
+  SaMechanicKindFlipResetUsed = 47,
 } SaMechanicKind;
+
+#define SA_NO_PLAYER_INDEX 0xFFFFFFFFu
 
 typedef struct SaMechanicEvent {
   SaMechanicKind kind;

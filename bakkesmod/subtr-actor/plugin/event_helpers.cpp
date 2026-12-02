@@ -143,6 +143,8 @@ std::string mechanicLabel(SaMechanicKind kind) {
     return "Flick goal";
   case SaMechanicKindFlipReset:
     return "Flip reset";
+  case SaMechanicKindFlipResetUsed:
+    return "Flip reset used";
   case SaMechanicKindFlipResetGoal:
     return "Flip reset goal";
   case SaMechanicKindGoal:

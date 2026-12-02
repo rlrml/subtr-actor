@@ -279,7 +279,15 @@ pub enum SaMechanicKind {
     SustainedPressureGoal = 44,
     KickoffGoal = 45,
     FlipIntoBallGoal = 46,
+    /// A flip reset being used: spans from the reset (shared with its
+    /// `FlipReset` acquisition, which has the same player and start frame) to
+    /// the touch that used it.
+    FlipResetUsed = 47,
 }
+
+/// `player_index` of an event credited to a team but no known player, such as
+/// a goal whose scorer is unknown.
+pub const SA_NO_PLAYER_INDEX: u32 = u32::MAX;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
@@ -294,6 +302,9 @@ pub struct SaMechanicEvent {
 
 /// A replay annotation with its full extent. Moment events have equal start
 /// and end; span events (ball carries, air dribbles) cover their duration.
+///
+/// A flip reset is one `FlipReset` at its acquisition, extended to its use
+/// when that is already known, plus one `FlipResetUsed` if it is used.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct SaReplayAnnotation {

@@ -600,53 +600,21 @@ impl ReferenceLiveEngine {
     fn refresh(&mut self) {
         let engine = &mut self.engine;
         let events = current_timeline_events(&engine.graph).unwrap();
-        let first_new_event = engine.pending_events.len();
         push_drainable_events_from_timeline(
-            &mut engine.pending_events,
-            &mut engine.emitted_mechanic_ids,
-            &mut engine.pending_team_events,
-            &mut engine.emitted_team_event_ids,
-            &mut engine.pending_goal_context_events,
-            &mut engine.emitted_goal_context_ids,
+            DrainQueues {
+                mechanics: MechanicSink {
+                    events: &mut engine.pending_events,
+                    annotations: &mut engine.pending_annotations,
+                    emitted_ids: &mut engine.emitted_mechanic_ids,
+                    player_indices: None,
+                },
+                team_events: &mut engine.pending_team_events,
+                emitted_team_event_ids: &mut engine.emitted_team_event_ids,
+                goal_context_events: &mut engine.pending_goal_context_events,
+                emitted_goal_context_ids: &mut engine.emitted_goal_context_ids,
+            },
             &events,
         );
-        let span_ends = events
-            .events
-            .iter()
-            .filter_map(|event| {
-                let EventTiming::Span {
-                    start_frame,
-                    end_frame,
-                    end_time,
-                    ..
-                } = event.meta.timing
-                else {
-                    return None;
-                };
-                let kind = event_mechanic_kind(event)?;
-                let player = player_index(event.meta.primary_player.as_ref()?);
-                Some((
-                    (kind as u32, player, start_frame as u64),
-                    (end_frame as u64, end_time),
-                ))
-            })
-            .collect::<HashMap<_, _>>();
-        for event in &engine.pending_events[first_new_event..] {
-            let (end_frame, end_time) = span_ends
-                .get(&(event.kind as u32, event.player_index, event.frame_number))
-                .copied()
-                .unwrap_or((event.frame_number, event.time));
-            engine.pending_annotations.push(SaReplayAnnotation {
-                kind: event.kind,
-                player_index: event.player_index,
-                is_team_0: event.is_team_0,
-                start_frame: event.frame_number,
-                end_frame,
-                start_time: event.time,
-                end_time,
-                confidence: event.confidence,
-            });
-        }
     }
 
     fn drain(&mut self, drained: &mut LivePerfDrained) {

@@ -118,13 +118,9 @@ impl Ord for ViewKey {
     }
 }
 
-type SpanKey = (u32, u32, u64);
-type SpanEnd = (u64, f32);
-
 struct Member {
     key: ViewKey,
     mask: u16,
-    span: Option<SpanKey>,
 }
 
 /// Incremental equivalent of running `push_drainable_events_from_timeline`
@@ -140,16 +136,50 @@ pub(crate) struct DrainIndex {
     transactions_seen: usize,
     members: HashMap<String, Member>,
     categories: [Vec<ViewKey>; DRAIN_CATEGORIES.len()],
-    span_ends: HashMap<SpanKey, Vec<(ViewKey, SpanEnd)>>,
 }
 
 pub(crate) struct DrainQueues<'a> {
-    pub(crate) events: &'a mut Vec<SaMechanicEvent>,
-    pub(crate) emitted_mechanic_ids: &'a mut HashSet<String>,
+    pub(crate) mechanics: MechanicSink<'a>,
     pub(crate) team_events: &'a mut Vec<SaTeamEvent>,
     pub(crate) emitted_team_event_ids: &'a mut HashSet<String>,
     pub(crate) goal_context_events: &'a mut Vec<SaGoalContextEvent>,
     pub(crate) emitted_goal_context_ids: &'a mut HashSet<String>,
+}
+
+impl DrainQueues<'_> {
+    /// Orders the queues after a batch was pushed. The annotations pushed by
+    /// this batch, from `first_annotation` on, are ordered among themselves
+    /// only, so earlier undrained annotations keep their place.
+    pub(crate) fn finish_batch(&mut self, first_annotation: usize) {
+        let annotations = &mut *self.mechanics.annotations;
+        if annotations.len() > first_annotation {
+            pair_flip_reset_uses(annotations);
+            sort_annotations(&mut annotations[first_annotation..]);
+        }
+        self.mechanics.events.sort_by(|left, right| {
+            left.time
+                .total_cmp(&right.time)
+                .then_with(|| left.frame_number.cmp(&right.frame_number))
+                .then_with(|| (left.kind as u32).cmp(&(right.kind as u32)))
+                .then_with(|| left.player_index.cmp(&right.player_index))
+        });
+        self.team_events.sort_by(|left, right| {
+            left.end_time
+                .total_cmp(&right.end_time)
+                .then_with(|| left.end_frame.cmp(&right.end_frame))
+                .then_with(|| (left.kind as u32).cmp(&(right.kind as u32)))
+                .then_with(|| left.is_team_0.cmp(&right.is_team_0))
+        });
+        self.goal_context_events.sort_by(|left, right| {
+            left.time
+                .total_cmp(&right.time)
+                .then_with(|| left.frame_number.cmp(&right.frame_number))
+                .then_with(|| {
+                    left.scoring_team_is_team_0
+                        .cmp(&right.scoring_team_is_team_0)
+                })
+        });
+    }
 }
 
 impl DrainIndex {
@@ -169,9 +199,7 @@ impl DrainIndex {
         }
         self.transactions_seen = log.transaction_count();
 
-        let mechanic_count = queues.events.len();
-        let team_event_count = queues.team_events.len();
-        let goal_context_count = queues.goal_context_events.len();
+        let first_annotation = queues.mechanics.annotations.len();
         for category in DRAIN_CATEGORIES {
             let Some(first) = first_changed[category as usize] else {
                 continue;
@@ -187,51 +215,7 @@ impl DrainIndex {
                 .filter_map(|key| log.current_event(&key.id));
             push_category(category, first, events, &mut queues);
         }
-
-        if queues.events.len() != mechanic_count {
-            queues.events.sort_by(|left, right| {
-                left.time
-                    .total_cmp(&right.time)
-                    .then_with(|| left.frame_number.cmp(&right.frame_number))
-                    .then_with(|| (left.kind as u32).cmp(&(right.kind as u32)))
-                    .then_with(|| left.player_index.cmp(&right.player_index))
-            });
-        }
-        if queues.team_events.len() != team_event_count {
-            queues.team_events.sort_by(|left, right| {
-                left.end_time
-                    .total_cmp(&right.end_time)
-                    .then_with(|| left.end_frame.cmp(&right.end_frame))
-                    .then_with(|| (left.kind as u32).cmp(&(right.kind as u32)))
-                    .then_with(|| left.is_team_0.cmp(&right.is_team_0))
-            });
-        }
-        if queues.goal_context_events.len() != goal_context_count {
-            queues.goal_context_events.sort_by(|left, right| {
-                left.time
-                    .total_cmp(&right.time)
-                    .then_with(|| left.frame_number.cmp(&right.frame_number))
-                    .then_with(|| {
-                        left.scoring_team_is_team_0
-                            .cmp(&right.scoring_team_is_team_0)
-                    })
-            });
-        }
-    }
-
-    /// The extent of the latest-ordered mechanic span with this start, as the
-    /// annotation drain pairs it with a drained mechanic event.
-    pub(crate) fn span_end(
-        &self,
-        kind: SaMechanicKind,
-        player: u32,
-        start_frame: u64,
-    ) -> Option<SpanEnd> {
-        self.span_ends
-            .get(&(kind as u32, player, start_frame))?
-            .iter()
-            .max_by(|left, right| left.0.cmp(&right.0))
-            .map(|(_, end)| *end)
+        queues.finish_batch(first_annotation);
     }
 
     fn remove(&mut self, id: &str, first_changed: &mut [Option<usize>]) {
@@ -248,20 +232,11 @@ impl DrainIndex {
                 note_change(&mut first_changed[category as usize], position);
             }
         }
-        if let Some(span) = member.span
-            && let Some(ends) = self.span_ends.get_mut(&span)
-        {
-            ends.retain(|(key, _)| key.id != member.key.id);
-            if ends.is_empty() {
-                self.span_ends.remove(&span);
-            }
-        }
     }
 
     fn insert(&mut self, event: &Event, first_changed: &mut [Option<usize>]) {
         let mask = category_mask(event);
-        let span = mechanic_span(event);
-        if mask == 0 && span.is_none() {
+        if mask == 0 {
             return;
         }
         let key = ViewKey::of(event);
@@ -274,43 +249,13 @@ impl DrainIndex {
             list.insert(position, key.clone());
             note_change(&mut first_changed[category as usize], position);
         }
-        if let Some((span_key, end)) = span {
-            self.span_ends
-                .entry(span_key)
-                .or_default()
-                .push((key.clone(), end));
-        }
-        self.members.insert(
-            event.meta.id.clone(),
-            Member {
-                key,
-                mask,
-                span: span.map(|(span_key, _)| span_key),
-            },
-        );
+        self.members
+            .insert(event.meta.id.clone(), Member { key, mask });
     }
 }
 
 fn note_change(first_changed: &mut Option<usize>, position: usize) {
     *first_changed = Some(first_changed.map_or(position, |first| first.min(position)));
-}
-
-fn mechanic_span(event: &Event) -> Option<(SpanKey, SpanEnd)> {
-    let EventTiming::Span {
-        start_frame,
-        end_frame,
-        end_time,
-        ..
-    } = event.meta.timing
-    else {
-        return None;
-    };
-    let kind = event_mechanic_kind(event)?;
-    let player = player_index(event.meta.primary_player.as_ref()?);
-    Some((
-        (kind as u32, player, start_frame as u64),
-        (end_frame as u64, end_time),
-    ))
 }
 
 fn push_category<'a>(
@@ -319,13 +264,11 @@ fn push_category<'a>(
     events: impl Iterator<Item = &'a Event>,
     queues: &mut DrainQueues<'_>,
 ) {
-    let pending = &mut *queues.events;
-    let emitted = &mut *queues.emitted_mechanic_ids;
+    let sink = &mut queues.mechanics;
     match category {
-        DrainCategory::Mechanic => push_mechanic_events_from_timeline(pending, emitted, events),
+        DrainCategory::Mechanic => push_mechanic_events_from_timeline(sink, events),
         DrainCategory::Backboard => push_backboard_events_from_timeline(
-            pending,
-            emitted,
+            sink,
             first_index,
             events.filter_map(|event| match &event.payload {
                 EventPayload::Backboard(payload) => Some(payload),
@@ -333,8 +276,7 @@ fn push_category<'a>(
             }),
         ),
         DrainCategory::Whiff => push_whiff_events_from_timeline(
-            pending,
-            emitted,
+            sink,
             first_index,
             events.filter_map(|event| match &event.payload {
                 EventPayload::Whiff(payload) => Some(payload),
@@ -342,8 +284,7 @@ fn push_category<'a>(
             }),
         ),
         DrainCategory::BoostPickup => push_boost_pickup_events_from_timeline(
-            pending,
-            emitted,
+            sink,
             first_index,
             events.filter_map(|event| match &event.payload {
                 EventPayload::BoostPickup(payload) => Some(payload),
@@ -351,34 +292,23 @@ fn push_category<'a>(
             }),
         ),
         DrainCategory::Bump => push_bump_events_from_timeline(
-            pending,
-            emitted,
+            sink,
             first_index,
             events.filter_map(|event| match &event.payload {
                 EventPayload::Bump(payload) => Some(payload),
                 _ => None,
             }),
         ),
-        DrainCategory::Demolition => push_demolition_events_from_timeline(
-            pending,
-            emitted,
-            first_index,
-            events.filter_map(|event| match &event.payload {
-                EventPayload::Demolition(payload) => Some(payload),
-                _ => None,
-            }),
-        ),
+        DrainCategory::Demolition => push_demolition_events_from_timeline(sink, events),
         DrainCategory::Timeline => push_timeline_events_from_timeline(
-            pending,
-            emitted,
+            sink,
             events.filter_map(|event| match &event.payload {
                 EventPayload::Timeline(payload) => Some(payload),
                 _ => None,
             }),
         ),
         DrainCategory::FiftyFifty => push_fifty_fifty_events_from_timeline(
-            pending,
-            emitted,
+            sink,
             first_index,
             events.filter_map(|event| match &event.payload {
                 EventPayload::FiftyFifty(payload) => Some(payload),
@@ -392,7 +322,7 @@ fn push_category<'a>(
                     _ => None,
                 })
                 .collect();
-            push_goal_tag_events_from_timeline(pending, emitted, goal_contexts.iter().copied());
+            push_goal_tag_events_from_timeline(sink, goal_contexts.iter().copied());
             push_goal_context_events_from_timeline(
                 queues.goal_context_events,
                 queues.emitted_goal_context_ids,

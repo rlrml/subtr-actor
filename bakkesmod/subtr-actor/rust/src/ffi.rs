@@ -16,37 +16,21 @@ fn refresh_timeline_events(engine: &mut SaEngine) {
     if engine.graph.state::<StatsTimelineEventsState>().is_none() {
         return;
     }
-    let first_new_event = engine.pending_events.len();
     engine.drain_index.push_new_events(
         engine.graph.event_transaction_log(),
         DrainQueues {
-            events: &mut engine.pending_events,
-            emitted_mechanic_ids: &mut engine.emitted_mechanic_ids,
+            mechanics: MechanicSink {
+                events: &mut engine.pending_events,
+                annotations: &mut engine.pending_annotations,
+                emitted_ids: &mut engine.emitted_mechanic_ids,
+                player_indices: None,
+            },
             team_events: &mut engine.pending_team_events,
             emitted_team_event_ids: &mut engine.emitted_team_event_ids,
             goal_context_events: &mut engine.pending_goal_context_events,
             emitted_goal_context_ids: &mut engine.emitted_goal_context_ids,
         },
     );
-
-    // The drained mechanic events only carry a start; pair each new one with
-    // the extent of the span it came from.
-    for event in &engine.pending_events[first_new_event..] {
-        let (end_frame, end_time) = engine
-            .drain_index
-            .span_end(event.kind, event.player_index, event.frame_number)
-            .unwrap_or((event.frame_number, event.time));
-        engine.pending_annotations.push(SaReplayAnnotation {
-            kind: event.kind,
-            player_index: event.player_index,
-            is_team_0: event.is_team_0,
-            start_frame: event.frame_number,
-            end_frame,
-            start_time: event.time,
-            end_time,
-            confidence: event.confidence,
-        });
-    }
 }
 
 struct LiveEventRollbackSnapshot {
