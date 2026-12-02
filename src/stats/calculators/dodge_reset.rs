@@ -9,9 +9,13 @@ const FLIP_RESET_MIN_DODGE_TOUCH_DELAY_SECONDS: f32 = 0.05;
 const FLIP_RESET_MAX_DODGE_TOUCH_DELAY_SECONDS: f32 = 2.0;
 const FLIP_RESET_GROUNDED_Z: f32 = 80.0;
 const FALLBACK_RESET_MIN_PLAYER_HEIGHT: f32 = 95.0;
-const FALLBACK_RESET_MAX_LOCAL_VERTICAL_OFFSET: f32 = 10.0;
-const FALLBACK_RESET_MAX_LOCAL_FORWARD_OFFSET: f32 = 240.0;
-const FALLBACK_RESET_MAX_LOCAL_LATERAL_OFFSET: f32 = 240.0;
+// Without the game's refresh counter, only a ball against the wheels counts: its
+// centre sits about a ball radius (92.75) below the car's centre along the car's
+// up axis and within the wheelbase. A ball at bumper height in front of an
+// airborne car is an ordinary touch.
+const FALLBACK_RESET_MAX_LOCAL_VERTICAL_OFFSET: f32 = -70.0;
+const FALLBACK_RESET_MAX_LOCAL_FORWARD_OFFSET: f32 = 110.0;
+const FALLBACK_RESET_MAX_LOCAL_LATERAL_OFFSET: f32 = 90.0;
 /// A dodge can start while the car is already dragging through the ball, then
 /// the replay's active byte can drop before the sampled touch that carries the
 /// resulting impulse. Keep a short post-onset continuation window for matching

@@ -247,6 +247,23 @@ case "$cmd" in
     # Enter freeplay with live analysis on.
     rcon load_freeplay "subtr_actor_enabled 1" >/dev/null
     ;;
+  match)
+    # rl-testbed match [team_size] [map]: an offline match against bots
+    # with live analysis on. The local player joins blue by clicking the
+    # team menu's first button.
+    team_size="${1:-3}"
+    map="${2:-Stadium_P}"
+    rcon "subtr_actor_enabled 1" \
+      "unreal_command \"start $map?Game=TAGame.GameInfo_Soccar_TA?GameTags=BotsHard?NumBots=$team_size?Offline\"" \
+      >/dev/null
+    sleep "${RL_TESTBED_MATCH_LOAD_SECONDS:-14}"
+    width="${RL_TESTBED_RESOLUTION:-1920x1080}"
+    height="${width#*x}"
+    width="${width%x*}"
+    "$0" key mousemove $((width * 340 / 1920)) $((height * 280 / 1080)) mousedown 1
+    sleep 0.15
+    "$0" key mouseup 1
+    ;;
   script)
     # rl-testbed script <name in bakkesmod/dev/scripts | absolute path>
     script="${1:?usage: rl-testbed script <script>}"

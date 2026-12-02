@@ -278,6 +278,32 @@ fn underside_touch_can_seed_flip_reset_when_counter_is_absent() {
 }
 
 #[test]
+fn bumper_touch_of_low_airborne_car_does_not_seed_flip_reset() {
+    // A bot in a live match: just off the ground, ball ahead at bumper height.
+    let player_id = boxcars::RemoteId::Steam(1);
+    let mut calculator = DodgeResetCalculator::new();
+    let bumper_touch = TouchEvent {
+        player_position: Some(boxcars::Vector3f {
+            x: -1109.0,
+            y: 4553.0,
+            z: 112.0,
+        }),
+        contact_local_ball_position: Some([148.0, -89.0, -19.0]),
+        ..touch_event(player_id.clone(), 1.0, 10)
+    };
+
+    update_live(
+        &mut calculator,
+        &frame_info(1.0, 10),
+        &players(player_id, false),
+        &FrameEventsState::default(),
+        &touch_state(vec![bumper_touch]),
+    );
+
+    assert!(calculator.events().is_empty());
+}
+
+#[test]
 fn underside_touch_does_not_seed_flip_reset_when_counter_is_available() {
     let player_id = boxcars::RemoteId::Steam(1);
     let mut calculator = DodgeResetCalculator::new();

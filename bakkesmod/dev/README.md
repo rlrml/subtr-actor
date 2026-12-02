@@ -66,6 +66,27 @@ whether the scripted approach is humanly reachable.
 `reload` resets cvars to their defaults; run
 `rl-testbed rcon "subtr_actor_enabled 1"` again afterwards.
 
+## Offline matches against bots
+
+```sh
+bakkesmod/dev/rl-testbed match 3             # 3v3 against bots, live analysis on
+bakkesmod/dev/rl-testbed script score_carry  # during active play: a goal for blue
+```
+
+`match [team_size] [map]` starts an offline Soccar match through
+`unreal_command "start <map>?Game=TAGame.GameInfo_Soccar_TA?GameTags=BotsHard?NumBots=<team_size>?Offline"`
+and clicks "Join blue" on the team menu; `NumBots` is the size of each team,
+counting the local player. The match is a normal 5-minute game with goal
+replays and a post-game screen, so it exercises kickoffs, goals, replays, and
+the end of a match. There is no kickoff countdown in these matches: the
+countdown state begins and ends on the same frame.
+
+Scripts also run in a match this game hosts (never online). They teleport the
+local car and the ball, so run them during active play, not during a goal
+replay. `score_carry` holds the ball on the roof until it is in the orange
+goal, so it always scores; `score_flick` flicks it in from a carry, which the
+bots sometimes save.
+
 ## Why it is built this way
 
 These are the non-obvious failures the script works around:

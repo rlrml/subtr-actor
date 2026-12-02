@@ -97,7 +97,6 @@ EVENT_FAMILIES = (
         attach_count="frame.player_stat_event_count",
         producers=(
             "recordPlayerStatDeltas(",
-            "recordExplicitPlayerStat(",
             "SaPlayerStatEventKindShot",
             "SaPlayerStatEventKindSave",
             "SaPlayerStatEventKindAssist",
@@ -3665,8 +3664,8 @@ def main() -> int:
     )
     require_contains(
         plugin_source,
-        'pushPlayerStatEventMessage(event);\n  pendingPlayerStatEvents.push_back(event);',
-        "plugin surfaces explicit player stat events before graph submission",
+        'pushPlayerStatEventMessage(event);\n      pendingPlayerStatEvents.push_back(event);',
+        "plugin surfaces player stat events before graph submission",
         errors,
     )
     for stale_label in (

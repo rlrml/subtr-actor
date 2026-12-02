@@ -1,0 +1,10 @@
+# Carry the ball at the orange goal and flick it in (blue attacks +Y). The
+# bots may still save it; score_carry is the deterministic goal.
+car 0 2600 17.01  0 90 0  0 1200 0
+0:   boost_amount=100 throttle=1 follow 15 0 128
+90:  release jump=1
+96:  jump=0
+99:  jump=1 pitch=-1
+103: jump=0 pitch=0
+140: throttle=0
+240: end

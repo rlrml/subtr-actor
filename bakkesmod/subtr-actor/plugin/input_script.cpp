@@ -1,6 +1,6 @@
 // Included by SubtrActorPlugin.cpp; shares the plugin translation unit.
 //
-// Freeplay-only scripted inputs ("TAS") used to exercise live detection
+// Scripted inputs ("TAS") used to exercise live detection
 // without a human driver. A script places the car and ball, then sets
 // controller inputs on exact physics ticks, so a run is repeatable and fires
 // the game's real touch, jump, and boost events. See bakkesmod/dev/scripts.
@@ -33,8 +33,8 @@ void SubtrActorPlugin::runInputScriptCommand(std::vector<std::string> params) {
     cvarManager->log("subtr-actor: usage: subtr_actor_run_script <script_path>");
     return;
   }
-  if (!gameWrapper->IsInFreeplay()) {
-    cvarManager->log("subtr-actor: input scripts only run in freeplay");
+  if (!inputScriptAllowed()) {
+    cvarManager->log("subtr-actor: input scripts only run in freeplay or an offline match");
     return;
   }
   std::ifstream file(std::filesystem::u8path(params[1]));
@@ -130,6 +130,13 @@ void SubtrActorPlugin::runInputScriptCommand(std::vector<std::string> params) {
       inputScript->steps.size()));
 }
 
+bool SubtrActorPlugin::inputScriptAllowed() {
+  // Only where this game instance is the server, so the teleports stick.
+  return gameWrapper->IsInFreeplay() ||
+         (!gameWrapper->IsInOnlineGame() && !gameWrapper->IsInReplay() &&
+          !gameWrapper->GetGameEventAsServer().IsNull());
+}
+
 void SubtrActorPlugin::stopInputScript() {
   if (!inputScript) {
     return;
@@ -139,8 +146,7 @@ void SubtrActorPlugin::stopInputScript() {
 }
 
 void SubtrActorPlugin::tickInputScript(CarWrapper car, ControllerInput *input) {
-  if (!inputScript || inputScriptFinished || !input || car.IsNull() ||
-      !gameWrapper->IsInFreeplay()) {
+  if (!inputScript || inputScriptFinished || !input || car.IsNull() || !inputScriptAllowed()) {
     return;
   }
   CarWrapper localCar = gameWrapper->GetLocalCar();

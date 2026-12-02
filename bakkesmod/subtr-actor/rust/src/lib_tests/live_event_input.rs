@@ -904,3 +904,55 @@ fn maps_goal_tag_kinds_to_abi_kinds() {
         SaMechanicKind::DemoGoal
     );
 }
+
+#[test]
+fn scoreboard_deltas_do_not_duplicate_timeline_player_stats() {
+    let player = RemoteId::SplitScreen(0);
+    let shot = TimelineEvent {
+        time: 1.0,
+        frame: Some(10),
+        kind: TimelineEventKind::Shot,
+        player_id: Some(player.clone()),
+        player_position: None,
+        is_team_0: Some(true),
+    };
+    let scoreboard = CorePlayerScoreboardEvent {
+        time: 1.0,
+        frame: 10,
+        player: player.clone(),
+        player_position: None,
+        is_team_0: true,
+        score_delta: 20,
+        goals_delta: 0,
+        assists_delta: 0,
+        saves_delta: 0,
+        shots_delta: 1,
+    };
+    let timeline_events = ReplayStatsTimelineEvents {
+        events: vec![
+            timeline_event_envelope(shot),
+            payload_event_envelope(
+                "core_player",
+                10,
+                1.0,
+                player,
+                true,
+                EventPayload::CorePlayer(scoreboard),
+            ),
+        ],
+    };
+    let mut pending_events = Vec::new();
+
+    push_drainable_events_from_timeline(
+        &mut pending_events,
+        &mut HashSet::new(),
+        &mut Vec::new(),
+        &mut HashSet::new(),
+        &mut Vec::new(),
+        &mut HashSet::new(),
+        &timeline_events,
+    );
+
+    assert_eq!(pending_events.len(), 1);
+    assert_eq!(pending_events[0].kind, SaMechanicKind::Shot);
+}
