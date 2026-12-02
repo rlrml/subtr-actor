@@ -53,6 +53,10 @@ impl AnalysisNode for CenterNode {
         )
     }
 
+    fn finish(&mut self, _ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
+        self.calculator.finish()
+    }
+
     fn project_events(&self, _ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<Vec<Event>> {
         Ok(projected_timeline_events(&self.calculator))
     }

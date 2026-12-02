@@ -7,6 +7,10 @@ const CENTER_MIN_START_ABS_X: f32 = 1600.0;
 const CENTER_MAX_END_ABS_X: f32 = 1400.0;
 const CENTER_MIN_START_ATTACKING_Y: f32 = BOOST_PAD_MIDFIELD_TOLERANCE_Y;
 const CENTER_MIN_END_ATTACKING_Y: f32 = FIELD_ZONE_BOUNDARY_Y;
+/// How long after its touch a completed center waits for that touch's Shot or
+/// Goal credit, which lags the touch (often past the moment the ball reaches
+/// the middle).
+const CENTER_SHOT_CREDIT_HOLD_SECONDS: f32 = 3.0;
 
 /// A touch moving the ball from a wide position toward the central attacking area.
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
@@ -44,6 +48,7 @@ struct PendingCenterTouch {
 pub struct CenterCalculator {
     events: EventStream<CenterEvent>,
     pending_touch: Option<PendingCenterTouch>,
+    held_centers: Vec<CenterEvent>,
 }
 
 impl CenterCalculator {
@@ -112,8 +117,42 @@ impl CenterCalculator {
     }
 
     fn record_center(&mut self, _frame: &FrameInfo, event: CenterEvent) {
-        self.events.push(event);
+        self.held_centers.push(event);
         self.pending_touch = None;
+    }
+
+    /// Settles held centers: a touch by the center's team ends its claim to a
+    /// later Shot/Goal credit, a credit to the centering player while held
+    /// means the touch was their own shot, and otherwise the hold expires.
+    fn update_held_centers(
+        &mut self,
+        frame: &FrameInfo,
+        touch_state: &TouchState,
+        events: &FrameEventsState,
+    ) {
+        let mut still_held = Vec::new();
+        for center in std::mem::take(&mut self.held_centers) {
+            let team_touched = touch_state.touch_events.iter().any(|touch| {
+                touch.team_is_team_0 == center.is_team_0 && touch.frame > center.start_frame
+            });
+            if team_touched {
+                self.events.push(center);
+            } else if Self::player_has_disqualifying_event(events, &center.player, center.is_team_0)
+            {
+                continue;
+            } else if frame.time - center.start_time >= CENTER_SHOT_CREDIT_HOLD_SECONDS {
+                self.events.push(center);
+            } else {
+                still_held.push(center);
+            }
+        }
+        self.held_centers = still_held;
+    }
+
+    pub fn finish(&mut self) -> SubtrActorResult<()> {
+        self.events.begin_update();
+        self.events.extend(std::mem::take(&mut self.held_centers));
+        Ok(())
     }
 
     fn update_pending_center(&mut self, frame: &FrameInfo, ball_position: glam::Vec3) {
@@ -167,17 +206,22 @@ impl CenterCalculator {
         live_play_state: &LivePlayState,
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
+        let ball_position = ball.position();
+        if live_play_state.is_live_play
+            && let Some(ball_position) = ball_position
+        {
+            self.clear_disqualified_pending_center(frame_events);
+            self.update_pending_center(frame, ball_position);
+        }
+        self.update_held_centers(frame, touch_state, frame_events);
         if !live_play_state.is_live_play {
             self.pending_touch = None;
             return Ok(());
         }
 
-        let Some(ball_position) = ball.position() else {
+        let Some(ball_position) = ball_position else {
             return Ok(());
         };
-
-        self.clear_disqualified_pending_center(frame_events);
-        self.update_pending_center(frame, ball_position);
 
         for touch in sequential_touch_events(&touch_state.touch_events) {
             let Some(player) = touch.player.clone() else {
