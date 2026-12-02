@@ -45,3 +45,11 @@ fn ball_hit_by_an_opponent_is_not_the_credited_passers_pass() {
     );
     assert!(!starts_near(&events, 1781.944), "{events:?}");
 }
+
+#[test]
+fn ball_popping_out_of_a_fifty_fifty_is_not_a_pass() {
+    // Two opponents meet the ball on the side wall at frame 8239; it pops to a
+    // teammate of the car credited with the last touch at frame 8241.
+    let events = passes("assets/recent-ranked-doubles-2026-03-10.replay", 8230, 8320);
+    assert!(!starts_near(&events, 307.288), "{events:?}");
+}

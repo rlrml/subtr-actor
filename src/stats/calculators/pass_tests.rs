@@ -370,7 +370,7 @@ fn classifies_backboard_passes() {
 }
 
 #[test]
-fn classifies_passes_from_fifty_fifty_touches() {
+fn ball_popping_out_of_a_fifty_fifty_is_not_a_pass() {
     let passer = PlayerId::Steam(1);
     let receiver = PlayerId::Steam(2);
     let opponent = PlayerId::Steam(3);
@@ -391,39 +391,7 @@ fn classifies_passes_from_fifty_fifty_touches() {
         vec![touch(20, 2.0, Some(receiver), true)],
     );
 
-    assert_eq!(calculator.events().len(), 1);
-    assert_eq!(calculator.events()[0].pass_kind, PassKind::FiftyFifty);
-}
-
-#[test]
-fn classifies_fifty_fifty_backboard_passes() {
-    let passer = PlayerId::Steam(1);
-    let receiver = PlayerId::Steam(2);
-    let opponent = PlayerId::Steam(3);
-    let mut calculator = PassCalculator::new();
-
-    update_with_context(
-        &mut calculator,
-        frame(10, 1.0),
-        ball(0.0),
-        vec![touch(10, 1.0, Some(passer.clone()), true)],
-        BackboardBounceState::default(),
-        active_fifty_fifty(10, 1.0, passer.clone(), opponent),
-    );
-    update_with_context(
-        &mut calculator,
-        frame(20, 2.0),
-        ball(900.0),
-        vec![touch(20, 2.0, Some(receiver), true)],
-        backboard_bounce(15, 1.5, passer, true),
-        FiftyFiftyState::default(),
-    );
-
-    assert_eq!(calculator.events().len(), 1);
-    assert_eq!(
-        calculator.events()[0].pass_kind,
-        PassKind::FiftyFiftyBackboard
-    );
+    assert!(calculator.events().is_empty());
 }
 
 fn recorded_car(id: u64, position: [f32; 3], velocity: [f32; 3]) -> PlayerSample {
