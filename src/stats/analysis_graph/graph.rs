@@ -169,6 +169,11 @@ pub trait AnalysisNode: 'static {
         Ok(())
     }
 
+    /// Dependencies required by this node.
+    ///
+    /// Dependencies are treated as static once [`AnalysisGraph::resolve`] runs:
+    /// the graph caches provider indices and required input-state dependencies
+    /// during resolution instead of re-querying every node on every frame.
     fn dependencies(&self) -> Vec<AnalysisDependency> {
         Vec::new()
     }
@@ -369,10 +374,14 @@ where
 #[derive(Default)]
 pub struct AnalysisGraph {
     nodes: Vec<Box<dyn AnalysisNodeDyn>>,
+    node_index_by_type: HashMap<TypeId, usize>,
+    resolved_input_dependencies: Vec<(TypeId, &'static str)>,
     declared_root_states: HashMap<TypeId, &'static str>,
     declared_input_states: HashMap<TypeId, &'static str>,
     root_states: HashMap<TypeId, Box<dyn Any>>,
     resolved: bool,
+    finished: bool,
+    event_invariant_policy: Option<InvariantViolationPolicy>,
     /// Per-node state for [`project_events_now_for_streams`](AnalysisGraph::project_events_now_for_streams).
     projection_cursors: HashMap<&'static str, ProjectionCursor>,
     /// Central differential store over the nodes' event projections: each
@@ -389,6 +398,33 @@ impl AnalysisGraph {
         Self::default()
     }
 
+    /// Configure the invariant violation policy used by this graph's timeline
+    /// event transaction log (builder form). When unset, defaults to
+    /// [`TimelineTransactionLog::default_policy`].
+    pub fn with_event_invariant_policy(mut self, policy: InvariantViolationPolicy) -> Self {
+        self.set_event_invariant_policy(policy);
+        self
+    }
+
+    /// Explicitly set the invariant violation policy used by this graph's
+    /// timeline event transaction log.
+    pub fn set_event_invariant_policy(&mut self, policy: InvariantViolationPolicy) {
+        self.event_invariant_policy = Some(policy);
+    }
+
+    /// Effective invariant violation policy used when applying timeline
+    /// projections.
+    pub fn event_invariant_policy(&self) -> InvariantViolationPolicy {
+        self.event_invariant_policy
+            .unwrap_or_else(TimelineTransactionLog::default_policy)
+    }
+
+    fn invalidate_resolution(&mut self) {
+        self.resolved = false;
+        self.node_index_by_type.clear();
+        self.resolved_input_dependencies.clear();
+    }
+
     pub fn with_root_state_type<T: 'static>(mut self) -> Self {
         self.register_root_state::<T>();
         self
@@ -400,7 +436,7 @@ impl AnalysisGraph {
             .insert(TypeId::of::<T>(), type_name::<T>())
             .is_none()
         {
-            self.resolved = false;
+            self.invalidate_resolution();
         }
     }
 
@@ -415,7 +451,7 @@ impl AnalysisGraph {
             .insert(TypeId::of::<T>(), type_name::<T>())
             .is_none()
         {
-            self.resolved = false;
+            self.invalidate_resolution();
         }
     }
 
@@ -446,7 +482,7 @@ impl AnalysisGraph {
 
     pub fn push_boxed_node(&mut self, node: Box<dyn AnalysisNodeDyn>) {
         self.nodes.push(node);
-        self.resolved = false;
+        self.invalidate_resolution();
     }
 
     pub fn ensure_dependency(&mut self, dependency: AnalysisDependency) -> SubtrActorResult<()> {
@@ -552,6 +588,13 @@ impl AnalysisGraph {
         }
 
         self.nodes = ordered_nodes;
+        self.node_index_by_type = self
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| (node.provides_state_type_id(), index))
+            .collect();
+        self.resolved_input_dependencies = self.collect_declared_input_dependencies();
         self.resolved = true;
         Ok(())
     }
@@ -586,27 +629,34 @@ impl AnalysisGraph {
             }
         }
 
-        let mut provided_input_types = HashMap::with_capacity(input_states.len());
-        for input_state in input_states {
-            if let Some(existing) =
-                provided_input_types.insert(input_state.type_id(), input_state.type_name())
-            {
-                return Err(analysis_node_graph_error(format!(
-                    "Duplicate input states for {}: {} and {}",
-                    input_state.type_name(),
-                    existing,
-                    input_state.type_name(),
-                )));
+        if input_states.len() > 1 {
+            let mut provided_input_types = HashMap::with_capacity(input_states.len());
+            for input_state in input_states {
+                if let Some(existing) =
+                    provided_input_types.insert(input_state.type_id(), input_state.type_name())
+                {
+                    return Err(analysis_node_graph_error(format!(
+                        "Duplicate input states for {}: {} and {}",
+                        input_state.type_name(),
+                        existing,
+                        input_state.type_name(),
+                    )));
+                }
             }
         }
-        for (type_id, type_name) in self.required_input_states() {
-            if !provided_input_types.contains_key(&type_id) {
+        for &(type_id, type_name) in &self.resolved_input_dependencies {
+            if !self.root_states.contains_key(&type_id)
+                && !input_states
+                    .iter()
+                    .any(|input_state| input_state.type_id() == type_id)
+            {
                 return Err(analysis_node_graph_error(format!(
                     "Missing input state {type_name} for evaluation"
                 )));
             }
         }
 
+        self.finished = false;
         let mut ctx =
             AnalysisStateContext::from_parts(&self.root_states, input_states, self.nodes.len());
         for node in &mut self.nodes {
@@ -635,7 +685,11 @@ impl AnalysisGraph {
         for event in &mut projection {
             event.meta.lifecycle = EventLifecycle::Finalized;
         }
-        self.event_log.apply_projection(&projection)
+        let policy = self.event_invariant_policy();
+        self.event_log
+            .apply_projection_with_policy(&projection, policy)?;
+        self.finished = true;
+        Ok(())
     }
 
     /// Projects every node's current event set into the graph's central
@@ -649,10 +703,18 @@ impl AnalysisGraph {
     /// event becomes observable, never which id it gets. Batch consumers can
     /// skip this entirely: [`finish`](AnalysisGraph::finish) always performs
     /// one final, finalize-everything projection.
+    ///
+    /// Calling this after [`finish`](AnalysisGraph::finish) is a no-op so
+    /// already-finalized events are never downgraded back to `Confirmed`.
     pub fn project_events_now(&mut self) -> SubtrActorResult<()> {
+        if self.finished {
+            return Ok(());
+        }
         self.resolve()?;
         let projection = self.collect_projected_events()?;
-        self.event_log.apply_projection(&projection)
+        let policy = self.event_invariant_policy();
+        self.event_log
+            .apply_projection_with_policy(&projection, policy)
     }
 
     /// [`project_events_now`](AnalysisGraph::project_events_now) restricted to
@@ -667,6 +729,9 @@ impl AnalysisGraph {
     /// the rest to [`projected_events`](AnalysisGraph::projected_events) or
     /// [`finish`](AnalysisGraph::finish).
     pub fn project_events_now_for_streams(&mut self, streams: &[&str]) -> SubtrActorResult<()> {
+        if self.finished {
+            return Ok(());
+        }
         self.resolve()?;
         let mut projection = Vec::new();
         // Streams of fully projected nodes; nodes that report only appended
@@ -693,8 +758,11 @@ impl AnalysisGraph {
             }
             ctx.insert_node(node.as_ref());
         }
+        let policy = self.event_invariant_policy();
         self.event_log
-            .apply_projection_for_streams(&projection, |stream| scope.contains(stream))
+            .apply_projection_for_streams_with_policy(&projection, policy, |stream| {
+                scope.contains(stream)
+            })
     }
 
     /// Every node's current projection in the log's chronological order: the
@@ -743,10 +811,17 @@ impl AnalysisGraph {
             .get(&target)
             .and_then(|state| state.downcast_ref::<T>())
             .or_else(|| {
-                self.nodes
-                    .iter()
-                    .find(|node| node.provides_state_type_id() == target)
-                    .and_then(|node| node.state_any().downcast_ref::<T>())
+                if self.resolved {
+                    self.node_index_by_type
+                        .get(&target)
+                        .and_then(|&index| self.nodes.get(index))
+                        .and_then(|node| node.state_any().downcast_ref::<T>())
+                } else {
+                    self.nodes
+                        .iter()
+                        .find(|node| node.provides_state_type_id() == target)
+                        .and_then(|node| node.state_any().downcast_ref::<T>())
+                }
             })
     }
 
@@ -804,15 +879,14 @@ impl AnalysisGraph {
         Ok(providers)
     }
 
-    fn required_input_states(&self) -> HashMap<TypeId, &'static str> {
-        let mut required = HashMap::new();
+    fn collect_declared_input_dependencies(&self) -> Vec<(TypeId, &'static str)> {
+        let mut seen = HashSet::new();
+        let mut required = Vec::new();
         for node in &self.nodes {
             for dependency in node.dependencies() {
                 let type_id = dependency.state_type_id();
-                if self.declared_input_states.contains_key(&type_id)
-                    && !self.root_states.contains_key(&type_id)
-                {
-                    required.insert(type_id, dependency.state_type_name());
+                if self.declared_input_states.contains_key(&type_id) && seen.insert(type_id) {
+                    required.push((type_id, dependency.state_type_name()));
                 }
             }
         }

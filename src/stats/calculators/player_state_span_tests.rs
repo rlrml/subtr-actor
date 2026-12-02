@@ -85,3 +85,42 @@ fn scalar_segments_handle_downward_motion() {
         vec!['c', 'b', 'a']
     );
 }
+
+#[test]
+fn scalar_segments_ignore_non_finite_endpoints_without_panicking() {
+    assert!(scalar_state_segments(f32::NAN, 15.0, &[-10.0, 10.0], &['a', 'b', 'c']).is_empty());
+    assert!(scalar_state_segments(15.0, f32::NAN, &[-10.0, 10.0], &['a', 'b', 'c']).is_empty());
+    assert!(
+        scalar_state_segments(f32::INFINITY, -15.0, &[-10.0, 10.0], &['a', 'b', 'c']).is_empty()
+    );
+    assert!(
+        scalar_state_segments(0.0, f32::NEG_INFINITY, &[-10.0, 10.0], &['a', 'b', 'c']).is_empty()
+    );
+}
+
+#[test]
+fn projected_events_by_player_preserves_per_player_order_across_open_and_closed() {
+    let mut tracker = PlayerSpanTracker::<u8>::default();
+    let p_a = PlayerId::Steam(1);
+    let p_b = PlayerId::Steam(2);
+
+    tracker.record(1, 0.0, 1.0, 1.0, &p_b, None, false, 1);
+    tracker.record(2, 1.0, 2.0, 1.0, &p_a, None, true, 10);
+    tracker.record(3, 2.0, 3.0, 1.0, &p_b, None, false, 2);
+    tracker.record(4, 3.0, 4.0, 1.0, &p_a, None, true, 20);
+
+    let projected = tracker.projected_events_by_player();
+    let summary: Vec<(PlayerId, u8, bool)> = projected
+        .into_iter()
+        .map(|(span, closed)| (span.player, span.state, closed))
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            (p_a.clone(), 10, true),
+            (p_a, 20, false),
+            (p_b.clone(), 1, true),
+            (p_b, 2, false),
+        ]
+    );
+}

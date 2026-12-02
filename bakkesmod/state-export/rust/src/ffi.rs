@@ -189,8 +189,9 @@ pub unsafe extern "C" fn state_export_engine_restart(
 /// broadcast. Never blocks beyond a short mutex hold (the server's ingest
 /// queue is bounded with drop-oldest semantics).
 ///
-/// Returns `0` on success, `-1` for invalid pointers or malformed arrays
-/// (null pointer with nonzero count), and `-2` when no server is running.
+/// Returns `0` on success, `-1` for invalid pointers, malformed arrays (null
+/// pointer with nonzero count), duplicate `player_index` values, or invalid
+/// explicit-event kind discriminants, and `-2` when no server is running.
 ///
 /// # Safety
 ///

@@ -5,6 +5,7 @@ void SubtrActorPlugin::Render() {
   }
 
   renderHud();
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (!workbenchRequested) {
     return;
   }
@@ -112,6 +113,7 @@ void SubtrActorPlugin::renderFloatingWindowLayer() {
 }
 
 void SubtrActorPlugin::RenderSettings() {
+  std::lock_guard<std::recursive_mutex> lock(stateMutex);
   if (imguiContext != 0) {
     ImGui::SetCurrentContext(reinterpret_cast<ImGuiContext *>(imguiContext));
   }

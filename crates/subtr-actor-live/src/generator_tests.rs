@@ -296,21 +296,130 @@ fn boost_pad_pickup_sequences_are_suppressed_until_respawn() {
 }
 
 #[test]
-fn demolish_events_deduplicate_within_known_frame_window() {
+fn dodge_refresh_counter_values_handle_reset_and_wrap_cleanly() {
+    let mut generator = LiveEventGenerator::default();
+
+    let mut frame1 = two_player_frame(1);
+    frame1.events.dodge_refreshes = vec![dodge_refresh_event(0, 7)];
+    assert_eq!(
+        generator
+            .frame_events(&frame1)
+            .0
+            .dodge_refreshed_events
+            .len(),
+        1
+    );
+
+    // Stale lower counter (not a reset to 0/1) is suppressed.
+    let mut stale = two_player_frame(2);
+    stale.events.dodge_refreshes = vec![dodge_refresh_event(0, 6)];
+    assert!(
+        generator
+            .frame_events(&stale)
+            .0
+            .dodge_refreshed_events
+            .is_empty()
+    );
+
+    // Counter reset back to 1 (e.g. car respawn / actor recreation) is accepted
+    // and resets the baseline so subsequent increments continue cleanly.
+    let mut reset = two_player_frame(3);
+    reset.events.dodge_refreshes = vec![dodge_refresh_event(0, 1)];
+    let (reset_events, _) = generator.frame_events(&reset);
+    assert_eq!(reset_events.dodge_refreshed_events.len(), 1);
+    assert_eq!(reset_events.dodge_refreshed_events[0].counter_value, 1);
+
+    let mut after_reset = two_player_frame(4);
+    after_reset.events.dodge_refreshes = vec![dodge_refresh_event(0, 2)];
+    let (after_reset_events, _) = generator.frame_events(&after_reset);
+    assert_eq!(after_reset_events.dodge_refreshed_events.len(), 1);
+    assert_eq!(
+        after_reset_events.dodge_refreshed_events[0].counter_value,
+        2
+    );
+
+    // Signed i32 wraparound (i32::MAX -> i32::MIN) is also accepted in order.
+    let mut at_max = two_player_frame(5);
+    at_max.events.dodge_refreshes = vec![dodge_refresh_event(0, i32::MAX)];
+    assert_eq!(
+        generator
+            .frame_events(&at_max)
+            .0
+            .dodge_refreshed_events
+            .len(),
+        1
+    );
+
+    let mut wrapped = two_player_frame(6);
+    wrapped.events.dodge_refreshes = vec![dodge_refresh_event(0, i32::MIN)];
+    let (wrapped_events, _) = generator.frame_events(&wrapped);
+    assert_eq!(wrapped_events.dodge_refreshed_events.len(), 1);
+    assert_eq!(
+        wrapped_events.dodge_refreshed_events[0].counter_value,
+        i32::MIN
+    );
+}
+
+#[test]
+fn stale_duplicate_dodge_refresh_does_not_clobber_kickoff_countdown() {
+    const GAME_STATE_KICKOFF_COUNTDOWN: i32 = 53;
+
     let mut generator = LiveEventGenerator::default();
     let mut first = two_player_frame(1);
+    first.events.dodge_refreshes = vec![dodge_refresh_event(0, 7)];
+    let (first_events, _) = generator.frame_events(&first);
+    assert_eq!(first_events.dodge_refreshed_events.len(), 1);
+
+    // Subsequent kickoff countdown frame carrying a stale duplicate counter 7
+    // must NOT flip ball_has_been_hit / kickoff_countdown_time into ActivePlay.
+    let mut kickoff = live_frame(
+        2,
+        test_rigid_body(vec3(0.0, 3000.0, 800.0), vec3(0.0, 0.0, 0.0)),
+        vec![
+            player_at_index(0, true, vec3(0.0, 0.0, 92.75)),
+            player_at_index(1, false, vec3(120.0, 0.0, 92.75)),
+        ],
+    );
+    kickoff.game_state = Some(GAME_STATE_KICKOFF_COUNTDOWN);
+    kickoff.kickoff_countdown_time = Some(3);
+    kickoff.ball_has_been_hit = Some(false);
+    kickoff.events.dodge_refreshes = vec![dodge_refresh_event(0, 7)];
+
+    let (kickoff_events, live_play) = generator.frame_events(&kickoff);
+
+    assert!(kickoff_events.dodge_refreshed_events.is_empty());
+    assert!(kickoff_events.touch_events.is_empty());
+    assert!(
+        !live_play.is_live_play,
+        "stale duplicate dodge refresh must not override kickoff countdown into live play: {live_play:?}"
+    );
+}
+
+#[test]
+fn demolish_events_deduplicate_within_time_window_independent_of_fps() {
+    let mut generator = LiveEventGenerator::default();
+    let mut first = two_player_frame(1);
+    first.time = 10.0;
+    first.dt = 1.0 / 120.0;
     first.events.demolishes = vec![demolish_event(0, 1)];
     let (first_events, _) = generator.frame_events(&first);
     assert_eq!(first_events.demo_events.len(), 1);
     assert_eq!(first_events.active_demos.len(), 1);
 
-    let mut repeat = two_player_frame(2);
-    repeat.events.demolishes = vec![demolish_event(0, 1)];
-    let (repeat_events, _) = generator.frame_events(&repeat);
+    // At 120 Hz, 240 frames is only 2.0 seconds (< 5.0s window) and must STILL
+    // be deduplicated even though > 150 frames elapsed.
+    let mut high_fps_repeat = two_player_frame(241);
+    high_fps_repeat.time = 12.0;
+    high_fps_repeat.dt = 1.0 / 120.0;
+    high_fps_repeat.events.demolishes = vec![demolish_event(0, 1)];
+    let (repeat_events, _) = generator.frame_events(&high_fps_repeat);
     assert!(repeat_events.demo_events.is_empty());
 
-    let past_window_frame_number = 2 + MAX_DEMOLISH_KNOWN_FRAMES_PASSED as u64;
-    let mut past_window = two_player_frame(past_window_frame_number);
+    // Once >= DEMOLISH_DEDUPE_WINDOW_SECONDS (5.0s) have elapsed, a fresh
+    // demolish between the same players is accepted even if fewer than 150
+    // frames passed (e.g. low-FPS capture).
+    let mut past_window = two_player_frame(250);
+    past_window.time = 10.0 + DEMOLISH_DEDUPE_WINDOW_SECONDS + 0.1;
     past_window.events.demolishes = vec![demolish_event(0, 1)];
     let (past_window_events, _) = generator.frame_events(&past_window);
     assert_eq!(past_window_events.demo_events.len(), 1);

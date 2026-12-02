@@ -119,6 +119,10 @@ impl FlickStatsAccumulator {
     }
 
     pub fn apply_event(&mut self, event: &FlickEvent, frame: &FrameInfo) {
+        for stats in self.player_stats.values_mut() {
+            stats.is_last_flick = false;
+        }
+
         let stats = self.player_stats.entry(event.player.clone()).or_default();
         stats.record_event(event);
         stats.is_last_flick = true;

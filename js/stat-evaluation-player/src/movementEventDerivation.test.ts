@@ -112,3 +112,57 @@ test("movement event derivation populates compacted player and team stats", () =
   );
   assertClose(boostLowAir?.value, 0.2);
 });
+
+test("movement event derivation progressively overlays coalesced spans and commits exact totals at end_frame", () => {
+  const timeline = createStatsTimeline({
+    events: {
+      movement: [
+        {
+          time: 1,
+          frame: 10,
+          end_time: 1.3,
+          end_frame: 12,
+          player: bluePlayer,
+          is_team_0: true,
+          dt: 0.3,
+          speed: 1200,
+          distance: 360,
+          speed_band: "slow",
+          height_band: "ground",
+        },
+      ],
+    },
+    frames: [
+      createStatsFrame({
+        frame_number: 10,
+        time: 1,
+        dt: 0.1,
+        players: [{ player_id: bluePlayer, is_team_0: true, name: "Blue" }],
+      }),
+      createStatsFrame({
+        frame_number: 11,
+        time: 1.1,
+        dt: 0.1,
+        players: [{ player_id: bluePlayer, is_team_0: true, name: "Blue" }],
+      }),
+      createStatsFrame({
+        frame_number: 12,
+        time: 1.2,
+        dt: 0.1,
+        players: [{ player_id: bluePlayer, is_team_0: true, name: "Blue" }],
+      }),
+    ],
+  });
+
+  const derived = applyMovementEventDerivedStats(timeline);
+
+  // Mid-span frames accrue incrementally rather than dumping the entire span at frame 10.
+  assertClose(derived.frames[0]!.players[0]!.movement.tracked_time, 0.1);
+  assertClose(derived.frames[0]!.players[0]!.movement.total_distance, 120);
+  assertClose(derived.frames[1]!.players[0]!.movement.tracked_time, 0.2);
+  assertClose(derived.frames[1]!.players[0]!.movement.total_distance, 240);
+  // At end_frame (12), exact committed span totals match.
+  assertClose(derived.frames[2]!.players[0]!.movement.tracked_time, 0.3);
+  assertClose(derived.frames[2]!.players[0]!.movement.total_distance, 360);
+  assertClose(derived.frames[2]!.players[0]!.movement.speed_integral, 360);
+});

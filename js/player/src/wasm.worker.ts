@@ -3,74 +3,31 @@
 import * as subtrActor from "@rlrml/subtr-actor";
 import { normalizeReplayData } from "./replay-data";
 import type { RawReplayFramesData, ReplayLoadProgress } from "./types";
+import type { ReplayLoadRequest, ReplayWorkerMessage } from "./workerProtocol";
 
-type ReplayValidation = {
-  valid: boolean;
-  message?: string;
-  error?: string;
-};
-
-interface ReplayLoadRequest {
-  type: "load-replay";
-  bytes: ArrayBuffer;
-  reportEveryNFrames: number;
-  motionSmoothing?: boolean;
-  smoothingBlendFactor?: number;
-  smoothingAnchorInterval?: number;
-}
-
-interface ReplayProgressMessage {
-  type: "progress";
-  progress: ReplayLoadProgress;
-}
-
-interface ReplayDoneMessage {
-  type: "done";
-  rawBuffer: ArrayBuffer;
-  replayBuffer: ArrayBuffer;
-}
-
-interface ReplayErrorMessage {
-  type: "error";
-  error: string;
-}
-
-type ReplayWorkerResponse = ReplayProgressMessage | ReplayDoneMessage | ReplayErrorMessage;
-
-function toPlainData<T>(value: T): T {
-  if (value instanceof Map) {
-    return Object.fromEntries(
-      Array.from(value.entries()).map(([key, entry]) => [key, toPlainData(entry)]),
-    ) as T;
-  }
-
-  if (Array.isArray(value)) {
-    return value.map((entry) => toPlainData(entry)) as T;
-  }
-
-  if (value && typeof value === "object") {
-    const result: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      result[key] = toPlainData(entry);
-    }
-    return result as T;
-  }
-
-  return value;
-}
+let bindingsReady: Promise<unknown> | null = null;
 
 async function ensureBindingsReady(): Promise<void> {
-  const maybeInit = (
-    subtrActor as typeof subtrActor & {
-      default?: () => Promise<unknown>;
-    }
-  ).default;
-  if (typeof maybeInit === "function") {
-    await maybeInit();
+  if (!bindingsReady) {
+    const maybeInit = (
+      subtrActor as typeof subtrActor & {
+        default?: () => Promise<unknown>;
+      }
+    ).default;
+    const readyPromise = (typeof maybeInit === "function" ? maybeInit() : Promise.resolve()).catch(
+      (error) => {
+        if (bindingsReady === readyPromise) {
+          bindingsReady = null;
+        }
+        throw error;
+      },
+    );
+    bindingsReady = readyPromise;
   }
+  await bindingsReady;
 }
 
-function postMessageToMain(message: ReplayWorkerResponse): void {
+function postMessageToMain(message: ReplayWorkerMessage): void {
   self.postMessage(message);
 }
 
@@ -87,13 +44,6 @@ self.onmessage = async (event: MessageEvent<ReplayLoadRequest>) => {
       type: "progress",
       progress: { stage: "validating", progress: 0 },
     });
-
-    const validation = toPlainData(
-      subtrActor.validate_replay(bytes) as ReplayValidation | Map<string, unknown>,
-    ) as ReplayValidation;
-    if (!validation.valid) {
-      throw new Error(validation.error ?? "Replay validation failed");
-    }
 
     const rawBuffer = subtrActor.get_replay_frames_data_json_with_progress(
       bytes,
@@ -125,14 +75,14 @@ self.onmessage = async (event: MessageEvent<ReplayLoadRequest>) => {
     });
     const replayBuffer = new TextEncoder().encode(JSON.stringify(replay));
 
-    self.postMessage(
-      {
-        type: "done",
-        rawBuffer: rawBuffer.buffer,
-        replayBuffer: replayBuffer.buffer,
-      },
-      [rawBuffer.buffer, replayBuffer.buffer],
-    );
+    const rawArrayBuffer = rawBuffer.buffer as ArrayBuffer;
+    const replayArrayBuffer = replayBuffer.buffer;
+    const doneMessage: ReplayWorkerMessage = {
+      type: "done",
+      rawBuffer: rawArrayBuffer,
+      replayBuffer: replayArrayBuffer,
+    };
+    self.postMessage(doneMessage, [rawArrayBuffer, replayArrayBuffer]);
   } catch (error: unknown) {
     postMessageToMain({
       type: "error",

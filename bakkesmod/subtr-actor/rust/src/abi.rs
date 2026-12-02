@@ -95,19 +95,29 @@ pub struct SaDodgeRefreshedEvent {
     pub counter_value: i32,
 }
 
-#[repr(C)]
+#[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaBoostPadEventKind {
     PickedUp = 1,
     Available = 2,
 }
 
+impl SaBoostPadEventKind {
+    pub fn from_raw(value: u32) -> Option<Self> {
+        match value {
+            1 => Some(Self::PickedUp),
+            2 => Some(Self::Available),
+            _ => None,
+        }
+    }
+}
+
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct SaBoostPadEvent {
     pub timing: SaEventTiming,
     pub pad_id: u32,
-    pub kind: SaBoostPadEventKind,
+    pub kind: u32,
     pub sequence: u8,
     pub player_index: u32,
     pub has_player: u8,
@@ -126,7 +136,7 @@ pub struct SaGoalEvent {
     pub has_team_one_score: u8,
 }
 
-#[repr(C)]
+#[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaPlayerStatEventKind {
     Shot = 1,
@@ -134,13 +144,24 @@ pub enum SaPlayerStatEventKind {
     Assist = 3,
 }
 
+impl SaPlayerStatEventKind {
+    pub fn from_raw(value: u32) -> Option<Self> {
+        match value {
+            1 => Some(Self::Shot),
+            2 => Some(Self::Save),
+            3 => Some(Self::Assist),
+            _ => None,
+        }
+    }
+}
+
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct SaPlayerStatEvent {
     pub timing: SaEventTiming,
     pub player_index: u32,
     pub is_team_0: u8,
-    pub kind: SaPlayerStatEventKind,
+    pub kind: u32,
     pub has_shot_ball: u8,
     pub shot_ball: SaRigidBody,
     pub has_shot_player: u8,

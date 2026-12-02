@@ -9,7 +9,7 @@ void StateExportPlugin::scheduleExportTick(float delaySeconds) {
   auto cancelled = exportTickCancelled;
   gameWrapper->SetTimeout(
       [this, cancelled](GameWrapper *) {
-        if (!cancelled || *cancelled) {
+        if (!cancelled || cancelled->load()) {
           return;
         }
 
@@ -21,14 +21,19 @@ void StateExportPlugin::scheduleExportTick(float delaySeconds) {
       delaySeconds);
 }
 
-void StateExportPlugin::refreshStatus() {
+SeStatus StateExportPlugin::refreshStatus() {
+  SeStatus status{};
+  std::string errorText;
   if (engine && engineStatus) {
-    engineStatus(engine, &lastStatus);
-    lastErrorText = engineErrorMessage();
-  } else {
-    lastStatus = SeStatus{};
-    lastErrorText.clear();
+    engineStatus(engine, &status);
+    errorText = engineErrorMessage();
   }
+  {
+    std::lock_guard<std::mutex> lock(statusMutex);
+    lastStatus = status;
+    lastErrorText = std::move(errorText);
+  }
+  return status;
 }
 
 void StateExportPlugin::tick() {
@@ -38,7 +43,7 @@ void StateExportPlugin::tick() {
 
   // Atomics-only on the Rust side; polling every tick is effectively free
   // and keeps the client-count gate and the settings window current.
-  refreshStatus();
+  const SeStatus status = refreshStatus();
 
   if (!exportEnabled() || !gameWrapper->IsInGame()) {
     if (wasInGame) {
@@ -84,10 +89,19 @@ void StateExportPlugin::tick() {
   // With no clients connected there is nobody to broadcast to; skip the
   // sampling work entirely (and drop events recorded meanwhile) unless the
   // user opted into always-on sampling.
-  if (lastStatus.client_count == 0 && !sampleWhenNoClientsEnabled()) {
+  const bool sampleWithoutClients = sampleWhenNoClientsEnabled();
+  if (status.client_count == 0 && !sampleWithoutClients) {
+    hasLastTime = false;
+    lastProcessedGameTime.reset();
+    lastClientCount = 0;
     clearPendingFrameEvents();
     return;
   }
+  if (!sampleWithoutClients && lastClientCount == 0 && status.client_count > 0) {
+    hasLastTime = false;
+    lastProcessedGameTime.reset();
+  }
+  lastClientCount = status.client_count;
 
   if (!server.IsNull()) {
     const float now = server.GetSecondsElapsed();
@@ -115,6 +129,8 @@ void StateExportPlugin::tick() {
 void StateExportPlugin::resetLiveState() {
   frameNumber = 0;
   lastTime = 0.0f;
+  hasLastTime = false;
+  lastClientCount = 0;
   lastProcessedGameTime.reset();
   sampledPlayers.clear();
   sampledPlayerNames.clear();
@@ -126,6 +142,7 @@ void StateExportPlugin::resetLiveState() {
   uniqueIdPlayerIndices.clear();
   stableBotPlayerIndices.clear();
   stablePriPlayerIndices.clear();
+  stableCarPlayerIndices.clear();
   lastPlayerStats.clear();
   suppressedPlayerStatDeltas.clear();
   lastCanJump.clear();

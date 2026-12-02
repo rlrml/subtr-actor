@@ -666,33 +666,87 @@ where
         Ok(TimeAdvance::NextFrame)
     }
 
-    fn finish_replay(&mut self, _processor: &dyn ProcessorView) -> SubtrActorResult<()> {
+    fn finish_replay(&mut self, processor: &dyn ProcessorView) -> SubtrActorResult<()> {
+        let refreshed_meta = self
+            .replay_meta_tracker
+            .refresh(processor, &mut self.graph)?;
         self.graph.finish()?;
         self.events_finalized = true;
-        let Some(replay_meta) = self.replay_meta.as_ref().cloned() else {
-            return Ok(());
+        let replay_meta = match (refreshed_meta, self.replay_meta.as_ref()) {
+            (Some(mut meta), Some(existing)) => {
+                preserve_resolved_player_info(&mut meta, existing);
+                meta
+            }
+            (Some(meta), None) => meta,
+            (None, Some(existing)) => existing.clone(),
+            (None, None) => processor.get_replay_meta()?,
         };
+        self.replay_meta = Some(replay_meta.clone());
+        if self.captured_frames.is_none() {
+            return Ok(());
+        }
         let Some(_) = self.graph.state::<FrameInfo>() else {
             return Ok(());
         };
         let mut final_snapshot = self.modules.snapshot_frame(&self.graph, &replay_meta)?;
-        if self.captured_frames.is_some() {
-            match self
-                .frame_persistence
-                .final_frame_action(final_snapshot.frame_number, final_snapshot.time)
-            {
-                Some(FinalStatsFrameAction::Append { dt }) => {
-                    final_snapshot.dt = dt;
-                    self.capture_frame_snapshot(&replay_meta, final_snapshot)?;
-                }
-                Some(FinalStatsFrameAction::ReplaceLast { dt }) => {
-                    final_snapshot.dt = dt;
-                    self.replace_last_frame_snapshot(&replay_meta, final_snapshot)?;
-                }
-                None => {}
+        match self
+            .frame_persistence
+            .final_frame_action(final_snapshot.frame_number, final_snapshot.time)
+        {
+            Some(FinalStatsFrameAction::Append { dt }) => {
+                final_snapshot.dt = dt;
+                self.capture_frame_snapshot(&replay_meta, final_snapshot)?;
             }
+            Some(FinalStatsFrameAction::ReplaceLast { dt }) => {
+                final_snapshot.dt = dt;
+                self.replace_last_frame_snapshot(&replay_meta, final_snapshot)?;
+            }
+            None => {}
         }
         Ok(())
+    }
+}
+
+fn preserve_resolved_player_info(target: &mut ReplayMeta, previous: &ReplayMeta) {
+    let previous_players = previous
+        .team_zero
+        .iter()
+        .chain(previous.team_one.iter())
+        .collect::<Vec<_>>();
+    for player in target
+        .team_zero
+        .iter_mut()
+        .chain(target.team_one.iter_mut())
+    {
+        let Some(prev) = previous_players
+            .iter()
+            .find(|candidate| candidate.remote_id == player.remote_id)
+        else {
+            continue;
+        };
+        let fallback_debug = format!("{:?}", player.remote_id);
+        let fallback_display = match &player.remote_id {
+            boxcars::RemoteId::PlayStation(id) if id.name.is_empty() => {
+                Some(id.online_id.to_string())
+            }
+            boxcars::RemoteId::PsyNet(id) => Some(id.online_id.to_string()),
+            boxcars::RemoteId::SplitScreen(id) => Some(id.to_string()),
+            boxcars::RemoteId::Steam(id) => Some(id.to_string()),
+            boxcars::RemoteId::Switch(id) => Some(id.online_id.to_string()),
+            boxcars::RemoteId::Xbox(id) => Some(id.to_string()),
+            boxcars::RemoteId::QQ(id) => Some(id.to_string()),
+            boxcars::RemoteId::Epic(id) => Some(id.clone()),
+            _ => None,
+        };
+        let is_fallback_name = |name: &str| {
+            name.is_empty() || name == fallback_debug || fallback_display.as_deref() == Some(name)
+        };
+        if is_fallback_name(&player.name) && !is_fallback_name(&prev.name) {
+            player.name = prev.name.clone();
+        }
+        if player.stats.is_none() && prev.stats.is_some() {
+            player.stats = prev.stats.clone();
+        }
     }
 }
 

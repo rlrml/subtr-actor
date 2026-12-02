@@ -1,12 +1,11 @@
 use super::*;
 
 struct MappingUpdateContext {
-    player_type_actor_ids: Vec<boxcars::ActorId>,
-    car_type_actor_ids: Vec<boxcars::ActorId>,
-    boost_type_actor_ids: Vec<boxcars::ActorId>,
-    dodge_type_actor_ids: Vec<boxcars::ActorId>,
-    jump_type_actor_ids: Vec<boxcars::ActorId>,
-    double_jump_type_actor_ids: Vec<boxcars::ActorId>,
+    car_type_object_id: boxcars::ObjectId,
+    boost_type_object_id: boxcars::ObjectId,
+    dodge_type_object_id: boxcars::ObjectId,
+    jump_type_object_id: boxcars::ObjectId,
+    double_jump_type_object_id: boxcars::ObjectId,
     unique_id_object_id: boxcars::ObjectId,
     team_object_id: boxcars::ObjectId,
     bot_object_id: Option<boxcars::ObjectId>,
@@ -25,6 +24,11 @@ fn synthetic_bot_player_id(actor_id: boxcars::ActorId) -> PlayerId {
 impl<'a> ReplayProcessor<'a> {
     fn mapping_update_context(&self) -> SubtrActorResult<MappingUpdateContext> {
         let cached = &self.cached_object_ids;
+        if cached.player_types.is_empty() {
+            return SubtrActorError::new_result(SubtrActorErrorVariant::ObjectIdNotFound {
+                name: PLAYER_TYPE,
+            });
+        }
         let car_type_object_id = self.required_cached_object_id(cached.car_type, CAR_TYPE)?;
         let boost_type_object_id = self.required_cached_object_id(cached.boost_type, BOOST_TYPE)?;
         let dodge_type_object_id = self.required_cached_object_id(cached.dodge_type, DODGE_TYPE)?;
@@ -39,22 +43,11 @@ impl<'a> ReplayProcessor<'a> {
         let vehicle_object_id = self.required_cached_object_id(cached.vehicle, VEHICLE_KEY)?;
 
         Ok(MappingUpdateContext {
-            player_type_actor_ids: self.get_player_type_actor_ids()?,
-            car_type_actor_ids: self
-                .get_actor_ids_by_object_id(&car_type_object_id)
-                .to_vec(),
-            boost_type_actor_ids: self
-                .get_actor_ids_by_object_id(&boost_type_object_id)
-                .to_vec(),
-            dodge_type_actor_ids: self
-                .get_actor_ids_by_object_id(&dodge_type_object_id)
-                .to_vec(),
-            jump_type_actor_ids: self
-                .get_actor_ids_by_object_id(&jump_type_object_id)
-                .to_vec(),
-            double_jump_type_actor_ids: self
-                .get_actor_ids_by_object_id(&double_jump_type_object_id)
-                .to_vec(),
+            car_type_object_id,
+            boost_type_object_id,
+            dodge_type_object_id,
+            jump_type_object_id,
+            double_jump_type_object_id,
             unique_id_object_id,
             team_object_id,
             bot_object_id: cached.bot,
@@ -138,61 +131,29 @@ impl<'a> ReplayProcessor<'a> {
         }
 
         for update in frame.updated_actors.iter() {
-            macro_rules! maintain_link {
-                ($map:expr_2021, $actor_ids:expr_2021, $get_key:expr_2021, $get_value:expr_2021, $type:path $(, skip_value $skip:expr_2021)?) => {{
-                    if $actor_ids.contains(&update.actor_id) {
-                        let value = attribute_match!(&update.attribute, $type)?;
-                        let _key = $get_key(update.actor_id, value);
-                        let _new_value = $get_value(update.actor_id, value);
-                        if true $(&& _new_value != $skip)? {
-                            let _ = $map.insert(_key, _new_value);
-                        }
-                    }
-                }};
-            }
-            macro_rules! maintain_actor_link {
-                ($map:expr_2021, $actor_ids:expr_2021 $(, skip_value $skip:expr_2021)?) => {
-                    maintain_link!(
-                        $map,
-                        $actor_ids,
-                        // This is slightly confusing, but in these cases we are
-                        // using the attribute as the key to the current actor.
-                        get_actor_id_from_active_actor,
-                        use_update_actor,
-                        boxcars::Attribute::ActiveActor
-                        $(, skip_value $skip)?
-                    )
-                };
-            }
-            macro_rules! maintain_vehicle_key_link {
-                ($map:expr_2021, $actor_ids:expr_2021) => {
-                    maintain_actor_link!($map, $actor_ids)
-                };
-            }
+            let actor_object_id = self
+                .actor_state
+                .actor_states
+                .get(&update.actor_id)
+                .map(|state| state.object_id);
+            let is_player_actor = actor_object_id
+                .is_some_and(|oid| self.cached_object_ids.player_types.contains(&oid));
 
             match update.object_id {
-                object_id
-                    if object_id == ctx.unique_id_object_id
-                        && ctx.player_type_actor_ids.contains(&update.actor_id) =>
-                {
+                object_id if object_id == ctx.unique_id_object_id && is_player_actor => {
                     let unique_id =
                         attribute_match!(&update.attribute, boxcars::Attribute::UniqueId)?;
                     self.insert_player_actor_id(unique_id.remote_id.clone(), update.actor_id);
                 }
-                object_id if object_id == ctx.team_object_id => {
-                    maintain_link!(
-                        self.player_to_team,
-                        ctx.player_type_actor_ids,
-                        use_update_actor,
-                        get_actor_id_from_active_actor,
-                        boxcars::Attribute::ActiveActor,
-                        skip_value boxcars::ActorId(-1)
-                    );
+                object_id if object_id == ctx.team_object_id && is_player_actor => {
+                    let active_actor =
+                        attribute_match!(&update.attribute, boxcars::Attribute::ActiveActor)?;
+                    if active_actor.actor != boxcars::ActorId(-1) {
+                        self.player_to_team
+                            .insert(update.actor_id, active_actor.actor);
+                    }
                 }
-                object_id
-                    if Some(object_id) == ctx.bot_object_id
-                        && ctx.player_type_actor_ids.contains(&update.actor_id) =>
-                {
+                object_id if Some(object_id) == ctx.bot_object_id && is_player_actor => {
                     let is_bot = *attribute_match!(&update.attribute, boxcars::Attribute::Boolean)?;
                     if is_bot
                         && !self
@@ -207,24 +168,25 @@ impl<'a> ReplayProcessor<'a> {
                     }
                 }
                 object_id
-                    if Some(object_id) == ctx.client_loadouts_object_id
-                        && ctx.player_type_actor_ids.contains(&update.actor_id) =>
+                    if Some(object_id) == ctx.client_loadouts_object_id && is_player_actor =>
                 {
                     let loadout =
                         attribute_match!(&update.attribute, boxcars::Attribute::TeamLoadout)?;
                     self.player_actor_to_loadout
                         .insert(update.actor_id, **loadout);
                 }
-                object_id if object_id == ctx.player_replication_object_id => {
-                    maintain_actor_link!(self.player_to_car, ctx.car_type_actor_ids);
-                    maintain_link!(
-                        self.car_to_player,
-                        ctx.car_type_actor_ids,
-                        use_update_actor,
-                        get_actor_id_from_active_actor,
-                        boxcars::Attribute::ActiveActor,
-                        skip_value boxcars::ActorId(-1)
-                    );
+                object_id
+                    if object_id == ctx.player_replication_object_id
+                        && actor_object_id == Some(ctx.car_type_object_id) =>
+                {
+                    let active_actor =
+                        attribute_match!(&update.attribute, boxcars::Attribute::ActiveActor)?;
+                    if active_actor.actor != boxcars::ActorId(-1) {
+                        self.player_to_car
+                            .insert(active_actor.actor, update.actor_id);
+                        self.car_to_player
+                            .insert(update.actor_id, active_actor.actor);
+                    }
                 }
                 // The two camera-settings attributes only ever appear on
                 // `TAGame.CameraSettingsActor_TA` actors, so matching on the
@@ -247,6 +209,16 @@ impl<'a> ReplayProcessor<'a> {
                             self.player_actor_to_camera_settings
                                 .insert(active_actor.actor, settings);
                         }
+                    } else if let Some(previous_player_actor) = self
+                        .camera_settings_actor_to_player_actor
+                        .remove(&update.actor_id)
+                        && self
+                            .player_actor_to_camera_settings_actor
+                            .get(&previous_player_actor)
+                            == Some(&update.actor_id)
+                    {
+                        self.player_actor_to_camera_settings_actor
+                            .remove(&previous_player_actor);
                     }
                 }
                 object_id if Some(object_id) == ctx.camera_settings_profile_object_id => {
@@ -265,13 +237,25 @@ impl<'a> ReplayProcessor<'a> {
                     }
                 }
                 object_id if object_id == ctx.vehicle_object_id => {
-                    maintain_vehicle_key_link!(self.car_to_boost, ctx.boost_type_actor_ids);
-                    maintain_vehicle_key_link!(self.car_to_dodge, ctx.dodge_type_actor_ids);
-                    maintain_vehicle_key_link!(self.car_to_jump, ctx.jump_type_actor_ids);
-                    maintain_vehicle_key_link!(
-                        self.car_to_double_jump,
-                        ctx.double_jump_type_actor_ids
-                    );
+                    let links = if actor_object_id == Some(ctx.boost_type_object_id) {
+                        Some(&mut self.car_to_boost)
+                    } else if actor_object_id == Some(ctx.dodge_type_object_id) {
+                        Some(&mut self.car_to_dodge)
+                    } else if actor_object_id == Some(ctx.jump_type_object_id) {
+                        Some(&mut self.car_to_jump)
+                    } else if actor_object_id == Some(ctx.double_jump_type_object_id) {
+                        Some(&mut self.car_to_double_jump)
+                    } else {
+                        None
+                    };
+                    if let Some(links) = links {
+                        let active_actor =
+                            attribute_match!(&update.attribute, boxcars::Attribute::ActiveActor)?;
+                        links.retain(|_, component| *component != update.actor_id);
+                        if active_actor.actor != boxcars::ActorId(-1) {
+                            links.insert(active_actor.actor, update.actor_id);
+                        }
+                    }
                 }
                 _ => {}
             }

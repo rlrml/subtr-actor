@@ -1,8 +1,10 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -82,16 +84,23 @@ private:
   BuildInfoLen rustBuildInfoLen = nullptr;
   WriteBuildInfo rustWriteBuildInfo = nullptr;
 
-  // Export tick bookkeeping. Everything below is only touched from the game
-  // thread (SetTimeout callbacks, hooks, and notifiers all run there), so no
-  // synchronization is needed; the Rust side owns all cross-thread state.
-  std::shared_ptr<bool> exportTickCancelled = std::make_shared<bool>(false);
+  // Export tick bookkeeping. Most fields below are only touched from the game
+  // thread (SetTimeout callbacks, hooks, and notifiers all run there);
+  // statusMutex guards lastStatus and lastErrorText across the game and render
+  // threads.
+  std::shared_ptr<std::atomic<bool>> exportTickCancelled =
+      std::make_shared<std::atomic<bool>>(false);
   bool wasInGame = false;
   uint64_t frameNumber = 0;
   float lastTime = 0.0f;
+  bool hasLastTime = false;
+  uint32_t lastClientCount = 0;
   std::optional<float> lastProcessedGameTime;
+  // Guards lastStatus and lastErrorText between game-thread updates and
+  // render-thread reads in RenderSettings().
+  mutable std::mutex statusMutex;
   // Refreshed from state_export_status every tick (atomics-only, so this is
-  // effectively free); also read by the settings window.
+  // effectively free); also read by the settings window under statusMutex.
   SeStatus lastStatus{};
   // Last engine error, cached on the game thread by refreshStatus so the
   // render-thread settings window never calls into the engine concurrently
@@ -115,6 +124,7 @@ private:
   std::unordered_map<std::string, uint32_t> uniqueIdPlayerIndices;
   std::unordered_map<std::string, uint32_t> stableBotPlayerIndices;
   std::unordered_map<uintptr_t, uint32_t> stablePriPlayerIndices;
+  std::unordered_map<uintptr_t, uint32_t> stableCarPlayerIndices;
   std::unordered_map<uintptr_t, PlayerStatSnapshot> lastPlayerStats;
   std::unordered_map<uintptr_t, PlayerStatSnapshot> suppressedPlayerStatDeltas;
   std::unordered_map<uint32_t, bool> lastCanJump;
@@ -170,7 +180,7 @@ private:
   // tick.cpp
   void scheduleExportTick(float delaySeconds = 0.25f);
   void tick();
-  void refreshStatus();
+  SeStatus refreshStatus();
   void resetLiveState();
 
   // sampling.cpp
@@ -191,6 +201,7 @@ private:
   void rememberTeamScores(const SeGoalEvent &goal);
   bool goalEventIsDuplicate(const SeGoalEvent &goal) const;
   uint32_t stablePlayerIndexForPri(PriWrapper pri, uint32_t fallbackIndex);
+  uint32_t stablePlayerIndexForCarWithoutPri(CarWrapper car);
   void clearPendingFrameEvents();
   void commitPendingFrameEvents();
   void attachPendingFrameEvents(SeFrame &frame);

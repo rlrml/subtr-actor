@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::*;
 use crate::stats::accumulators::*;
@@ -153,6 +153,90 @@ impl IncrementalMovementProjection {
     }
 }
 
+/// Incrementally maintained ball-half projection: folds each committed
+/// `BallHalfEvent` once into `base` and overlays the single pending span.
+#[derive(Debug, Clone, Default)]
+struct IncrementalBallHalfProjection {
+    base: BallHalfStatsAccumulator,
+    committed_cursor: usize,
+}
+
+impl IncrementalBallHalfProjection {
+    fn project(
+        &mut self,
+        committed: &[BallHalfEvent],
+        pending: Option<&BallHalfEvent>,
+    ) -> BallHalfStatsAccumulator {
+        for event in committed.get(self.committed_cursor..).unwrap_or(&[]) {
+            self.base.apply_event(event);
+        }
+        self.committed_cursor = committed.len();
+
+        let mut snapshot = self.base.clone();
+        if let Some(event) = pending {
+            snapshot.apply_event(event);
+        }
+        snapshot
+    }
+}
+
+/// Incrementally maintained ball-third projection: folds each committed
+/// `BallThirdEvent` once into `base` and overlays the single pending span.
+#[derive(Debug, Clone, Default)]
+struct IncrementalBallThirdProjection {
+    base: BallThirdStatsAccumulator,
+    committed_cursor: usize,
+}
+
+impl IncrementalBallThirdProjection {
+    fn project(
+        &mut self,
+        committed: &[BallThirdEvent],
+        pending: Option<&BallThirdEvent>,
+    ) -> BallThirdStatsAccumulator {
+        for event in committed.get(self.committed_cursor..).unwrap_or(&[]) {
+            self.base.apply_event(event);
+        }
+        self.committed_cursor = committed.len();
+
+        let mut snapshot = self.base.clone();
+        if let Some(event) = pending {
+            snapshot.apply_event(event);
+        }
+        snapshot
+    }
+}
+
+/// Incrementally maintained territorial-pressure projection: folds each
+/// finalized session once into `base` and overlays the at-most-one active
+/// session.
+#[derive(Debug, Clone, Default)]
+struct IncrementalTerritorialPressureProjection {
+    base: TerritorialPressureStatsAccumulator,
+    committed_cursor: usize,
+}
+
+impl IncrementalTerritorialPressureProjection {
+    fn project(
+        &mut self,
+        committed: &[TerritorialPressureEvent],
+        active: Option<&TerritorialPressureEvent>,
+        tracked_time: f32,
+    ) -> TerritorialPressureStatsAccumulator {
+        for event in committed.get(self.committed_cursor..).unwrap_or(&[]) {
+            self.base.apply_event(event);
+        }
+        self.committed_cursor = committed.len();
+
+        let mut snapshot = self.base.clone();
+        snapshot.set_tracked_time(tracked_time);
+        if let Some(event) = active {
+            snapshot.apply_event(event);
+        }
+        snapshot
+    }
+}
+
 /// Positioning stats over the committed span streams plus the open spans.
 ///
 /// Committed spans are folded into `base` once; the open spans and the
@@ -261,90 +345,84 @@ impl IncrementalRotationProjection {
     }
 }
 
-/// How many of the newest touches stay outside the touch checkpoint. Touch
-/// classification is revised in place for recent touches (ball travel, shot
-/// and possession resolution), so these are re-folded every frame; a revision
-/// older than the checkpoint just forces a full rebuild.
-const TOUCH_CHECKPOINT_LAG: usize = 8;
-
-/// Touch stats equal to rebuilding from every touch event at the current
-/// frame. The only frame-dependent fields are the time/frames since each
-/// player's last touch, which `begin_sample` recomputes from the last touch.
-#[derive(Debug, Clone, Default)]
-struct IncrementalTouchProjection {
-    checkpoint: TouchStatsAccumulator,
-    checkpoint_len: usize,
-    lowest_revised_index: Option<usize>,
-}
-
-impl IncrementalTouchProjection {
-    fn note_revisions(&mut self, touch: &TouchCalculator) {
-        if let Some(index) = touch.lowest_revised_index() {
-            self.lowest_revised_index = Some(
-                self.lowest_revised_index
-                    .map_or(index, |lowest| lowest.min(index)),
-            );
-        }
-    }
-
-    fn project(&mut self, touch: &TouchCalculator, frame: &FrameInfo) -> TouchStatsAccumulator {
-        let events = touch.events();
-        if events.len() < self.checkpoint_len
-            || self
-                .lowest_revised_index
-                .is_some_and(|index| index < self.checkpoint_len)
-        {
-            self.checkpoint = TouchStatsAccumulator::default();
-            self.checkpoint_len = 0;
-        }
-        self.lowest_revised_index = None;
-        let checkpoint_target = events.len().saturating_sub(TOUCH_CHECKPOINT_LAG);
-        if checkpoint_target > self.checkpoint_len {
-            for event in &events[self.checkpoint_len..checkpoint_target] {
-                self.checkpoint.apply_touch_event(event, frame);
-            }
-            self.checkpoint_len = checkpoint_target;
-        }
-
-        let mut snapshot = self.checkpoint.clone();
-        for event in &events[self.checkpoint_len..] {
-            snapshot.apply_touch_event(event, frame);
-        }
-        snapshot.begin_sample(frame);
-        snapshot.set_current_last_touch_player(events.last().map(|event| event.player.clone()));
-        snapshot
-    }
-}
-
-/// Committed span events folded once, with the in-progress span overlaid.
-#[derive(Debug, Clone, Default)]
-struct IncrementalSpanStats<A> {
-    base: A,
-    cursor: usize,
-}
-
-impl<A: Clone> IncrementalSpanStats<A> {
-    fn project<'a, E: 'a>(
-        &mut self,
-        committed: &[E],
-        pending: impl IntoIterator<Item = &'a E>,
-        apply: impl Fn(&mut A, &E),
-    ) -> A {
-        for event in events_since(&mut self.cursor, committed) {
-            apply(&mut self.base, event);
-        }
-        let mut snapshot = self.base.clone();
-        for event in pending {
-            apply(&mut snapshot, event);
-        }
-        snapshot
-    }
-}
-
 fn events_since<'a, E>(cursor: &mut usize, events: &'a [E]) -> &'a [E] {
     let start = (*cursor).min(events.len());
     *cursor = events.len();
     &events[start..]
+}
+
+/// Incrementally maintained touch-stats projection.
+///
+/// `TouchCalculator` retroactively updates a small bounded set of recent
+/// touches in place (pending dodge-lag, control-follow, shot-projection,
+/// outcome shot/save confirmation, and active ball-movement credit). Once a
+/// touch leaves `TouchCalculator::mutable_event_indices()` (and no earlier
+/// touch by the same player is still mutable), it is folded once into `base`
+/// and never re-folded. Each frame clones `base`, refreshes recency timers
+/// against the latest live frame (freezing timers and `is_last_touch` during
+/// non-live stoppages to match JS event derivation), and overlays the small
+/// deferred set in chronological order.
+#[derive(Debug, Clone, Default)]
+struct IncrementalTouchProjection {
+    base: TouchStatsAccumulator,
+    next_event_index: usize,
+    deferred_indices: BTreeSet<usize>,
+    last_live_frame: Option<FrameInfo>,
+    #[cfg(test)]
+    base_folds: usize,
+}
+
+impl IncrementalTouchProjection {
+    fn project(
+        &mut self,
+        events: &[TouchClassificationEvent],
+        mutable_indices: &BTreeSet<usize>,
+        frame: &FrameInfo,
+        live_play: bool,
+    ) -> TouchStatsAccumulator {
+        if live_play {
+            self.last_live_frame = Some(frame.clone());
+        }
+        let sample_frame = if live_play {
+            frame
+        } else {
+            self.last_live_frame.as_ref().unwrap_or(frame)
+        };
+
+        for index in self.next_event_index..events.len() {
+            self.deferred_indices.insert(index);
+        }
+        self.next_event_index = events.len();
+
+        let mut blocked_players = HashSet::<&PlayerId>::new();
+        let mut still_deferred = BTreeSet::new();
+        for &index in &self.deferred_indices {
+            let Some(event) = events.get(index) else {
+                continue;
+            };
+            if mutable_indices.contains(&index) || blocked_players.contains(&event.player) {
+                blocked_players.insert(&event.player);
+                still_deferred.insert(index);
+            } else {
+                self.base.apply_touch_event(event, sample_frame);
+                #[cfg(test)]
+                {
+                    self.base_folds += 1;
+                }
+            }
+        }
+        self.deferred_indices = still_deferred;
+
+        let mut snapshot = self.base.clone();
+        snapshot.begin_sample(sample_frame);
+        for &index in &self.deferred_indices {
+            if let Some(event) = events.get(index) {
+                snapshot.apply_touch_event(event, sample_frame);
+            }
+        }
+        snapshot.set_current_last_touch_player(events.last().map(|event| event.player.clone()));
+        snapshot
+    }
 }
 
 /// Folds every mechanic/state calculator's events into per-frame cumulative stat accumulators.
@@ -354,16 +432,17 @@ pub struct StatsProjectionNode {
     state: StatsProjectionState,
     cursors: StatsProjectionCursors,
     movement_projection: IncrementalMovementProjection,
+    ball_half_projection: IncrementalBallHalfProjection,
+    ball_third_projection: IncrementalBallThirdProjection,
+    territorial_pressure_projection: IncrementalTerritorialPressureProjection,
+    touch_projection: IncrementalTouchProjection,
     positioning_projection: IncrementalPositioningProjection,
     rotation_projection: IncrementalRotationProjection,
-    touch_projection: IncrementalTouchProjection,
-    ball_half_projection: IncrementalSpanStats<BallHalfStatsAccumulator>,
-    ball_third_projection: IncrementalSpanStats<BallThirdStatsAccumulator>,
-    territorial_pressure_projection: IncrementalSpanStats<TerritorialPressureStatsAccumulator>,
     powerslide: PowerslideProjectionState,
     boost_current_amount_consistency: BoostCurrentAmountConsistencyTracker,
     last_powerslide_sample_frame: Option<usize>,
     last_possession_sample_frame: Option<usize>,
+    last_territorial_pressure_sample_frame: Option<usize>,
     /// Live frames awaiting a possession label. Backdated loss means a frame's
     /// owning team is only known once a later touch (or timeout) resolves it, so
     /// these are accumulated when the resolver finalizes the segment that covers
@@ -397,7 +476,6 @@ struct StatsProjectionCursors {
     fifty_fifty: usize,
     kickoff: usize,
     rush: usize,
-    touch: usize,
     whiff: usize,
     beaten_to_ball: usize,
     wavedash: usize,
@@ -480,7 +558,6 @@ impl StatsProjectionNode {
             self.state.one_timer.clear_current_last();
             self.state.pass.clear_current_last();
             self.state.half_volley.reset_current_last_event_marker();
-            self.state.touch.set_current_last_touch_player(None);
             self.state.wall_aerial.reset_current_last_event_marker();
             self.state
                 .wall_aerial_shot
@@ -499,7 +576,6 @@ impl StatsProjectionNode {
             self.state.ceiling_shot.begin_sample(frame);
             self.state.flick.begin_sample(frame);
             self.state.half_flip.begin_sample(frame);
-            self.state.touch.begin_sample(frame);
             self.state.wavedash.begin_sample(frame);
             self.state.whiff.begin_sample(frame);
         }
@@ -571,6 +647,7 @@ impl StatsProjectionNode {
             GameplayPhase::ActivePlay | GameplayPhase::KickoffWaitingForTouch
         );
         let gameplay = ctx.get::<GameplayState>()?;
+        let speed_flip = ctx.get::<SpeedFlipCalculator>()?;
         let speed_flip_stats_advance = live_play || gameplay.ball_has_been_hit == Some(false);
         let should_sample_powerslide =
             self.last_powerslide_sample_frame != Some(frame.frame_number);
@@ -676,30 +753,24 @@ impl StatsProjectionNode {
             self.drain_possession_buffer_through(segment.end_frame, segment.label.as_label_value());
         }
         let ball_half = ctx.get::<BallHalfCalculator>()?;
-        self.state.ball_half = self.ball_half_projection.project(
-            ball_half.events(),
-            ball_half.pending_event(),
-            BallHalfStatsAccumulator::apply_event,
-        );
+        self.state.ball_half = self
+            .ball_half_projection
+            .project(ball_half.events(), ball_half.pending_event());
         let ball_third = ctx.get::<BallThirdCalculator>()?;
-        self.state.ball_third = self.ball_third_projection.project(
-            ball_third.events(),
-            ball_third.pending_event(),
-            BallThirdStatsAccumulator::apply_event,
-        );
+        self.state.ball_third = self
+            .ball_third_projection
+            .project(ball_third.events(), ball_third.pending_event());
         let territorial_pressure = ctx.get::<TerritorialPressureCalculator>()?;
-        if live_play {
+        if live_play && self.last_territorial_pressure_sample_frame != Some(frame.frame_number) {
             self.territorial_pressure_tracked_time += frame.dt;
         }
-        let active_territorial_pressure = territorial_pressure.active_projected_event();
+        self.last_territorial_pressure_sample_frame = Some(frame.frame_number);
+        let active_territorial_pressure_event = territorial_pressure.active_projected_event();
         self.state.territorial_pressure = self.territorial_pressure_projection.project(
             territorial_pressure.events(),
-            active_territorial_pressure.as_ref(),
-            TerritorialPressureStatsAccumulator::apply_event,
+            active_territorial_pressure_event.as_ref(),
+            self.territorial_pressure_tracked_time,
         );
-        self.state
-            .territorial_pressure
-            .set_tracked_time(self.territorial_pressure_tracked_time);
         let rotation = ctx.get::<RotationCalculator>()?;
         self.state.rotation = self.rotation_projection.project(rotation);
         let rush = ctx.get::<RushCalculator>()?;
@@ -707,11 +778,10 @@ impl StatsProjectionNode {
             self.state.rush.apply_event(event);
         }
         let touch = ctx.get::<TouchCalculator>()?;
-        self.touch_projection.note_revisions(touch);
-        if live_play || self.cursors.touch != touch.events().len() {
-            self.state.touch = self.touch_projection.project(touch, frame);
-            self.cursors.touch = touch.events().len();
-        }
+        let mutable_touch_indices = touch.mutable_event_indices();
+        self.state.touch =
+            self.touch_projection
+                .project(touch.events(), &mutable_touch_indices, frame, live_play);
         let whiff = ctx.get::<WhiffCalculator>()?;
         if live_play {
             for event in Self::events_since(&mut self.cursors.whiff, whiff.events()) {
@@ -732,7 +802,6 @@ impl StatsProjectionNode {
                 self.state.wavedash.apply_event(event);
             }
         }
-        let speed_flip = ctx.get::<SpeedFlipCalculator>()?;
         if speed_flip_stats_advance {
             self.state.speed_flip.begin_sample(frame);
             for event in Self::events_since(&mut self.cursors.speed_flip, speed_flip.events()) {

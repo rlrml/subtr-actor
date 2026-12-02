@@ -69,3 +69,121 @@ fn mismatched_feature_order_is_rejected() {
     });
     assert!(WhiffModel::from_json(&text.to_string()).is_err());
 }
+
+#[test]
+fn from_json_validates_classes_priors_stages_and_tree_bounds() {
+    let base_features: Vec<&str> = FEATURE_NAMES.to_vec();
+    let valid_tree = serde_json::json!({
+        "feature": [0, -2, -2],
+        "threshold": [10.0, -2.0, -2.0],
+        "left": [1, -1, -1],
+        "right": [2, -1, -1],
+        "value": [0.0, 1.0, -1.0],
+    });
+
+    // Empty classes rejected.
+    let empty_classes = serde_json::json!({
+        "name": "bad",
+        "classes": [],
+        "feature_names": base_features,
+        "feature_version": FEATURE_VERSION,
+        "missing_value": -999.0,
+        "learning_rate": 1.0,
+        "init_log_prior": [],
+        "stages": [],
+    });
+    assert!(WhiffModel::from_json(&empty_classes.to_string()).is_err());
+
+    // Prior length mismatch rejected.
+    let bad_prior = serde_json::json!({
+        "name": "bad",
+        "classes": ["a", "b"],
+        "feature_names": base_features,
+        "feature_version": FEATURE_VERSION,
+        "missing_value": -999.0,
+        "learning_rate": 1.0,
+        "init_log_prior": [0.0],
+        "stages": [],
+    });
+    assert!(WhiffModel::from_json(&bad_prior.to_string()).is_err());
+
+    // Stage class-count mismatch rejected.
+    let bad_stage = serde_json::json!({
+        "name": "bad",
+        "classes": ["a", "b"],
+        "feature_names": base_features,
+        "feature_version": FEATURE_VERSION,
+        "missing_value": -999.0,
+        "learning_rate": 1.0,
+        "init_log_prior": [0.0, 0.0],
+        "stages": [[valid_tree]],
+    });
+    assert!(WhiffModel::from_json(&bad_stage.to_string()).is_err());
+
+    // Out-of-bounds feature index rejected.
+    let bad_feature = serde_json::json!({
+        "name": "bad",
+        "classes": ["a"],
+        "feature_names": base_features,
+        "feature_version": FEATURE_VERSION,
+        "missing_value": -999.0,
+        "learning_rate": 1.0,
+        "init_log_prior": [0.0],
+        "stages": [[{
+            "feature": [FEATURE_NAMES.len() as i64, -2, -2],
+            "threshold": [10.0, -2.0, -2.0],
+            "left": [1, -1, -1],
+            "right": [2, -1, -1],
+            "value": [0.0, 1.0, -1.0],
+        }]],
+    });
+    assert!(WhiffModel::from_json(&bad_feature.to_string()).is_err());
+
+    // Out-of-bounds child index rejected.
+    let bad_child = serde_json::json!({
+        "name": "bad",
+        "classes": ["a"],
+        "feature_names": base_features,
+        "feature_version": FEATURE_VERSION,
+        "missing_value": -999.0,
+        "learning_rate": 1.0,
+        "init_log_prior": [0.0],
+        "stages": [[{
+            "feature": [0, -2],
+            "threshold": [10.0, -2.0],
+            "left": [1, -1],
+            "right": [9, -1],
+            "value": [0.0, 1.0],
+        }]],
+    });
+    assert!(WhiffModel::from_json(&bad_child.to_string()).is_err());
+
+    // Cyclic tree rejected by from_json, and direct Tree::predict terminates safely.
+    let cyclic_json = serde_json::json!({
+        "name": "cyclic",
+        "classes": ["a"],
+        "feature_names": base_features,
+        "feature_version": FEATURE_VERSION,
+        "missing_value": -999.0,
+        "learning_rate": 1.0,
+        "init_log_prior": [0.0],
+        "stages": [[{
+            "feature": [0, 0],
+            "threshold": [10.0, 10.0],
+            "left": [1, 0],
+            "right": [1, 0],
+            "value": [1.5, 2.5],
+        }]],
+    });
+    assert!(WhiffModel::from_json(&cyclic_json.to_string()).is_err());
+
+    let cyclic_tree = Tree {
+        feature: vec![0, 0],
+        threshold: vec![10.0, 10.0],
+        left: vec![1, 0],
+        right: vec![1, 0],
+        value: vec![1.5, 2.5],
+    };
+    let prediction = cyclic_tree.predict(&features(0.0));
+    assert!(prediction.is_finite());
+}

@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import {
   PlaylistLoadCache,
   PlaylistSession,
+  ReplayPlaylistPlayer,
   createFullReplayPlaylistItem,
   createReplaySource,
   parsePlaylistManifest,
   resolvePlaylistItem,
 } from "../src/lib";
-import type { LoadedReplay, ReplayModel } from "../src/lib";
+import type { LoadedReplay, ReplayModel, ReplayPlayerState } from "../src/lib";
 
 test("playlist manifests preserve generic playback policy", () => {
   const manifest = parsePlaylistManifest({
@@ -379,4 +380,181 @@ test("cleared in-flight loads do not restore cached replay state", async () => {
   assert.equal(await pending, "loaded");
   assert.equal(cache.has("a"), false);
   assert.deepEqual(cache.getStates(), []);
+});
+
+test("PlaylistSession and ReplayPlaylistPlayer constructors handle failing initial loads without unhandled rejections", async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason);
+  };
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const failingSession = new PlaylistSession([
+      {
+        replay: {
+          id: "broken-session",
+          async load() {
+            throw new Error("session load failed");
+          },
+        },
+        start: { kind: "time", value: 0 },
+        end: { kind: "time", value: 1 },
+      },
+    ]);
+    const failingPlayer = new ReplayPlaylistPlayer({} as HTMLElement, [
+      {
+        replay: {
+          id: "broken-player",
+          async load() {
+            throw new Error("player load failed");
+          },
+        },
+        start: { kind: "time", value: 0 },
+        end: { kind: "time", value: 1 },
+      },
+    ]);
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(unhandled, []);
+    assert.equal(failingSession.getState().error, "session load failed");
+    assert.equal(failingPlayer.getState().error, "player load failed");
+
+    await assert.rejects(() => failingSession.waitForCurrentItem(), /session load failed/);
+    await assert.rejects(() => failingPlayer.waitForCurrentItem(), /player load failed/);
+
+    failingSession.destroy();
+    failingPlayer.destroy();
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+test("ReplayPlaylistPlayer auto-advance pauses active playback and avoids livelock or unhandled rejections", async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason);
+  };
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const playlist = new ReplayPlaylistPlayer(
+      {} as HTMLElement,
+      [
+        {
+          replay: {
+            id: "clip-1",
+            async load() {
+              throw new Error("unused");
+            },
+          },
+          start: { kind: "time", value: 0 },
+          end: { kind: "time", value: 10 },
+        },
+        {
+          replay: {
+            id: "clip-2",
+            async load() {
+              throw new Error("next item failed");
+            },
+          },
+          start: { kind: "time", value: 0 },
+          end: { kind: "time", value: 10 },
+        },
+      ],
+      { autoplay: true, advanceMode: "auto", preloadPolicy: { kind: "none" } },
+    );
+    await playlist.waitForCurrentItem().catch(() => {});
+
+    let loadCalls = 0;
+    let resolveNextLoad!: () => void;
+    let rejectNextLoad!: (error: Error) => void;
+    const setStateCalls: Array<Partial<ReplayPlayerState>> = [];
+
+    const internals = playlist as unknown as {
+      currentItemIndex: number;
+      currentResolvedItem: {
+        start: { time: number; frameIndex: number };
+        end: { time: number; frameIndex: number };
+        duration: number;
+      };
+      playbackIntent: boolean;
+      player: {
+        setState(patch: Partial<ReplayPlayerState>): void;
+        getState(): ReplayPlayerState;
+        destroy(): void;
+      };
+      setCurrentItemIndex(index: number): Promise<void>;
+      handlePlayerState(state: ReplayPlayerState): void;
+    };
+
+    const basePlayerState = {
+      currentTime: 10,
+      duration: 10,
+      frameIndex: 10,
+      playing: true,
+      speed: 1,
+      cameraDistanceScale: 1,
+      customCameraSettings: null,
+      cameraViewMode: "free",
+      attachedPlayerId: null,
+      ballCamEnabled: false,
+      boostPickupAnimationEnabled: true,
+      hitboxWireframesEnabled: false,
+      hitboxOnlyModeEnabled: false,
+      skipPostGoalTransitionsEnabled: true,
+      skipKickoffsEnabled: false,
+      activeMetadata: null,
+    } as unknown as ReplayPlayerState;
+
+    internals.currentItemIndex = 0;
+    internals.playbackIntent = true;
+    internals.currentResolvedItem = {
+      start: { time: 0, frameIndex: 0 },
+      end: { time: 10, frameIndex: 10 },
+      duration: 10,
+    };
+    internals.player = {
+      setState(patch) {
+        setStateCalls.push(patch);
+        // Simulate ReplayPlayer notifying subscribers synchronously on setState.
+        internals.handlePlayerState({ ...basePlayerState, ...patch });
+      },
+      getState: () => basePlayerState,
+      destroy() {},
+    };
+    internals.setCurrentItemIndex = () => {
+      loadCalls += 1;
+      return new Promise<void>((resolve, reject) => {
+        resolveNextLoad = resolve;
+        rejectNextLoad = reject;
+      });
+    };
+
+    // Simulate multiple animation-frame ticks at endTime while the next item is still loading.
+    internals.handlePlayerState(basePlayerState);
+    internals.handlePlayerState(basePlayerState);
+    internals.handlePlayerState(basePlayerState);
+
+    assert.equal(loadCalls, 1, "auto-advance must not livelock by restarting load on each tick");
+    assert.deepEqual(setStateCalls, [{ currentTime: 10, playing: false }]);
+    assert.equal(
+      internals.playbackIntent,
+      true,
+      "playbackIntent must stay true across auto-advance",
+    );
+
+    // Rejecting the fire-and-forget auto-advance must not trigger an unhandledRejection.
+    rejectNextLoad(new Error("next item failed"));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(unhandled, []);
+
+    // After settlement, a subsequent auto-advance is allowed again.
+    internals.handlePlayerState(basePlayerState);
+    assert.equal(loadCalls, 2);
+    resolveNextLoad();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    playlist.destroy();
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
 });

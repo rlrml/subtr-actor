@@ -11,20 +11,9 @@ use wasm_bindgen::prelude::*;
 
 pub mod training;
 
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = console)]
-    fn log(s: &str);
-}
-
-macro_rules! console_log {
-    ($($t:tt)*) => (log(&format_args!($($t)*).to_string()))
-}
-
 #[wasm_bindgen(start)]
 pub fn main() {
     console_error_panic_hook::set_once();
-    console_log!("subtr-actor WASM bindings loaded");
 }
 
 // Default feature adders (same as Python bindings)
@@ -359,12 +348,23 @@ fn stats_timeline_json_parts(
     Ok(result.into())
 }
 
+fn validate_fps(fps: Option<f32>) -> Result<f32, JsValue> {
+    let fps = fps.unwrap_or(10.0);
+    if !fps.is_finite() || fps <= 0.0 {
+        return Err(JsValue::from_str(&format!(
+            "fps must be a finite value greater than 0, got {fps}"
+        )));
+    }
+    Ok(fps)
+}
+
 /// Parse a replay file and return the raw replay data as JavaScript object
 #[wasm_bindgen]
 pub fn parse_replay(data: &[u8]) -> Result<JsValue, JsValue> {
     let replay = parse_replay_from_data(data)?;
     let replay_value = serde_json::to_value(&replay)
         .map_err(|e| JsValue::from_str(&format!("Failed to serialize replay: {e}")))?;
+    drop(replay);
 
     json_to_js(&replay_value)
         .map_err(|e| JsValue::from_str(&format!("Failed to convert to JS: {e}")))
@@ -378,12 +378,12 @@ pub fn get_ndarray_with_info(
     player_feature_adders: Option<Vec<String>>,
     fps: Option<f32>,
 ) -> Result<JsValue, JsValue> {
-    let replay = parse_replay_from_data(data)?;
+    let fps = validate_fps(fps)?;
     let mut collector = build_ndarray_collector(global_feature_adders, player_feature_adders)?;
+    let replay = parse_replay_from_data(data)?;
 
     // Use FrameRateDecorator with specified FPS (default 10.0)
-    let mut decorated_collector =
-        FrameRateDecorator::new_from_fps(fps.unwrap_or(10.0), &mut collector);
+    let mut decorated_collector = FrameRateDecorator::new_from_fps(fps, &mut collector);
 
     let mut processor = ReplayProcessor::new(&replay)
         .map_err(|e| JsValue::from_str(&format!("Failed to create processor: {}", e.variant)))?;
@@ -391,6 +391,8 @@ pub fn get_ndarray_with_info(
     processor
         .process(&mut decorated_collector)
         .map_err(|e| JsValue::from_str(&format!("Failed to process replay: {}", e.variant)))?;
+    drop(processor);
+    drop(replay);
 
     let (replay_meta_with_headers, ndarray) = collector
         .get_meta_and_ndarray()
@@ -416,13 +418,13 @@ pub fn get_replay_meta(
     global_feature_adders: Option<Vec<String>>,
     player_feature_adders: Option<Vec<String>>,
 ) -> Result<JsValue, JsValue> {
-    let replay = parse_replay_from_data(data)?;
-
     let mut collector = build_ndarray_collector(global_feature_adders, player_feature_adders)?;
+    let replay = parse_replay_from_data(data)?;
 
     let replay_meta = collector
         .process_and_get_meta_and_headers(&replay)
         .map_err(|e| JsValue::from_str(&format!("Failed to get metadata: {}", e.variant)))?;
+    drop(replay);
 
     serde_wasm_bindgen::to_value(&replay_meta)
         .map_err(|e| JsValue::from_str(&format!("Failed to convert to JS: {e}")))
@@ -447,6 +449,7 @@ pub fn get_column_headers(
 pub fn get_replay_frames_data(data: &[u8]) -> Result<JsValue, JsValue> {
     let replay = parse_replay_from_data(data)?;
     let replay_data = collect_replay_data_with_optional_progress(&replay, None)?;
+    drop(replay);
 
     serde_wasm_bindgen::to_value(&replay_data)
         .map_err(|e| JsValue::from_str(&format!("Failed to convert to JS: {e}")))
@@ -463,6 +466,7 @@ pub fn get_replay_frames_data_with_progress(
         &replay,
         Some((&callback, report_every_n_frames.unwrap_or(1000))),
     )?;
+    drop(replay);
 
     serde_wasm_bindgen::to_value(&replay_data)
         .map_err(|e| JsValue::from_str(&format!("Failed to convert to JS: {e}")))
@@ -479,6 +483,7 @@ pub fn get_replay_frames_data_json_with_progress(
         &replay,
         Some((&callback, report_every_n_frames.unwrap_or(1000))),
     )?;
+    drop(replay);
     serde_json::to_vec(&replay_data)
         .map_err(|e| JsValue::from_str(&format!("Failed to serialize replay data: {e}")))
 }
@@ -496,6 +501,7 @@ pub fn get_replay_bundle_json_with_progress(
         Some((&callback, report_every_n_frames.unwrap_or(1000))),
         include_expected_goals.unwrap_or(false),
     )?;
+    drop(replay);
 
     let result = Object::new();
     {
@@ -547,6 +553,7 @@ pub fn get_replay_bundle_json_parts_with_progress(
         Some((&callback, report_every_n_frames.unwrap_or(1000))),
         include_expected_goals.unwrap_or(false),
     )?;
+    drop(replay);
 
     let result = Object::new();
     {
@@ -602,6 +609,7 @@ pub fn get_stats_timeline(
         .map_err(|e| {
             JsValue::from_str(&format!("Failed to process replay stats: {}", e.variant))
         })?;
+    drop(replay);
 
     serde_wasm_bindgen::to_value(&stats_timeline)
         .map_err(|e| JsValue::from_str(&format!("Failed to convert to JS: {e}")))
@@ -625,6 +633,7 @@ pub fn get_stats_timeline_json(
         .map_err(|e| {
             JsValue::from_str(&format!("Failed to process replay stats: {}", e.variant))
         })?;
+    drop(replay);
 
     serde_json::to_vec(&stats_timeline)
         .map_err(|e| JsValue::from_str(&format!("Failed to serialize stats timeline: {e}")))
@@ -639,6 +648,7 @@ pub fn get_legacy_stats_timeline_json(data: &[u8]) -> Result<Vec<u8>, JsValue> {
         .map_err(|e| {
             JsValue::from_str(&format!("Failed to process replay stats: {}", e.variant))
         })?;
+    drop(replay);
 
     serde_json::to_vec(&stats_timeline)
         .map_err(|e| JsValue::from_str(&format!("Failed to serialize stats timeline: {e}")))
@@ -663,6 +673,7 @@ pub fn get_stats_timeline_json_parts(
         .map_err(|e| {
             JsValue::from_str(&format!("Failed to process replay stats: {}", e.variant))
         })?;
+    drop(replay);
 
     stats_timeline_json_parts(stats_timeline, max_frame_chunk_bytes, None)
 }
@@ -695,6 +706,7 @@ pub fn get_replay_info(data: &[u8]) -> Result<JsValue, JsValue> {
         "net_version": replay.net_version,
         "properties_count": replay.properties.len()
     });
+    drop(replay);
 
     json_to_js(&info).map_err(|e| JsValue::from_str(&format!("Failed to convert to JS: {e}")))
 }

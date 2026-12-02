@@ -645,23 +645,61 @@ function getStatEntries(stats: RawPlayerInfo["stats"] | undefined): Array<[strin
   return Object.entries(stats);
 }
 
+function unwrapNumericHeaderProp(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (value && typeof value === "object") {
+    const record = value as { Float?: unknown; Int?: unknown };
+    if (typeof record.Float === "number" && Number.isFinite(record.Float)) {
+      return record.Float;
+    }
+    if (typeof record.Int === "number" && Number.isFinite(record.Int)) {
+      return record.Int;
+    }
+  }
+  return undefined;
+}
+
 function extractNumericSetting(entries: Array<[string, unknown]>, key: string): number | undefined {
   const value = entries.find(([entryKey]) => entryKey === key)?.[1];
+  return unwrapNumericHeaderProp(value);
+}
+
+function finiteNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 function extractCameraSettings(playerInfo?: RawPlayerInfo): CameraSettings {
+  const recorded = playerInfo?.camera_settings;
   const entries = getStatEntries(playerInfo?.stats);
   return {
-    fov: extractNumericSetting(entries, "CameraFOV") ?? DEFAULT_CAMERA_SETTINGS.fov,
-    height: extractNumericSetting(entries, "CameraHeight") ?? DEFAULT_CAMERA_SETTINGS.height,
-    pitch: extractNumericSetting(entries, "CameraPitch") ?? DEFAULT_CAMERA_SETTINGS.pitch,
-    distance: extractNumericSetting(entries, "CameraDistance") ?? DEFAULT_CAMERA_SETTINGS.distance,
+    fov:
+      finiteNumber(recorded?.fov) ??
+      extractNumericSetting(entries, "CameraFOV") ??
+      DEFAULT_CAMERA_SETTINGS.fov,
+    height:
+      finiteNumber(recorded?.height) ??
+      extractNumericSetting(entries, "CameraHeight") ??
+      DEFAULT_CAMERA_SETTINGS.height,
+    pitch:
+      finiteNumber(recorded?.angle) ??
+      extractNumericSetting(entries, "CameraPitch") ??
+      DEFAULT_CAMERA_SETTINGS.pitch,
+    distance:
+      finiteNumber(recorded?.distance) ??
+      extractNumericSetting(entries, "CameraDistance") ??
+      DEFAULT_CAMERA_SETTINGS.distance,
     stiffness:
-      extractNumericSetting(entries, "CameraStiffness") ?? DEFAULT_CAMERA_SETTINGS.stiffness,
+      finiteNumber(recorded?.stiffness) ??
+      extractNumericSetting(entries, "CameraStiffness") ??
+      DEFAULT_CAMERA_SETTINGS.stiffness,
     swivelSpeed:
-      extractNumericSetting(entries, "CameraSwivelSpeed") ?? DEFAULT_CAMERA_SETTINGS.swivelSpeed,
+      finiteNumber(recorded?.swivel_speed) ??
+      extractNumericSetting(entries, "CameraSwivelSpeed") ??
+      DEFAULT_CAMERA_SETTINGS.swivelSpeed,
     transitionSpeed:
+      finiteNumber(recorded?.transition_speed) ??
       extractNumericSetting(entries, "CameraTransitionSpeed") ??
       DEFAULT_CAMERA_SETTINGS.transitionSpeed,
   };

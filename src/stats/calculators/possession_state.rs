@@ -54,4 +54,20 @@ impl PossessionStateCalculator {
 
         self.tracker.update(frame, &touch_state.touch_events)
     }
+
+    /// Flush any still-open possession stretch at end-of-replay so live-ending
+    /// clips resolve with the same backdating semantics as a live→non-live edge.
+    pub fn finish(&mut self, frame: &FrameInfo) -> PossessionState {
+        let newly_resolved = if self.was_live {
+            self.tracker.flush_resolver(frame)
+        } else {
+            Vec::new()
+        };
+        self.tracker.reset();
+        self.was_live = false;
+        PossessionState {
+            newly_resolved,
+            ..PossessionState::default()
+        }
+    }
 }

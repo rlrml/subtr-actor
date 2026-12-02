@@ -26,10 +26,6 @@ pub struct PlayerStateSpan<S> {
     pub state: S,
 }
 
-fn player_sort_key(player: &PlayerId) -> String {
-    format!("{player:?}")
-}
-
 /// Builds coalesced [`PlayerStateSpan`] streams for one facet: consecutive
 /// same-state contributions per player extend the open span, a state change
 /// closes it, and an explicit `close` (the facet stopped applying to the
@@ -101,7 +97,7 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
 
     pub fn close_all(&mut self) {
         let mut spans: Vec<_> = self.open.drain().map(|(_, span)| span).collect();
-        spans.sort_by_key(|span| player_sort_key(&span.player));
+        spans.sort_by_cached_key(|span| format!("{:?}", span.player));
         self.closed.extend(spans);
     }
 
@@ -118,14 +114,16 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
     /// All spans including still-open ones with their duration so far.
     pub fn projected_events(&self) -> Vec<PlayerStateSpan<S>> {
         let mut events = self.closed.all().to_vec();
-        events.extend(self.open_events().into_iter().cloned());
+        let mut open: Vec<_> = self.open.values().cloned().collect();
+        open.sort_by_cached_key(|span| format!("{:?}", span.player));
+        events.extend(open);
         events
     }
 
     /// The still-open spans, in the order `projected_events` appends them.
     pub fn open_events(&self) -> Vec<&PlayerStateSpan<S>> {
         let mut open: Vec<_> = self.open.values().collect();
-        open.sort_by_key(|span| player_sort_key(&span.player));
+        open.sort_by_cached_key(|span| format!("{:?}", span.player));
         open
     }
 
@@ -144,20 +142,11 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
     /// does *not* have that property, which is why identity-sensitive
     /// consumers use this accessor.
     pub fn projected_events_by_player(&self) -> Vec<(PlayerStateSpan<S>, bool)> {
-        let mut events: Vec<(PlayerStateSpan<S>, bool)> = self
-            .closed
-            .all()
-            .iter()
-            .map(|span| (span.clone(), true))
-            .collect();
-        let mut open: Vec<_> = self
-            .open
-            .values()
-            .map(|span| (span.clone(), false))
-            .collect();
-        open.sort_by_key(|(span, _)| player_sort_key(&span.player));
-        events.extend(open);
-        events.sort_by_key(|(span, _)| player_sort_key(&span.player));
+        let mut events: Vec<(PlayerStateSpan<S>, bool)> =
+            Vec::with_capacity(self.closed.all().len() + self.open.len());
+        events.extend(self.closed.all().iter().map(|span| (span.clone(), true)));
+        events.extend(self.open.values().map(|span| (span.clone(), false)));
+        events.sort_by_cached_key(|(span, _)| format!("{:?}", span.player));
         events
     }
 }
@@ -173,6 +162,9 @@ pub(crate) fn scalar_state_segments<S: Copy>(
     states: &[S],
 ) -> Vec<(S, f32)> {
     debug_assert_eq!(states.len(), thresholds.len() + 1);
+    if !start.is_finite() || !end.is_finite() {
+        return Vec::new();
+    }
     let region = |value: f32| -> usize { thresholds.iter().take_while(|&&t| value >= t).count() };
     let start_region = region(start);
     let end_region = region(end);

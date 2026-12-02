@@ -12,7 +12,7 @@ use subtr_actor::*;
 #[pyfunction]
 fn parse_replay<'p>(py: Python<'p>, data: &[u8]) -> PyResult<Py<PyAny>> {
     let replay = py.detach(|| to_json(replay_from_data(data)?))?;
-    Ok(convert_to_py(py, &replay))
+    convert_to_py(py, &replay)
 }
 
 fn replay_from_data(data: &[u8]) -> PyResult<boxcars::Replay> {
@@ -75,45 +75,35 @@ fn handle_subtr_actor_exception(e: subtr_actor::SubtrActorError) -> PyErr {
     }
 }
 
-fn convert_to_py(py: Python, value: &Value) -> Py<PyAny> {
+fn convert_to_py(py: Python, value: &Value) -> PyResult<Py<PyAny>> {
     match value {
-        Value::Null => py.None(),
-        Value::Bool(b) => b.into_pyobject(py).unwrap().into_any().unbind(),
-        Value::Number(n) => match n {
-            n if n.is_u64() => n
-                .as_u64()
-                .unwrap()
-                .into_pyobject(py)
-                .unwrap()
-                .into_any()
-                .unbind(),
-            n if n.is_i64() => n
-                .as_i64()
-                .unwrap()
-                .into_pyobject(py)
-                .unwrap()
-                .into_any()
-                .unbind(),
-            n if n.is_f64() => n
-                .as_f64()
-                .unwrap()
-                .into_pyobject(py)
-                .unwrap()
-                .into_any()
-                .unbind(),
-            _ => py.None(),
-        },
-        Value::String(s) => s.into_pyobject(py).unwrap().into_any().unbind(),
+        Value::Null => Ok(py.None()),
+        Value::Bool(b) => Ok(b.into_pyobject(py)?.to_owned().into_any().unbind()),
+        Value::Number(n) => {
+            if let Some(u) = n.as_u64() {
+                Ok(u.into_pyobject(py)?.into_any().unbind())
+            } else if let Some(i) = n.as_i64() {
+                Ok(i.into_pyobject(py)?.into_any().unbind())
+            } else if let Some(f) = n.as_f64() {
+                Ok(f.into_pyobject(py)?.into_any().unbind())
+            } else {
+                Ok(py.None())
+            }
+        }
+        Value::String(s) => Ok(s.into_pyobject(py)?.into_any().unbind()),
         Value::Array(list) => {
-            let list: Vec<Py<PyAny>> = list.iter().map(|e| convert_to_py(py, e)).collect();
-            list.into_pyobject(py).unwrap().into_any().unbind()
+            let list: Vec<Py<PyAny>> = list
+                .iter()
+                .map(|e| convert_to_py(py, e))
+                .collect::<PyResult<_>>()?;
+            Ok(list.into_pyobject(py)?.into_any().unbind())
         }
         Value::Object(m) => {
             let mut map = BTreeMap::new();
-            m.iter().for_each(|(k, v)| {
-                map.insert(k, convert_to_py(py, v));
-            });
-            map.into_pyobject(py).unwrap().into_any().unbind()
+            for (k, v) in m {
+                map.insert(k, convert_to_py(py, v)?);
+            }
+            Ok(map.into_pyobject(py)?.into_any().unbind())
         }
     }
 }
@@ -127,6 +117,16 @@ enum NDArrayDType {
     Float16,
     Float32,
     Float64,
+}
+
+fn parse_fps(fps: Option<f32>) -> PyResult<f32> {
+    let fps = fps.unwrap_or(10.0);
+    if !fps.is_finite() || fps <= 0.0 {
+        return Err(PyErr::new::<exceptions::PyValueError, _>(format!(
+            "fps must be a finite value greater than 0, got {fps}"
+        )));
+    }
+    Ok(fps)
 }
 
 fn parse_ndarray_dtype(dtype: Option<String>) -> PyResult<NDArrayDType> {
@@ -195,10 +195,10 @@ fn build_stats_timeline_event_collector(
 
 fn get_ndarray_with_info_for_type<'p, F>(
     py: Python<'p>,
-    replay: &boxcars::Replay,
+    filepath: &Path,
     global_feature_adders: Option<Vec<String>>,
     player_feature_adders: Option<Vec<String>>,
-    fps: Option<f32>,
+    fps: f32,
 ) -> PyResult<(Py<PyAny>, Py<PyAny>)>
 where
     F: TryFrom<f32> + Send + Sync + 'static + numpy::Element,
@@ -208,9 +208,10 @@ where
         let mut collector =
             build_ndarray_collector::<F>(global_feature_adders, player_feature_adders)
                 .map_err(handle_subtr_actor_exception)?;
+        let replay = replay_from_filepath(filepath)?;
 
-        FrameRateDecorator::new_from_fps(fps.unwrap_or(10.0), &mut collector)
-            .process_replay(replay)
+        FrameRateDecorator::new_from_fps(fps, &mut collector)
+            .process_replay(&replay)
             .map_err(handle_frames_exception)?;
 
         let (replay_meta_with_headers, rust_nd_array) = collector
@@ -219,7 +220,7 @@ where
         PyResult::Ok((to_json(&replay_meta_with_headers)?, rust_nd_array))
     })?;
 
-    let python_replay_meta = convert_to_py(py, &replay_meta_with_headers);
+    let python_replay_meta = convert_to_py(py, &replay_meta_with_headers)?;
     let python_nd_array = rust_nd_array.into_pyarray(py).into_any().unbind();
 
     Ok((python_replay_meta, python_nd_array))
@@ -271,13 +272,14 @@ fn get_ndarray_with_info_from_replay_filepath<'p>(
     fps: Option<f32>,
     dtype: Option<String>,
 ) -> PyResult<Py<PyAny>> {
-    let replay = py.detach(|| replay_from_filepath(&filepath))?;
+    let fps = parse_fps(fps)?;
+    let dtype = parse_ndarray_dtype(dtype)?;
 
-    let (python_replay_meta, python_nd_array) = match parse_ndarray_dtype(dtype)? {
+    let (python_replay_meta, python_nd_array) = match dtype {
         NDArrayDType::Float16 => {
             let (python_replay_meta, python_nd_array) = get_ndarray_with_info_for_type::<f32>(
                 py,
-                &replay,
+                &filepath,
                 global_feature_adders,
                 player_feature_adders,
                 fps,
@@ -292,14 +294,14 @@ fn get_ndarray_with_info_from_replay_filepath<'p>(
         }
         NDArrayDType::Float32 => get_ndarray_with_info_for_type::<f32>(
             py,
-            &replay,
+            &filepath,
             global_feature_adders,
             player_feature_adders,
             fps,
         ),
         NDArrayDType::Float64 => get_ndarray_with_info_for_type::<f64>(
             py,
-            &replay,
+            &filepath,
             global_feature_adders,
             player_feature_adders,
             fps,
@@ -351,10 +353,10 @@ fn get_replay_meta<'p>(
     player_feature_adders: Option<Vec<String>>,
 ) -> PyResult<Py<PyAny>> {
     let replay_meta = py.detach(|| {
-        let replay = replay_from_filepath(&filepath)?;
         let mut collector =
             build_ndarray_collector::<f32>(global_feature_adders, player_feature_adders)
                 .map_err(handle_subtr_actor_exception)?;
+        let replay = replay_from_filepath(&filepath)?;
         to_json(
             collector
                 .process_and_get_meta_and_headers(&replay)
@@ -362,7 +364,7 @@ fn get_replay_meta<'p>(
         )
     })?;
 
-    Ok(convert_to_py(py, &replay_meta))
+    convert_to_py(py, &replay_meta)
 }
 
 #[allow(clippy::useless_conversion)]
@@ -376,10 +378,10 @@ fn get_column_headers<'p>(
     let header_info = build_ndarray_collector::<f32>(global_feature_adders, player_feature_adders)
         .map_err(handle_subtr_actor_exception)?
         .get_column_headers();
-    Ok(convert_to_py(
+    convert_to_py(
         py,
         &serde_json::to_value(&header_info).map_err(to_py_error)?,
-    ))
+    )
 }
 
 #[allow(clippy::useless_conversion)]
@@ -401,16 +403,16 @@ fn get_replay_frames_data<'p>(py: Python<'p>, filepath: PathBuf) -> PyResult<Py<
         )
     })?;
 
-    Ok(convert_to_py(py, &replay_data))
+    convert_to_py(py, &replay_data)
 }
 
 #[allow(clippy::useless_conversion)]
 #[pyfunction]
 fn get_stats_module_names<'p>(py: Python<'p>) -> PyResult<Py<PyAny>> {
-    Ok(convert_to_py(
+    convert_to_py(
         py,
         &serde_json::to_value(subtr_actor::builtin_stats_module_names()).map_err(to_py_error)?,
-    ))
+    )
 }
 
 #[allow(clippy::useless_conversion)]
@@ -423,15 +425,16 @@ fn get_stats_events<'p>(
     include_expected_goals: bool,
 ) -> PyResult<Py<PyAny>> {
     let events = py.detach(|| {
+        let collector =
+            build_stats_timeline_event_collector(frame_step_seconds, include_expected_goals)?;
         let replay = replay_from_filepath(&filepath)?;
-        let timeline =
-            build_stats_timeline_event_collector(frame_step_seconds, include_expected_goals)?
-                .get_replay_stats_timeline_scaffold(&replay)
-                .map_err(handle_subtr_actor_exception)?;
+        let timeline = collector
+            .get_replay_stats_timeline_scaffold(&replay)
+            .map_err(handle_subtr_actor_exception)?;
         to_json(timeline.events)
     })?;
 
-    Ok(convert_to_py(py, &events))
+    convert_to_py(py, &events)
 }
 
 #[allow(clippy::useless_conversion)]
@@ -443,15 +446,16 @@ fn get_summed_stats<'p>(
     module_names: Option<Vec<String>>,
 ) -> PyResult<Py<PyAny>> {
     let stats = py.detach(|| {
+        let collector = build_stats_collector(module_names, None)?;
         let replay = replay_from_filepath(&filepath)?;
         to_json(
-            build_stats_collector(module_names, None)?
+            collector
                 .get_stats(&replay)
                 .map_err(handle_subtr_actor_exception)?,
         )
     })?;
 
-    Ok(convert_to_py(py, &stats))
+    convert_to_py(py, &stats)
 }
 
 #[allow(clippy::useless_conversion)]
@@ -464,15 +468,16 @@ fn get_stats_snapshot_data<'p>(
     frame_step_seconds: Option<f32>,
 ) -> PyResult<Py<PyAny>> {
     let snapshot_data = py.detach(|| {
+        let collector = build_stats_collector(module_names, frame_step_seconds)?;
         let replay = replay_from_filepath(&filepath)?;
         to_json(
-            build_stats_collector(module_names, frame_step_seconds)?
+            collector
                 .get_snapshot_data(&replay)
                 .map_err(handle_subtr_actor_exception)?,
         )
     })?;
 
-    Ok(convert_to_py(py, &snapshot_data))
+    convert_to_py(py, &snapshot_data)
 }
 
 #[allow(clippy::useless_conversion)]
@@ -492,15 +497,17 @@ fn get_stats_timeline<'p>(
     }
 
     let timeline = py.detach(|| {
+        let collector =
+            build_stats_timeline_event_collector(frame_step_seconds, include_expected_goals)?;
         let replay = replay_from_filepath(&filepath)?;
         to_json(
-            build_stats_timeline_event_collector(frame_step_seconds, include_expected_goals)?
+            collector
                 .get_replay_stats_timeline_scaffold(&replay)
                 .map_err(handle_subtr_actor_exception)?,
         )
     })?;
 
-    Ok(convert_to_py(py, &timeline))
+    convert_to_py(py, &timeline)
 }
 
 #[allow(clippy::useless_conversion)]
@@ -513,11 +520,12 @@ fn get_legacy_stats_timeline<'p>(
     frame_step_seconds: Option<f32>,
 ) -> PyResult<Py<PyAny>> {
     let timeline = py.detach(|| {
+        let collector = build_stats_collector(module_names, frame_step_seconds)?;
         let replay = replay_from_filepath(&filepath)?;
-        build_stats_collector(module_names, frame_step_seconds)?
+        collector
             .get_legacy_stats_timeline_value(&replay)
             .map_err(handle_subtr_actor_exception)
     })?;
 
-    Ok(convert_to_py(py, &timeline))
+    convert_to_py(py, &timeline)
 }

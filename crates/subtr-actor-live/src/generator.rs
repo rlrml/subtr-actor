@@ -24,7 +24,7 @@ pub struct LiveEventGenerator {
     live_play_tracker: LivePlayTracker,
     pub dodge_refresh_counters: Vec<(PlayerId, i32)>,
     pub active_demos: Vec<LiveActiveDemo>,
-    pub known_demolishes: Vec<(DemoEventSample, usize)>,
+    pub known_demolishes: Vec<(DemoEventSample, f32)>,
     pub boost_pad_pickup_sequence_times: HashMap<(String, u8), f32>,
     pub last_goal_event: Option<GoalEvent>,
 }
@@ -39,41 +39,7 @@ pub struct LiveEventHistory {
     pub goal_events: Vec<GoalEvent>,
 }
 
-/// The length of every [`LiveEventHistory`] stream at one point in time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LiveEventHistoryMark([usize; 6]);
-
 impl LiveEventHistory {
-    pub fn mark(&self) -> LiveEventHistoryMark {
-        LiveEventHistoryMark([
-            self.demo_events.len(),
-            self.boost_pad_events.len(),
-            self.touch_events.len(),
-            self.dodge_refreshed_events.len(),
-            self.player_stat_events.len(),
-            self.goal_events.len(),
-        ])
-    }
-
-    /// Drops everything appended since `mark`. The history is append-only, so
-    /// this undoes the frames recorded after it.
-    pub fn rollback(&mut self, mark: LiveEventHistoryMark) {
-        let [
-            demos,
-            boost_pads,
-            touches,
-            dodge_refreshes,
-            player_stats,
-            goals,
-        ] = mark.0;
-        self.demo_events.truncate(demos);
-        self.boost_pad_events.truncate(boost_pads);
-        self.touch_events.truncate(touches);
-        self.dodge_refreshed_events.truncate(dodge_refreshes);
-        self.player_stat_events.truncate(player_stats);
-        self.goal_events.truncate(goals);
-    }
-
     pub fn append_frame_events(&mut self, events: &FrameEventsState) {
         self.demo_events.extend(events.demo_events.iter().cloned());
         self.boost_pad_events
@@ -257,6 +223,10 @@ pub fn explicit_dodge_refresh_keys(
 pub const MIN_BOOST_PAD_RESPAWN_SECONDS: f32 = 4.0;
 pub const GOAL_EVENT_DEDUPE_WINDOW_SECONDS: f32 = 3.0;
 pub const MAX_DEMOLISH_KNOWN_FRAMES_PASSED: usize = 150;
+/// Replay demolish deduplication window (150 frames at 30 Hz = 5.0 seconds),
+/// expressed in game seconds so live captures at 60–360 Hz match replay
+/// semantics instead of expiring by raw frame count.
+pub const DEMOLISH_DEDUPE_WINDOW_SECONDS: f32 = 5.0;
 
 pub fn boost_pad_pickup_sequence_is_recent(
     sequence_times: &HashMap<(String, u8), f32>,
@@ -273,14 +243,14 @@ pub fn boost_pad_pickup_sequence_is_recent(
 }
 
 pub fn demolish_is_known(
-    known_demolishes: &[(DemoEventSample, usize)],
+    known_demolishes: &[(DemoEventSample, f32)],
     sample: &DemoEventSample,
-    frame_number: usize,
+    event_time: f32,
 ) -> bool {
-    known_demolishes.iter().any(|(existing, existing_frame)| {
+    known_demolishes.iter().any(|(existing, existing_time)| {
         existing.attacker == sample.attacker
             && existing.victim == sample.victim
-            && frame_number.abs_diff(*existing_frame) < MAX_DEMOLISH_KNOWN_FRAMES_PASSED
+            && (event_time - *existing_time).abs() < DEMOLISH_DEDUPE_WINDOW_SECONDS
     })
 }
 
@@ -370,6 +340,26 @@ pub fn explicit_demolish_events(
         .collect()
 }
 
+/// Determines whether `candidate` represents a fresh dodge-refresh event after
+/// `previous`, tolerating counter resets (e.g. car respawn / actor recreation
+/// resetting the counter to `0` or `1`) and signed `i32` wraparound while
+/// still rejecting exact duplicates and stale out-of-order decrements.
+fn is_new_dodge_refresh_counter(previous: i32, candidate: i32) -> bool {
+    if candidate == previous {
+        return false;
+    }
+    if candidate > previous {
+        return true;
+    }
+    // Signed wraparound (e.g. i32::MAX -> i32::MIN).
+    if previous > 0 && candidate < 0 && candidate.wrapping_sub(previous) > 0 {
+        return true;
+    }
+    // Counter reset back to baseline (0 or 1) after respawn / actor recreation
+    // or unsigned counter wrap to 0.
+    (candidate == 0 && previous > 0) || (candidate == 1 && previous > 1)
+}
+
 impl LiveEventGenerator {
     fn explicit_dodge_refreshed_events(
         &mut self,
@@ -380,9 +370,9 @@ impl LiveEventGenerator {
         let mut dodge_refreshed_events = Vec::new();
         for event in events {
             let player = event.player.clone();
-            if find_counter(&self.dodge_refresh_counters, &player)
-                .is_some_and(|previous| event.counter_value <= previous)
-            {
+            if find_counter(&self.dodge_refresh_counters, &player).is_some_and(|previous| {
+                !is_new_dodge_refresh_counter(previous, event.counter_value)
+            }) {
                 continue;
             }
             set_counter(
@@ -410,18 +400,18 @@ impl LiveEventGenerator {
     ) -> Vec<LiveDemolishEvent> {
         let mut accepted_events = Vec::new();
         for event in events {
-            let (frame_number, _) = event_frame_and_time(frame, &event.timing);
-            self.known_demolishes.retain(|(_, known_frame)| {
-                frame_number.abs_diff(*known_frame) < MAX_DEMOLISH_KNOWN_FRAMES_PASSED
+            let (_, event_time) = event_frame_and_time(frame, &event.timing);
+            self.known_demolishes.retain(|(_, known_time)| {
+                (event_time - *known_time).abs() < DEMOLISH_DEDUPE_WINDOW_SECONDS
             });
             let sample = DemoEventSample {
                 attacker: event.attacker.clone(),
                 victim: event.victim.clone(),
             };
-            if demolish_is_known(&self.known_demolishes, &sample, frame_number) {
+            if demolish_is_known(&self.known_demolishes, &sample, event_time) {
                 continue;
             }
-            self.known_demolishes.push((sample, frame_number));
+            self.known_demolishes.push((sample, event_time));
             accepted_events.push(event.clone());
         }
         accepted_events
@@ -557,14 +547,15 @@ impl LiveEventGenerator {
         let explicit_touch_events =
             explicit_touch_events(&frame_info, &players, &explicit_events.touches);
         let has_explicit_touch_events = !explicit_touch_events.is_empty();
-        let explicit_dodge_refresh_keys =
-            explicit_dodge_refresh_keys(&frame_info, &explicit_events.dodge_refreshes);
-        let has_explicit_dodge_refreshed_events = !explicit_dodge_refresh_keys.is_empty();
         let explicit_dodge_refreshed_events = self.explicit_dodge_refreshed_events(
             &frame_info,
             &players,
             &explicit_events.dodge_refreshes,
         );
+        // Check after counter deduplication so stale duplicate dodge-refresh
+        // events cannot clobber kickoff countdown / ball_has_been_hit state or
+        // synthesize phantom touches.
+        let has_explicit_dodge_refreshed_events = !explicit_dodge_refreshed_events.is_empty();
         let explicit_demolishes =
             self.explicit_demolish_events(&frame_info, &explicit_events.demolishes);
         let demo_events = explicit_demolish_events(&frame_info, &players, &explicit_demolishes);
@@ -614,7 +605,7 @@ impl LiveEventGenerator {
         if touch_events.is_empty() && has_explicit_touch_events {
             touch_events = touch_tracker_events.touch_events.clone();
         }
-        let mut dodge_refreshed_events = explicit_dodge_refreshed_events;
+        let dodge_refreshed_events = explicit_dodge_refreshed_events;
         if touch_events.is_empty() && has_explicit_dodge_refreshed_events {
             touch_events = dodge_refreshed_events
                 .iter()
@@ -633,7 +624,6 @@ impl LiveEventGenerator {
                 })
                 .collect();
         }
-        dodge_refreshed_events.sort_by_key(|event| event.counter_value);
 
         (
             FrameEventsState {

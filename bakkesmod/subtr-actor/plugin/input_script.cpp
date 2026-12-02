@@ -202,6 +202,31 @@ void SubtrActorPlugin::tickInputScript(CarWrapper car, ControllerInput *input) {
         script.input.HoldingBoost = value != 0.0f;
       } else if (name == "handbrake") {
         script.input.Handbrake = value != 0.0f;
+      } else if (name == "trace" && value != 0.0f) {
+        const Vector position = car.GetLocation();
+        const Vector velocity = car.GetVelocity();
+        const Vector spin = car.GetAngularVelocity();
+        const Rotator rotation = car.GetRotation();
+        auto dodge = car.GetDodgeComponent();
+        const float time = server.IsNull() ? 0.0f : server.GetSecondsElapsed();
+        cvarManager->log(std::format(
+            "subtr-actor: script trace tick={} time={:.4f} "
+            "car=({:.1f},{:.1f},{:.1f}) velocity=({:.1f},{:.1f},{:.1f}) "
+            "angles=({:.1f},{:.1f},{:.1f}) spin=({:.2f},{:.2f},{:.2f}) dodge={} ground={}",
+            script.tick, time,
+            position.X, position.Y, position.Z, velocity.X, velocity.Y, velocity.Z,
+            rotation.Pitch / SCRIPT_DEGREES_TO_UNREAL, rotation.Yaw / SCRIPT_DEGREES_TO_UNREAL,
+            rotation.Roll / SCRIPT_DEGREES_TO_UNREAL, spin.X, spin.Y, spin.Z,
+            !dodge.IsNull() && dodge.GetbActive() != 0, car.IsOnGround()));
+        if (!ball.IsNull()) {
+          const Vector position = ball.GetLocation();
+          const Vector velocity = ball.GetVelocity();
+          cvarManager->log(std::format(
+              "subtr-actor: script trace tick={} time={:.4f} "
+              "ball=({:.1f},{:.1f},{:.1f}) velocity=({:.1f},{:.1f},{:.1f})",
+              script.tick, time,
+              position.X, position.Y, position.Z, velocity.X, velocity.Y, velocity.Z));
+        }
       } else if (name == "boost_amount") {
         BoostWrapper boost = car.GetBoostComponent();
         if (!boost.IsNull()) {

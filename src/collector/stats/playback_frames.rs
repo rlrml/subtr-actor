@@ -449,6 +449,14 @@ impl CapturedStatsData<StatsSnapshotFrame> {
             "demo".to_owned(),
             self.frame_team_stat_or_default::<DemoTeamStats>(frame, "demo", team_key),
         );
+        team.insert(
+            "expected_goals".to_owned(),
+            self.frame_team_stat_or_default::<ExpectedGoalsTeamStats>(
+                frame,
+                "expected_goals",
+                team_key,
+            ),
+        );
         Ok(Value::Object(team))
     }
 
@@ -705,6 +713,14 @@ impl CapturedStatsData<StatsSnapshotFrame> {
             self.frame_player_stat_or_default_by_key::<DemoPlayerStats>(
                 frame,
                 "demo",
+                &player_key,
+            )?,
+        );
+        player_value.insert(
+            "expected_goals".to_owned(),
+            self.frame_player_stat_or_default_by_key::<ExpectedGoalsPlayerStats>(
+                frame,
+                "expected_goals",
                 &player_key,
             )?,
         );

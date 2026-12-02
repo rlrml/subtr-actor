@@ -421,3 +421,147 @@ fn first_man_stints_survive_brief_interruptions() {
     assert!((stats.longest_first_man_stint_time - 0.2).abs() < f32::EPSILON);
     assert!((stats.average_first_man_stint_time() - 0.15).abs() < f32::EPSILON);
 }
+
+#[test]
+fn clears_current_role_and_depth_on_stoppage_and_missing_roster() {
+    let mut calculator = RotationCalculator::with_config(RotationCalculatorConfig {
+        first_man_ambiguity_margin: 50.0,
+        ..RotationCalculatorConfig::default()
+    });
+    let p1 = PlayerId::Steam(1);
+    let p2 = PlayerId::Steam(2);
+
+    update_team_zero(
+        &mut calculator,
+        1,
+        0.1,
+        glam::Vec3::new(0.0, -500.0, 0.0),
+        glam::Vec3::new(1000.0, 500.0, 0.0),
+    );
+    assert_eq!(
+        calculator.current_role_and_depth(&p1),
+        (RoleState::FirstMan, PlayDepthState::BehindPlay)
+    );
+    assert_eq!(
+        calculator.current_role_and_depth(&p2),
+        (RoleState::SecondMan, PlayDepthState::AheadOfPlay)
+    );
+
+    // Stoppage (!is_live_play) clears both role and play depth.
+    calculator
+        .update(
+            &FrameInfo {
+                frame_number: 2,
+                time: 0.2,
+                dt: 0.1,
+                seconds_remaining: Some(299),
+            },
+            &GameplayState::default(),
+            &BallFrameState::Present(BallSample {
+                rigid_body: boxcars::RigidBody {
+                    sleeping: false,
+                    location: glam_to_vec(&glam::Vec3::ZERO),
+                    rotation: boxcars::Quaternion {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                        w: 1.0,
+                    },
+                    linear_velocity: Some(glam_to_vec(&glam::Vec3::ZERO)),
+                    angular_velocity: Some(glam_to_vec(&glam::Vec3::ZERO)),
+                },
+            }),
+            &PlayerFrameState::default(),
+            &FrameEventsState::default(),
+            &LivePlayState {
+                gameplay_phase: GameplayPhase::PostGoal,
+                is_live_play: false,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        calculator.current_role_and_depth(&p1),
+        (RoleState::Unknown, PlayDepthState::Unknown)
+    );
+    assert_eq!(
+        calculator.current_role_and_depth(&p2),
+        (RoleState::Unknown, PlayDepthState::Unknown)
+    );
+
+    // Re-establish live play, then demo one teammate so team_players.len() != team_size.
+    update_team_zero(
+        &mut calculator,
+        3,
+        0.3,
+        glam::Vec3::new(0.0, -500.0, 0.0),
+        glam::Vec3::new(1000.0, 500.0, 0.0),
+    );
+    assert_eq!(
+        calculator.current_role_and_depth(&p2),
+        (RoleState::SecondMan, PlayDepthState::AheadOfPlay)
+    );
+    calculator
+        .update(
+            &FrameInfo {
+                frame_number: 4,
+                time: 0.4,
+                dt: 0.1,
+                seconds_remaining: Some(299),
+            },
+            &GameplayState {
+                current_in_game_team_player_counts: [2, 2],
+                ..GameplayState::default()
+            },
+            &BallFrameState::Present(BallSample {
+                rigid_body: boxcars::RigidBody {
+                    sleeping: false,
+                    location: glam_to_vec(&glam::Vec3::ZERO),
+                    rotation: boxcars::Quaternion {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                        w: 1.0,
+                    },
+                    linear_velocity: Some(glam_to_vec(&glam::Vec3::ZERO)),
+                    angular_velocity: Some(glam_to_vec(&glam::Vec3::ZERO)),
+                },
+            }),
+            &PlayerFrameState {
+                players: vec![PlayerSample {
+                    player_id: p2.clone(),
+                    is_team_0: true,
+                    hitbox: default_car_hitbox(),
+                    rigid_body: Some(boxcars::RigidBody {
+                        sleeping: false,
+                        location: glam_to_vec(&glam::Vec3::new(1000.0, 500.0, 0.0)),
+                        rotation: boxcars::Quaternion {
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                            w: 1.0,
+                        },
+                        linear_velocity: Some(glam_to_vec(&glam::Vec3::ZERO)),
+                        angular_velocity: Some(glam_to_vec(&glam::Vec3::ZERO)),
+                    }),
+                    boost_amount: None,
+                    last_boost_amount: None,
+                    boost_active: false,
+                    dodge_active: false,
+                    dodge_torque: None,
+                    powerslide_active: false,
+                    match_goals: None,
+                    match_assists: None,
+                    match_saves: None,
+                    match_shots: None,
+                    match_score: None,
+                }],
+            },
+            &FrameEventsState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+    assert_eq!(
+        calculator.current_role_and_depth(&p2),
+        (RoleState::Unknown, PlayDepthState::Unknown)
+    );
+}

@@ -134,4 +134,17 @@ test("whiff event derivation can populate compacted whiff stats", () => {
   assert.equal(timeline.frames[3]?.players[0]?.whiff.aerial_disrupted_attempt_count, 1);
   assert.equal(timeline.frames[3]?.players[0]?.whiff.is_last_whiff, false);
   assert.equal(timeline.frames[3]?.players[0]?.whiff.best_closest_approach_distance, 128);
+
+  // Verify labeled_whiff_counts is preserved and deep-cloned across non-live frames.
+  const labeledFrame1 = timeline.frames[1]?.players[0]?.whiff.labeled_whiff_counts;
+  const labeledFrame2 = timeline.frames[2]?.players[0]?.whiff.labeled_whiff_counts;
+  assert.ok(labeledFrame1 && labeledFrame1.entries.length > 0);
+  const aerialDodge = labeledFrame1.entries.find(
+    (entry) =>
+      entry.labels.some((l) => l.key === "vertical_state" && l.value === "aerial") &&
+      entry.labels.some((l) => l.key === "dodge_state" && l.value === "dodge"),
+  );
+  assert.equal(aerialDodge?.count, 1);
+  assert.notEqual(labeledFrame1, labeledFrame2);
+  assert.deepEqual(labeledFrame1, labeledFrame2);
 });

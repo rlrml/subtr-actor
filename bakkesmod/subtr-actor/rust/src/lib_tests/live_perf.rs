@@ -288,7 +288,7 @@ impl subtr_actor::Collector for LivePerfCollector {
                     Some(SaBoostPadEvent {
                         timing: timing(event.frame, event.time),
                         pad_id: event.pad_id.parse().ok()?,
-                        kind,
+                        kind: kind as u32,
                         sequence,
                         player_index: event
                             .player
@@ -324,11 +324,11 @@ impl subtr_actor::Collector for LivePerfCollector {
                     timing: timing(event.frame, event.time),
                     player_index: self.player_index(&event.player),
                     is_team_0: event.is_team_0 as u8,
-                    kind: match event.kind {
+                    kind: (match event.kind {
                         subtr_actor::PlayerStatEventKind::Shot => SaPlayerStatEventKind::Shot,
                         subtr_actor::PlayerStatEventKind::Save => SaPlayerStatEventKind::Save,
                         subtr_actor::PlayerStatEventKind::Assist => SaPlayerStatEventKind::Assist,
-                    },
+                    }) as u32,
                     has_shot_ball: 0,
                     shot_ball: SaRigidBody::default(),
                     has_shot_player: 0,

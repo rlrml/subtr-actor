@@ -467,6 +467,10 @@ impl ControlFollowTracker {
         self.window.as_ref().map(|window| &window.player)
     }
 
+    pub(crate) fn window_touch_index(&self) -> Option<usize> {
+        self.window.as_ref().map(|window| window.touch_index)
+    }
+
     /// Open a follow window for a just-emitted touch event. Only call this for
     /// touches whose action watches the possession axis (pass/neutral/clear/boom).
     pub fn open(&mut self, touch_index: usize, player_id: &PlayerId, time: f32) {
@@ -661,6 +665,10 @@ pub struct ShotProjectionTracker {
 }
 
 impl ShotProjectionTracker {
+    pub(crate) fn window_touch_index(&self) -> Option<usize> {
+        self.window.as_ref().map(|window| window.touch_index)
+    }
+
     /// Open a projection window for a just-emitted touch event.
     pub fn open(&mut self, touch_index: usize, is_team_0: bool, time: f32) {
         self.window = Some(ShotProjectionWindow {

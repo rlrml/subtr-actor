@@ -200,7 +200,6 @@ export async function loadReplayBundleForDisplay(
     const recorder = createCanvasRecorderPlugin({
       onStatusChange: options.syncRecordingWindow,
     });
-    options.setCanvasRecorder(recorder);
     const config = options.getInitialConfig();
 
     // The player implements @rlrml/player's full ReplayPlayer surface; player
@@ -266,6 +265,7 @@ export async function loadReplayBundleForDisplay(
       // motion-interpolation settings live, sample mesh positions, etc.
       (window as { __statsReplayPlayer?: StatsReplayPlayer }).__statsReplayPlayer = replayPlayer;
     }
+    options.setCanvasRecorder(recorder);
     options.setTimelineOverlay(timelineOverlay);
     showLoadedReplay(source, loadedReplay, replayPlayer, options, true);
     load.state.displayed = true;
@@ -305,7 +305,14 @@ async function replaceDisplayedReplay(
     clearPlayerPluginHandles: false,
   });
   load.state.displayed = false;
-  const adapter = new SubtrActorPlayer(loadedReplay.raw as never);
+  const playerOptions = replayPlayer.options;
+  const adapter = new SubtrActorPlayer(loadedReplay.raw as never, {
+    motionSmoothing: playerOptions?.motionSmoothing,
+    smoothingBlendFactor: playerOptions?.smoothingBlendFactor,
+    smoothingAnchorInterval: playerOptions?.smoothingAnchorInterval,
+    timelineCompaction: playerOptions?.timelineCompaction,
+    disableFrameFiltering: playerOptions?.disableFrameFiltering,
+  });
   await replayPlayer.replaceReplay(adapter, loadedReplay.replay, { preservePlayback: false });
   // The player now holds this replay, so finish setting it up even if a newer
   // load superseded this one (that load waits on this commit). Take over the

@@ -101,7 +101,7 @@ ul.tight li { margin: .15rem 0; }
 <tr data-search="backboard hit backboard_bounce basic a ball rebound off the opponent backboard attributed to the player who sent the ball there."><td><a href="#event-backboard_bounce">Backboard Hit</a></td><td><code>backboard_bounce</code></td><td class="summary">A ball rebound off the opponent backboard attributed to the player who sent the ball there.</td></tr>
 <tr data-search="center center basic a touch that moves the ball from a wide attacking position toward the central attacking area."><td><a href="#event-center">Center</a></td><td><code>center</code></td><td class="summary">A touch that moves the ball from a wide attacking position toward the central attacking area.</td></tr>
 <tr data-search="demolition demolition basic definition pending."><td><a href="#event-demolition">Demolition</a></td><td><code>demolition</code></td><td class="summary">Definition pending.</td></tr>
-<tr data-search="dodge dodge basic a dodge-start event, optionally carrying a rough estimated dodge impulse when the velocity change is measurable."><td><a href="#event-dodge">Dodge</a></td><td><code>dodge</code></td><td class="summary">A dodge-start event, optionally carrying a rough estimated dodge impulse when the velocity change is measurable.</td></tr>
+<tr data-search="dodge dodge basic a dodge-start event carrying estimated dodge impulse, orientation trajectory, replicated dodge torque, and unified rigid-body cancel physics."><td><a href="#event-dodge">Dodge</a></td><td><code>dodge</code></td><td class="summary">A dodge-start event carrying estimated dodge impulse, orientation trajectory, replicated dodge torque, and unified rigid-body cancel physics.</td></tr>
 <tr data-search="dodge reset dodge_reset basic a frame-level dodge refresh observed from replay state, marked as occurring on the ball (a flip reset) and as used when later converted by a dodge-powered touch."><td><a href="#event-dodge_reset">Dodge Reset</a></td><td><code>dodge_reset</code></td><td class="summary">A frame-level dodge refresh observed from replay state, marked as occurring on the ball (a flip reset) and as used when later converted by a dodge-powered touch.</td></tr>
 <tr data-search="pass pass basic a same-team touch sequence where one player sends the ball to a different teammate."><td><a href="#event-pass">Pass</a></td><td><code>pass</code></td><td class="summary">A same-team touch sequence where one player sends the ball to a different teammate.</td></tr>
 <tr data-search="powerslide powerslide basic a state-change event for effective grounded powerslide use."><td><a href="#event-powerslide">Powerslide</a></td><td><code>powerslide</code></td><td class="summary">A state-change event for effective grounded powerslide use.</td></tr>
@@ -127,7 +127,7 @@ ul.tight li { margin: .15rem 0; }
 <tr data-search="half flip half_flip mechanic a dodge sequence that cancels a flip into an opposite facing direction."><td><a href="#event-half_flip">Half Flip</a></td><td><code>half_flip</code></td><td class="summary">A dodge sequence that cancels a flip into an opposite facing direction.</td></tr>
 <tr data-search="half volley half_volley mechanic a fast touch shortly after the ball bounces off the floor, paired with a recent player dodge."><td><a href="#event-half_volley">Half Volley</a></td><td><code>half_volley</code></td><td class="summary">A fast touch shortly after the ball bounces off the floor, paired with a recent player dodge.</td></tr>
 <tr data-search="one timer one_timer mechanic a fast receiver touch from a completed pass that is immediately directed toward goal."><td><a href="#event-one_timer">One Timer</a></td><td><code>one_timer</code></td><td class="summary">A fast receiver touch from a completed pass that is immediately directed toward goal.</td></tr>
-<tr data-search="speed flip speed_flip mechanic a forward diagonal dodge whose flip is cancelled into a roll-to-recover, keeping the car pointed along its travel direction."><td><a href="#event-speed_flip">Speed Flip</a></td><td><code>speed_flip</code></td><td class="summary">A forward diagonal dodge whose flip is cancelled into a roll-to-recover, keeping the car pointed along its travel direction.</td></tr>
+<tr data-search="speed flip speed_flip mechanic a ground-initiated forward-diagonal dodge whose pitch rotation is rapidly and sustainably cancelled into a clean longitudinal roll."><td><a href="#event-speed_flip">Speed Flip</a></td><td><code>speed_flip</code></td><td class="summary">A ground-initiated forward-diagonal dodge whose pitch rotation is rapidly and sustainably cancelled into a clean longitudinal roll.</td></tr>
 <tr data-search="wall aerial wall_aerial mechanic an aerial launched off a side, end, or corner wall, whether or not the player is carrying the ball."><td><a href="#event-wall_aerial">Wall Aerial</a></td><td><code>wall_aerial</code></td><td class="summary">An aerial launched off a side, end, or corner wall, whether or not the player is carrying the ball.</td></tr>
 <tr data-search="wall shot wall_aerial_shot mechanic a shot credited to a player shortly after taking off from a wall."><td><a href="#event-wall_aerial_shot">Wall Shot</a></td><td><code>wall_aerial_shot</code></td><td class="summary">A shot credited to a player shortly after taking off from a wall.</td></tr>
 <tr data-search="wavedash wavedash mechanic a low airborne dodge that lands quickly and converts the dodge into ground speed."><td><a href="#event-wavedash">Wavedash</a></td><td><code>wavedash</code></td><td class="summary">A low airborne dodge that lands quickly and converts the dodge into ground speed.</td></tr>
@@ -241,9 +241,9 @@ ul.tight li { margin: .15rem 0; }
 <li><code>demo</code> via <code>DemoNode</code> / <code>DemoCalculator</code></li>
 </ul>
 </div>
-<div class="event" id="event-dodge" data-search="dodge dodge basic a dodge-start event, optionally carrying a rough estimated dodge impulse when the velocity change is measurable.">
+<div class="event" id="event-dodge" data-search="dodge dodge basic a dodge-start event carrying estimated dodge impulse, orientation trajectory, replicated dodge torque, and unified rigid-body cancel physics.">
 <div class="head"><h3>Dodge</h3><code class="id">dodge</code><span class="badge">Basic</span><a class="toplink" href="#contents">top ↑</a></div>
-<p class="summary">A dodge-start event, optionally carrying a rough estimated dodge impulse when the velocity change is measurable.</p>
+<p class="summary">A dodge-start event carrying estimated dodge impulse, orientation trajectory, replicated dodge torque, and unified rigid-body cancel physics.</p>
 <div class="section-label">Confidence</div>
 <div class="conf">
 <span class="badge">Approach <b>Unknown</b></span>
@@ -256,7 +256,7 @@ ul.tight li { margin: .15rem 0; }
 <ul class="tight">
 <li>Start on the replay&#39;s dodge-active rising edge for each player.</li>
 <li>Sample the player&#39;s velocity change over the early dodge window and subtract an approximate forward boost contribution when boost is active.</li>
-<li>Store the impulse estimate as dodge_impulse, including car-local direction classification plus raw and compensated world-space vectors for visualization and downstream mechanic detectors.</li>
+<li>Run 120 Hz dodge-torque inverse dynamics, two-sided counterfactual rigid-body twins (uncancelled vs cancelled), and model-free angular-axis convergence across the 0.62s active torque window to populate dodge_physics and mechanic_kind alongside dodge_impulse and dodge_rotation.</li>
 </ul>
 <div class="section-label">Limitations</div>
 <p class="muted">None documented.</p>
@@ -681,9 +681,9 @@ ul.tight li { margin: .15rem 0; }
 <li><code>one_timer</code> via <code>OneTimerNode</code> / <code>OneTimerCalculator</code></li>
 </ul>
 </div>
-<div class="event" id="event-speed_flip" data-search="speed flip speed_flip mechanic a forward diagonal dodge whose flip is cancelled into a roll-to-recover, keeping the car pointed along its travel direction.">
+<div class="event" id="event-speed_flip" data-search="speed flip speed_flip mechanic a ground-initiated forward-diagonal dodge whose pitch rotation is rapidly and sustainably cancelled into a clean longitudinal roll.">
 <div class="head"><h3>Speed Flip</h3><code class="id">speed_flip</code><span class="badge">Mechanic</span><a class="toplink" href="#contents">top ↑</a></div>
-<p class="summary">A forward diagonal dodge whose flip is cancelled into a roll-to-recover, keeping the car pointed along its travel direction.</p>
+<p class="summary">A ground-initiated forward-diagonal dodge whose pitch rotation is rapidly and sustainably cancelled into a clean longitudinal roll.</p>
 <div class="section-label">Confidence</div>
 <div class="conf">
 <span class="badge">Approach <b>Unknown</b></span>
@@ -694,9 +694,9 @@ ul.tight li { margin: .15rem 0; }
 </div>
 <div class="section-label">Approach</div>
 <ul class="tight">
-<li>Start candidates on dodge rising edges shortly after the car leaves the ground.</li>
-<li>Track the full airborne arc through landing: final speed, travel alignment, nose sweep, roll-to-recover, and the forward-diagonal input when replicated dodge torque is available.</li>
-<li>Emit when the car lands quickly with speed, stays pointed along its travel direction without an end-over-end tumble, and rolls through a real recovery.</li>
+<li>Consume canonical DodgeEvent records from FlipImpulseCalculator instead of re-tracking raw dodge frames.</li>
+<li>Require a ground-launched, low-altitude dodge that stays airborne through the active torque window (excluding aerials and wavedashes) with a forward-diagonal commanded dodge torque.</li>
+<li>Emit when 120 Hz inverse dynamics show a prompt, sustained pitch cancel with strong preference for the counterfactual cancelled twin over the uncancelled twin and clean longitudinal roll dominance (falling back to model-free diagonal-to-roll angular-axis convergence when dodge torque is unavailable).</li>
 </ul>
 <div class="section-label">Limitations</div>
 <p class="muted">None documented.</p>

@@ -13,6 +13,7 @@ constexpr float HUD_WORLD_TAG_HOLD_SECONDS = 1.6f;
 constexpr float HUD_WORLD_TAG_HEIGHT = 135.0f;
 constexpr float HUD_OWN_CAR_TAG_HEIGHT = 55.0f;
 constexpr float HUD_EVENT_LOOKBACK_SECONDS = 90.0f;
+constexpr size_t HUD_TIMELINE_MAX_MARKS_PER_LANE = 400;
 constexpr float HUD_CALLOUT_HOLD_SECONDS = 2.6f;
 
 bool hudGoalTagKind(SaMechanicKind kind) {
@@ -39,28 +40,6 @@ bool hudGoalTagKind(SaMechanicKind kind) {
     return true;
   default:
     return false;
-  }
-}
-
-SubtrActorPlugin::HudTier hudTierForKind(SaMechanicKind kind) {
-  switch (kind) {
-  case SaMechanicKindFlipReset:
-  case SaMechanicKindCeilingShot:
-  case SaMechanicKindDoubleTap:
-  case SaMechanicKindAirDribble:
-  case SaMechanicKindFlick:
-  case SaMechanicKindWallAerialShot:
-  case SaMechanicKindGoal:
-    return SubtrActorPlugin::HudTier::Highlight;
-  case SaMechanicKindBoostPickup:
-  case SaMechanicKindFiftyFifty:
-  case SaMechanicKindWhiff:
-  case SaMechanicKindCenter:
-  case SaMechanicKindShot:
-  case SaMechanicKindDeath:
-    return SubtrActorPlugin::HudTier::Minor;
-  default:
-    return SubtrActorPlugin::HudTier::Standard;
   }
 }
 
@@ -265,6 +244,10 @@ const std::vector<HudStatPageSpec> &hudStatPages() {
   };
   return pages;
 }
+
+size_t hudStatsPageCount() {
+  return hudStatPages().size() + 1;
+}
 } // namespace
 
 float SubtrActorPlugin::hudLiveSeconds() const {
@@ -408,6 +391,7 @@ void SubtrActorPlugin::ensureHudFonts(HudFrame &frame, float pixelScale) {
   frame.nameFont = std::format("subtr-actor-name-{}", labelPixels);
   frame.smallFont = std::format("subtr-actor-small-{}", labelPixels);
   frame.valueFont = std::format("subtr-actor-value-{}", labelPixels);
+  frame.monoFont = std::format("subtr-actor-mono-{}", labelPixels);
   frame.calloutFont = std::format("subtr-actor-callout-{}", labelPixels);
   frame.calloutSubFont = std::format("subtr-actor-callout-sub-{}", labelPixels);
   if (hudFontPixelHeight == labelPixels) {
@@ -426,6 +410,10 @@ void SubtrActorPlugin::ensureHudFonts(HudFrame &frame, float pixelScale) {
       "subtr-actor/BarlowCondensed-SemiBold.ttf",
       static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.65f)));
   gui.LoadFont(
+      frame.monoFont,
+      "subtr-actor/JetBrainsMono-Medium.ttf",
+      static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.60f)));
+  gui.LoadFont(
       frame.calloutFont,
       "subtr-actor/BarlowCondensed-SemiBoldItalic.ttf",
       static_cast<int>(std::lround(static_cast<float>(labelPixels) * 60.0f / 23.0f)));
@@ -441,17 +429,7 @@ void SubtrActorPlugin::publishHudFrame(HudFrame frame) {
 }
 
 void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now) {
-  const float standardHold = overlayMessageSeconds();
-  auto holdSeconds = [standardHold](HudTier tier) {
-    switch (tier) {
-    case HudTier::Highlight:
-      return standardHold + 1.5f;
-    case HudTier::Minor:
-      return std::max(1.0f, standardHold - 1.0f);
-    default:
-      return standardHold;
-    }
-  };
+  const float holdSeconds = overlayMessageSeconds();
 
   const auto windowBegin = std::lower_bound(
       hudEvents.begin(),
@@ -469,8 +447,7 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now) {
         hudRouteFor(event->kind) == HudRoute::Callout) {
       continue;
     }
-    const HudTier tier = hudTierForKind(event->kind);
-    const float visibleUntil = event->end_time + holdSeconds(tier);
+    const float visibleUntil = event->end_time + holdSeconds;
     if (now >= visibleUntil) {
       continue;
     }
@@ -479,7 +456,6 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now) {
     toast.label = hudLabel(event->kind);
     toast.player = playerLabel(event->player_index, event->is_team_0);
     toast.isTeam0 = event->is_team_0 != 0;
-    toast.tier = tier;
     toast.enter = hudEaseOut((now - event->start_time) / HUD_ENTER_SECONDS);
     toast.presence =
         toast.enter * (1.0f - hudEaseIn(1.0f - (visibleUntil - now) / HUD_EXIT_SECONDS));
@@ -647,7 +623,6 @@ void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapp
     tag.ownCar = ownCar;
     tag.label = hudLabel(event->kind);
     tag.isTeam0 = event->is_team_0 != 0;
-    tag.tier = hudTierForKind(event->kind);
     const float enter = hudEaseOut((now - event->start_time) / HUD_ENTER_SECONDS);
     tag.alpha = enter * (1.0f - hudEaseIn(1.0f - (visibleUntil - now) / HUD_EXIT_SECONDS));
     if (hudIsSpan(*event)) {
@@ -664,26 +639,90 @@ void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapp
 }
 
 void SubtrActorPlugin::stepStatsPanelPage(int direction) {
-  const int pageCount = static_cast<int>(hudStatPages().size());
+  const int pageCount = static_cast<int>(hudStatsPageCount());
   statsPanelPage = static_cast<size_t>(
       (static_cast<int>(statsPanelPage) + direction % pageCount + pageCount) % pageCount);
 }
 
+std::optional<SaMechanicKind> SubtrActorPlugin::statsTimelineCursorKind() const {
+  if (statsTimelineKeyKinds.empty()) {
+    return std::nullopt;
+  }
+  if (statsTimelineCursor &&
+      std::ranges::find(statsTimelineKeyKinds, *statsTimelineCursor) !=
+          statsTimelineKeyKinds.end()) {
+    return statsTimelineCursor;
+  }
+  return statsTimelineKeyKinds.front();
+}
+
+void SubtrActorPlugin::stepStatsTimelineCursor(int direction) {
+  const std::optional<SaMechanicKind> current = statsTimelineCursorKind();
+  if (!current) {
+    return;
+  }
+  const int count = static_cast<int>(statsTimelineKeyKinds.size());
+  const int index = static_cast<int>(
+      std::ranges::find(statsTimelineKeyKinds, *current) - statsTimelineKeyKinds.begin());
+  statsTimelineCursor =
+      statsTimelineKeyKinds[static_cast<size_t>((index + direction % count + count) % count)];
+}
+
+void SubtrActorPlugin::toggleStatsTimelineCursor() {
+  const std::optional<SaMechanicKind> kind = statsTimelineCursorKind();
+  if (!kind) {
+    return;
+  }
+  refreshHudRoutes();
+  refreshHudTimelineEvents();
+  setHudTimelineEvent(*kind, !hudTimelineShows(*kind));
+}
+
 void SubtrActorPlugin::pollStatsPanelKeys() {
-  // The panel is browsed without the mouse. Page keys are polled only while
-  // it is open, so they keep their normal meaning the rest of the time.
-  constexpr std::array<std::pair<const char *, int>, 4> keys{{
-      {"PageDown", 1},
-      {"PageUp", -1},
-      {"XboxTypeS_DPad_Right", 1},
-      {"XboxTypeS_DPad_Left", -1},
-  }};
+  // The panel is browsed without the mouse. Its keys are polled only while it
+  // is open, so they keep their normal meaning the rest of the time.
+  enum class Action : uint8_t { NextPage, PrevPage, NextEvent, PrevEvent, ToggleEvent };
+  struct KeyAction {
+    const char *key;
+    Action action;
+  };
+  constexpr auto keys = std::to_array<KeyAction>({
+      {"PageDown", Action::NextPage},
+      {"PageUp", Action::PrevPage},
+      {"XboxTypeS_DPad_Right", Action::NextPage},
+      {"XboxTypeS_DPad_Left", Action::PrevPage},
+      {"Down", Action::NextEvent},
+      {"Up", Action::PrevEvent},
+      {"XboxTypeS_DPad_Down", Action::NextEvent},
+      {"XboxTypeS_DPad_Up", Action::PrevEvent},
+      {"Enter", Action::ToggleEvent},
+  });
+  static_assert(keys.size() == std::tuple_size_v<decltype(statsPanelKeysDown)>);
   for (size_t index = 0; index < keys.size(); index += 1) {
+    const bool timelineKey =
+        keys[index].action != Action::NextPage && keys[index].action != Action::PrevPage;
+    const bool active =
+        statsPanelOpen && (!timelineKey || statsPanelPage == hudStatPages().size());
     const bool down =
-        statsPanelOpen &&
-        gameWrapper->IsKeyPressed(gameWrapper->GetFNameIndexByString(keys[index].first));
+        active && gameWrapper->IsKeyPressed(gameWrapper->GetFNameIndexByString(keys[index].key));
     if (down && !statsPanelKeysDown[index]) {
-      stepStatsPanelPage(keys[index].second);
+      switch (keys[index].action) {
+      case Action::NextPage:
+        stepStatsPanelPage(1);
+        break;
+      case Action::PrevPage:
+        stepStatsPanelPage(-1);
+        break;
+      case Action::NextEvent:
+        stepStatsTimelineCursor(1);
+        break;
+      case Action::PrevEvent:
+        stepStatsTimelineCursor(-1);
+        break;
+      case Action::ToggleEvent:
+        toggleStatsTimelineCursor();
+        break;
+      }
     }
     statsPanelKeysDown[index] = down;
   }
@@ -694,15 +733,21 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
     return;
   }
   const std::vector<HudStatPageSpec> &pages = hudStatPages();
-  statsPanelPage = std::min(statsPanelPage, pages.size() - 1);
+  const size_t timelinePage = pages.size();
+  statsPanelPage = std::min(statsPanelPage, timelinePage);
 
   HudStatsPanel &panel = frame.stats;
   panel.open = true;
+  panel.style = hudUpper(cvarString("subtr_actor_stats_style", "table")) == "BARS"
+                    ? HudStatsStyle::Bars
+                    : HudStatsStyle::Table;
+  panel.isTimeline = statsPanelPage == timelinePage;
   panel.page = statsPanelPage;
   panel.scope = statsPanelFullMatch ? "FULL MATCH" : "SO FAR";
   for (const HudStatPageSpec &page : pages) {
     panel.pages.emplace_back(page.title);
   }
+  panel.pages.emplace_back("TIMELINE");
 
   // Blue players first, then orange, each in scoreboard order.
   std::vector<uint32_t> playerIndices;
@@ -725,6 +770,99 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
   }
 
   const float horizon = statsPanelFullMatch ? std::numeric_limits<float>::max() : now;
+  if (panel.isTimeline) {
+    HudStatsTimeline &timeline = panel.timeline;
+    timeline.isReplay = hudEventsAreReplay;
+    timeline.lanes.reserve(panel.columns.size());
+    for (const HudStatsColumn &column : panel.columns) {
+      timeline.lanes.push_back(HudTimelineLane{column.name, column.isTeam0, {}});
+    }
+    if (hudEvents.empty()) {
+      statsTimelineKeyKinds.clear();
+      return;
+    }
+
+    const float rangeStart = hudEvents.front().start_time;
+    float rangeEnd = hudEventsAreReplay ? rangeStart : std::max(now, rangeStart);
+    for (const SaReplayAnnotation &event : hudEvents) {
+      rangeEnd = std::max(rangeEnd, event.end_time);
+    }
+    const float span = rangeEnd - rangeStart;
+    auto toFraction = [&](float time) {
+      if (span <= 1e-3f) {
+        return hudEventsAreReplay ? 0.5f : 1.0f;
+      }
+      return std::clamp((time - rangeStart) / span, 0.0f, 1.0f);
+    };
+    timeline.playhead = toFraction(now);
+    timeline.durationSeconds = std::max(0.0f, span);
+    timeline.nowSeconds = std::clamp(now - rangeStart, 0.0f, timeline.durationSeconds);
+
+    std::array<size_t, 64> kindCounts{};
+    for (const SaReplayAnnotation &event : hudEvents) {
+      if (event.start_time > horizon || !columnForPlayer.contains(event.player_index)) {
+        continue;
+      }
+      if (const auto index = static_cast<size_t>(event.kind); index < kindCounts.size()) {
+        kindCounts[index] += 1;
+      }
+    }
+    statsTimelineKeyKinds.clear();
+    std::array<bool, 64> shownKind{};
+    for (const SaMechanicKind kind : HUD_ROUTABLE_KINDS) {
+      if (kindCounts[static_cast<size_t>(kind)] > 0) {
+        statsTimelineKeyKinds.push_back(kind);
+        shownKind[static_cast<size_t>(kind)] = hudTimelineShows(kind);
+      }
+    }
+    const std::optional<SaMechanicKind> cursorKind = statsTimelineCursorKind();
+    auto markKindFor = [this](SaMechanicKind kind) {
+      if (kind == SaMechanicKindGoal) {
+        return HudTimelineMarkKind::Goal;
+      }
+      return hudRouteFor(kind) == HudRoute::Callout ? HudTimelineMarkKind::Diamond
+                                                    : HudTimelineMarkKind::Tick;
+    };
+    for (const SaMechanicKind kind : statsTimelineKeyKinds) {
+      timeline.key.push_back(HudTimelineKeyEntry{
+          mechanicLabel(kind),
+          markKindFor(kind),
+          kindCounts[static_cast<size_t>(kind)],
+          shownKind[static_cast<size_t>(kind)],
+          kind == cursorKind,
+      });
+    }
+    timeline.hasEvents = !timeline.key.empty();
+
+    for (const SaReplayAnnotation &event : hudEvents) {
+      const auto kindIndex = static_cast<size_t>(event.kind);
+      if (event.start_time > horizon || kindIndex >= shownKind.size() || !shownKind[kindIndex]) {
+        continue;
+      }
+      const auto column = columnForPlayer.find(event.player_index);
+      if (column == columnForPlayer.end()) {
+        continue;
+      }
+
+      HudTimelineMark mark;
+      mark.kind = markKindFor(event.kind);
+      mark.emphasis = event.kind == cursorKind;
+      mark.start = toFraction(event.start_time);
+      const float clippedEnd = std::min(horizon, event.end_time);
+      mark.hasSpan = hudIsSpan(event) && clippedEnd > event.start_time;
+      mark.end = mark.hasSpan ? toFraction(clippedEnd) : mark.start;
+      timeline.lanes[column->second].marks.push_back(mark);
+    }
+    for (HudTimelineLane &lane : timeline.lanes) {
+      if (lane.marks.size() > HUD_TIMELINE_MAX_MARKS_PER_LANE) {
+        lane.marks.erase(
+            lane.marks.begin(),
+            lane.marks.end() - static_cast<std::ptrdiff_t>(HUD_TIMELINE_MAX_MARKS_PER_LANE));
+      }
+    }
+    return;
+  }
+
   for (const HudStatRowSpec &spec : pages[statsPanelPage].rows) {
     std::vector<float> totals(panel.columns.size(), 0.0f);
     for (const SaReplayAnnotation &event : hudEvents) {
@@ -769,6 +907,8 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
           total <= 0.0f ? "-"
                         : seconds ? hudDurationText(total)
                                   : std::format("{}", static_cast<int>(std::lround(total))));
+      row.fractions.push_back(
+          best > 0.0f && total > 0.0f ? std::clamp(total / best, 0.0f, 1.0f) : 0.0f);
       row.best.push_back(best > 0.0f && total >= best);
     }
     panel.rows.push_back(std::move(row));
@@ -777,43 +917,47 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
 
 void SubtrActorPlugin::render(CanvasWrapper canvas) {
   HudFrame frame;
-  const Vector2 canvasSize = canvas.GetSize();
-  const bool overlayEnabled = cvarBool("subtr_actor_overlay_enabled", true);
-  const bool inSession = gameWrapper->IsInReplay() || gameWrapper->IsInGame();
-  if (!overlayEnabled || !inSession || canvasSize.Y <= 0) {
-    publishHudFrame(std::move(frame));
-    return;
-  }
+  {
+    std::lock_guard<std::recursive_mutex> lock(stateMutex);
+    const Vector2 canvasSize = canvas.GetSize();
+    const bool overlayEnabled = cvarBool("subtr_actor_overlay_enabled", true);
+    const bool inSession = gameWrapper->IsInReplay() || gameWrapper->IsInGame();
+    if (!overlayEnabled || !inSession || canvasSize.Y <= 0) {
+      // Publish empty frame after releasing stateMutex to avoid lock nesting.
+    } else {
+      frame.visible = true;
+      frame.scale = overlayScale();
+      auto xCvar = cvarManager->getCvar("subtr_actor_hud_x");
+      auto yCvar = cvarManager->getCvar("subtr_actor_hud_y");
+      frame.anchorX =
+          std::clamp(static_cast<bool>(xCvar) ? xCvar.getFloatValue() : 0.985f, 0.0f, 1.0f);
+      frame.anchorY =
+          std::clamp(static_cast<bool>(yCvar) ? yCvar.getFloatValue() : 0.15f, 0.0f, 1.0f);
+      auto calloutYCvar = cvarManager->getCvar("subtr_actor_hud_callout_y");
+      frame.calloutY = std::clamp(
+          static_cast<bool>(calloutYCvar) ? calloutYCvar.getFloatValue() : 0.104f, 0.0f, 1.0f);
+      ensureHudFonts(frame, frame.scale * static_cast<float>(canvasSize.Y) / 1080.0f);
+      refreshHudRoutes();
+      refreshHudTimelineEvents();
 
-  frame.visible = true;
-  frame.scale = overlayScale();
-  auto xCvar = cvarManager->getCvar("subtr_actor_hud_x");
-  auto yCvar = cvarManager->getCvar("subtr_actor_hud_y");
-  frame.anchorX =
-      std::clamp(static_cast<bool>(xCvar) ? xCvar.getFloatValue() : 0.985f, 0.0f, 1.0f);
-  frame.anchorY =
-      std::clamp(static_cast<bool>(yCvar) ? yCvar.getFloatValue() : 0.15f, 0.0f, 1.0f);
-  auto calloutYCvar = cvarManager->getCvar("subtr_actor_hud_callout_y");
-  frame.calloutY = std::clamp(
-      static_cast<bool>(calloutYCvar) ? calloutYCvar.getFloatValue() : 0.104f, 0.0f, 1.0f);
-  ensureHudFonts(frame, frame.scale * static_cast<float>(canvasSize.Y) / 1080.0f);
-  refreshHudRoutes();
+      pollStatsPanelKeys();
+      if (const std::optional<float> now = hudNowSeconds()) {
+        buildHudToasts(frame, *now);
+        buildHudCallout(frame, *now);
+        buildHudWorldTags(frame, *now, canvas);
+        buildHudStatsPanel(frame, *now);
+      }
 
-  pollStatsPanelKeys();
-  if (const std::optional<float> now = hudNowSeconds()) {
-    buildHudToasts(frame, *now);
-    buildHudCallout(frame, *now);
-    buildHudWorldTags(frame, *now, canvas);
-    buildHudStatsPanel(frame, *now);
-  }
-
-  if (cvarBool("subtr_actor_status_overlay_enabled", true) && !hudStatusText.empty()) {
-    const float statusAge =
-        std::chrono::duration<float>(std::chrono::steady_clock::now() - hudStatusSince).count();
-    frame.status = hudStatusText;
-    frame.statusBusy = hudStatusBusy;
-    frame.statusAlpha =
-        hudStatusBusy ? 1.0f : std::clamp((hudStatusHoldSeconds - statusAge) / 0.6f, 0.0f, 1.0f);
+      if (cvarBool("subtr_actor_status_overlay_enabled", true) && !hudStatusText.empty()) {
+        const float statusAge =
+            std::chrono::duration<float>(std::chrono::steady_clock::now() - hudStatusSince)
+                .count();
+        frame.status = hudStatusText;
+        frame.statusBusy = hudStatusBusy;
+        frame.statusAlpha =
+            hudStatusBusy ? 1.0f : std::clamp((hudStatusHoldSeconds - statusAge) / 0.6f, 0.0f, 1.0f);
+      }
+    }
   }
 
   publishHudFrame(std::move(frame));

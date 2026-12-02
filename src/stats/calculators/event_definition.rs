@@ -834,11 +834,11 @@ define_stats_event!(
     "dodge",
     "Dodge",
     EventCategory::Basic,
-    summary = "A dodge-start event, optionally carrying a rough estimated dodge impulse when the velocity change is measurable.",
+    summary = "A dodge-start event carrying estimated dodge impulse, orientation trajectory, replicated dodge torque, and unified rigid-body cancel physics.",
     approach = [
         "Start on the replay's dodge-active rising edge for each player.",
         "Sample the player's velocity change over the early dodge window and subtract an approximate forward boost contribution when boost is active.",
-        "Store the impulse estimate as dodge_impulse, including car-local direction classification plus raw and compensated world-space vectors for visualization and downstream mechanic detectors.",
+        "Run 120 Hz dodge-torque inverse dynamics, two-sided counterfactual rigid-body twins (uncancelled vs cancelled), and model-free angular-axis convergence across the 0.62s active torque window to populate dodge_physics and mechanic_kind alongside dodge_impulse and dodge_rotation.",
     ],
     scope = EventScope::Player
 );
@@ -848,11 +848,11 @@ define_stats_event!(
     "speed_flip",
     "Speed Flip",
     EventCategory::Mechanic,
-    summary = "A forward diagonal dodge whose flip is cancelled into a roll-to-recover, keeping the car pointed along its travel direction.",
+    summary = "A ground-initiated forward-diagonal dodge whose pitch rotation is rapidly and sustainably cancelled into a clean longitudinal roll.",
     approach = [
-        "Start candidates on dodge rising edges shortly after the car leaves the ground.",
-        "Track the full airborne arc through landing: final speed, travel alignment, nose sweep, roll-to-recover, and the forward-diagonal input when replicated dodge torque is available.",
-        "Emit when the car lands quickly with speed, stays pointed along its travel direction without an end-over-end tumble, and rolls through a real recovery.",
+        "Consume canonical DodgeEvent records from FlipImpulseCalculator instead of re-tracking raw dodge frames.",
+        "Require a ground-launched, low-altitude dodge that stays airborne through the active torque window (excluding aerials and wavedashes) with a forward-diagonal commanded dodge torque.",
+        "Emit when 120 Hz inverse dynamics show a prompt, sustained pitch cancel with strong preference for the counterfactual cancelled twin over the uncancelled twin and clean longitudinal roll dominance (falling back to model-free diagonal-to-roll angular-axis convergence when dodge torque is unavailable).",
     ],
     scope = EventScope::Player
 );
@@ -1405,10 +1405,10 @@ pub(crate) const RUSH_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
 
 pub(crate) const DODGE_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
     // The resolved end freezes inside the 0.18s impulse window while the
-    // push waits out the 0.45s rotation window (~0.27s residual lag).
+    // push waits out the 0.62s dodge-torque physics window (~0.44s residual lag).
     &DODGE_EVENT_DEFINITION,
     "dodge",
-    FinalizationHorizon::EndPlus(0.5),
+    FinalizationHorizon::EndPlus(0.6),
     "dodge",
     "FlipImpulseNode",
     "FlipImpulseCalculator",

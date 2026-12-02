@@ -492,3 +492,31 @@ fn ffi_build_info_reports_versioned_identifier() {
     );
     assert!(info.contains(" commit_date="), "build info was {info:?}");
 }
+
+#[test]
+fn ffi_add_shot_rejects_null_cars_with_nonzero_count() {
+    let pack = replay_to_training_pack_create();
+    assert!(!pack.is_null());
+
+    let shot = TrCapturedShot {
+        ball: TrBallState::default(),
+        cars: std::ptr::null(),
+        car_count: 2,
+        time_limit: 8.0,
+        mode: 0,
+        mirror_by_team: 0,
+        capture_momentum: 0,
+    };
+    assert_eq!(unsafe { replay_to_training_pack_add_shot(pack, &shot) }, 1);
+    assert_eq!(unsafe { replay_to_training_pack_shot_count(pack) }, 0);
+    let err = read_string(
+        unsafe { replay_to_training_pack_last_error_len(pack) },
+        |buf, cap| unsafe { replay_to_training_pack_write_last_error(pack, buf, cap) },
+    );
+    assert!(
+        err.contains("cars pointer is null"),
+        "expected null-cars error, got {err:?}"
+    );
+
+    unsafe { replay_to_training_pack_destroy(pack) };
+}

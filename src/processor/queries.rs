@@ -140,6 +140,11 @@ impl<'a> ReplayProcessor<'a> {
         &self.current_frame_player_stat_events
     }
 
+    /// Returns the demolish events detected while processing the current frame.
+    pub fn current_frame_demolish_events(&self) -> &[DemolishInfo] {
+        &self.current_frame_demolishes
+    }
+
     /// Inspects current actor state to infer which demolish attribute format is present.
     pub fn detect_demolish_format(&self) -> Option<DemolishFormat> {
         let actors = self.iter_actors_by_type_err(CAR_TYPE).ok()?;
@@ -266,7 +271,7 @@ impl<'a> ReplayProcessor<'a> {
 
         let found_body = attribute_match!(attribute, boxcars::Attribute::RigidBody)?;
 
-        if (found_time - time).abs() <= close_enough {
+        if (found_time - time).abs() <= close_enough.abs() {
             return Ok(self.normalize_rigid_body(&found_body));
         }
 
@@ -390,10 +395,24 @@ impl<'a> ReplayProcessor<'a> {
     }
 
     pub(crate) fn update_game_type_details(&mut self) {
-        self.game_type_details = self.game_type_details.with_network_signals(
-            self.get_replicated_game_playlist(),
-            self.get_match_type_class(),
-        );
+        let need_playlist = self.game_type_details.playlist_id.is_none()
+            && self.cached_object_ids.replicated_game_playlist.is_some();
+        let need_match_type = self.game_type_details.match_type_class.is_none()
+            && self.cached_object_ids.match_type_class.is_some();
+        if !need_playlist && !need_match_type {
+            return;
+        }
+        let playlist_id = need_playlist
+            .then(|| self.get_replicated_game_playlist())
+            .flatten();
+        let match_type_class = need_match_type
+            .then(|| self.get_match_type_class())
+            .flatten();
+        if playlist_id.is_some() || match_type_class.is_some() {
+            self.game_type_details = self
+                .game_type_details
+                .with_network_signals(playlist_id, match_type_class);
+        }
     }
 
     pub(crate) fn get_actor_attribute<'b>(

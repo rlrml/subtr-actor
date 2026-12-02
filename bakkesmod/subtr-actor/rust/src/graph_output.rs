@@ -283,24 +283,22 @@ pub(crate) fn serialize_live_graph_output(engine: &SaEngine, output_name: &str) 
     }
 }
 
+pub(crate) const MAX_STATS_PLAYER_CONFIG_DECOMPRESSED_BYTES: usize = 1024 * 1024;
+
+fn read_bounded_json(reader: impl Read) -> Option<Vec<u8>> {
+    let mut json = Vec::new();
+    let limit = (MAX_STATS_PLAYER_CONFIG_DECOMPRESSED_BYTES as u64) + 1;
+    reader.take(limit).read_to_end(&mut json).ok()?;
+    if json.len() > MAX_STATS_PLAYER_CONFIG_DECOMPRESSED_BYTES {
+        return None;
+    }
+    serde_json::from_slice::<serde_json::Value>(&json).ok()?;
+    Some(json)
+}
+
 pub(crate) fn inflate_stats_player_config_bytes(compressed: &[u8]) -> Option<Vec<u8>> {
-    let mut raw_decoder = DeflateDecoder::new(compressed);
-    let mut json = Vec::new();
-    if raw_decoder.read_to_end(&mut json).is_ok()
-        && serde_json::from_slice::<serde_json::Value>(&json).is_ok()
-    {
-        return Some(json);
-    }
-
-    let mut zlib_decoder = ZlibDecoder::new(compressed);
-    let mut json = Vec::new();
-    if zlib_decoder.read_to_end(&mut json).is_ok()
-        && serde_json::from_slice::<serde_json::Value>(&json).is_ok()
-    {
-        return Some(json);
-    }
-
-    None
+    read_bounded_json(DeflateDecoder::new(compressed))
+        .or_else(|| read_bounded_json(ZlibDecoder::new(compressed)))
 }
 
 pub(crate) fn decode_stats_player_config_json(value: &CStr) -> Option<Vec<u8>> {

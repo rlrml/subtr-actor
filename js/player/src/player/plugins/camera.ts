@@ -177,7 +177,8 @@ export function createCameraPlugin(options: CameraPluginOptions = {}): CameraPlu
    * Ported from GameEngine.updateCamera(): Rocket League FOV settings are
    * HORIZONTAL, three.js is VERTICAL. Convert at the current aspect ratio, but
    * never drop below the 16:9 baseline so ultra-wide screens don't cut off the
-   * car. Applies in every mode, like the original.
+   * car. Applies in camera-managed modes (follow/free/ballOrbit), leaving
+   * orbit mode and free-camera preset transitions free to control FOV.
    */
   function applyFov(camera: THREE.PerspectiveCamera): void {
     const fov = settings().fov;
@@ -241,8 +242,8 @@ export function createCameraPlugin(options: CameraPluginOptions = {}): CameraPlu
 
     beforeRender(ctx) {
       if (!manager) return;
-      applyFov(ctx.camera as THREE.PerspectiveCamera);
       if (mode === "orbit") return; // the core's OrbitControls own the camera
+      applyFov(ctx.camera as THREE.PerspectiveCamera);
 
       // CameraManager smooths in real time, independent of playback speed.
       const now = performance.now();

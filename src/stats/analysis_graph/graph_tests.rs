@@ -896,3 +896,119 @@ fn stream_scoped_projection_matches_full_projection_on_its_streams() {
         "no node took the appended-events path"
     );
 }
+
+#[test]
+fn root_and_input_precedence_contract() {
+    // When a type is declared as both root and input:
+    // - Once root state is set, `evaluate()` succeeds without passing an input state.
+    // - Passing an input state of the same type overrides the root value for that evaluation.
+    // - `graph.state::<T>()` and `finish()` continue to see the root state.
+    let mut graph = AnalysisGraph::new()
+        .with_root_state_type::<usize>()
+        .with_input_state_type::<usize>()
+        .with_node(DoubledNode::default());
+
+    graph.set_root_state(5usize);
+    graph
+        .evaluate()
+        .expect("root state should satisfy a type declared as both root and input");
+    assert_eq!(graph.state::<usize>(), Some(&5));
+    assert_eq!(graph.state::<BaseState>(), Some(&BaseState(5)));
+    assert_eq!(graph.state::<DoubledState>(), Some(&DoubledState(10)));
+
+    graph
+        .evaluate_with_state(&12usize)
+        .expect("explicit input should override root for that evaluation");
+    assert_eq!(graph.state::<BaseState>(), Some(&BaseState(12)));
+    assert_eq!(graph.state::<DoubledState>(), Some(&DoubledState(24)));
+    assert_eq!(graph.state::<usize>(), Some(&5));
+}
+
+#[test]
+fn project_events_now_after_finish_preserves_finalized_lifecycle() {
+    let mut graph = AnalysisGraph::new().with_node(ProjectingNode {
+        name: "projecting_a",
+        state: BaseState::default(),
+        events: vec![projected_event("a", EventLifecycle::Confirmed, 1.0)],
+    });
+
+    graph
+        .project_events_now()
+        .expect("interim projection succeeds");
+    assert_eq!(
+        graph
+            .event_transaction_log()
+            .current_event("a")
+            .unwrap()
+            .meta
+            .lifecycle,
+        EventLifecycle::Confirmed
+    );
+
+    graph.finish().expect("finish finalizes events");
+    let tx_count_after_finish = graph.event_transaction_log().transaction_count();
+    assert_eq!(
+        graph
+            .event_transaction_log()
+            .current_event("a")
+            .unwrap()
+            .meta
+            .lifecycle,
+        EventLifecycle::Finalized
+    );
+
+    // Calling project_events_now() after finish() must NOT downgrade Finalized back
+    // to Confirmed or error on a finalized lifecycle violation.
+    graph
+        .project_events_now()
+        .expect("post-finish project_events_now must be a clean no-op");
+    assert_eq!(
+        graph
+            .event_transaction_log()
+            .current_event("a")
+            .unwrap()
+            .meta
+            .lifecycle,
+        EventLifecycle::Finalized
+    );
+    assert_eq!(
+        graph.event_transaction_log().transaction_count(),
+        tx_count_after_finish
+    );
+}
+
+#[test]
+fn explicit_event_invariant_policy_overrides_default() {
+    let mut graph = AnalysisGraph::new()
+        .with_event_invariant_policy(InvariantViolationPolicy::AcceptLatest)
+        .with_node(ProjectingNode {
+            name: "projecting_a",
+            state: BaseState::default(),
+            events: vec![projected_event("dup", EventLifecycle::Confirmed, 1.0)],
+        })
+        .with_node(OtherProjectingNode {
+            state: DoubledState::default(),
+            events: vec![projected_event("dup", EventLifecycle::Confirmed, 1.0)],
+        });
+
+    assert_eq!(
+        graph.event_invariant_policy(),
+        InvariantViolationPolicy::AcceptLatest
+    );
+    graph
+        .project_events_now()
+        .expect("AcceptLatest policy should not error on invariant violations");
+
+    graph.set_event_invariant_policy(InvariantViolationPolicy::Error);
+    assert_eq!(
+        graph.event_invariant_policy(),
+        InvariantViolationPolicy::Error
+    );
+    let error = graph
+        .project_events_now()
+        .expect_err("Error policy should reject duplicate ids");
+    assert!(matches!(
+        error.variant,
+        SubtrActorErrorVariant::TimelineEventInvariantViolation(_)
+    ));
+}

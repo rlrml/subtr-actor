@@ -299,7 +299,6 @@ pub struct TouchCalculator {
     intention_classifier: TouchIntentionClassifier,
     control_follow: ControlFollowTracker,
     shot_projection: ShotProjectionTracker,
-    lowest_revised_index: Option<usize>,
 }
 
 /// Precedence of a touch's action tag. Retroactive upgrades may only raise this
@@ -332,19 +331,32 @@ impl TouchCalculator {
         self.events.new_events()
     }
 
-    /// Lowest index of an already-emitted event that was revised in place
-    /// since the start of the latest `update` (including any later `finish`).
-    pub fn lowest_revised_index(&self) -> Option<usize> {
-        self.lowest_revised_index
-    }
-
-    fn revisable_event(&mut self, index: usize) -> Option<&mut TouchClassificationEvent> {
-        let event = self.events.get_mut(index)?;
-        self.lowest_revised_index = Some(
-            self.lowest_revised_index
-                .map_or(index, |lowest| lowest.min(index)),
+    /// Indices in [`Self::events`] that may still be mutated in place by
+    /// retroactive touch updates (dodge-lag upgrade, control-follow resolution,
+    /// shot-projection upgrade, outcome shot/save confirmation, or active
+    /// ball-movement credit). Once an index leaves this set it is immutable for
+    /// the remainder of the replay.
+    pub(crate) fn mutable_event_indices(&self) -> std::collections::BTreeSet<usize> {
+        let mut indices = std::collections::BTreeSet::new();
+        indices.extend(self.active_touch_index_by_player.values().copied());
+        indices.extend(
+            self.pending_dodge_upgrades
+                .iter()
+                .map(|pending| pending.touch_index),
         );
-        Some(event)
+        indices.extend(
+            self.ball_movement
+                .in_flight()
+                .iter()
+                .map(|pending| pending.touch_index),
+        );
+        if let Some(index) = self.control_follow.window_touch_index() {
+            indices.insert(index);
+        }
+        if let Some(index) = self.shot_projection.window_touch_index() {
+            indices.insert(index);
+        }
+        indices
     }
 
     pub fn flush_pending_ball_movement_credit(&mut self) {
@@ -374,7 +386,7 @@ impl TouchCalculator {
         finalized: Vec<(PendingTouchBallMovementCredit, FinalizeReason)>,
     ) {
         for (pending, _reason) in finalized {
-            if let Some(event) = self.revisable_event(pending.touch_index) {
+            if let Some(event) = self.events.get_mut(pending.touch_index) {
                 event.ball_movement = Some(pending.movement.finalized());
             }
         }
@@ -631,7 +643,7 @@ impl TouchCalculator {
         let Some(possession) = resolution.possession else {
             return;
         };
-        if let Some(event) = self.revisable_event(resolution.touch_index) {
+        if let Some(event) = self.events.get_mut(resolution.touch_index) {
             event.set_tag("possession", possession.as_label_value());
         }
     }
@@ -654,7 +666,7 @@ impl TouchCalculator {
     /// Raise a touch's action tag to `target` only when `target` outranks the
     /// current action, so retroactive upgrades never downgrade a touch's action.
     fn raise_action(&mut self, touch_index: usize, target: TouchAction) {
-        if let Some(event) = self.revisable_event(touch_index) {
+        if let Some(event) = self.events.get_mut(touch_index) {
             let target_label = target.as_label_value();
             if action_rank(Some(target_label)) > action_rank(event.tag("action")) {
                 event.set_tag("action", target_label);
@@ -743,7 +755,7 @@ impl TouchCalculator {
             true
         });
         for touch_index in resolved {
-            if let Some(event) = self.revisable_event(touch_index) {
+            if let Some(event) = self.events.get_mut(touch_index) {
                 event.set_tag("dodge_state", TouchDodgeState::Dodge.as_label_value());
             }
         }
@@ -842,7 +854,7 @@ impl TouchCalculator {
                 pending.movement.absorb_delta(movement);
                 pending.movement.clone()
             };
-            if let Some(event) = self.revisable_event(touch_index) {
+            if let Some(event) = self.events.get_mut(touch_index) {
                 event.player_position = player_position.or(event.player_position);
                 event.ball_movement = Some(merged);
             }
@@ -855,7 +867,7 @@ impl TouchCalculator {
             let finalized = self.ball_movement.finalize_all(FinalizeReason::Superseded);
             self.write_finalized_ball_movement(finalized);
         }
-        if let Some(event) = self.revisable_event(touch_index) {
+        if let Some(event) = self.events.get_mut(touch_index) {
             event.player_position = player_position.or(event.player_position);
             event.ball_movement = Some(movement.clone());
         }
@@ -1025,7 +1037,6 @@ impl TouchCalculator {
         live_play_state: &LivePlayState,
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
-        self.lowest_revised_index = None;
         // A scored goal makes the scorer's most recent touch a shot regardless
         // of trajectory. Resolve it before any live-play boundary reset, since
         // the goal frame is often the frame play stops.

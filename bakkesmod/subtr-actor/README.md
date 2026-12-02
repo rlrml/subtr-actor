@@ -22,10 +22,16 @@ The HUD is passive: it never takes mouse or keyboard input.
 
 ### Routing events
 
-Every event kind is shown in the `feed`, as a `callout`, or `off`. By default
-highlights (goal, flip reset, ceiling shot, double tap, air dribble, flick,
-wall shot) are callouts, low-signal events (boost pickups, 50/50s, whiffs,
-centers, shots, demolished) are off, and everything else goes to the feed.
+Every event kind is shown in the `feed`, as a `callout`, or `off`; routing is
+the only thing that decides how prominently an event is shown. Every feed line
+looks the same and stays up for `subtr_actor_overlay_message_seconds`, and
+every label over a car uses the player's team colour. The callout is the
+emphasis.
+
+By default (the `standard` preset) goals, flip resets, ceiling shots, double
+taps, air dribbles, flicks, and wall shots are callouts; boost pickups, 50/50s,
+whiffs, centers, shots, and demolished are off; everything else goes to the
+feed.
 
 The routing is the `subtr_actor_hud_routes` cvar, a comma-separated list like
 `flip_reset=callout,boost_pickup=feed`; kinds it does not list use the default.
@@ -40,13 +46,13 @@ Change it from the settings page (one row per event) or the console:
 
 Built-in presets:
 
-| preset | highlights | standard events | low-signal events |
-| --- | --- | --- | --- |
-| `standard` | callout | feed | off |
-| `feed` | feed | feed | off |
-| `callouts` | callout | off | off |
-| `everything` | callout | feed | feed |
-| `off` | off | off | off |
+| preset | routes |
+| --- | --- |
+| `standard` | the defaults above |
+| `feed` | as `standard`, but its callouts go to the feed instead |
+| `callouts` | only `standard`'s callouts; everything else off |
+| `everything` | as `standard`, but the events it turns off go to the feed |
+| `off` | everything off |
 
 Saved presets are plain files, one `event=route` per line, in BakkesMod's data
 folder: `bakkesmod/data/subtr-actor/presets/<name>.cfg`. Names may use letters,
@@ -82,6 +88,8 @@ cvars:
 | `subtr_actor_overlay_message_seconds` | `3` | How long an event stays in the feed |
 | `subtr_actor_overlay_max_messages` | `8` | Most feed lines at once |
 | `subtr_actor_overlay_event_types` | `all` | Comma-separated filter (see `subtr_actor_overlay_options`) |
+| `subtr_actor_stats_style` | `table` | Stats panel view: `table` or `bars` |
+| `subtr_actor_stats_timeline_events` | (empty) | Per-event timeline filter, see [Timeline](#timeline) |
 
 ## Advanced stats panel
 
@@ -89,7 +97,7 @@ cvars:
 same detections, one column per player. Bind it to a key or controller button,
 for example `bind F7 subtr_actor_stats_toggle`. While it is open, Page Up /
 Page Down or D-pad left / right change the page (Mechanics, Ball control,
-Playmaking, Physical, Scoring); `subtr_actor_stats_next` and
+Playmaking, Physical, Scoring, Timeline); `subtr_actor_stats_next` and
 `subtr_actor_stats_prev` do the same. In a replay the totals cover the match up
 to the current playback time; `subtr_actor_stats_scope` switches to full-match
 totals.
@@ -99,6 +107,35 @@ the game's post-game screen, and closes again when you leave the match or
 the next one starts. `subtr_actor_stats_auto_show 0` turns this off. Live
 analysis stops at the end of the match, so the bots driving around on the
 post-game screen do not add to the totals.
+
+Set `subtr_actor_stats_style bars` to replace the table cells with horizontal
+bars scaled to each row's leader (gold for the leader, team colour for others)
+paired with monospaced values.
+
+### Timeline
+
+The **Timeline** page plots one lane per player against a playhead. Events
+routed to the callout are gold diamonds, every other shown event is a tick,
+goals are rings, and timed spans are translucent gold bars. Each lane ends with
+the number of marks it currently shows. It respects `subtr_actor_stats_scope`.
+
+Under the lanes, a key lists every event kind that has happened so far, with
+its count, in wrapped rows. Shown kinds are lit and hidden kinds are dim. One
+entry is outlined: that kind's marks are drawn brighter and larger on the
+lanes. While the panel is open on this page:
+
+- Up / Down or D-pad up / down select the previous / next entry
+  (`subtr_actor_stats_timeline_prev` / `subtr_actor_stats_timeline_next`).
+- Enter shows or hides the selected kind (`subtr_actor_stats_timeline_toggle`;
+  bind it to a controller button, e.g.
+  `bind XboxTypeS_RightThumbStick subtr_actor_stats_timeline_toggle`).
+- Page Up / Page Down and D-pad left / right still change pages.
+
+`subtr_actor_stats_timeline_event <event> <on|off|default>` sets one kind
+directly. The choices are stored in `subtr_actor_stats_timeline_events`, a
+comma-separated list like `boost_pickup=on,ball_carry=off`; a kind it does not
+list is shown unless it is routed `off`. The settings page has a matching
+**Timeline** checkbox on each event's row.
 
 ## Replay commands
 

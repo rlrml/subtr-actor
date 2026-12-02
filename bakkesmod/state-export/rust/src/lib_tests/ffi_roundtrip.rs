@@ -140,7 +140,7 @@ fn converts_a_fully_populated_frame_to_the_owned_model() {
     let boost_pad_events = [SeBoostPadEvent {
         timing: SeEventTiming::default(),
         pad_id: 17,
-        kind: SeBoostPadEventKind::PickedUp,
+        kind: SeBoostPadEventKind::PickedUp as u32,
         sequence: 5,
         player_index: 0,
         has_player: 1,
@@ -159,7 +159,7 @@ fn converts_a_fully_populated_frame_to_the_owned_model() {
         timing: SeEventTiming::default(),
         player_index: 0,
         is_team_0: 1,
-        kind: SePlayerStatEventKind::Shot,
+        kind: SePlayerStatEventKind::Shot as u32,
         has_shot_ball: 1,
         shot_ball: se_rigid_body(0.0, 4000.0, 500.0),
         has_shot_player: 0,
@@ -298,14 +298,17 @@ fn converts_a_fully_populated_frame_to_the_owned_model() {
     assert_eq!(beta.dodge_impulse, None);
     assert_eq!(beta.match_stats, None);
 
+    let expected_alpha_id = RemoteId::Steam(76561198000000001);
+    let expected_beta_id = RemoteId::Epic("epic-abc-123".to_owned());
+
     let events = &live.events;
     assert_eq!(events.touches.len(), 1);
     assert_eq!(events.touches[0].timing.frame_and_time, Some((41, 12.4)));
     assert_eq!(events.touches[0].timing.seconds_remaining, Some(210));
-    assert_eq!(events.touches[0].player, Some(player_id(0)));
+    assert_eq!(events.touches[0].player, Some(expected_alpha_id.clone()));
     assert_eq!(events.touches[0].closest_approach_distance, Some(130.5));
     assert_eq!(events.dodge_refreshes.len(), 1);
-    assert_eq!(events.dodge_refreshes[0].player, player_id(1));
+    assert_eq!(events.dodge_refreshes[0].player, expected_beta_id);
     assert_eq!(events.dodge_refreshes[0].counter_value, 2);
     assert_eq!(events.boost_pad_events.len(), 1);
     assert_eq!(events.boost_pad_events[0].pad_id, "17");
@@ -314,10 +317,16 @@ fn converts_a_fully_populated_frame_to_the_owned_model() {
         LiveBoostPadEventKind::PickedUp
     );
     assert_eq!(events.boost_pad_events[0].sequence, 5);
+    assert_eq!(
+        events.boost_pad_events[0].player,
+        Some(expected_alpha_id.clone())
+    );
     assert_eq!(events.goals.len(), 1);
     assert!(events.goals[0].scoring_team_is_team_0);
+    assert_eq!(events.goals[0].player, Some(expected_alpha_id.clone()));
     assert_eq!(events.goals[0].team_zero_score, Some(2));
     assert_eq!(events.player_stat_events.len(), 1);
+    assert_eq!(events.player_stat_events[0].player, expected_alpha_id);
     assert_eq!(
         events.player_stat_events[0].kind,
         LivePlayerStatEventKind::Shot
@@ -325,9 +334,169 @@ fn converts_a_fully_populated_frame_to_the_owned_model() {
     assert!(events.player_stat_events[0].shot_ball.is_some());
     assert!(events.player_stat_events[0].shot_player.is_none());
     assert_eq!(events.demolishes.len(), 1);
-    assert_eq!(events.demolishes[0].attacker, player_id(0));
-    assert_eq!(events.demolishes[0].victim, player_id(1));
+    assert_eq!(events.demolishes[0].attacker, expected_alpha_id);
+    assert_eq!(events.demolishes[0].victim, expected_beta_id);
     assert_eq!(events.demolishes[0].active_duration_seconds, 3.0);
+}
+
+#[test]
+fn explicit_events_resolve_canonical_remote_ids_and_fallback_when_absent() {
+    let epic_id = cstring("epic-player-2");
+    let steam_id = RemoteId::Steam(76561198000000077);
+    let epic_remote = RemoteId::Epic("epic-player-2".to_owned());
+    let players = [
+        SePlayerFrame {
+            player_index: 10,
+            is_team_0: 1,
+            remote_id: se_remote_id(SE_REMOTE_ID_PLATFORM_STEAM, 76561198000000077, ptr_null()),
+            ..SePlayerFrame::default()
+        },
+        SePlayerFrame {
+            player_index: 20,
+            is_team_0: 0,
+            remote_id: se_remote_id(SE_REMOTE_ID_PLATFORM_EPIC, 0, epic_id.as_ptr()),
+            ..SePlayerFrame::default()
+        },
+    ];
+    let touches = [
+        SeTouchEvent {
+            player_index: 10,
+            has_player: 1,
+            is_team_0: 1,
+            ..SeTouchEvent::default()
+        },
+        SeTouchEvent {
+            player_index: 99,
+            has_player: 1,
+            is_team_0: 0,
+            ..SeTouchEvent::default()
+        },
+    ];
+    let dodge_refreshes = [SeDodgeRefreshedEvent {
+        player_index: 20,
+        is_team_0: 0,
+        counter_value: 1,
+        ..SeDodgeRefreshedEvent::default()
+    }];
+    let boost_pad_events = [SeBoostPadEvent {
+        pad_id: 3,
+        kind: SeBoostPadEventKind::PickedUp as u32,
+        sequence: 1,
+        player_index: 20,
+        has_player: 1,
+        ..SeBoostPadEvent::default()
+    }];
+    let goals = [SeGoalEvent {
+        scoring_team_is_team_0: 0,
+        player_index: 20,
+        has_player: 1,
+        ..SeGoalEvent::default()
+    }];
+    let player_stat_events = [SePlayerStatEvent {
+        player_index: 10,
+        is_team_0: 1,
+        kind: SePlayerStatEventKind::Save as u32,
+        ..SePlayerStatEvent::default()
+    }];
+    let demolishes = [SeDemolishEvent {
+        attacker_index: 20,
+        victim_index: 99,
+        ..SeDemolishEvent::default()
+    }];
+    let frame = SeFrame {
+        players: players.as_ptr(),
+        player_count: players.len(),
+        touches: touches.as_ptr(),
+        touch_count: touches.len(),
+        dodge_refreshes: dodge_refreshes.as_ptr(),
+        dodge_refresh_count: dodge_refreshes.len(),
+        boost_pad_events: boost_pad_events.as_ptr(),
+        boost_pad_event_count: boost_pad_events.len(),
+        goals: goals.as_ptr(),
+        goal_count: goals.len(),
+        player_stat_events: player_stat_events.as_ptr(),
+        player_stat_event_count: player_stat_events.len(),
+        demolishes: demolishes.as_ptr(),
+        demolish_count: demolishes.len(),
+        ..SeFrame::default()
+    };
+
+    let live = unsafe { live_frame_from_abi(&frame) }.expect("conversion should succeed");
+    assert_eq!(live.players[0].canonical_player_id(), steam_id);
+    assert_eq!(live.players[1].canonical_player_id(), epic_remote);
+    assert_eq!(live.events.touches[0].player, Some(steam_id.clone()));
+    assert_eq!(
+        live.events.touches[1].player,
+        Some(player_id(99)),
+        "absent player_index should fall back to SplitScreen(index)"
+    );
+    assert_eq!(live.events.dodge_refreshes[0].player, epic_remote);
+    assert_eq!(
+        live.events.boost_pad_events[0].player,
+        Some(epic_remote.clone())
+    );
+    assert_eq!(live.events.goals[0].player, Some(epic_remote.clone()));
+    assert_eq!(live.events.player_stat_events[0].player, steam_id);
+    assert_eq!(live.events.demolishes[0].attacker, epic_remote);
+    assert_eq!(live.events.demolishes[0].victim, player_id(99));
+}
+
+#[test]
+fn rejects_duplicate_player_indices_and_invalid_event_kinds() {
+    let config = SeConfig::default();
+    let engine = unsafe { state_export_engine_create(&config) };
+    assert!(!engine.is_null());
+
+    let duplicate_players = [
+        SePlayerFrame {
+            player_index: 4,
+            ..SePlayerFrame::default()
+        },
+        SePlayerFrame {
+            player_index: 4,
+            ..SePlayerFrame::default()
+        },
+    ];
+    let duplicate_frame = SeFrame {
+        players: duplicate_players.as_ptr(),
+        player_count: duplicate_players.len(),
+        ..SeFrame::default()
+    };
+    assert!(unsafe { live_frame_from_abi(&duplicate_frame) }.is_err());
+    assert_eq!(
+        unsafe { state_export_push_frame(engine, &duplicate_frame) },
+        -1
+    );
+
+    for invalid_kind in [0u32, 3, 99] {
+        let boost_events = [SeBoostPadEvent {
+            kind: invalid_kind,
+            ..SeBoostPadEvent::default()
+        }];
+        let boost_frame = SeFrame {
+            boost_pad_events: boost_events.as_ptr(),
+            boost_pad_event_count: boost_events.len(),
+            ..SeFrame::default()
+        };
+        assert!(unsafe { live_frame_from_abi(&boost_frame) }.is_err());
+        assert_eq!(unsafe { state_export_push_frame(engine, &boost_frame) }, -1);
+    }
+
+    for invalid_kind in [0u32, 4, 99] {
+        let stat_events = [SePlayerStatEvent {
+            kind: invalid_kind,
+            ..SePlayerStatEvent::default()
+        }];
+        let stat_frame = SeFrame {
+            player_stat_events: stat_events.as_ptr(),
+            player_stat_event_count: stat_events.len(),
+            ..SeFrame::default()
+        };
+        assert!(unsafe { live_frame_from_abi(&stat_frame) }.is_err());
+        assert_eq!(unsafe { state_export_push_frame(engine, &stat_frame) }, -1);
+    }
+
+    unsafe { state_export_engine_destroy(engine) };
 }
 
 fn ptr_null() -> *const c_char {

@@ -252,12 +252,16 @@ impl RotationCalculator {
 
         let Some(ball) = ball.sample() else {
             self.reset_trackers();
+            self.current_states.clear();
             self.role_spans.close_all();
             return Ok(());
         };
 
         if !live_play_state.is_live_play || !events.goal_events.is_empty() {
             self.reset_trackers();
+            if !live_play_state.is_live_play {
+                self.current_states.clear();
+            }
             self.role_spans.close_all();
             return Ok(());
         }
@@ -341,7 +345,7 @@ impl RotationCalculator {
                     .current_states
                     .entry(player.player_id.clone())
                     .or_default();
-                state.0 = RoleState::Unknown;
+                *state = (RoleState::Unknown, PlayDepthState::Unknown);
             }
             return;
         }

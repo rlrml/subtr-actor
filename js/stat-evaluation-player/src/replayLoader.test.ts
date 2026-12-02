@@ -346,3 +346,101 @@ test("loadReplayBundleInWorker rejects malformed worker decode payloads", async 
     });
   }
 });
+
+test("loadReplayBundleInWorker rejects and terminates worker on onmessageerror", async () => {
+  const originalWorker = globalThis.Worker;
+  let terminated = 0;
+
+  class MessageErrorWorker {
+    onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+    onerror: ((event: ErrorEvent) => void) | null = null;
+    onmessageerror: ((event: MessageEvent<unknown>) => void) | null = null;
+
+    constructor(_url: URL, _options: WorkerOptions) {}
+
+    postMessage(): void {
+      queueMicrotask(() => {
+        this.onmessageerror?.({} as MessageEvent<unknown>);
+      });
+    }
+
+    terminate(): void {
+      terminated += 1;
+    }
+  }
+
+  Object.defineProperty(globalThis, "Worker", {
+    configurable: true,
+    value: MessageErrorWorker,
+  });
+
+  try {
+    await assert.rejects(
+      () => loadReplayBundleInWorker(new Uint8Array([1, 2, 3])),
+      /unreadable message/,
+    );
+    assert.equal(terminated, 1);
+  } finally {
+    Object.defineProperty(globalThis, "Worker", {
+      configurable: true,
+      value: originalWorker,
+    });
+  }
+});
+
+test("loadReplayBundleInWorker swallows onProgress errors and settles cleanly", async () => {
+  const originalWorker = globalThis.Worker;
+  let terminated = 0;
+
+  class ProgressWorker {
+    onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+    onerror: ((event: ErrorEvent) => void) | null = null;
+    onmessageerror: ((event: MessageEvent<unknown>) => void) | null = null;
+
+    constructor(_url: URL, _options: WorkerOptions) {}
+
+    postMessage(): void {
+      queueMicrotask(() => {
+        this.onmessage?.({
+          data: {
+            type: "progress",
+            progress: { stage: "validating", progress: 0 },
+          },
+        } as MessageEvent<unknown>);
+        this.onmessage?.({
+          data: {
+            type: "error",
+            error: "worker finished after progress throw",
+          },
+        } as MessageEvent<unknown>);
+      });
+    }
+
+    terminate(): void {
+      terminated += 1;
+    }
+  }
+
+  Object.defineProperty(globalThis, "Worker", {
+    configurable: true,
+    value: ProgressWorker,
+  });
+
+  try {
+    await assert.rejects(
+      () =>
+        loadReplayBundleInWorker(new Uint8Array([1, 2, 3]), {
+          onProgress: () => {
+            throw new Error("progress observer crashed");
+          },
+        }),
+      /worker finished after progress throw/,
+    );
+    assert.equal(terminated, 1);
+  } finally {
+    Object.defineProperty(globalThis, "Worker", {
+      configurable: true,
+      value: originalWorker,
+    });
+  }
+});

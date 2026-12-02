@@ -11,8 +11,9 @@ SeFrame StateExportPlugin::sampleFrame() {
   CarWrapper car = gameWrapper->GetLocalCar();
 
   const float now = server.IsNull() ? lastTime : server.GetSecondsElapsed();
-  const float dt = frameNumber == 0 ? 0.0f : std::max(0.0f, now - lastTime);
+  const float dt = !hasLastTime ? 0.0f : std::max(0.0f, now - lastTime);
   lastTime = now;
+  hasLastTime = true;
 
   samplePlayers(server, car);
 
@@ -178,7 +179,8 @@ SePlayerFrame StateExportPlugin::samplePlayer(CarWrapper car, uint32_t playerInd
     populatePlayerFromPri(player, pri, playerIndex);
     playerIndex = player.player_index;
   } else {
-    nextPlayerIndex = std::max(nextPlayerIndex, playerIndex + 1);
+    playerIndex = stablePlayerIndexForCarWithoutPri(car);
+    player.player_index = playerIndex;
   }
   carPlayerIndices[car.memory_address] = playerIndex;
   recordDodgeRefreshFromJumpState(car, playerIndex, player.is_team_0);
@@ -329,6 +331,17 @@ uint32_t StateExportPlugin::stablePlayerIndexForPri(PriWrapper pri, uint32_t fal
 
   const uint32_t playerIndex = nextPlayerIndex++;
   stablePriPlayerIndices[pri.memory_address] = playerIndex;
+  return playerIndex;
+}
+
+uint32_t StateExportPlugin::stablePlayerIndexForCarWithoutPri(CarWrapper car) {
+  const auto existing = stableCarPlayerIndices.find(car.memory_address);
+  if (existing != stableCarPlayerIndices.end()) {
+    return existing->second;
+  }
+
+  const uint32_t playerIndex = nextPlayerIndex++;
+  stableCarPlayerIndices[car.memory_address] = playerIndex;
   return playerIndex;
 }
 

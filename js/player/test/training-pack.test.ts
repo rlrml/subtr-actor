@@ -40,12 +40,35 @@ test("loads the synthetic pack and reads metadata and rounds", () => {
     assert.ok(Array.isArray(round.serialized_archetypes));
   }
 
-  const typed = pack.toJSON();
+  const typed = pack.pack;
   assert.equal(typed.name, pack.name);
   assert.equal(typed.difficulty, pack.difficulty);
   assert.equal(typed.training_type, pack.trainingType);
   assert.equal(typeof typed.created_at, "bigint");
   assert.equal(typeof typed.creator_player_id.uid, "bigint");
+
+  const json = pack.toJSON();
+  assert.equal(json.name, pack.name);
+  assert.equal(json.created_at, typed.created_at.toString());
+  assert.equal(json.updated_at, typed.updated_at.toString());
+  assert.equal(json.creator_player_id.uid, typed.creator_player_id.uid.toString());
+  const roundTripped = JSON.parse(JSON.stringify(pack)) as ReturnType<TrainingPackFile["toJSON"]>;
+  assert.deepEqual(roundTripped, json);
+});
+
+test("JSON.stringify(TrainingPackFile) serializes large 64-bit bigint fields without throwing", () => {
+  const largeTimestamp = 9_007_199_254_740_993n;
+  const pack = TrainingPackFile.createWithBindings(bindings, {
+    name: "BigInt Pack",
+    created_at: largeTimestamp,
+    updated_at: largeTimestamp + 42n,
+  });
+
+  const serialized = JSON.stringify(pack);
+  const parsed = JSON.parse(serialized) as ReturnType<TrainingPackFile["toJSON"]>;
+  assert.equal(parsed.created_at, largeTimestamp.toString());
+  assert.equal(parsed.updated_at, (largeTimestamp + 42n).toString());
+  assert.equal(parsed.creator_player_id.uid, "0");
 });
 
 test("an untouched pack round-trips to byte-identical output", () => {

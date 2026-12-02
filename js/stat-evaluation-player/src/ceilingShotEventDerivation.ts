@@ -4,35 +4,19 @@ import type { LabeledCounts } from "./generated/LabeledCounts.ts";
 import type { StatLabel } from "./generated/StatLabel.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import {
+  addF32,
+  cloneLabeledCounts,
+  incrementLabeledCounts,
+  remoteIdKey,
+  subF32,
+} from "./derivationUtils.ts";
 
 const CEILING_SHOT_HIGH_CONFIDENCE = 0.78;
 
 type CeilingShotStatsWithLabels = CeilingShotStats & {
   labeled_event_counts?: LabeledCounts;
 };
-
-function f32(value: number): number {
-  return Math.fround(value);
-}
-
-function addF32(left: number, right: number): number {
-  return f32(f32(left) + f32(right));
-}
-
-function subF32(left: number, right: number): number {
-  return f32(f32(left) - f32(right));
-}
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
 
 function defaultCeilingShotStats(): CeilingShotStatsWithLabels {
   return {
@@ -64,28 +48,9 @@ function sortCeilingShotEvents(events: readonly CeilingShotEvent[]): CeilingShot
     .map(({ event }) => event);
 }
 
-function labelSortKey(label: StatLabel): string {
-  return `${label.key}\u0000${label.value}`;
-}
-
-function labelsSortKey(labels: readonly StatLabel[]): string {
-  return labels.map(labelSortKey).join("\u0001");
-}
-
-function incrementLabels(stats: CeilingShotStatsWithLabels, labels: StatLabel[]): void {
-  labels.sort((left, right) => labelSortKey(left).localeCompare(labelSortKey(right)));
+function incrementLabels(stats: CeilingShotStatsWithLabels, labels: readonly StatLabel[]): void {
   const labeledCounts = (stats.labeled_event_counts ??= { entries: [] });
-  const existing = labeledCounts.entries.find(
-    (entry) => labelsSortKey(entry.labels) === labelsSortKey(labels),
-  );
-  if (existing) {
-    existing.count += 1;
-  } else {
-    labeledCounts.entries.push({ labels: [...labels], count: 1 });
-    labeledCounts.entries.sort((left, right) =>
-      labelsSortKey(left.labels).localeCompare(labelsSortKey(right.labels)),
-    );
-  }
+  incrementLabeledCounts(labeledCounts, labels);
 }
 
 function countWithLabel(stats: CeilingShotStatsWithLabels, value: "standard" | "high"): number {
@@ -102,22 +67,12 @@ function totalLabeledCount(stats: CeilingShotStatsWithLabels): number {
   return stats.labeled_event_counts?.entries.reduce((total, entry) => total + entry.count, 0) ?? 0;
 }
 
-function cloneLabeledCounts(counts: LabeledCounts): LabeledCounts {
-  return {
-    entries: counts.entries.map((entry) => ({
-      labels: entry.labels.map((label) => ({ ...label })),
-      count: entry.count,
-    })),
-  };
-}
-
 function advanceCeilingShotStats(
   stats: CeilingShotStatsWithLabels,
   frameNumber: number,
   frameTime: number,
-  isLastCeilingShotPlayer: boolean,
 ): void {
-  stats.is_last_ceiling_shot = isLastCeilingShotPlayer;
+  stats.is_last_ceiling_shot = false;
   stats.time_since_last_ceiling_shot =
     stats.last_ceiling_shot_time == null
       ? null
@@ -142,7 +97,6 @@ function applyCeilingShotEvent(
   ]);
   stats.count = totalLabeledCount(stats);
   stats.high_confidence_count = countWithLabel(stats, "high");
-  stats.is_last_ceiling_shot = true;
   stats.last_ceiling_shot_time = event.time;
   stats.last_ceiling_shot_frame = event.frame;
   stats.time_since_last_ceiling_shot = Math.max(0, subF32(frameTime, event.time));
@@ -192,13 +146,8 @@ export function createCeilingShotEventDerivedStatsAccumulator(
   return {
     applyFrame(frame: StatsFrame): void {
       if (frame.is_live_play) {
-        for (const [playerKey, stats] of players) {
-          advanceCeilingShotStats(
-            stats,
-            frame.frame_number,
-            frame.time,
-            lastCeilingShotPlayer === playerKey,
-          );
+        for (const stats of players.values()) {
+          advanceCeilingShotStats(stats, frame.frame_number, frame.time);
         }
 
         while (eventIndex < events.length && events[eventIndex]!.frame <= frame.frame_number) {
@@ -209,6 +158,13 @@ export function createCeilingShotEventDerivedStatsAccumulator(
           applyCeilingShotEvent(stats, event, frame.frame_number, frame.time);
           lastCeilingShotPlayer = playerKey;
           eventIndex += 1;
+        }
+
+        if (lastCeilingShotPlayer != null) {
+          const stats = players.get(lastCeilingShotPlayer);
+          if (stats) {
+            stats.is_last_ceiling_shot = true;
+          }
         }
       } else {
         lastCeilingShotPlayer = null;

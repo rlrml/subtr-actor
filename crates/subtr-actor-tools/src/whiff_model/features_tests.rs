@@ -79,3 +79,31 @@ fn touches_are_split_by_focal_teammate_and_opponent() {
     assert!((f[index("opponent_touch_dt")] + 5.0 / 30.0).abs() < 1e-9);
     assert_eq!(f[index("teammate_touch_dt")], NO_TOUCH);
 }
+
+#[test]
+fn features_handle_empty_telemetry_out_of_bounds_anchor_and_touch_indices() {
+    let empty = NumericTelemetry {
+        time: Vec::new(),
+        live: Vec::new(),
+        ball_pos: Vec::new(),
+        ball_vel: Vec::new(),
+        players: vec![player(true, 0)],
+        touches: vec![(0, 5)],
+    };
+    assert!(candidate_indices(&empty, 0).is_empty());
+    assert!(candidate_indices(&empty, 9).is_empty());
+    let empty_features = candidate_features(&empty, 0, 0);
+    assert_eq!(empty_features.len(), FEATURE_NAMES.len());
+    assert!(empty_features.iter().all(|v| v.is_nan()));
+
+    let mut r = approach();
+    let oob_anchor = candidate_features(&r, 0, r.time.len() + 10);
+    assert_eq!(oob_anchor.len(), FEATURE_NAMES.len());
+    assert!(oob_anchor.iter().all(|v| v.is_nan()));
+
+    // Out-of-bounds touch frame_index and player index must be skipped safely.
+    r.touches.push((0, r.time.len() + 5));
+    r.touches.push((99, 90));
+    let f = candidate_features(&r, 0, 90);
+    assert_eq!(f.len(), FEATURE_NAMES.len());
+}

@@ -437,3 +437,54 @@ fn timeline_collectors_refresh_same_count_player_replacement() {
         replacement
     );
 }
+
+#[test]
+fn activity_summary_live_play_seconds_is_invariant_to_frame_resolution() {
+    let replay = parse_replay(STATS_TIMELINE_FIXTURE);
+    let every_frame = StatsTimelineEventCollector::new()
+        .with_frame_resolution(StatsFrameResolution::EveryFrame)
+        .get_replay_stats_timeline_scaffold(&replay)
+        .expect("every-frame scaffold should build");
+    let coarse = StatsTimelineEventCollector::new()
+        .with_frame_resolution(StatsFrameResolution::TimeStep { seconds: 1.0 })
+        .get_replay_stats_timeline_scaffold(&replay)
+        .expect("time-step scaffold should build");
+
+    assert!(every_frame.frames.len() > coarse.frames.len());
+    assert!(
+        (every_frame.activity_summary.live_play_seconds
+            - coarse.activity_summary.live_play_seconds)
+            .abs()
+            < 1e-4,
+        "live_play_seconds must match across frame resolutions: every_frame={}, coarse={}",
+        every_frame.activity_summary.live_play_seconds,
+        coarse.activity_summary.live_play_seconds,
+    );
+    assert_eq!(
+        every_frame.activity_summary.has_absent_player,
+        coarse.activity_summary.has_absent_player,
+    );
+    assert_eq!(
+        every_frame.activity_summary.players.len(),
+        coarse.activity_summary.players.len(),
+    );
+    for (left, right) in every_frame
+        .activity_summary
+        .players
+        .iter()
+        .zip(&coarse.activity_summary.players)
+    {
+        assert_eq!(left.player_id, right.player_id);
+        assert!(
+            (left.missing_live_play_seconds - right.missing_live_play_seconds).abs() < 1e-4,
+            "missing_live_play_seconds diverged for {:?}: {} vs {}",
+            left.player_id,
+            left.missing_live_play_seconds,
+            right.missing_live_play_seconds,
+        );
+        assert_eq!(
+            left.absent_for_extended_period,
+            right.absent_for_extended_period
+        );
+    }
+}

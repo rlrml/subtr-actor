@@ -336,6 +336,10 @@ interface BoostFrameAccumulator {
   applyFrame(frame: StatsFrame): void;
 }
 
+function countsTowardPlayerMotion(frame: StatsFrame): boolean {
+  return frame.is_live_play || frame.gameplay_phase === "kickoff_waiting_for_touch";
+}
+
 function createAccumulatorState(timeline: MaterializedStatsTimeline): {
   applyFrame(
     frame: StatsFrame,
@@ -347,6 +351,7 @@ function createAccumulatorState(timeline: MaterializedStatsTimeline): {
   const cursors = buildTrackCursors(timeline);
   let pickupIndex = 0;
   let respawnIndex = 0;
+  let previousBoostLevelsLive = false;
   const players = new Map<string, BoostAccumulator>();
   const teamZero = createBoostAccumulator();
   const teamOne = createBoostAccumulator();
@@ -402,8 +407,11 @@ function createAccumulatorState(timeline: MaterializedStatsTimeline): {
         respawnIndex += 1;
       }
 
-      // Continuous integral / time-in-band from the boost-amount track, sampled on live frames.
-      if (frame.is_live_play) {
+      // Continuous integral / time-in-band from the boost-amount track, sampled on motion frames
+      // (ActivePlay and KickoffWaitingForTouch, matching Rust's counts_toward_player_motion()).
+      const boostLevelsLive = countsTowardPlayerMotion(frame);
+      const boostLevelsResumedThisSample = boostLevelsLive && !previousBoostLevelsLive;
+      if (boostLevelsLive) {
         for (const player of frame.players) {
           const key = remoteIdKey(player.player_id as Record<string, unknown>);
           const cursor = cursors.get(trackKey(key, "boost_amount"));
@@ -414,7 +422,10 @@ function createAccumulatorState(timeline: MaterializedStatsTimeline): {
           const accumulator =
             players.get(key) ??
             playerFor(player.player_id as Record<string, unknown>, player.is_team_0);
-          const previous = accumulator.previousBoostAmount ?? boostAmount;
+          const previous =
+            boostLevelsResumedThisSample || accumulator.previousBoostAmount == null
+              ? boostAmount
+              : accumulator.previousBoostAmount;
           addContinuousBoostSample(accumulator.stats, previous, boostAmount, frame.dt);
           addContinuousBoostSample(
             player.is_team_0 ? teamZero.stats : teamOne.stats,
@@ -425,6 +436,7 @@ function createAccumulatorState(timeline: MaterializedStatsTimeline): {
           accumulator.previousBoostAmount = boostAmount;
         }
       }
+      previousBoostLevelsLive = boostLevelsLive;
 
       // Cumulative used (+ vertical breakdown) is read per player off the tracks; team totals are
       // the sum of their players (there are no team-level tracks).

@@ -1122,7 +1122,7 @@ impl BoostCalculator {
                 continue;
             }
 
-            if gain_is_visible || pickup_expired {
+            if gain_is_visible {
                 deferred.pending_pickup.frame = frame.frame_number;
                 deferred.pending_pickup.time = frame.time;
                 deferred.pending_pickup.boost_after = observed_boost_amount;
@@ -1418,11 +1418,6 @@ impl BoostCalculator {
             let kickoff_respawn_due = kickoff_phase_active
                 && !self.kickoff_respawn_awarded.contains(&player.player_id)
                 && track_boost_levels;
-            if first_seen_player || kickoff_respawn_due {
-                respawn_amount += BOOST_KICKOFF_START_AMOUNT;
-                self.kickoff_respawn_awarded
-                    .insert(player.player_id.clone());
-            }
             let demo_respawn = demo_respawn_supported || generic_respawn_supported;
             if demo_respawn {
                 if let Some(pending) = self.pending_demo_respawns.get(&player.player_id) {
@@ -1439,6 +1434,14 @@ impl BoostCalculator {
                 }
                 respawn_amount += BOOST_KICKOFF_START_AMOUNT;
                 self.pending_demo_respawns.remove(&player.player_id);
+                if first_seen_player || kickoff_respawn_due {
+                    self.kickoff_respawn_awarded
+                        .insert(player.player_id.clone());
+                }
+            } else if first_seen_player || kickoff_respawn_due {
+                respawn_amount += BOOST_KICKOFF_START_AMOUNT;
+                self.kickoff_respawn_awarded
+                    .insert(player.player_id.clone());
             }
             if respawn_amount > 0.0 {
                 let respawn_kind = if demo_respawn {

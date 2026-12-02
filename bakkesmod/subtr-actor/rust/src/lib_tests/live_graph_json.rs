@@ -45,7 +45,7 @@ fn process_frame_preserves_explicit_live_event_timing_for_graph_input() {
     let boost_pad_events = [SaBoostPadEvent {
         timing,
         pad_id: 34,
-        kind: SaBoostPadEventKind::PickedUp,
+        kind: SaBoostPadEventKind::PickedUp as u32,
         sequence: 2,
         player_index: 0,
         has_player: 1,
@@ -64,7 +64,7 @@ fn process_frame_preserves_explicit_live_event_timing_for_graph_input() {
         timing,
         player_index: 0,
         is_team_0: 1,
-        kind: SaPlayerStatEventKind::Shot,
+        kind: SaPlayerStatEventKind::Shot as u32,
         has_shot_ball: 1,
         shot_ball: rigid_body(
             SaVec3 {
@@ -221,7 +221,7 @@ fn live_abi_timeline_events_match_direct_full_graph_for_same_live_frame() {
         timing: SaEventTiming::default(),
         player_index: 0,
         is_team_0: 1,
-        kind: SaPlayerStatEventKind::Shot,
+        kind: SaPlayerStatEventKind::Shot as u32,
         has_shot_ball: 1,
         shot_ball: rigid_body(
             SaVec3 {
@@ -346,7 +346,7 @@ fn live_abi_drained_events_match_direct_full_graph_for_same_live_frame() {
         timing: SaEventTiming::default(),
         player_index: 0,
         is_team_0: 1,
-        kind: SaPlayerStatEventKind::Shot,
+        kind: SaPlayerStatEventKind::Shot as u32,
         has_shot_ball: 1,
         shot_ball: rigid_body(
             SaVec3 {
@@ -483,7 +483,7 @@ fn live_abi_explicit_player_stat_event_kinds_match_direct_full_graph() {
             timing: SaEventTiming::default(),
             player_index: 0,
             is_team_0: 1,
-            kind: SaPlayerStatEventKind::Shot,
+            kind: SaPlayerStatEventKind::Shot as u32,
             has_shot_ball: 1,
             shot_ball,
             has_shot_player: 1,
@@ -493,7 +493,7 @@ fn live_abi_explicit_player_stat_event_kinds_match_direct_full_graph() {
             timing: SaEventTiming::default(),
             player_index: 1,
             is_team_0: 0,
-            kind: SaPlayerStatEventKind::Save,
+            kind: SaPlayerStatEventKind::Save as u32,
             has_shot_ball: 0,
             shot_ball: SaRigidBody::default(),
             has_shot_player: 0,
@@ -503,7 +503,7 @@ fn live_abi_explicit_player_stat_event_kinds_match_direct_full_graph() {
             timing: SaEventTiming::default(),
             player_index: 0,
             is_team_0: 1,
-            kind: SaPlayerStatEventKind::Assist,
+            kind: SaPlayerStatEventKind::Assist as u32,
             has_shot_ball: 0,
             shot_ball: SaRigidBody::default(),
             has_shot_player: 0,

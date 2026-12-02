@@ -14,6 +14,11 @@ export {
   listReplayLoadPhases,
 } from "./replayLoadProgress.ts";
 import type { ReplayLoadProgress } from "./replayLoadProgress.ts";
+import type {
+  ReplayLoadRequest,
+  ReplayWorkerMessage,
+  TransferableStatsTimelineParts,
+} from "./replayLoaderProtocol.ts";
 
 export interface ReplayLoadBundle {
   replay: ReplayModel;
@@ -24,44 +29,22 @@ export interface ReplayLoadBundle {
   statsFrameLookup: StatsFrameLookup;
 }
 
-interface ReplayLoadRequest {
-  type: "load-replay";
-  bytes: ArrayBuffer;
-  reportEveryNFrames: number;
-}
-
-interface ReplayProgressMessage {
-  type: "progress";
-  progress: ReplayLoadProgress;
-}
-
-interface ReplayDoneMessage {
-  type: "done";
-  replayBuffer: ArrayBuffer;
-  rawReplayBuffer: ArrayBuffer;
-  statsTimelineParts: TransferableStatsTimelineParts;
-}
-
-interface ReplayErrorMessage {
-  type: "error";
-  error: string;
-}
-
-interface TransferableStatsTimelineParts {
-  configBuffer: ArrayBuffer;
-  replayMetaBuffer: ArrayBuffer;
-  eventsBuffer: ArrayBuffer;
-  activitySummaryBuffer: ArrayBuffer;
-  positioningSummaryBuffer: ArrayBuffer;
-  accumulationTracksBuffer: ArrayBuffer;
-  expectedGoalsTracksBuffer: ArrayBuffer;
-  frameChunkBuffers: ArrayBuffer[];
-}
-
-type ReplayWorkerMessage = ReplayProgressMessage | ReplayDoneMessage | ReplayErrorMessage;
-
 function errorFromUnknown(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
+}
+
+function notifyProgress(
+  onProgress: ((progress: ReplayLoadProgress) => void) | undefined,
+  progress: ReplayLoadProgress,
+): void {
+  if (!onProgress) {
+    return;
+  }
+  try {
+    onProgress(progress);
+  } catch (error) {
+    console.warn("Replay load progress callback failed:", error);
+  }
 }
 
 function parseJsonBuffer<T>(decoder: TextDecoder, buffer: ArrayBuffer): T {
@@ -73,12 +56,12 @@ async function parseStatsTimelineParts(
   parts: TransferableStatsTimelineParts,
   onProgress?: (progress: ReplayLoadProgress) => void,
 ): Promise<StatsTimeline> {
-  onProgress?.({ stage: "decoding-stats", progress: 0 });
+  notifyProgress(onProgress, { stage: "decoding-stats", progress: 0 });
   const config = parseJsonBuffer<StatsTimeline["config"]>(decoder, parts.configBuffer);
-  onProgress?.({ stage: "decoding-stats", progress: 0.05 });
+  notifyProgress(onProgress, { stage: "decoding-stats", progress: 0.05 });
   await waitForNextPaint();
   const replayMeta = parseJsonBuffer<StatsTimeline["replay_meta"]>(decoder, parts.replayMetaBuffer);
-  onProgress?.({ stage: "decoding-stats", progress: 0.1 });
+  notifyProgress(onProgress, { stage: "decoding-stats", progress: 0.1 });
   await waitForNextPaint();
   const events = parseJsonBuffer<StatsTimeline["events"]>(decoder, parts.eventsBuffer);
   const activitySummary = parseJsonBuffer<CompactStatsTimeline["activity_summary"]>(
@@ -97,7 +80,7 @@ async function parseStatsTimelineParts(
     decoder,
     parts.expectedGoalsTracksBuffer,
   );
-  onProgress?.({ stage: "decoding-stats", progress: 0.15 });
+  notifyProgress(onProgress, { stage: "decoding-stats", progress: 0.15 });
   await waitForNextPaint();
 
   const frames: Array<StatsTimeline["frames"][number]> = [];
@@ -105,7 +88,7 @@ async function parseStatsTimelineParts(
   for (let index = 0; index < totalChunks; index += 1) {
     const buffer = parts.frameChunkBuffers[index]!;
     frames.push(...parseJsonBuffer<Array<StatsTimeline["frames"][number]>>(decoder, buffer));
-    onProgress?.({
+    notifyProgress(onProgress, {
       stage: "decoding-stats",
       processedChunks: index + 1,
       totalChunks,
@@ -115,7 +98,7 @@ async function parseStatsTimelineParts(
   }
 
   if (totalChunks === 0) {
-    onProgress?.({ stage: "decoding-stats", progress: 1 });
+    notifyProgress(onProgress, { stage: "decoding-stats", progress: 1 });
   }
 
   return {
@@ -169,60 +152,84 @@ export async function loadReplayBundleInWorker(
   });
   const workerBytes = bytes.slice();
   const reportEveryNFrames = options.reportEveryNFrames ?? 100;
+  const safeOnProgress = options.onProgress
+    ? (progress: ReplayLoadProgress) => notifyProgress(options.onProgress, progress)
+    : undefined;
 
   return new Promise<ReplayLoadBundle>((resolve, reject) => {
+    let settled = false;
     const cleanup = () => {
       worker.terminate();
     };
+    const fail = (error: unknown) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      reject(errorFromUnknown(error));
+    };
+    const succeed = (bundle: ReplayLoadBundle) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(bundle);
+    };
 
     worker.onmessage = async (event: MessageEvent<ReplayWorkerMessage>) => {
+      if (settled) {
+        return;
+      }
       const message = event.data;
 
       if (message.type === "progress") {
-        options.onProgress?.(message.progress);
+        safeOnProgress?.(message.progress);
         return;
       }
 
       if (message.type === "error") {
-        cleanup();
-        reject(new Error(message.error));
+        fail(new Error(message.error));
         return;
       }
 
       cleanup();
       try {
         const decoder = new TextDecoder();
-        options.onProgress?.({ stage: "decoding-replay", progress: 0 });
+        safeOnProgress?.({ stage: "decoding-replay", progress: 0 });
         await waitForNextPaint();
         const replay = parseJsonBuffer<ReplayModel>(decoder, message.replayBuffer);
-        options.onProgress?.({ stage: "decoding-replay", progress: 0.5 });
+        safeOnProgress?.({ stage: "decoding-replay", progress: 0.5 });
         await waitForNextPaint();
         const raw = parseJsonBuffer<RawReplayFramesData>(decoder, message.rawReplayBuffer);
-        options.onProgress?.({ stage: "decoding-replay", progress: 1 });
+        safeOnProgress?.({ stage: "decoding-replay", progress: 1 });
         await waitForNextPaint();
         const statsTimeline = await parseStatsTimelineParts(
           decoder,
           message.statsTimelineParts,
-          options.onProgress,
+          safeOnProgress,
         );
-        const statsFrameLookup = createStatsFrameLookup(statsTimeline, options.onProgress);
+        const statsFrameLookup = createStatsFrameLookup(statsTimeline, safeOnProgress);
         while (statsFrameLookup.materializeNextChunk()) {
           await waitForNextPaint();
         }
-        resolve({
+        succeed({
           replay,
           raw,
           statsTimeline,
           statsFrameLookup,
         });
       } catch (error) {
-        reject(errorFromUnknown(error));
+        fail(error);
       }
     };
 
     worker.onerror = (event) => {
-      cleanup();
-      reject(new Error(event.message || "Replay loading worker failed"));
+      fail(new Error(event.message || "Replay loading worker failed"));
+    };
+
+    worker.onmessageerror = () => {
+      fail(new Error("Replay loading worker sent an unreadable message"));
     };
 
     const request: ReplayLoadRequest = {
@@ -230,6 +237,10 @@ export async function loadReplayBundleInWorker(
       bytes: workerBytes.buffer,
       reportEveryNFrames,
     };
-    worker.postMessage(request, [workerBytes.buffer]);
+    try {
+      worker.postMessage(request, [workerBytes.buffer]);
+    } catch (error) {
+      fail(error);
+    }
   });
 }

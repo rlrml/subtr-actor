@@ -110,3 +110,43 @@ fn reader_primitives_and_eof() {
     assert!(reader.is_empty());
     assert!(reader.u8().is_err());
 }
+
+#[test]
+fn c1_control_characters_select_utf16_and_are_rejected_from_plain_ansi_json() {
+    for code_point in [0x0080u32, 0x0082, 0x008C, 0x009F] {
+        let ch = char::from_u32(code_point).unwrap();
+        let value = format!("bad{ch}text");
+
+        let built = UeString::new(&value);
+        assert_eq!(built, UeString::Utf16(value.clone()));
+        let bytes = write_string(&built);
+        assert_eq!(read_string(&bytes), built);
+
+        let plain_json = serde_json::to_string(&value).unwrap();
+        assert!(
+            serde_json::from_str::<UeString>(&plain_json).is_err(),
+            "plain JSON string with U+{code_point:04X} must not deserialize as UeString::Ansi"
+        );
+
+        let utf16_json = serde_json::to_string(&built).unwrap();
+        assert_eq!(
+            serde_json::from_str::<UeString>(&utf16_json).unwrap(),
+            built
+        );
+    }
+
+    // The 5 Windows-1252 undefined-slot passthrough bytes round-trip cleanly as ANSI.
+    for code_point in [0x0081u32, 0x008D, 0x008F, 0x0090, 0x009D] {
+        let ch = char::from_u32(code_point).unwrap();
+        let value = format!("ok{ch}text");
+        let built = UeString::new(&value);
+        assert_eq!(built, UeString::Ansi(value.clone()));
+        let bytes = write_string(&built);
+        assert_eq!(read_string(&bytes), built);
+        let plain_json = serde_json::to_string(&value).unwrap();
+        assert_eq!(
+            serde_json::from_str::<UeString>(&plain_json).unwrap(),
+            built
+        );
+    }
+}

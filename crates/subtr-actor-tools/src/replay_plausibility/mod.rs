@@ -68,15 +68,16 @@ impl RigidBodyPlausibilityReport {
     }
 
     pub fn location_bounds_plausible(&self) -> bool {
-        self.max_abs_location <= MAX_PLAUSIBLE_LOCATION_ABS
+        self.max_abs_location.is_finite() && self.max_abs_location <= MAX_PLAUSIBLE_LOCATION_ABS
     }
 
     pub fn linear_speed_bounds_plausible(&self) -> bool {
-        self.max_linear_speed <= MAX_PLAUSIBLE_LINEAR_SPEED
+        self.max_linear_speed.is_finite() && self.max_linear_speed <= MAX_PLAUSIBLE_LINEAR_SPEED
     }
 
     pub fn quaternion_norms_plausible(&self) -> bool {
-        self.max_quaternion_norm_error <= MAX_PLAUSIBLE_QUATERNION_NORM_ERROR
+        self.max_quaternion_norm_error.is_finite()
+            && self.max_quaternion_norm_error <= MAX_PLAUSIBLE_QUATERNION_NORM_ERROR
     }
 
     pub fn motion_consistent(&self) -> bool {
@@ -107,31 +108,47 @@ struct RigidBodyPlausibilityAccumulator {
     max_orientation_speed: f32,
 }
 
+fn max_propagating_nan(current: f32, candidate: f32) -> f32 {
+    if current.is_nan() || candidate.is_nan() {
+        f32::NAN
+    } else {
+        current.max(candidate)
+    }
+}
+
 impl RigidBodyPlausibilityAccumulator {
     fn add_sample(&mut self, rigid_body: &boxcars::RigidBody) {
         self.sample_count += 1;
         let location = vec_to_glam(&rigid_body.location);
-        self.max_abs_location = self
-            .max_abs_location
-            .max(location.x.abs())
-            .max(location.y.abs())
-            .max(location.z.abs());
+        self.max_abs_location = max_propagating_nan(self.max_abs_location, location.x.abs());
+        self.max_abs_location = max_propagating_nan(self.max_abs_location, location.y.abs());
+        self.max_abs_location = max_propagating_nan(self.max_abs_location, location.z.abs());
 
         if let Some(linear_velocity) = rigid_body.linear_velocity {
-            self.max_linear_speed = self
-                .max_linear_speed
-                .max(vec_to_glam(&linear_velocity).length());
+            self.max_linear_speed = max_propagating_nan(
+                self.max_linear_speed,
+                vec_to_glam(&linear_velocity).length(),
+            );
         }
         if let Some(angular_velocity) = rigid_body.angular_velocity {
-            self.max_angular_speed = self
-                .max_angular_speed
-                .max(vec_to_glam(&angular_velocity).length());
+            self.max_angular_speed = max_propagating_nan(
+                self.max_angular_speed,
+                vec_to_glam(&angular_velocity).length(),
+            );
         }
 
+        let raw_rotation_norm = glam::Vec4::new(
+            rigid_body.rotation.x,
+            rigid_body.rotation.y,
+            rigid_body.rotation.z,
+            rigid_body.rotation.w,
+        )
+        .length();
+        self.max_quaternion_norm_error = max_propagating_nan(
+            self.max_quaternion_norm_error,
+            (raw_rotation_norm - 1.0).abs(),
+        );
         let rotation = quat_to_glam(&rigid_body.rotation);
-        self.max_quaternion_norm_error = self
-            .max_quaternion_norm_error
-            .max((rotation.length() - 1.0).abs());
 
         if let Some(linear_velocity) = rigid_body.linear_velocity {
             let velocity = vec_to_glam(&linear_velocity);
@@ -161,7 +178,7 @@ impl RigidBodyPlausibilityAccumulator {
         current: &boxcars::RigidBody,
     ) {
         let dt = current_time - previous_time;
-        if !(0.0..=MAX_PAIR_DT_SECONDS).contains(&dt) {
+        if !(dt > 0.0 && dt <= MAX_PAIR_DT_SECONDS) {
             return;
         }
 
@@ -302,3 +319,7 @@ fn positive_fraction(values: &[f32]) -> Option<f32> {
     }
     Some(values.iter().filter(|value| **value > 0.0).count() as f32 / values.len() as f32)
 }
+
+#[cfg(test)]
+#[path = "mod_tests.rs"]
+mod tests;

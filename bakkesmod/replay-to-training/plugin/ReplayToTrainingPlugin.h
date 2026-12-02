@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <vector>
 #include <windows.h>
@@ -81,6 +82,10 @@ private:
   using GlobalErrorLen = size_t (*)();
   using GlobalWriteError = size_t (*)(uint8_t *, size_t);
 
+  // Guards pack, statusLine, momentumWarningLine, activeTargetPath,
+  // discoveredTargets, and UI buffers shared between the game thread and
+  // render thread.
+  mutable std::recursive_mutex stateMutex;
   HMODULE rustLibrary = nullptr;
   bool rustLoaded = false;
   TrPack *pack = nullptr;
@@ -166,8 +171,8 @@ private:
   std::string buildId() const;
   void logVersion();
   void registerCvarsAndNotifiers();
-  void newPack();
-  void openPackFromPath(const std::string &path);
+  void newPack(bool clearBoundTarget = true);
+  bool openPackFromPath(const std::string &path);
   void applyMetadataToPack();
   void captureShot(CaptureMode mode);
   void savePack();
