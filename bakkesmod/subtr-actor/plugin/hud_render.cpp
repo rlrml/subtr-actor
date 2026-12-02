@@ -813,7 +813,7 @@ void hudDrawCallout(
 
   const float ruleWidth = std::round(300.0f * scale);
   const float ruleHeight = std::max(2.0f, std::round(3.0f * scale));
-  const float ruleTop = std::round(top + wordFont.pixels + 7.0f * scale);
+  const float ruleTop = std::round(top + wordFont.pixels + 4.0f * scale);
   const float ruleLeft = std::round(anchor.x - ruleWidth * 0.5f);
   drawList->AddRectFilled(
       ImVec2{ruleLeft, ruleTop},
@@ -833,7 +833,7 @@ void hudDrawCallout(
   const float detailWidth = hudTextWidth(subFont, callout.detail);
   const float subWidth =
       square + gap + playerWidth + (callout.detail.empty() ? 0.0f : gap + detailWidth);
-  const float subTop = ruleTop + ruleHeight + 8.0f * scale;
+  const float subTop = ruleTop + ruleHeight + 6.0f * scale;
   float x = std::round(anchor.x - subWidth * 0.5f);
   const float squareTop = std::round(subTop + (subFont.pixels - square) * 0.5f);
   drawList->AddRectFilled(

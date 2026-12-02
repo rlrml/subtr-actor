@@ -90,8 +90,8 @@ cvars:
 | `subtr_actor_hud_world_tags` | `1` | Labels over cars |
 | `subtr_actor_hud_routes` | (empty) | Per-event routing, see above |
 | `subtr_actor_hud_preset_name` | `standard` | Last applied preset, or `custom` |
-| `subtr_actor_hud_callout_y` | `0.104` | Top of the callout as a screen fraction |
-| `subtr_actor_hud_x`, `subtr_actor_hud_y` | `0.985`, `0.15` | Feed anchor as a screen fraction; `x` below `0.5` left-aligns it |
+| `subtr_actor_hud_callout_y` | `0.090` | Top of the callout as a screen fraction |
+| `subtr_actor_hud_x`, `subtr_actor_hud_y` | `0.985`, `0.24` | Feed anchor as a screen fraction; `x` below `0.5` left-aligns it |
 | `subtr_actor_overlay_scale` | `1` | HUD scale |
 | `subtr_actor_overlay_message_seconds` | `3` | How long an event stays in the feed |
 | `subtr_actor_overlay_max_messages` | `8` | Most feed lines at once |

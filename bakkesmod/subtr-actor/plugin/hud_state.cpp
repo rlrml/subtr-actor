@@ -1241,10 +1241,10 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
       frame.anchorX =
           std::clamp(static_cast<bool>(xCvar) ? xCvar.getFloatValue() : 0.985f, 0.0f, 1.0f);
       frame.anchorY =
-          std::clamp(static_cast<bool>(yCvar) ? yCvar.getFloatValue() : 0.15f, 0.0f, 1.0f);
+          std::clamp(static_cast<bool>(yCvar) ? yCvar.getFloatValue() : 0.24f, 0.0f, 1.0f);
       auto calloutYCvar = cvarManager->getCvar("subtr_actor_hud_callout_y");
       frame.calloutY = std::clamp(
-          static_cast<bool>(calloutYCvar) ? calloutYCvar.getFloatValue() : 0.104f, 0.0f, 1.0f);
+          static_cast<bool>(calloutYCvar) ? calloutYCvar.getFloatValue() : 0.090f, 0.0f, 1.0f);
       ensureHudFonts(frame, frame.scale * static_cast<float>(canvasSize.Y) / 1080.0f);
       refreshHudRoutes();
       refreshHudTimelineEvents();
