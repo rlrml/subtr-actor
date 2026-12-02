@@ -17,17 +17,6 @@ pub(crate) const WALL_AERIAL_MIN_TOUCH_BALL_Z: f32 = 400.0;
 const WALL_AERIAL_REFERENCE_BALL_SPEED_CHANGE: f32 = 80.0;
 pub(crate) const WALL_AERIAL_HIGH_CONFIDENCE: f32 = 0.78;
 
-/// Field wall geometry: flat side walls at `|x| = 4096` and end walls at
-/// `|y| = 5120`, joined by quarter-circle corner arcs of radius 1152.
-const SIDE_WALL_SURFACE_ABS_X: f32 = 4096.0;
-const BACK_WALL_SURFACE_ABS_Y: f32 = 5120.0;
-const WALL_CORNER_ARC_RADIUS: f32 = 1152.0;
-/// Field coordinates where the rounded corner arcs begin: the flat walls
-/// curve into the corner arc beyond these. Subtracting them from an on-wall
-/// position (clamping the residual at zero) leaves the outward wall normal:
-/// axis-aligned on a flat wall, radial on a corner arc.
-const WALL_CORNER_ARC_START_ABS_X: f32 = SIDE_WALL_SURFACE_ABS_X - WALL_CORNER_ARC_RADIUS;
-const WALL_CORNER_ARC_START_ABS_Y: f32 = BACK_WALL_SURFACE_ABS_Y - WALL_CORNER_ARC_RADIUS;
 /// Maximum horizontal distance from the wall surface for a frame to count as
 /// riding it. A car on the wall keeps its pivot ~17uu off the surface; the
 /// margin covers sampling jitter and bumpy rides without admitting airborne
@@ -37,9 +26,8 @@ const WALL_SURFACE_CONTACT_MAX_DISTANCE: f32 = 60.0;
 /// Minimum alignment between the car roof (up-vector) and the *inward* wall
 /// normal for a frame to count as riding the wall. Wheels on a wall point the
 /// roof at the field; 0.5 tolerates up to ~60° of lean so transitions onto the
-/// curved wall base still count. The normal comes from the same corner-arc
-/// residual as the wall classification, so side, end, and corner surfaces each
-/// use their own normal.
+/// curved wall base still count. Side, end, and corner surfaces each use their
+/// own normal ([`wall_outward_normal_and_distance`]).
 const WALL_SURFACE_CONTACT_MIN_UP_ALIGNMENT: f32 = 0.5;
 /// Ratio of the smaller to the larger attack-relative axis above which a wall
 /// takeoff is treated as a (diagonal) corner. `tan(22.5°)` splits each quadrant
@@ -50,7 +38,7 @@ const WALL_AERIAL_CORNER_AXIS_RATIO: f32 = 0.4142136;
 ///
 /// `Front`/`Back` are the end walls (the opponent's net side vs. the player's
 /// own net side); `Left`/`Right` are the side walls; the `*Left`/`*Right`
-/// variants are the rounded corners where a side wall meets an end wall.
+/// variants are the 45° corner walls where a side wall meets an end wall.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
 #[serde(rename_all = "snake_case")]
@@ -89,36 +77,6 @@ pub enum WallSurface {
     Back,
 }
 
-/// Horizontal outward wall normal and distance from `position` to the nearest
-/// wall surface (the flat side/end walls plus the corner arcs joining them).
-/// The distance is negative past the wall plane (e.g. inside a goal).
-pub fn wall_outward_normal_and_distance(position: glam::Vec3) -> (glam::Vec3, f32) {
-    let arc_x = position.x.signum() * (position.x.abs() - WALL_CORNER_ARC_START_ABS_X).max(0.0);
-    let arc_y = position.y.signum() * (position.y.abs() - WALL_CORNER_ARC_START_ABS_Y).max(0.0);
-    if arc_x != 0.0 && arc_y != 0.0 {
-        let radial = glam::Vec3::new(arc_x, arc_y, 0.0);
-        let radial_length = radial.length();
-        (
-            radial / radial_length,
-            WALL_CORNER_ARC_RADIUS - radial_length,
-        )
-    } else {
-        let side_distance = SIDE_WALL_SURFACE_ABS_X - position.x.abs();
-        let back_distance = BACK_WALL_SURFACE_ABS_Y - position.y.abs();
-        if side_distance <= back_distance {
-            (
-                glam::Vec3::new(position.x.signum(), 0.0, 0.0),
-                side_distance,
-            )
-        } else {
-            (
-                glam::Vec3::new(0.0, position.y.signum(), 0.0),
-                back_distance,
-            )
-        }
-    }
-}
-
 /// Whether the car is riding a wall this frame: close to the actual wall
 /// surface (within [`WALL_SURFACE_CONTACT_MAX_DISTANCE`], excluding the goal
 /// mouths) with its roof leaning into the field along the inward wall normal.
@@ -149,17 +107,14 @@ pub fn wall_aerial_surface_contact(rigid_body: &boxcars::RigidBody) -> Option<Wa
 }
 
 /// Classify which wall (relative to the player's attack direction) an on-wall
-/// position is on. The residual of each axis beyond the corner-arc start is the
-/// outward wall normal — zero along an axis whose flat wall is out of reach, and
-/// the radial direction of the arc in a corner — so field position alone
-/// determines the wall, independent of car orientation.
+/// position is on, from the outward normal of the nearest wall surface, so
+/// field position alone determines the wall, independent of car orientation.
 pub(crate) fn wall_aerial_wall_classification(
     is_team_0: bool,
     position: glam::Vec3,
 ) -> WallAerialWall {
-    let x = position.x.signum() * (position.x.abs() - WALL_CORNER_ARC_START_ABS_X).max(0.0);
-    let y = position.y.signum() * (position.y.abs() - WALL_CORNER_ARC_START_ABS_Y).max(0.0);
-    wall_aerial_wall_from_axes(is_team_0, x, y)
+    let (outward, _) = wall_outward_normal_and_distance(position);
+    wall_aerial_wall_from_axes(is_team_0, outward.x, outward.y)
 }
 
 /// Map a horizontal direction toward the wall (any positive scale) into an

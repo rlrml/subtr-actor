@@ -13,9 +13,8 @@ use super::{
     BUMP_ONE_SIDED_POP_MIN_VICTIM_PUSH, BUMP_ONE_SIDED_POP_MIN_Z, BumpEvent,
     CAR_FLOOR_LANDING_MAX_Z, CAR_GRAVITY_Z, EvaluatedBumpCandidate, PendingBumpContact,
 };
-use crate::stats::calculators::wall_aerial::{
-    wall_aerial_surface_contact, wall_outward_normal_and_distance,
-};
+use crate::stats::calculators::wall_aerial::wall_aerial_surface_contact;
+use crate::stats::calculators::wall_outward_normal_and_distance;
 use crate::{CarHitbox, car_hitbox_min_world_z, quat_to_glam, vec_to_glam};
 
 // Arena geometry constants (standard Soccar field in Unreal units).
