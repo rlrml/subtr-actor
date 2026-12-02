@@ -73,6 +73,14 @@ impl AnalysisNode for MatchStatsNode {
         Ok(projected_timeline_events(&self.calculator))
     }
 
+    fn project_new_events(
+        &self,
+        _ctx: &AnalysisStateContext<'_>,
+        cursor: &mut ProjectionCursor,
+    ) -> SubtrActorResult<Option<Vec<Event>>> {
+        Ok(project_new_timeline_events(&self.calculator, cursor))
+    }
+
     fn state(&self) -> &Self::State {
         &self.calculator
     }
@@ -83,12 +91,45 @@ impl AnalysisNode for MatchStatsNode {
 /// interim lifecycle rules.
 fn projected_timeline_events(calculator: &MatchStatsCalculator) -> Vec<Event> {
     let mut assembler = EventAssembler::new();
+    push_timeline_events(
+        &mut assembler,
+        calculator.timeline(),
+        calculator.core_player_events(),
+    );
+    assembler.into_events()
+}
+
+/// Projects only appended events. The timeline list is re-sorted when a goal
+/// is attributed, so whenever it grows it is re-projected from its start;
+/// re-sorting never changes ids (see `push_timeline_events`).
+fn project_new_timeline_events(
+    calculator: &MatchStatsCalculator,
+    cursor: &mut ProjectionCursor,
+) -> Option<Vec<Event>> {
+    let timeline = calculator.timeline();
+    let core_player = calculator.core_player_events();
+    if cursor
+        .projected_len(0)
+        .is_some_and(|projected| projected != timeline.len())
+    {
+        cursor.restart_source(0, "timeline");
+    }
+    cursor.project_appended(&[timeline.len(), core_player.len()], |assembler, from| {
+        push_timeline_events(assembler, &timeline[from[0]..], &core_player[from[1]..])
+    })
+}
+
+fn push_timeline_events(
+    assembler: &mut EventAssembler,
+    timeline: &[TimelineEvent],
+    core_player: &[CorePlayerScoreboardEvent],
+) {
     // Timeline scoreboard/goal moments are committed complete and never
     // mutated afterwards (goals join the list only once attributed). The
     // calculator re-sorts its list by time when a pending goal flushes, but
     // same-anchor entries share a time, so the stable sort preserves their
     // commit order (see the id-determinism notes on `EventAssembler`).
-    for event in calculator.timeline() {
+    for event in timeline {
         let frame = event.frame.unwrap_or_default();
         assembler.push(
             "timeline",
@@ -106,7 +147,7 @@ fn projected_timeline_events(calculator: &MatchStatsCalculator) -> Vec<Event> {
     }
 
     // Scoreboard-delta moments: committed complete, never revised.
-    for event in calculator.core_player_events() {
+    for event in core_player {
         assembler.push(
             "core_player",
             event.frame,
@@ -121,7 +162,6 @@ fn projected_timeline_events(calculator: &MatchStatsCalculator) -> Vec<Event> {
             None,
         );
     }
-    assembler.into_events()
 }
 
 pub(crate) fn boxed_default() -> Box<dyn AnalysisNodeDyn> {

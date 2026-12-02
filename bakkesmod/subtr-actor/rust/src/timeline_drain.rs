@@ -133,9 +133,10 @@ pub(crate) fn push_mechanic_events_from_timeline(
 pub(crate) fn push_whiff_events_from_timeline(
     pending_events: &mut Vec<SaMechanicEvent>,
     emitted_mechanic_ids: &mut HashSet<String>,
+    first_index: usize,
     whiffs: impl IntoIterator<Item = impl std::borrow::Borrow<WhiffEvent>>,
 ) {
-    for (index, event) in whiffs.into_iter().enumerate() {
+    for (event, index) in whiffs.into_iter().zip(first_index..) {
         let event = event.borrow();
         // The Whiff mechanic is a clean miss; disrupted attempts are not.
         if event.kind != WhiffEventKind::Whiff {
@@ -164,9 +165,10 @@ pub(crate) fn push_whiff_events_from_timeline(
 pub(crate) fn push_bump_events_from_timeline(
     pending_events: &mut Vec<SaMechanicEvent>,
     emitted_mechanic_ids: &mut HashSet<String>,
+    first_index: usize,
     bumps: impl IntoIterator<Item = impl std::borrow::Borrow<BumpEvent>>,
 ) {
-    for (index, event) in bumps.into_iter().enumerate() {
+    for (event, index) in bumps.into_iter().zip(first_index..) {
         let event = event.borrow();
         push_pending_graph_event(
             pending_events,
@@ -192,9 +194,10 @@ pub(crate) fn push_bump_events_from_timeline(
 pub(crate) fn push_demolition_events_from_timeline(
     pending_events: &mut Vec<SaMechanicEvent>,
     emitted_mechanic_ids: &mut HashSet<String>,
+    first_index: usize,
     demolitions: impl IntoIterator<Item = impl std::borrow::Borrow<DemolitionEvent>>,
 ) {
-    for (index, event) in demolitions.into_iter().enumerate() {
+    for (event, index) in demolitions.into_iter().zip(first_index..) {
         let event = event.borrow();
         let Some(is_team_0) = event.attacker_is_team_0 else {
             continue;
@@ -223,9 +226,10 @@ pub(crate) fn push_demolition_events_from_timeline(
 pub(crate) fn push_backboard_events_from_timeline(
     pending_events: &mut Vec<SaMechanicEvent>,
     emitted_mechanic_ids: &mut HashSet<String>,
+    first_index: usize,
     backboard: impl IntoIterator<Item = impl std::borrow::Borrow<BackboardBounceEvent>>,
 ) {
-    for (index, event) in backboard.into_iter().enumerate() {
+    for (event, index) in backboard.into_iter().zip(first_index..) {
         let event = event.borrow();
         push_pending_graph_event(
             pending_events,
@@ -250,9 +254,10 @@ pub(crate) fn push_backboard_events_from_timeline(
 pub(crate) fn push_boost_pickup_events_from_timeline(
     pending_events: &mut Vec<SaMechanicEvent>,
     emitted_mechanic_ids: &mut HashSet<String>,
+    first_index: usize,
     boost_pickups: impl IntoIterator<Item = impl std::borrow::Borrow<BoostPickupEvent>>,
 ) {
-    for (index, event) in boost_pickups.into_iter().enumerate() {
+    for (event, index) in boost_pickups.into_iter().zip(first_index..) {
         let event = event.borrow();
         push_pending_graph_event(
             pending_events,
@@ -326,9 +331,10 @@ pub(crate) fn push_timeline_events_from_timeline(
 pub(crate) fn push_fifty_fifty_events_from_timeline(
     pending_events: &mut Vec<SaMechanicEvent>,
     emitted_mechanic_ids: &mut HashSet<String>,
+    first_index: usize,
     fifty_fifty: impl IntoIterator<Item = impl std::borrow::Borrow<FiftyFiftyEvent>>,
 ) {
-    for (index, event) in fifty_fifty.into_iter().enumerate() {
+    for (event, index) in fifty_fifty.into_iter().zip(first_index..) {
         let event = event.borrow();
         let Some(winning_team_is_team_0) = event.winning_team_is_team_0 else {
             continue;
@@ -837,6 +843,7 @@ pub(crate) fn replay_annotations_from_timeline(
     events
 }
 
+#[cfg(test)]
 pub(crate) fn push_drainable_events_from_timeline(
     pending_events: &mut Vec<SaMechanicEvent>,
     emitted_mechanic_ids: &mut HashSet<String>,
@@ -857,6 +864,7 @@ pub(crate) fn push_drainable_events_from_timeline(
     push_backboard_events_from_timeline(
         pending_events,
         emitted_mechanic_ids,
+        0,
         events
             .events
             .iter()
@@ -868,6 +876,7 @@ pub(crate) fn push_drainable_events_from_timeline(
     push_whiff_events_from_timeline(
         pending_events,
         emitted_mechanic_ids,
+        0,
         events
             .events
             .iter()
@@ -879,6 +888,7 @@ pub(crate) fn push_drainable_events_from_timeline(
     push_boost_pickup_events_from_timeline(
         pending_events,
         emitted_mechanic_ids,
+        0,
         events
             .events
             .iter()
@@ -890,6 +900,7 @@ pub(crate) fn push_drainable_events_from_timeline(
     push_bump_events_from_timeline(
         pending_events,
         emitted_mechanic_ids,
+        0,
         events
             .events
             .iter()
@@ -901,6 +912,7 @@ pub(crate) fn push_drainable_events_from_timeline(
     push_demolition_events_from_timeline(
         pending_events,
         emitted_mechanic_ids,
+        0,
         events
             .events
             .iter()
@@ -923,6 +935,7 @@ pub(crate) fn push_drainable_events_from_timeline(
     push_fifty_fifty_events_from_timeline(
         pending_events,
         emitted_mechanic_ids,
+        0,
         events
             .events
             .iter()

@@ -122,6 +122,13 @@ separate cadences: lowering output frequency must not skip detector input.
 Full-history projection still revisits historical events, so lowering projection
 frequency reduces cost without changing its asymptotic growth.
 
+`project_events_now_for_streams` projects only the nodes owning the requested
+streams. Nodes whose streams only append events finalized at commit implement
+`project_new_events` with a `ProjectionCursor`, returning just the appended
+events with the ids a full projection would mint, so an interim projection of
+those streams does not grow with the match. The BakkesMod live engine projects
+its HUD streams this way and builds the full event view on request.
+
 ### Compact playback and compatibility snapshots
 
 `StatsTimelineEventCollector` exports a frame scaffold plus events and auxiliary

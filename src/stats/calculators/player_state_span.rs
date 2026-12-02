@@ -120,6 +120,13 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
         events
     }
 
+    /// The still-open spans, in the order `projected_events` appends them.
+    pub fn open_events(&self) -> Vec<&PlayerStateSpan<S>> {
+        let mut open: Vec<_> = self.open.values().collect();
+        open.sort_by_cached_key(|span| format!("{:?}", span.player));
+        open
+    }
+
     /// Like [`projected_events`](Self::projected_events), but each span is
     /// paired with whether it is closed (an open span's end/duration/position
     /// still advance every frame), and the merged list is stable-ordered by
