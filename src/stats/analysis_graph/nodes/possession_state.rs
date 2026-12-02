@@ -17,14 +17,48 @@ impl PossessionStateNode {
     }
 }
 
-impl_analysis_node! {
-    node = PossessionStateNode,
-    state = PossessionState,
-    name = "possession_state",
-    dependencies = [
-        frame_info_dependency() => FrameInfo,
-        touch_state_dependency() => TouchState,
-        live_play_dependency() => LivePlayState,
-    ],
-    update_state = calculator.update,
+impl Default for PossessionStateNode {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AnalysisNode for PossessionStateNode {
+    type State = PossessionState;
+
+    fn name(&self) -> &'static str {
+        "possession_state"
+    }
+
+    fn dependencies(&self) -> NodeDependencies {
+        vec![
+            frame_info_dependency(),
+            touch_state_dependency(),
+            live_play_dependency(),
+        ]
+    }
+
+    fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
+        self.state = self.calculator.update(
+            ctx.get::<FrameInfo>()?,
+            ctx.get::<TouchState>()?,
+            ctx.get::<LivePlayState>()?,
+        );
+        Ok(())
+    }
+
+    fn finish(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
+        if let Some(frame) = ctx.maybe_get::<FrameInfo>() {
+            self.state = self.calculator.finish(frame);
+        }
+        Ok(())
+    }
+
+    fn state(&self) -> &Self::State {
+        &self.state
+    }
+}
+
+pub(crate) fn boxed_default() -> Box<dyn AnalysisNodeDyn> {
+    Box::new(PossessionStateNode::new())
 }

@@ -216,3 +216,31 @@ fn transactions_since_clamps_past_the_end() {
     assert!(log.transactions_since(1).is_empty());
     assert!(log.transactions_since(99).is_empty());
 }
+
+#[test]
+fn nan_float_fields_are_equal_across_identical_reprojections() {
+    let mut log = TimelineTransactionLog::new();
+    let mut nan_event = event("nan-ev", EventLifecycle::Finalized, 1.0);
+    nan_event.meta.confidence = Some(f32::NAN);
+
+    log.apply_projection(&[nan_event.clone()])
+        .expect("initial NaN event projection applies");
+    assert_eq!(log.transaction_count(), 1);
+
+    // Re-projecting an identical finalized event containing NaN must neither
+    // trigger an invariant violation nor append a duplicate Upsert.
+    log.apply_projection(&[nan_event.clone()])
+        .expect("identical NaN event must not trigger invariant violation");
+    assert_eq!(log.transaction_count(), 1);
+
+    // Distinguish Some(NaN) from None and from a finite value.
+    let mut none_event = nan_event.clone();
+    none_event.meta.confidence = None;
+    log.apply_projection(&[none_event])
+        .expect_err("Some(NaN) -> None on finalized event must still violate invariant");
+
+    let mut finite_event = nan_event;
+    finite_event.meta.confidence = Some(0.5);
+    log.apply_projection(&[finite_event])
+        .expect_err("Some(NaN) -> Some(0.5) on finalized event must still violate invariant");
+}

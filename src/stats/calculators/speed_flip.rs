@@ -160,6 +160,10 @@ impl SpeedFlipCalculator {
         self.events.new_events()
     }
 
+    pub fn kickoff_window_open(&self) -> bool {
+        self.kickoff_window_open
+    }
+
     /// Whether we are inside a kickoff approach window.
     ///
     /// The opening kickoff reports `ball_has_been_hit == None` between the
@@ -537,6 +541,7 @@ impl SpeedFlipCalculator {
             self.current_kickoff_start_time = None;
             self.kickoff_approach_active_last_frame = false;
             self.last_ground_contacts.clear();
+            self.previous_dodge_active.clear();
             return Ok(());
         }
 

@@ -103,4 +103,6 @@ pub mod whiff;
 pub use whiff::*;
 
 #[cfg(test)]
+mod last_event_marker_tests;
+#[cfg(test)]
 mod test_projection;

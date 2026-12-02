@@ -442,3 +442,47 @@ fn rejects_aerial_dodge_not_started_from_ground() {
         calculator.events()
     );
 }
+
+#[test]
+fn clears_previous_dodge_active_on_non_live_stoppage() {
+    let mut calculator = SpeedFlipCalculator::new();
+    let identity = quat_from_axis_angle(glam::Vec3::Z, 0.0);
+    let ground = glam::Vec3::new(0.0, 0.0, GROUND_Z);
+    let velocity = glam::Vec3::new(FAST, 0.0, 0.0);
+
+    // End a live stretch with dodge_active = true.
+    step(
+        &mut calculator,
+        1,
+        1.00,
+        player(ground, velocity, identity, true),
+    );
+    assert_eq!(
+        calculator
+            .previous_dodge_active
+            .get(&boxcars::RemoteId::Steam(1))
+            .copied(),
+        Some(true)
+    );
+
+    // Non-live stoppage outside kickoff clears previous_dodge_active.
+    calculator
+        .update_parts(
+            &frame(2, 1.05),
+            &GameplayState {
+                ball_has_been_hit: Some(true),
+                ..GameplayState::default()
+            },
+            &BallFrameState::Missing,
+            &PlayerFrameState {
+                players: vec![player(ground, velocity, identity, true)],
+            },
+            &LivePlayState {
+                gameplay_phase: GameplayPhase::PostGoal,
+                is_live_play: false,
+            },
+        )
+        .unwrap();
+
+    assert!(calculator.previous_dodge_active.is_empty());
+}

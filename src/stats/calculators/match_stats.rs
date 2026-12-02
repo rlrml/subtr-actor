@@ -202,6 +202,7 @@ struct PendingGoalEvent {
     time_after_kickoff: Option<f32>,
     goal_buildup: GoalBuildupKind,
     ball_air_time_before_goal: Option<f32>,
+    last_touch_contexts: HashMap<PlayerId, GoalTouchContext>,
 }
 
 #[derive(Debug, Clone)]
@@ -332,7 +333,7 @@ impl MatchStatsCalculator {
                 continue;
             };
             let scorer_last_touch =
-                self.reconcile_goal_context_scorer(&pending_goal_event.event, &scorer);
+                self.reconcile_goal_context_scorer(&pending_goal_event, &scorer);
             self.emit_core_player_scoreboard_event_parts(
                 pending_goal_event.event.time,
                 pending_goal_event.event.frame,
@@ -586,6 +587,7 @@ impl MatchStatsCalculator {
             .filter_map(|player| {
                 player
                     .position()
+                    .filter(|position| position.y.is_finite())
                     .map(|position| (player.player_id.clone(), position.y))
             })
             .reduce(|current, candidate| {
@@ -948,12 +950,14 @@ impl MatchStatsCalculator {
 
     fn reconcile_goal_context_scorer(
         &mut self,
-        goal_event: &GoalEvent,
+        pending_goal_event: &PendingGoalEvent,
         scorer: &PlayerId,
     ) -> Option<GoalTouchContext> {
-        let scorer_last_touch = self
-            .last_touch_context_by_player
+        let goal_event = &pending_goal_event.event;
+        let scorer_last_touch = pending_goal_event
+            .last_touch_contexts
             .get(scorer)
+            .or_else(|| self.last_touch_context_by_player.get(scorer))
             .filter(|touch| touch.is_team_0 == goal_event.scoring_team_is_team_0)
             .cloned();
         if let Some(context) = self.goal_context_events.iter_mut().rev().find(|context| {
@@ -1165,6 +1169,7 @@ impl MatchStatsCalculator {
                     .map(|kickoff_touch_time| (event.time - kickoff_touch_time).max(0.0)),
                 goal_buildup: self.classify_goal_buildup(event.time, event.scoring_team_is_team_0),
                 ball_air_time_before_goal: self.ball_air_time_before_goal(event.time),
+                last_touch_contexts: self.last_touch_context_by_player.clone(),
                 event,
             })
             .collect();
@@ -1275,10 +1280,8 @@ impl MatchStatsCalculator {
                         ball_air_time_before_goal,
                         scoring_goal_last_touch_position,
                     ) = if let Some(pending_goal_event) = pending_goal_event.as_ref() {
-                        let scorer_last_touch = self.reconcile_goal_context_scorer(
-                            &pending_goal_event.event,
-                            &player.player_id,
-                        );
+                        let scorer_last_touch = self
+                            .reconcile_goal_context_scorer(pending_goal_event, &player.player_id);
                         (
                             pending_goal_event.event.time,
                             pending_goal_event.event.frame,

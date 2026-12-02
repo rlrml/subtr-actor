@@ -120,12 +120,6 @@ impl BoostStats {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
-struct PlayerBoostProjection {
-    stats: BoostStats,
-    is_team_0: Option<bool>,
-}
-
 /// Accumulates [`BoostStats`] from typed boost transitions.
 ///
 /// This replaces the former label-dispatched ledger projection: callers invoke the typed
@@ -135,7 +129,6 @@ struct PlayerBoostProjection {
 /// exported labeled boost stats stay populated, now built from the clean pickup model.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BoostStatsAccumulator {
-    players: HashMap<PlayerId, PlayerBoostProjection>,
     player_stats: HashMap<PlayerId, BoostStats>,
     team_zero: BoostStats,
     team_one: BoostStats,
@@ -165,14 +158,11 @@ impl BoostStatsAccumulator {
         &self.team_one
     }
 
-    /// Apply an additive `update` to both the player's stats and their team's stats, refreshing
-    /// the cached per-player snapshot. `update` runs once per stats object.
+    /// Apply an additive `update` to both the player's stats and their team's stats.
+    /// `update` runs once per stats object.
     fn project(&mut self, player_id: &PlayerId, is_team_0: bool, update: impl Fn(&mut BoostStats)) {
-        let player = self.players.entry(player_id.clone()).or_default();
-        player.is_team_0 = Some(is_team_0);
-        update(&mut player.stats);
-        self.player_stats
-            .insert(player_id.clone(), player.stats.clone());
+        let player_stats = self.player_stats.entry(player_id.clone()).or_default();
+        update(player_stats);
         let team = if is_team_0 {
             &mut self.team_zero
         } else {

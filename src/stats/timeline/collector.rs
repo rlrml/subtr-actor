@@ -242,6 +242,7 @@ pub struct StatsTimelineEventCollector {
     frame_input_builder: ReplayFrameInputBuilder,
     replay_meta_tracker: ReplayMetaTracker,
     last_sample_time: Option<f32>,
+    live_play_seconds: f32,
     frame_persistence: StatsFramePersistenceController,
     include_expected_goals: bool,
     expected_goals: ExpectedGoalsStatsAccumulator,
@@ -265,6 +266,7 @@ impl StatsTimelineEventCollector {
             frame_input_builder: ReplayFrameInputBuilder::default(),
             replay_meta_tracker: ReplayMetaTracker::default(),
             last_sample_time: None,
+            live_play_seconds: 0.0,
             frame_persistence: StatsFramePersistenceController::new(StatsFrameResolution::default()),
             include_expected_goals: false,
             expected_goals: ExpectedGoalsStatsAccumulator::new(),
@@ -482,7 +484,7 @@ impl StatsTimelineEventCollector {
             .unwrap_or_default();
         let activity_summary = replay_activity_summary(
             &replay_meta,
-            &self.frames,
+            self.live_play_seconds,
             &events,
             ABSENT_PLAYER_MIN_MISSING_SECONDS,
         );
@@ -510,16 +512,15 @@ impl StatsTimelineEventCollector {
 
 fn replay_activity_summary(
     replay_meta: &ReplayMeta,
-    frames: &[ReplayStatsFrameScaffold],
+    live_play_seconds: f32,
     events: &ReplayStatsTimelineEvents,
     absent_player_min_missing_seconds: f32,
 ) -> ReplayStatsActivitySummary {
-    let live_play_seconds = frames
-        .iter()
-        .filter(|frame| frame.is_live_play)
-        .map(|frame| frame.dt)
-        .filter(|dt| dt.is_finite() && *dt > 0.0)
-        .sum::<f32>();
+    let live_play_seconds = if live_play_seconds.is_finite() && live_play_seconds > 0.0 {
+        live_play_seconds
+    } else {
+        0.0
+    };
     let mut active_seconds_by_player = HashMap::<PlayerId, f32>::new();
     for event in &events.events {
         let EventPayload::PlayerActivity(activity) = &event.payload else {
@@ -649,6 +650,15 @@ impl Collector for StatsTimelineEventCollector {
                 .timeline(processor, frame_number, current_time, dt);
         self.graph.evaluate_with_state(&frame_input)?;
         self.last_sample_time = Some(current_time);
+        if dt.is_finite()
+            && dt > 0.0
+            && self
+                .graph
+                .state::<LivePlayState>()
+                .is_some_and(|state| state.is_live_play)
+        {
+            self.live_play_seconds += dt;
+        }
 
         if let Some(emitted_dt) = self.frame_persistence.on_frame(frame_number, current_time) {
             let mut frame = self.snapshot_frame_scaffold()?;

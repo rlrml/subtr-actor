@@ -26,8 +26,47 @@ pub struct PlayerStateSpan<S> {
     pub state: S,
 }
 
-fn player_sort_key(player: &PlayerId) -> String {
-    format!("{player:?}")
+fn player_variant_rank(player: &PlayerId) -> u8 {
+    match player {
+        boxcars::RemoteId::PlayStation(_) => 0,
+        boxcars::RemoteId::PsyNet(_) => 1,
+        boxcars::RemoteId::SplitScreen(_) => 2,
+        boxcars::RemoteId::Steam(_) => 3,
+        boxcars::RemoteId::Switch(_) => 4,
+        boxcars::RemoteId::Xbox(_) => 5,
+        boxcars::RemoteId::QQ(_) => 6,
+        boxcars::RemoteId::Epic(_) => 7,
+        _ => u8::MAX,
+    }
+}
+
+pub(crate) fn cmp_player_id(left: &PlayerId, right: &PlayerId) -> std::cmp::Ordering {
+    use boxcars::RemoteId;
+    if left == right {
+        return std::cmp::Ordering::Equal;
+    }
+    player_variant_rank(left)
+        .cmp(&player_variant_rank(right))
+        .then_with(|| match (left, right) {
+            (RemoteId::PlayStation(a), RemoteId::PlayStation(b)) => a
+                .online_id
+                .cmp(&b.online_id)
+                .then_with(|| a.name.cmp(&b.name)),
+            (RemoteId::PsyNet(a), RemoteId::PsyNet(b)) => a
+                .online_id
+                .cmp(&b.online_id)
+                .then_with(|| a.unknown1.cmp(&b.unknown1)),
+            (RemoteId::SplitScreen(a), RemoteId::SplitScreen(b)) => a.cmp(b),
+            (RemoteId::Steam(a), RemoteId::Steam(b)) => a.cmp(b),
+            (RemoteId::Switch(a), RemoteId::Switch(b)) => a
+                .online_id
+                .cmp(&b.online_id)
+                .then_with(|| a.unknown1.cmp(&b.unknown1)),
+            (RemoteId::Xbox(a), RemoteId::Xbox(b)) => a.cmp(b),
+            (RemoteId::QQ(a), RemoteId::QQ(b)) => a.cmp(b),
+            (RemoteId::Epic(a), RemoteId::Epic(b)) => a.cmp(b),
+            _ => format!("{left:?}").cmp(&format!("{right:?}")),
+        })
 }
 
 /// Builds coalesced [`PlayerStateSpan`] streams for one facet: consecutive
@@ -101,7 +140,7 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
 
     pub fn close_all(&mut self) {
         let mut spans: Vec<_> = self.open.drain().map(|(_, span)| span).collect();
-        spans.sort_by_key(|span| player_sort_key(&span.player));
+        spans.sort_by(|left, right| cmp_player_id(&left.player, &right.player));
         self.closed.extend(spans);
     }
 
@@ -119,7 +158,7 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
     pub fn projected_events(&self) -> Vec<PlayerStateSpan<S>> {
         let mut events = self.closed.all().to_vec();
         let mut open: Vec<_> = self.open.values().cloned().collect();
-        open.sort_by_key(|span| player_sort_key(&span.player));
+        open.sort_by(|left, right| cmp_player_id(&left.player, &right.player));
         events.extend(open);
         events
     }
@@ -139,20 +178,11 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
     /// does *not* have that property, which is why identity-sensitive
     /// consumers use this accessor.
     pub fn projected_events_by_player(&self) -> Vec<(PlayerStateSpan<S>, bool)> {
-        let mut events: Vec<(PlayerStateSpan<S>, bool)> = self
-            .closed
-            .all()
-            .iter()
-            .map(|span| (span.clone(), true))
-            .collect();
-        let mut open: Vec<_> = self
-            .open
-            .values()
-            .map(|span| (span.clone(), false))
-            .collect();
-        open.sort_by_key(|(span, _)| player_sort_key(&span.player));
-        events.extend(open);
-        events.sort_by_key(|(span, _)| player_sort_key(&span.player));
+        let mut events: Vec<(PlayerStateSpan<S>, bool)> =
+            Vec::with_capacity(self.closed.all().len() + self.open.len());
+        events.extend(self.closed.all().iter().map(|span| (span.clone(), true)));
+        events.extend(self.open.values().map(|span| (span.clone(), false)));
+        events.sort_by(|(left, _), (right, _)| cmp_player_id(&left.player, &right.player));
         events
     }
 }
@@ -168,6 +198,9 @@ pub(crate) fn scalar_state_segments<S: Copy>(
     states: &[S],
 ) -> Vec<(S, f32)> {
     debug_assert_eq!(states.len(), thresholds.len() + 1);
+    if !start.is_finite() || !end.is_finite() {
+        return Vec::new();
+    }
     let region = |value: f32| -> usize { thresholds.iter().take_while(|&&t| value >= t).count() };
     let start_region = region(start);
     let end_region = region(end);

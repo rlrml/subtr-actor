@@ -212,6 +212,7 @@ impl WavedashCalculator {
         self.events.begin_update();
         if !live_play_state.is_live_play {
             self.active_candidates.clear();
+            self.previous_dodge_active.clear();
             return Ok(());
         }
         self.update_active_candidates(frame, players);
