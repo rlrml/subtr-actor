@@ -1680,7 +1680,8 @@ A goal linked to a recent scoring-team bump on an opponent.
 **Approach**
 
 - Compare non-team bump events against each goal's timing and scoring team.
-- Require the bump initiator to be on the scoring team and within the configured event-to-goal window.
+- Require the bump initiator to be on the scoring team, the victim on the defending team, and the bump within the configured event-to-goal window.
+- Require the bump to come before the scorer's last touch, or after it on a defender nearer the goal than the ball (ball taken on the line from the touch to the goal).
 - Attach a related bump-event reference and bump evidence, even when the initiator is not the scorer.
 
 ### Demo Goal (`demo_goal`)
