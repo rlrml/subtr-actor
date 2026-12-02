@@ -173,8 +173,8 @@ Client mechanic and timeline totals start when the plugin joins. Scoreboard
 totals come from replicated player records even when joining mid-match.
 
 Standard casual and ranked soccar playlists enable client mechanics automatically.
-Private and tournament playlist IDs can represent different rules. For a standard
-soccar match with one of those IDs, set `subtr_actor_client_soccar 1`. Set it
+Private, tournament and LAN matches can use different rules. For a standard
+soccar match in one of these playlists, set `subtr_actor_client_soccar 1`. Set it
 back to zero for custom rules. Other playlists use the scoreboard and available
 demolition notifications.
 
