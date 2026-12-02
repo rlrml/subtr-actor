@@ -194,7 +194,7 @@ fn boost_ledger_replays_respawn_collection_and_use_totals() {
             },
             &active_gameplay,
             &PlayerFrameState {
-                players: vec![test_player(player_id.clone(), 20.0, 33.0, pad_position)],
+                players: vec![test_player(player_id.clone(), 54.0, 85.0, pad_position)],
             },
             &FrameEventsState::default(),
             &PlayerVerticalState::default(),
@@ -214,8 +214,8 @@ fn boost_ledger_replays_respawn_collection_and_use_totals() {
             &PlayerFrameState {
                 players: vec![test_player(
                     player_id.clone(),
-                    20.0 + SMALL_PAD_AMOUNT_RAW,
-                    20.0,
+                    54.0 + SMALL_PAD_AMOUNT_RAW,
+                    54.0,
                     pad_position,
                 )],
             },
@@ -240,10 +240,7 @@ fn boost_ledger_replays_respawn_collection_and_use_totals() {
         .get(&player_id)
         .expect("player stats should be recorded");
 
-    assert!(
-        player_stats.amount_respawned > 0.0,
-        "the kickoff respawn grant should be recorded"
-    );
+    assert_eq!(player_stats.amount_respawned, BOOST_KICKOFF_START_AMOUNT);
     assert!(
         (player_stats.amount_collected - SMALL_PAD_AMOUNT_RAW).abs() < 0.001,
         "the small pad pickup should be credited"

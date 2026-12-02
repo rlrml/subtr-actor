@@ -1429,7 +1429,9 @@ impl BoostCalculator {
                     }
                 }
             }
+            // A reported pickup can land at the same amount as a respawn grant.
             let generic_respawn_supported = track_boost_levels
+                && !pickup_counts_by_player.contains_key(&player.player_id)
                 && boost_increase_reasons.contains(&BoostIncreaseReason::Respawn);
             if track_boost_levels {
                 let previous = if boost_levels_resumed_this_sample {

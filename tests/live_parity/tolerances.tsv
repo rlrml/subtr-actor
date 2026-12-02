@@ -5,7 +5,8 @@ ball_proximity	92	0	88	20	88	20
 ball_third	11	0	9	3	9	3
 beaten_to_ball	4	0	4	3	4	3
 boost_pickups	37	0	37	3	37	3
-boost_respawn	17	2	18	1	17	3
+# At 27.498 s the replay reports a pad pickup for the car crossing 85 raw boost.
+boost_respawn	17	2	18	0	17	2
 bump	15	4	15	4	17	0
 center	2	0	2	0	2	0
 controlled_play	2	0	2	0	2	0
