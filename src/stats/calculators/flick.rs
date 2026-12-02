@@ -11,6 +11,9 @@ const BALL_GRAVITY_Z: f32 = -650.0;
 /// contact. Measuring the *peak* gravity-compensated impulse over this window —
 /// instead of one frame — is what lets those flicks clear the impulse gate.
 const FLICK_IMPULSE_WINDOW_SECONDS: f32 = 0.15;
+/// A touch-synthesized dodge start and the real start of the same dodge can be
+/// this far apart; a car cannot begin a second dodge that soon.
+const FLICK_SAME_DODGE_SECONDS: f32 = 0.5;
 
 const FLICK_MAX_DODGE_TO_TOUCH_SECONDS: f32 = 0.32;
 /// How far *before* the recorded dodge transition the flick contact may register.
@@ -379,7 +382,7 @@ pub struct FlickCalculator {
     /// Frame of the dodge start behind the most recent flick emitted for each
     /// player, used to enforce one flick per dodge. Frame numbers are monotonic,
     /// so a stored frame never collides with a later dodge.
-    last_emitted_dodge_frame: HashMap<PlayerId, usize>,
+    last_emitted_dodge: HashMap<PlayerId, (usize, f32)>,
 }
 
 impl FlickCalculator {
@@ -1145,10 +1148,17 @@ impl FlickCalculator {
             // for a dodge that already produced a flick — whether emitted on an
             // earlier frame or earlier in this same frame's batch — so the first
             // qualifying touch wins and the dodge is not double-counted.
-            let already_emitted = self.last_emitted_dodge_frame.get(&flick.player.player_id)
-                == Some(&dodge_start.frame)
+            let same_dodge = |frame: usize, time: f32| {
+                frame == dodge_start.frame
+                    || (dodge_start.time - time).abs() < FLICK_SAME_DODGE_SECONDS
+            };
+            let already_emitted = self
+                .last_emitted_dodge
+                .get(&flick.player.player_id)
+                .is_some_and(|&(frame, time)| same_dodge(frame, time))
                 || emitted.iter().any(|event: &FlickEvent| {
-                    event.player == flick.player.player_id && event.dodge_frame == dodge_start.frame
+                    event.player == flick.player.player_id
+                        && same_dodge(event.dodge_frame, event.dodge_time)
                 });
             if already_emitted {
                 return false;
@@ -1168,8 +1178,8 @@ impl FlickCalculator {
         });
         self.pending_flicks = pending;
         for event in emitted {
-            self.last_emitted_dodge_frame
-                .insert(event.player.clone(), event.dodge_frame);
+            self.last_emitted_dodge
+                .insert(event.player.clone(), (event.dodge_frame, event.dodge_time));
             self.apply_event(frame, event);
         }
     }
@@ -1210,7 +1220,7 @@ impl FlickCalculator {
         self.recent_dodge_starts.clear();
         self.pending_flicks.clear();
         self.previous_dodge_active.clear();
-        self.last_emitted_dodge_frame.clear();
+        self.last_emitted_dodge.clear();
         self.previous_ball_velocity = ball.velocity();
     }
 
