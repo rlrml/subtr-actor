@@ -579,12 +579,9 @@ void SubtrActorPlugin::onLoad() {
 }
 
 void SubtrActorPlugin::onUnload() {
+  detachStatsKeyWindow();
   {
     std::lock_guard<std::recursive_mutex> lock(stateMutex);
-    if (statsKeyWindow) {
-      RemoveWindowSubclass(statsKeyWindow, statsKeyMessage, reinterpret_cast<UINT_PTR>(this));
-      statsKeyWindow = nullptr;
-    }
     saveUiConfig();
     // The analysis threads run code from the Rust DLL, so they must finish
     // before it is unloaded.

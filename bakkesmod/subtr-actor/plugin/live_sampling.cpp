@@ -235,6 +235,7 @@ void SubtrActorPlugin::resetLiveState() {
   lastPlayerStats.clear();
   airborneDodges.clear();
   dodgeRefreshCounters.clear();
+  statsPanelHeldKeys.clear();
   boostPadIds.clear();
   boostPadSequences.clear();
   lastTeamScores.reset();

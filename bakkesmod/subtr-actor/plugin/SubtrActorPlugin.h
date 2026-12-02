@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -561,7 +562,8 @@ private:
   };
   std::optional<StatsPanelView> statsPanelBeforeAutoShow;
   size_t statsPanelPage = 0;
-  std::set<std::string, std::less<>> statsPanelHeldKeys;
+  // Keys whose press the panel took, so their release and repeats are taken too.
+  std::map<std::string, std::chrono::steady_clock::time_point, std::less<>> statsPanelHeldKeys;
   HWND statsKeyWindow = nullptr;
   // Game-thread timeline key state: the kinds listed last frame and the
   // selected one, kept by kind so it survives entries appearing.
@@ -717,7 +719,10 @@ private:
   void buildHudStatsPanel(HudFrame &frame, float now);
   void handleStatsPanelKey(void *params);
   bool routeStatsKey(std::string_view key, unsigned type);
-  void attachStatsKeyWindow();
+  enum class StatsPanelKeys { None, PagingOnly, All };
+  StatsPanelKeys statsPanelKeysAccepted();
+  void syncStatsKeyWindow(bool wanted);
+  void detachStatsKeyWindow();
   static LRESULT CALLBACK statsKeyMessage(HWND window, UINT message, WPARAM key, LPARAM flags,
                                           UINT_PTR id, DWORD_PTR instance);
   void stepStatsPanelPage(int direction);

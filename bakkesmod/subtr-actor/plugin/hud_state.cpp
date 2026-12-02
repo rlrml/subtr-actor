@@ -752,38 +752,88 @@ void SubtrActorPlugin::handleStatsPanelKey(void *params) {
   }
 }
 
+SubtrActorPlugin::StatsPanelKeys SubtrActorPlugin::statsPanelKeysAccepted() {
+  if (!statsPanelOpen || workbenchRequested || !cvarBool("subtr_actor_overlay_enabled", true) ||
+      (!gameWrapper->IsInGame() && !gameWrapper->IsInReplay())) {
+    return StatsPanelKeys::None;
+  }
+  // 2: BakkesMod's console or menus (ImGui) own the keyboard.
+  const int cursor = gameWrapper->IsCursorVisible();
+  if (cursor == 2 ||
+      (imguiContext != 0 && ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput)) {
+    return StatsPanelKeys::None;
+  }
+  // 1: a game menu. Only the post-game scoreboard and replays keep paging.
+  if (cursor == 1) {
+    return liveMatchEnded || gameWrapper->IsInReplay() ? StatsPanelKeys::PagingOnly
+                                                       : StatsPanelKeys::None;
+  }
+  return StatsPanelKeys::All;
+}
+
 bool SubtrActorPlugin::routeStatsKey(std::string_view key, unsigned type) {
-  const bool held = statsPanelHeldKeys.contains(key);
-  if (!held && (type != 0 || !statsPanelOpen || workbenchRequested ||
-                !cvarBool("subtr_actor_overlay_enabled", true) ||
-                (!gameWrapper->IsInGame() && !gameWrapper->IsInReplay()))) {
+  // Two input paths can report the same press; a press long after the recorded
+  // one means its release was lost.
+  constexpr auto duplicatePressWindow = std::chrono::milliseconds(100);
+  const auto now = std::chrono::steady_clock::now();
+  auto heldKey = statsPanelHeldKeys.find(key);
+  if (heldKey != statsPanelHeldKeys.end() && type == 0 &&
+      now - heldKey->second > duplicatePressWindow) {
+    statsPanelHeldKeys.erase(heldKey);
+    heldKey = statsPanelHeldKeys.end();
+  }
+  if (heldKey != statsPanelHeldKeys.end()) {
+    if (type == 1) {
+      statsPanelHeldKeys.erase(heldKey);
+    }
+    return true;
+  }
+  if (type != 0) {
     return false;
   }
-  if (!held) {
-    if (key == "PageDown" || key == "XboxTypeS_DPad_Right") {
-      stepStatsPanelPage(1);
-    } else if (key == "PageUp" || key == "XboxTypeS_DPad_Left") {
-      stepStatsPanelPage(-1);
-    } else if (statsPanelPage != hudStatPages().size()) {
-      return false;
-    } else if (key == "Up" || key == "XboxTypeS_DPad_Up") {
-      stepStatsTimelineCursor(-1);
-    } else if (key == "Down" || key == "XboxTypeS_DPad_Down") {
-      stepStatsTimelineCursor(1);
-    } else if (key == "Enter" || key == "XboxTypeS_RightThumbStick") {
-      toggleStatsTimelineCursor();
-    } else {
-      return false;
-    }
-    statsPanelHeldKeys.emplace(key);
-  } else if (type == 1) {
-    statsPanelHeldKeys.erase(statsPanelHeldKeys.find(key));
+  const StatsPanelKeys accepted = statsPanelKeysAccepted();
+  if (accepted == StatsPanelKeys::None) {
+    return false;
   }
+  if (key == "PageDown" || key == "XboxTypeS_DPad_Right") {
+    stepStatsPanelPage(1);
+  } else if (key == "PageUp" || key == "XboxTypeS_DPad_Left") {
+    stepStatsPanelPage(-1);
+  } else if (accepted != StatsPanelKeys::All || statsPanelPage != hudStatPages().size()) {
+    return false;
+  } else if (key == "Up" || key == "XboxTypeS_DPad_Up") {
+    stepStatsTimelineCursor(-1);
+  } else if (key == "Down" || key == "XboxTypeS_DPad_Down") {
+    stepStatsTimelineCursor(1);
+  } else if (key == "Enter" || key == "XboxTypeS_RightThumbStick") {
+    toggleStatsTimelineCursor();
+  } else {
+    return false;
+  }
+  statsPanelHeldKeys.emplace(key, now);
   return true;
 }
 
-void SubtrActorPlugin::attachStatsKeyWindow() {
-  if (statsKeyWindow || !statsPanelOpen) {
+namespace {
+
+UINT statsKeyDetachMessage() {
+  static const UINT message = RegisterWindowMessageW(L"SubtrActorPlugin.DetachStatsKeys");
+  return message;
+}
+
+// A subclass whose removal failed at unload; its proc removes itself on the
+// window's thread without touching the destroyed plugin.
+std::atomic<UINT_PTR> orphanedStatsKeySubclass{0};
+
+}  // namespace
+
+void SubtrActorPlugin::syncStatsKeyWindow(bool wanted) {
+  if (!wanted) {
+    statsPanelHeldKeys.clear();
+    detachStatsKeyWindow();
+    return;
+  }
+  if (statsKeyWindow || orphanedStatsKeySubclass != 0) {
     return;
   }
   // The game also handles keyboard bindings outside its viewport notification.
@@ -794,8 +844,51 @@ void SubtrActorPlugin::attachStatsKeyWindow() {
   }
 }
 
+void SubtrActorPlugin::detachStatsKeyWindow() {
+  HWND window = nullptr;
+  {
+    std::lock_guard<std::recursive_mutex> lock(stateMutex);
+    window = std::exchange(statsKeyWindow, nullptr);
+  }
+  if (!window) {
+    return;
+  }
+  const auto id = reinterpret_cast<UINT_PTR>(this);
+  bool removed = false;
+  if (GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId()) {
+    removed = RemoveWindowSubclass(window, statsKeyMessage, id) != FALSE;
+  } else {
+    // comctl32 only removes a subclass on the window's own thread. The caller
+    // must not hold stateMutex, which that thread may be waiting for.
+    DWORD_PTR result = 0;
+    removed = SendMessageTimeoutW(window, statsKeyDetachMessage(), 0, id, SMTO_ABORTIFHUNG,
+                                  1000, &result) != 0 &&
+              result == 1;
+  }
+  if (removed || !IsWindow(window)) {
+    return;
+  }
+  const DWORD error = GetLastError();
+  HMODULE module = nullptr;
+  GetModuleHandleExW(
+      GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+      reinterpret_cast<LPCWSTR>(&statsKeyMessage), &module);
+  orphanedStatsKeySubclass = id;
+  cvarManager->log(std::format(
+      "subtr-actor: could not remove the stats key hook (error {}); the plugin DLL stays loaded "
+      "until the game exits",
+      error));
+}
+
 LRESULT CALLBACK SubtrActorPlugin::statsKeyMessage(
     HWND window, UINT message, WPARAM key, LPARAM flags, UINT_PTR id, DWORD_PTR instance) {
+  if (message == statsKeyDetachMessage() && static_cast<UINT_PTR>(flags) == id) {
+    return RemoveWindowSubclass(window, statsKeyMessage, id) ? 1 : 0;
+  }
+  if (UINT_PTR orphan = id; orphanedStatsKeySubclass.compare_exchange_strong(orphan, 0)) {
+    RemoveWindowSubclass(window, statsKeyMessage, id);
+    return DefSubclassProc(window, message, key, flags);
+  }
   auto &plugin = *reinterpret_cast<SubtrActorPlugin *>(instance);
   if (message == WM_NCDESTROY) {
     RemoveWindowSubclass(window, statsKeyMessage, id);
@@ -1066,10 +1159,10 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
     const Vector2 canvasSize = canvas.GetSize();
     const bool overlayEnabled = cvarBool("subtr_actor_overlay_enabled", true);
     const bool inSession = gameWrapper->IsInReplay() || gameWrapper->IsInGame();
+    syncStatsKeyWindow(overlayEnabled && inSession && statsPanelOpen && !workbenchRequested);
     if (!overlayEnabled || !inSession || canvasSize.Y <= 0) {
       // Publish empty frame after releasing stateMutex to avoid lock nesting.
     } else {
-      attachStatsKeyWindow();
       frame.visible = true;
       frame.scale = overlayScale();
       auto xCvar = cvarManager->getCvar("subtr_actor_hud_x");
