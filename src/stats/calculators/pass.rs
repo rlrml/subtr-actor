@@ -8,9 +8,6 @@ const PASS_MIN_BALL_TRAVEL_DISTANCE: f32 = 500.0;
 /// around the touch rather than on the touch frame.
 const PASSER_CONTACT_LOOKBACK_SECONDS: f32 = 0.4;
 const PASSER_CONTACT_LOOKAHEAD_SECONDS: f32 = 0.2;
-/// Car-to-ball centre distance within which a ball impulse is credited to the
-/// passer's car.
-const PASSER_CONTACT_MAX_BALL_DISTANCE: f32 = 300.0;
 /// Largest single-sample gravity-compensated ball velocity change the passer's
 /// contact must produce. Touches without a real contact stay below ~50 uu/s.
 const PASSER_MIN_BALL_IMPULSE: f32 = 100.0;
@@ -102,35 +99,12 @@ impl PasserContactEvidence {
     }
 }
 
-#[derive(Debug, Clone)]
-struct ContactSample {
-    time: f32,
-    ball_position: glam::Vec3,
-    ball_velocity: glam::Vec3,
-    players: Vec<(PlayerId, Option<glam::Vec3>, Option<f32>)>,
-}
-
-impl ContactSample {
-    fn player(&self, player: &PlayerId) -> Option<(Option<glam::Vec3>, Option<f32>)> {
-        self.players
-            .iter()
-            .find(|(id, _, _)| id == player)
-            .map(|(_, position, speed)| (*position, *speed))
-    }
-
-    fn player_near_ball(&self, player: &PlayerId) -> Option<bool> {
-        let (position, _) = self.player(player)?;
-        let position = position?;
-        Some(position.distance(self.ball_position) <= PASSER_CONTACT_MAX_BALL_DISTANCE)
-    }
-}
-
 /// Detects passes between teammates.
 #[derive(Debug, Clone, Default)]
 pub struct PassCalculator {
     events: EventStream<PassEvent>,
     last_touch: Option<PendingPassTouch>,
-    contact_samples: VecDeque<ContactSample>,
+    contact_history: BallContactHistory,
 }
 
 impl PassCalculator {
@@ -266,52 +240,6 @@ impl PassCalculator {
         }
     }
 
-    fn record_contact_sample(
-        &mut self,
-        frame: &FrameInfo,
-        ball_position: glam::Vec3,
-        ball: &BallFrameState,
-        players: &PlayerFrameState,
-    ) {
-        let cutoff = frame.time - PASSER_CONTACT_LOOKBACK_SECONDS;
-        // Keep one sample older than the window as the first step's anchor.
-        while self.contact_samples.len() > 1 && self.contact_samples[1].time <= cutoff {
-            self.contact_samples.pop_front();
-        }
-        self.contact_samples.push_back(ContactSample {
-            time: frame.time,
-            ball_position,
-            ball_velocity: ball.velocity().unwrap_or(glam::Vec3::ZERO),
-            players: players
-                .players
-                .iter()
-                .map(|player| (player.player_id.clone(), player.position(), player.speed()))
-                .collect(),
-        });
-    }
-
-    /// Gravity-compensated ball velocity change between two consecutive
-    /// samples, if `player`'s car was close enough to the ball to cause it.
-    fn attributed_step_impulse(
-        previous: &ContactSample,
-        current: &ContactSample,
-        player: &PlayerId,
-    ) -> Option<f32> {
-        let near = [previous, current]
-            .into_iter()
-            .filter_map(|sample| sample.player_near_ball(player))
-            .collect::<Vec<_>>();
-        if near.is_empty() {
-            return None;
-        }
-        if !near.contains(&true) {
-            return Some(0.0);
-        }
-        let elapsed = (current.time - previous.time).max(0.0);
-        let expected_delta = glam::Vec3::new(0.0, 0.0, STANDARD_BALL_GRAVITY_Z * elapsed);
-        Some((current.ball_velocity - previous.ball_velocity - expected_delta).length())
-    }
-
     fn contact_evidence_for_touch(
         &self,
         player: &PlayerId,
@@ -320,21 +248,22 @@ impl PassCalculator {
         let window_start = touch_time - PASSER_CONTACT_LOOKBACK_SECONDS;
         let mut evidence = PasserContactEvidence::default();
         for sample in self
-            .contact_samples
-            .iter()
+            .contact_history
+            .samples()
             .filter(|sample| sample.time >= window_start && sample.time <= touch_time)
         {
-            if let Some((_, Some(speed))) = sample.player(player) {
+            if let Some(speed) = sample.player_speed(player) {
                 evidence.add_speed(speed);
             }
         }
         for (previous, current) in self
-            .contact_samples
-            .iter()
-            .zip(self.contact_samples.iter().skip(1))
+            .contact_history
+            .steps()
             .filter(|(_, current)| current.time >= window_start)
         {
-            if let Some(impulse) = Self::attributed_step_impulse(previous, current, player) {
+            if let Some(impulse) =
+                BallContactHistory::attributed_step_impulse(previous, current, player)
+            {
                 evidence.add_impulse(impulse);
             }
         }
@@ -348,15 +277,12 @@ impl PassCalculator {
         if frame.time - pending.time > PASSER_CONTACT_LOOKAHEAD_SECONDS {
             return;
         }
-        let len = self.contact_samples.len();
-        if len < 2 {
+        let Some((previous, current)) = self.contact_history.latest_step() else {
             return;
-        }
-        if let Some(impulse) = Self::attributed_step_impulse(
-            &self.contact_samples[len - 2],
-            &self.contact_samples[len - 1],
-            &pending.player,
-        ) {
+        };
+        if let Some(impulse) =
+            BallContactHistory::attributed_step_impulse(previous, current, &pending.player)
+        {
             pending.contact.add_impulse(impulse);
         }
     }
@@ -381,9 +307,8 @@ impl PassCalculator {
         self.events.begin_update();
         // Sampled outside live play too, so a kickoff touch can see the
         // impulse on the frame live play starts.
-        if let Some(ball_position) = ball.position() {
-            self.record_contact_sample(frame, ball_position, ball, players);
-        }
+        self.contact_history
+            .record(frame, ball, players, PASSER_CONTACT_LOOKBACK_SECONDS);
         if !live_play_state.is_live_play {
             self.last_touch = None;
             return Ok(());

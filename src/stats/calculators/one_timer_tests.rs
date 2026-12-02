@@ -101,6 +101,7 @@ fn update_one_timer(
         .update(
             &frame,
             &ball,
+            &PlayerFrameState::default(),
             pass_calculator,
             &TouchState::default(),
             &LivePlayState::active_play(),
@@ -114,6 +115,7 @@ fn finish_one_timer(calculator: &mut OneTimerCalculator, pass_calculator: &PassC
         .update(
             &frame(1000, 100.0),
             &BallFrameState::Missing,
+            &PlayerFrameState::default(),
             pass_calculator,
             &TouchState::default(),
             &LivePlayState::default(),

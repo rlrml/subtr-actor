@@ -47,3 +47,15 @@ fn incoming_pass_on_the_touch_frame_is_not_read_as_the_shot() {
     );
     assert!(!at(&events, 1422.56), "{events:?}");
 }
+
+#[test]
+fn ball_run_down_from_behind_is_not_a_one_timer() {
+    // The ball heads away from the receiver, who flies up behind it and hits
+    // it on net at frame 1176; it was never coming to them.
+    let events = one_timers(
+        "assets/replay-format-2018-03-15-v868-20-net5-modern-vectors-legacy-rotation.replay",
+        1100,
+        1185,
+    );
+    assert!(!at(&events, 63.655), "{events:?}");
+}

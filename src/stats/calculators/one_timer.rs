@@ -14,6 +14,22 @@ const ONE_TIMER_MAX_TIME_TO_GOAL_SECONDS: f32 = 4.0;
 /// shot gates read the ball sample that follows the largest velocity change
 /// from the touch frame through this long after it.
 pub(crate) const ONE_TIMER_IMPULSE_WINDOW_SECONDS: f32 = 0.05;
+/// The receiver's contact is looked for this far back from its touch frame,
+/// which replays can report after the physical contact.
+const RECEIVER_CONTACT_LOOKBACK_SECONDS: f32 = 0.4;
+const RECEIVER_CONTACT_MIN_BALL_IMPULSE: f32 = 100.0;
+/// Whether the ball was coming to the receiver is judged this long before its
+/// contact, while the two are still far enough apart for the direction between
+/// them to mean something.
+const INCOMING_BALL_LEAD_SECONDS: f32 = 0.2;
+/// Minimum ball speed toward the receiver's car. Receptions of real passes sit
+/// mostly above this; below it the ball was rolling across or away from the
+/// receiver, who ran it down.
+const ONE_TIMER_MIN_INCOMING_SPEED: f32 = 200.0;
+const CONTACT_HISTORY_RETENTION_SECONDS: f32 = RECEIVER_CONTACT_LOOKBACK_SECONDS
+    + INCOMING_BALL_LEAD_SECONDS
+    + ONE_TIMER_IMPULSE_WINDOW_SECONDS
+    + 0.1;
 
 /// A first-touch shot taken off an incoming pass without trapping the ball.
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
@@ -46,6 +62,7 @@ pub struct OneTimerCalculator {
     processed_pass_events: usize,
     pending_passes: Vec<PendingOneTimer>,
     previous_ball: Option<(f32, glam::Vec3)>,
+    contact_history: BallContactHistory,
 }
 
 #[derive(Debug, Clone)]
@@ -142,7 +159,49 @@ impl OneTimerCalculator {
             && projected.z <= GOAL_MOUTH_HEIGHT_Z + GOAL_MOUTH_TRAJECTORY_MARGIN
     }
 
+    /// The ball's speed toward the receiver's car shortly before the
+    /// receiver's contact, when the samples allow measuring it.
+    fn incoming_speed_toward_receiver(&self, pass: &PassEvent) -> Option<f32> {
+        let window_start = (pass.time - RECEIVER_CONTACT_LOOKBACK_SECONDS).max(pass.start_time);
+        let contact_time = self
+            .contact_history
+            .steps()
+            .filter(|(_, current)| current.time > window_start)
+            .filter_map(|(previous, current)| {
+                BallContactHistory::attributed_step_impulse(previous, current, &pass.receiver)
+                    .map(|impulse| (impulse, previous.time))
+            })
+            .filter(|(impulse, _)| *impulse >= RECEIVER_CONTACT_MIN_BALL_IMPULSE)
+            .max_by(|left, right| left.0.total_cmp(&right.0))
+            .map_or(pass.time, |(_, time)| time);
+        let reference = self
+            .contact_history
+            .samples()
+            .filter(|sample| {
+                sample.time >= pass.start_time
+                    && sample.time <= contact_time - INCOMING_BALL_LEAD_SECONDS
+            })
+            .last()
+            .or_else(|| {
+                self.contact_history
+                    .samples()
+                    .find(|sample| sample.time >= pass.start_time)
+            })?;
+        let to_receiver = (reference.player_position(&pass.receiver)? - reference.ball_position)
+            .truncate()
+            .try_normalize()?;
+        Some(reference.ball_velocity.truncate().dot(to_receiver))
+    }
+
     fn resolve(&mut self, frame: &FrameInfo, candidate: &PendingOneTimer) {
+        // A one-timer is struck off a ball arriving from the pass, not one the
+        // receiver ran down from behind.
+        if self
+            .incoming_speed_toward_receiver(&candidate.pass)
+            .is_some_and(|speed| speed < ONE_TIMER_MIN_INCOMING_SPEED)
+        {
+            return;
+        }
         if let Some(event) = candidate
             .post_impulse_ball
             .as_ref()
@@ -160,11 +219,14 @@ impl OneTimerCalculator {
         &mut self,
         frame: &FrameInfo,
         ball: &BallFrameState,
+        players: &PlayerFrameState,
         pass_calculator: &PassCalculator,
         touch_state: &TouchState,
         live_play_state: &LivePlayState,
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
+        self.contact_history
+            .record(frame, ball, players, CONTACT_HISTORY_RETENTION_SECONDS);
         let step_impulse = ball.sample().and_then(|sample| {
             let (previous_time, previous_velocity) = self.previous_ball?;
             let expected_delta = glam::Vec3::new(

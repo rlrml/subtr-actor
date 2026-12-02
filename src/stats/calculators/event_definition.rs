@@ -754,6 +754,7 @@ define_stats_event!(
         "Consume newly completed pass events on the frame they are recorded.",
         "Read the ball sample that follows the largest velocity change within a short window from the receiver's touch frame, since the impulse can land after the frame the touch is reported on.",
         "Require that ball speed to exceed the one-timer speed threshold.",
+        "Require the ball to have been coming to the receiver: its speed toward the receiver's car shortly before the receiver's contact must reach a minimum.",
         "Require the post-touch ball velocity to align with the opponent goal center direction.",
     ],
     scope = EventScope::Player
