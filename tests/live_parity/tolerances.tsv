@@ -22,7 +22,7 @@ goal_context	2	0	2	0	2	0
 goal_tag/counter_attack_goal	1	0	1	0	1	0
 goal_tag/sustained_pressure_goal	1	0	1	0	1	0
 half_volley	1	0	1	0	1	0
-kickoff	2	2	2	1	2	1
+kickoff	3	0	2	1	2	1
 loose_possession	10	3	11	1	11	2
 movement	244	6	235	19	236	22
 one_timer	0	1	0	0	0	1
@@ -36,5 +36,5 @@ rush	2	0	2	0	2	0
 shadow_defense	1	0	1	0	1	0
 territorial_pressure	4	0	4	0	4	0
 timeline	6	0	6	0	6	0
-touch	17	6	18	4	19	4
+touch	21	0	19	4	19	4
 whiff	8	1	9	0	8	1
