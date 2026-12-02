@@ -247,7 +247,7 @@ impl BumpCalculator {
         live_play_state: &LivePlayState,
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
-        self.last_frame = Some((frame.frame_number, frame.time));
+        let previous_frame = self.last_frame.replace((frame.frame_number, frame.time));
         self.detect_angular_velocity_scale(players);
         self.record_demo_pairs(frame, events);
 
@@ -263,7 +263,11 @@ impl BumpCalculator {
 
         let valid_dt = frame.dt > 0.0 && frame.dt <= BUMP_MAX_SAMPLE_DT;
         if !valid_dt {
-            self.pending_contacts.clear();
+            // A sampling gap closes the confirmation window: judge pending
+            // contacts on the post-contact samples gathered before it.
+            if let Some((previous_frame, previous_time)) = previous_frame {
+                self.flush_pending_contacts(previous_frame, previous_time, Some(fifty_fifty_state));
+            }
             self.player_history.clear();
         }
 

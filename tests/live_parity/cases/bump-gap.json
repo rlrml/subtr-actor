@@ -1,0 +1,16 @@
+{
+  "saf": "bump-gap.saf",
+  "replay": "bump-gap.json",
+  "resample": "stride4",
+  "expect": {
+    "bump": [
+      {
+        "participants": [
+          "Sultan",
+          "Player"
+        ],
+        "onset": 366.03
+      }
+    ]
+  }
+}
