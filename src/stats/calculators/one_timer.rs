@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use super::*;
 
 const ONE_TIMER_MIN_BALL_SPEED: f32 = 1000.0;
@@ -14,6 +16,16 @@ const ONE_TIMER_MAX_TIME_TO_GOAL_SECONDS: f32 = 4.0;
 /// shot gates read the ball sample that follows the largest velocity change
 /// from the touch frame through this long after it.
 pub(crate) const ONE_TIMER_IMPULSE_WINDOW_SECONDS: f32 = 0.05;
+/// One contact's impulse can land over consecutive physics ticks, which a
+/// 120 Hz capture sees as separate steps and a 30 Hz sample can split when it
+/// falls between them. The velocity change is measured across up to this many
+/// sample steps, extending back while each step points the same way as the
+/// one after it.
+const ONE_TIMER_CONTACT_MAX_STEPS: usize = 3;
+/// A spread contact keeps pushing the ball the same way (consecutive steps of
+/// one strike align at cosine ~1.0), while a separate contact such as a block
+/// turns it (cosine ~0 or below).
+const ONE_TIMER_SAME_CONTACT_MIN_COSINE: f32 = 0.9;
 
 /// A first-touch shot taken off an incoming pass without trapping the ball.
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
@@ -45,7 +57,8 @@ pub struct OneTimerCalculator {
     events: EventStream<OneTimerEvent>,
     processed_pass_events: usize,
     pending_passes: Vec<PendingOneTimer>,
-    previous_ball: Option<(f32, glam::Vec3)>,
+    /// Ball time and velocity on recent samples, newest last.
+    recent_balls: VecDeque<(f32, glam::Vec3)>,
 }
 
 #[derive(Debug, Clone)]
@@ -142,6 +155,34 @@ impl OneTimerCalculator {
             && projected.z <= GOAL_MOUTH_HEIGHT_Z + GOAL_MOUTH_TRAJECTORY_MARGIN
     }
 
+    /// Largest gravity-compensated ball velocity change from the previous
+    /// sample, or across earlier steps that continue the same push.
+    fn contact_impulse(&self, time: f32, velocity: glam::Vec3) -> f32 {
+        let step = |from: (f32, glam::Vec3), to: (f32, glam::Vec3)| {
+            let expected_delta =
+                glam::Vec3::new(0.0, 0.0, STANDARD_BALL_GRAVITY_Z * (to.0 - from.0).max(0.0));
+            to.1 - from.1 - expected_delta
+        };
+        let mut later = (time, velocity);
+        let mut later_step: Option<glam::Vec3> = None;
+        let mut total = glam::Vec3::ZERO;
+        let mut impulse = 0.0_f32;
+        for &sample in self.recent_balls.iter().rev() {
+            let this_step = step(sample, later);
+            if later_step.is_some_and(|after| {
+                this_step.normalize_or_zero().dot(after.normalize_or_zero())
+                    < ONE_TIMER_SAME_CONTACT_MIN_COSINE
+            }) {
+                break;
+            }
+            total += this_step;
+            impulse = impulse.max(total.length());
+            later = sample;
+            later_step = Some(this_step);
+        }
+        impulse
+    }
+
     fn resolve(&mut self, frame: &FrameInfo, candidate: &PendingOneTimer) {
         if let Some(event) = candidate
             .post_impulse_ball
@@ -165,16 +206,18 @@ impl OneTimerCalculator {
         live_play_state: &LivePlayState,
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
-        let step_impulse = ball.sample().and_then(|sample| {
-            let (previous_time, previous_velocity) = self.previous_ball?;
-            let expected_delta = glam::Vec3::new(
-                0.0,
-                0.0,
-                STANDARD_BALL_GRAVITY_Z * (frame.time - previous_time).max(0.0),
-            );
-            Some((sample.velocity() - previous_velocity - expected_delta).length())
-        });
-        self.previous_ball = ball.sample().map(|sample| (frame.time, sample.velocity()));
+        let contact_impulse = ball
+            .sample()
+            .map(|sample| self.contact_impulse(frame.time, sample.velocity()));
+        match ball.sample() {
+            Some(sample) => {
+                self.recent_balls.push_back((frame.time, sample.velocity()));
+                while self.recent_balls.len() > ONE_TIMER_CONTACT_MAX_STEPS {
+                    self.recent_balls.pop_front();
+                }
+            }
+            None => self.recent_balls.clear(),
+        }
         if !live_play_state.is_live_play {
             self.processed_pass_events = pass_calculator.events().len();
             for candidate in std::mem::take(&mut self.pending_passes) {
@@ -205,7 +248,7 @@ impl OneTimerCalculator {
                 && elapsed <= ONE_TIMER_IMPULSE_WINDOW_SECONDS
                 && let Some(sample) = ball.sample()
             {
-                let impulse = step_impulse.unwrap_or(0.0);
+                let impulse = contact_impulse.unwrap_or(0.0);
                 if candidate
                     .post_impulse_ball
                     .as_ref()
