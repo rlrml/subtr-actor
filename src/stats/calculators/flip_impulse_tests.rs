@@ -117,6 +117,15 @@ fn subtracts_forward_boost_compensation() {
         min_up_z: 1.0,
         rotation_sample_count: 0,
         dodge_torque: None,
+        physics: DodgePhysicsTracker::new(
+            &frame(10, 1.0, 0.0),
+            glam::Vec3::ZERO,
+            glam::Vec3::new(1000.0, 0.0, 0.0),
+            glam::Quat::IDENTITY,
+            None,
+            None,
+            true,
+        ),
     };
 
     let event = FlipImpulseCalculator::candidate_event(&boxcars::RemoteId::Steam(1), candidate);
@@ -153,6 +162,15 @@ fn subtracts_forward_boost_compensation() {
         min_up_z: 1.0,
         rotation_sample_count: 0,
         dodge_torque: None,
+        physics: DodgePhysicsTracker::new(
+            &frame(10, 1.0, 0.0),
+            glam::Vec3::ZERO,
+            glam::Vec3::new(1000.0, 0.0, 0.0),
+            glam::Quat::IDENTITY,
+            None,
+            None,
+            true,
+        ),
     };
     let uncompensated = FlipImpulseCalculator::candidate_event(
         &boxcars::RemoteId::Steam(1),
@@ -195,4 +213,47 @@ fn dodge_event_carries_replicated_dodge_torque() {
 
     let event = calculator.events().first().expect("expected dodge event");
     assert_eq!(event.dodge_torque, Some(torque.to_array()));
+}
+
+#[test]
+fn clears_previous_dodge_active_on_non_live_stoppage() {
+    let mut calculator = FlipImpulseCalculator::new();
+    let live_play = LivePlayState::active_play();
+    let sample = player(glam::Vec3::new(1000.0, 0.0, 0.0), true, false);
+
+    // End a live stretch with dodge_active = true.
+    calculator
+        .update_parts(
+            &frame(1, 1.0, 0.05),
+            &PlayerFrameState {
+                players: vec![sample.clone()],
+            },
+            &live_play,
+        )
+        .unwrap();
+    assert_eq!(
+        calculator
+            .previous_dodge_active
+            .get(&boxcars::RemoteId::Steam(1))
+            .copied(),
+        Some(true)
+    );
+
+    // Non-live stoppage clears previous_dodge_active so the next live stretch
+    // does not suppress a rising edge.
+    calculator
+        .update_parts(
+            &frame(2, 1.05, 0.05),
+            &PlayerFrameState {
+                players: vec![sample],
+            },
+            &LivePlayState {
+                gameplay_phase: GameplayPhase::PostGoal,
+                is_live_play: false,
+            },
+        )
+        .unwrap();
+
+    assert!(calculator.previous_dodge_active.is_empty());
+    assert!(calculator.last_ground_contacts.is_empty());
 }

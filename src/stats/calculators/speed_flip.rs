@@ -1,67 +1,85 @@
 use super::*;
 
-// A speed flip, from first principles, is a forward diagonal dodge whose flip
-// is cancelled so the car keeps pointing where it is going: it rolls about its
-// nose-to-tail axis to recover instead of tumbling end-over-end. We therefore
-// detect it purely from the observed body orientation over the airborne arc of a
-// ground dodge -- from the dodge until the car lands back on the ground -- with
-// no impulse estimation (the raw `DodgeImpulse` is not even replicated in every
-// replay; `DodgeTorque` is, but its frame is ambiguous, so we rely on the motion
-// the dodge produces):
+// A speed flip is a ground-initiated forward-diagonal dodge whose pitch
+// rotation is rapidly and sustainably cancelled while the un-cancellable roll
+// sweeps the car cleanly around its nose-to-tail axis.
 //
-//   (a) a dodge fires while the car is on the ground,
-//   (b) the maneuver leaves the car moving fast (the forward impulse landed),
-//   (c) the nose stays aligned with the direction of travel throughout, and
-//   (d) there is no end-over-end: the nose barely sweeps while the car rolls a
-//       lot about its nose-to-tail axis.
+// Rather than duplicating dodge tracking or gating on post-flip speed gain
+// (which rejects legitimate low-speed / boostless speed flips and conflates
+// post-flip turns or wall landings with the flip itself), this calculator
+// classifies the canonical `DodgeEvent`s emitted by `FlipImpulseCalculator`
+// using the unified `DodgePhysics` signature measured over Rocket League's
+// 0.65s active dodge-torque window:
 //
-// The maneuver is the airborne arc, so a candidate is evaluated the moment the
-// car touches the ground again -- and a speed flip is a quick ground-recovery
-// move, so the car must come back down within a bounded time. A dodge that stays
-// airborne longer than that is an aerial, not a speed flip, and is discarded.
+//   (a) Ground-initiated movement dodge that stays low (not an aerial
+//       flip-cancel) and remains airborne long enough to complete the flip
+//       (not a wavedash).
+//   (b) Forward-diagonal commanded dodge torque (`y > 0` and real `|x|`),
+//       excluding pure front flips, near-pure side flips, and backflips.
+//   (c) Fast, sustained pitch cancel reconstructed via 120 Hz rigid-body
+//       inverse dynamics (`mean_pitch_cancel`, `late_pitch_cancel`,
+//       `cancel_duration_seconds`, `cancel_onset_seconds`) plus real
+//       divergence from the counterfactual uncancelled rigid-body twin.
+//   (d) Clean longitudinal roll recovery (`integrated_roll_degrees`,
+//       `roll_axis_dominance`) without the nose snapping skyward
+//       (`max_forward_z`).
+//
+// Inputs that do not replicate `DodgeTorque` (e.g. the BakkesMod live path)
+// fall back to model-free body-frame rotation criteria over the same window.
 
-/// The dodge must land back on the ground within this long, otherwise the car is
-/// flying (an aerial), not speed flipping. Measured dodge-to-landing arcs top out
-/// around ~1.5s across real games (the dodge fires early in the jump, so the full
-/// arc is ~1s); this sits above that distribution so real flips always land
-/// first while genuine aerials never do.
-const SPEED_FLIP_MAX_AIRBORNE_SECONDS: f32 = 1.8;
-/// A speed flip is a ground-initiated dodge: the dodge fires out of the jump,
-/// within this long of the car last touching the ground. Real speed flips dodge
-/// ~0.15-0.25s into the jump; genuine aerial dodges only happen a second or more
-/// after leaving the ground, so this cleanly separates them.
-const SPEED_FLIP_MAX_GROUND_LEAVE_SECONDS: f32 = 0.30;
-/// Ceiling on the dodge-start height. The dodge fires mid-jump (~60-90uu up), so
-/// this is generous enough to cover the jump arc while excluding true aerials.
-const SPEED_FLIP_MAX_START_Z: f32 = 130.0;
-/// (b) The maneuver must leave the car genuinely fast. This both encodes "the
-/// forward impulse landed" and rejects slow wavedashes/stalls.
-const SPEED_FLIP_MIN_MAX_SPEED: f32 = 1600.0;
-/// (c) Minimum cosine alignment the nose keeps with the horizontal travel
-/// direction across the window (~53 degrees of slack).
-const SPEED_FLIP_MIN_TRAVEL_ALIGNMENT: f32 = 0.60;
-/// (d) The nose may not sweep more than this far from its dodge-start heading.
-/// A genuine front/back flip swings the nose ~180 degrees; a speed flip keeps
-/// it near its heading because the flip is cancelled.
-const SPEED_FLIP_MAX_FORWARD_DEVIATION_DEGREES: f32 = 70.0;
-/// (d) The car must actually roll about its nose-to-tail axis. A flat wavedash
-/// barely rolls; a speed flip rolls through ~half-to-full revolution to recover.
-const SPEED_FLIP_MIN_ROLL_SWEEP_DEGREES: f32 = 95.0;
-/// Minimum forward-diagonal score when replicated dodge torque is available.
-/// Inputs without dodge torque fall back to the observed roll-to-recover arc.
-const SPEED_FLIP_MIN_DIAGONAL_SCORE: f32 = 0.35;
+/// Peak car z-height allowed during the active dodge window. Ground speed flips
+/// peak around 80-155 uu; aerial takeoffs climb well past this ceiling.
+const SPEED_FLIP_MAX_HEIGHT_DURING_DODGE: f32 = 200.0;
+/// Minimum airborne duration before touching back down on the floor. Dodges
+/// that land sooner are wavedashes / floor hits rather than speed flips.
+const SPEED_FLIP_MIN_EARLY_LANDING_SECONDS: f32 = 0.45;
+/// Minimum forward-diagonal score (`sin(2 * theta)`) when replicated dodge
+/// torque is available. Rejects pure front flips, near-pure side flips, and
+/// backflips.
+const SPEED_FLIP_MIN_DIAGONAL_SCORE: f32 = 0.40;
+/// Minimum time-averaged reconstructed pitch-cancel input over `[0.08s, 0.60s]`.
+const SPEED_FLIP_MIN_MEAN_PITCH_CANCEL: f32 = 0.65;
+/// Minimum reconstructed pitch-cancel input over the late window
+/// `[0.35s, 0.60s]`. Rejects brief dips / early releases that un-cancel.
+const SPEED_FLIP_MIN_LATE_PITCH_CANCEL: f32 = 0.45;
+/// Minimum total seconds with active reconstructed pitch cancel (`>= 0.60`).
+const SPEED_FLIP_MIN_CANCEL_DURATION_SECONDS: f32 = 0.30;
+/// Latest elapsed time (seconds) by which the pitch cancel must engage.
+const SPEED_FLIP_MAX_CANCEL_ONSET_SECONDS: f32 = 0.25;
+/// Minimum signed longitudinal roll (degrees) accumulated in the commanded roll
+/// direction during the dodge torque window.
+const SPEED_FLIP_MIN_INTEGRATED_ROLL_DEGREES: f32 = 120.0;
+/// Minimum time-averaged fraction of angular speed aligned with longitudinal
+/// roll during `[0.08s, 0.60s]`.
+const SPEED_FLIP_MIN_ROLL_AXIS_DOMINANCE: f32 = 0.78;
+/// Minimum peak nose divergence (degrees) from the counterfactual uncancelled
+/// rigid-body twin.
+const SPEED_FLIP_MIN_TWIN_FORWARD_DIVERGENCE_DEGREES: f32 = 25.0;
+/// Minimum normalized preference for the counterfactual cancelled twin over the
+/// uncancelled twin (`(unc_err - can_err) / (unc_err + can_err)`).
+const SPEED_FLIP_MIN_TWIN_CANCEL_PREFERENCE: f32 = 0.25;
+/// Maximum upward nose pitch (`forward.z`) allowed during the active dodge
+/// window. Rejects un-cancelled flips whose nose snaps skyward.
+const SPEED_FLIP_MAX_FORWARD_Z: f32 = 0.30;
+
+// Model-free angular-axis convergence thresholds when `DodgeTorque` is
+// unavailable (e.g. the BakkesMod live path).
+const SPEED_FLIP_FALLBACK_MIN_ONSET_PITCH_ANGLE_DEGREES: f32 = 12.0;
+const SPEED_FLIP_FALLBACK_MAX_ONSET_PITCH_ANGLE_DEGREES: f32 = 80.0;
+const SPEED_FLIP_FALLBACK_MAX_MID_PITCH_ANGLE_DEGREES: f32 = 18.0;
+const SPEED_FLIP_FALLBACK_MIN_ROLL_AXIS_CONVERGENCE_DEGREES: f32 = 14.0;
+const SPEED_FLIP_FALLBACK_MIN_ROLL_AXIS_DOMINANCE: f32 = 0.78;
+const SPEED_FLIP_FALLBACK_MAX_FORWARD_DEVIATION_DEGREES: f32 = 65.0;
+
 /// During kickoff approach, only dodges this soon after the kickoff start are
 /// annotated with a meaningful `time_since_kickoff_start`.
 const SPEED_FLIP_MAX_START_AFTER_KICKOFF_SECONDS: f32 = 1.1;
 /// Players reaching at least this speed are treated as moving for kickoff-start
 /// timing.
 const SPEED_FLIP_KICKOFF_MOTION_SPEED: f32 = 100.0;
-/// Below this horizontal speed the travel direction is too noisy to compare the
-/// nose against, so those frames are skipped for the alignment measurement.
-const SPEED_FLIP_MIN_TRAVEL_SPEED: f32 = 200.0;
 
-/// A forward diagonal dodge whose flip is cancelled into a roll-to-recover,
-/// keeping the car pointed along its travel direction (a speed flip).
+/// A ground-initiated forward-diagonal dodge whose pitch rotation is rapidly
+/// and sustainably cancelled into a clean longitudinal roll (a speed flip).
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[ts(export)]
 pub struct SpeedFlipEvent {
@@ -79,18 +97,17 @@ pub struct SpeedFlipEvent {
     pub end_position: [f32; 3],
     pub start_speed: f32,
     pub max_speed: f32,
-    /// (b) Peak gain in speed measured along the car's dodge-start heading
-    /// (uu/s). Tops out near zero when the car was already supersonic.
+    /// Peak gain in speed measured along the car's dodge-start heading (uu/s).
+    /// Reported as telemetry; not a gate on detection.
     pub forward_speed_gain: f32,
-    /// (c) Minimum cosine alignment between the car's horizontal forward and its
-    /// horizontal travel direction across the window. Higher means the nose
-    /// stayed pointed where the car was going.
+    /// Minimum cosine alignment between the car's horizontal forward and its
+    /// horizontal travel direction across the active dodge window.
     pub min_travel_alignment: f32,
-    /// (d) Largest angle (degrees) the nose swept from its dodge-start heading.
-    /// Small means there was no end-over-end tumble.
+    /// Largest angle (degrees) the nose swept from its dodge-start heading
+    /// across the active dodge window.
     pub max_forward_deviation_degrees: f32,
-    /// (d) Largest angle (degrees) the car's up vector swept from dodge start:
-    /// the roll about the nose-to-tail axis that recovers the flip.
+    /// Largest angle (degrees) the car's up vector swept from dodge start
+    /// across the active dodge window.
     pub roll_sweep_degrees: f32,
     /// Car-local side component of the replicated dodge torque. Its sign is
     /// used to retain left/right kickoff approach direction.
@@ -99,52 +116,172 @@ pub struct SpeedFlipEvent {
     pub confidence: f32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-struct ActiveSpeedFlipCandidate {
-    is_team_0: bool,
-    kickoff_start_time: Option<f32>,
-    start_time: f32,
-    start_frame: usize,
-    start_position: [f32; 3],
-    end_position: [f32; 3],
-    start_speed: f32,
-    start_forward: glam::Vec3,
-    start_up: glam::Vec3,
-    start_heading_xy: glam::Vec2,
-    start_forward_speed: f32,
-    max_speed: f32,
-    max_forward_speed: f32,
-    min_travel_alignment: f32,
-    max_forward_deviation_degrees: f32,
-    roll_sweep_degrees: f32,
-    dodge_torque: Option<glam::Vec3>,
-    has_landed: bool,
-    latest_time: f32,
-    latest_frame: usize,
+fn normalize_speed_flip_score(value: f32, min_value: f32, max_value: f32) -> f32 {
+    if max_value <= min_value {
+        return 0.0;
+    }
+    ((value - min_value) / (max_value - min_value)).clamp(0.0, 1.0)
 }
 
-impl InFlightItem for ActiveSpeedFlipCandidate {
-    fn recognition(&self) -> Recognition {
-        // Speculative: a candidate can be pruned (stale), discarded at a
-        // boundary, or evaluate to no speed flip before emitting.
-        Recognition::speculative(self.start_time, self.start_frame)
+/// Evaluates whether a finalized dodge's physics constitute a speed flip and
+/// returns its rotational quality confidence in `[0, 1]`.
+pub(crate) fn score_speed_flip_from_dodge_physics(
+    dodge_torque: Option<[f32; 3]>,
+    rotation: Option<&DodgeRotation>,
+    physics: &DodgePhysics,
+) -> Option<f32> {
+    // (a) Must be a ground-initiated movement dodge that stays low and does
+    // not land immediately (rejects aerials and wavedashes).
+    if !physics.ground_launch {
+        return None;
+    }
+    if physics.max_height_during_dodge > SPEED_FLIP_MAX_HEIGHT_DURING_DODGE {
+        return None;
+    }
+    if physics
+        .early_landing_seconds
+        .is_some_and(|landing| landing < SPEED_FLIP_MIN_EARLY_LANDING_SECONDS)
+    {
+        return None;
+    }
+    if physics.max_forward_z > SPEED_FLIP_MAX_FORWARD_Z {
+        return None;
     }
 
-    fn on_boundary(&mut self, _boundary: Boundary) -> Disposition {
-        Disposition::Discard
+    if let Some([tq_x, tq_y, tq_z]) = dodge_torque {
+        // (b) Commanded forward-diagonal dodge torque.
+        let torque = glam::Vec3::new(tq_x, tq_y, tq_z);
+        let diagonal_score = dodge_forward_diagonal_score(torque);
+        if torque.y <= 0.0 || diagonal_score < SPEED_FLIP_MIN_DIAGONAL_SCORE {
+            return None;
+        }
+
+        // (c) Fast, sustained pitch cancel verified by inverse dynamics and
+        // two-sided counterfactual rigid-body twins.
+        if physics.mean_pitch_cancel < SPEED_FLIP_MIN_MEAN_PITCH_CANCEL {
+            return None;
+        }
+        if physics.late_pitch_cancel < SPEED_FLIP_MIN_LATE_PITCH_CANCEL {
+            return None;
+        }
+        if physics.cancel_duration_seconds < SPEED_FLIP_MIN_CANCEL_DURATION_SECONDS {
+            return None;
+        }
+        let onset = physics.cancel_onset_seconds?;
+        if onset > SPEED_FLIP_MAX_CANCEL_ONSET_SECONDS {
+            return None;
+        }
+        if physics.twin_forward_divergence_degrees < SPEED_FLIP_MIN_TWIN_FORWARD_DIVERGENCE_DEGREES
+        {
+            return None;
+        }
+        if physics.twin_cancel_preference < SPEED_FLIP_MIN_TWIN_CANCEL_PREFERENCE {
+            return None;
+        }
+
+        // (d) Clean longitudinal roll recovery.
+        if physics.integrated_roll_degrees < SPEED_FLIP_MIN_INTEGRATED_ROLL_DEGREES {
+            return None;
+        }
+        if physics.roll_axis_dominance < SPEED_FLIP_MIN_ROLL_AXIS_DOMINANCE {
+            return None;
+        }
+
+        let mean_cancel_term = normalize_speed_flip_score(
+            physics.mean_pitch_cancel,
+            SPEED_FLIP_MIN_MEAN_PITCH_CANCEL,
+            0.95,
+        );
+        let late_cancel_term = normalize_speed_flip_score(
+            physics.late_pitch_cancel,
+            SPEED_FLIP_MIN_LATE_PITCH_CANCEL,
+            0.95,
+        );
+        let twin_pref_term = normalize_speed_flip_score(
+            physics.twin_cancel_preference,
+            SPEED_FLIP_MIN_TWIN_CANCEL_PREFERENCE,
+            0.85,
+        );
+        let roll_dom_term = normalize_speed_flip_score(
+            physics.roll_axis_dominance,
+            SPEED_FLIP_MIN_ROLL_AXIS_DOMINANCE,
+            0.99,
+        );
+        let onset_term = 1.0
+            - normalize_speed_flip_score(
+                onset,
+                DODGE_CANCEL_EVAL_START_SECONDS,
+                SPEED_FLIP_MAX_CANCEL_ONSET_SECONDS,
+            );
+        Some(
+            (0.30 * mean_cancel_term
+                + 0.20 * late_cancel_term
+                + 0.20 * twin_pref_term
+                + 0.20 * roll_dom_term
+                + 0.10 * onset_term)
+                .clamp(0.0, 1.0),
+        )
+    } else {
+        // Model-free fallback when replicated dodge torque is absent (e.g. the
+        // BakkesMod live path): detect the diagonal-to-pure-roll spin-axis
+        // convergence signature directly from body-frame angular velocity.
+        if physics.onset_pitch_axis_angle_degrees
+            < SPEED_FLIP_FALLBACK_MIN_ONSET_PITCH_ANGLE_DEGREES
+            || physics.onset_pitch_axis_angle_degrees
+                > SPEED_FLIP_FALLBACK_MAX_ONSET_PITCH_ANGLE_DEGREES
+        {
+            return None;
+        }
+        if physics.mid_pitch_axis_angle_degrees > SPEED_FLIP_FALLBACK_MAX_MID_PITCH_ANGLE_DEGREES {
+            return None;
+        }
+        if physics.roll_axis_convergence_degrees
+            < SPEED_FLIP_FALLBACK_MIN_ROLL_AXIS_CONVERGENCE_DEGREES
+        {
+            return None;
+        }
+        if physics.integrated_roll_degrees < SPEED_FLIP_MIN_INTEGRATED_ROLL_DEGREES {
+            return None;
+        }
+        if physics.roll_axis_dominance < SPEED_FLIP_FALLBACK_MIN_ROLL_AXIS_DOMINANCE {
+            return None;
+        }
+        if let Some(rotation) = rotation
+            && rotation.max_forward_deviation_degrees
+                > SPEED_FLIP_FALLBACK_MAX_FORWARD_DEVIATION_DEGREES
+        {
+            return None;
+        }
+
+        let conv_term = normalize_speed_flip_score(
+            physics.roll_axis_convergence_degrees,
+            SPEED_FLIP_FALLBACK_MIN_ROLL_AXIS_CONVERGENCE_DEGREES,
+            45.0,
+        );
+        let mid_axis_term = 1.0
+            - normalize_speed_flip_score(
+                physics.mid_pitch_axis_angle_degrees,
+                0.0,
+                SPEED_FLIP_FALLBACK_MAX_MID_PITCH_ANGLE_DEGREES,
+            );
+        let roll_dom_term = normalize_speed_flip_score(
+            physics.roll_axis_dominance,
+            SPEED_FLIP_FALLBACK_MIN_ROLL_AXIS_DOMINANCE,
+            0.99,
+        );
+        Some((0.40 * conv_term + 0.30 * mid_axis_term + 0.30 * roll_dom_term).clamp(0.0, 1.0))
     }
 }
 
-/// Detects speed flips from the body orientation a ground dodge produces.
+/// Detects speed flips by classifying canonical `DodgeEvent` physics summaries
+/// emitted by [`FlipImpulseCalculator`].
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SpeedFlipCalculator {
     events: EventStream<SpeedFlipEvent>,
-    active_candidates: KeyedInFlightLedger<PlayerId, ActiveSpeedFlipCandidate>,
-    previous_dodge_active: HashMap<PlayerId, bool>,
-    last_ground_contacts: HashMap<PlayerId, f32>,
     kickoff_approach_active_last_frame: bool,
     kickoff_window_open: bool,
     current_kickoff_start_time: Option<f32>,
+    last_kickoff_start_time: Option<f32>,
 }
 
 impl SpeedFlipCalculator {
@@ -181,66 +318,6 @@ impl SpeedFlipCalculator {
         self.kickoff_window_open
     }
 
-    fn player_by_id<'a>(
-        players: &'a PlayerFrameState,
-        player_id: &PlayerId,
-    ) -> Option<&'a PlayerSample> {
-        players
-            .players
-            .iter()
-            .find(|player| &player.player_id == player_id)
-    }
-
-    fn normalize_score(value: f32, min_value: f32, max_value: f32) -> f32 {
-        if max_value <= min_value {
-            return 0.0;
-        }
-        ((value - min_value) / (max_value - min_value)).clamp(0.0, 1.0)
-    }
-
-    /// Forward-diagonal score from replicated car-relative dodge torque.
-    ///
-    /// `y` is the forward/back component and `x` is the side component. The
-    /// score peaks at a 45-degree forward diagonal and falls to zero for pure
-    /// forward, pure side, and backward dodges.
-    fn diagonal_score_from_torque(torque: glam::Vec3) -> f32 {
-        let forward = torque.y;
-        let side = torque.x.abs();
-        if forward <= 0.0 {
-            return 0.0;
-        }
-
-        let magnitude = glam::Vec2::new(side, forward).length();
-        if magnitude <= f32::EPSILON {
-            return 0.0;
-        }
-
-        // forward * side / magnitude^2 peaks at 0.5 for a perfect 45-degree
-        // diagonal, so scale it to a maximum score of 1.0.
-        (2.0 * forward * side / (magnitude * magnitude)).clamp(0.0, 1.0)
-    }
-
-    fn orientation(player: &PlayerSample) -> Option<(glam::Vec3, glam::Vec3)> {
-        let rigid_body = player.rigid_body.as_ref()?;
-        let rotation = quat_to_glam(&rigid_body.rotation);
-        Some((rotation * glam::Vec3::X, rotation * glam::Vec3::Z))
-    }
-
-    fn update_ground_contacts(&mut self, frame: &FrameInfo, players: &PlayerFrameState) {
-        for player in &players.players {
-            if player
-                .position()
-                .is_some_and(|position| position.z <= PLAYER_GROUND_Z_THRESHOLD)
-            {
-                self.last_ground_contacts
-                    .insert(player.player_id.clone(), frame.time);
-            }
-        }
-
-        self.last_ground_contacts
-            .retain(|_, ground_contact_time| frame.time - *ground_contact_time <= 2.0);
-    }
-
     fn kickoff_motion_started(players: &PlayerFrameState) -> bool {
         players.players.iter().any(|player| {
             player.dodge_active
@@ -263,318 +340,77 @@ impl SpeedFlipCalculator {
 
         if self.current_kickoff_start_time.is_none() && Self::kickoff_motion_started(players) {
             self.current_kickoff_start_time = Some(frame.time);
+            self.last_kickoff_start_time = Some(frame.time);
         }
     }
 
-    fn reset_kickoff_state(&mut self) {
-        self.active_candidates.clear();
-        self.current_kickoff_start_time = None;
+    fn time_since_kickoff_start(&self, dodge_time: f32) -> f32 {
+        self.last_kickoff_start_time
+            .filter(|kickoff_start_time| {
+                let elapsed = dodge_time - *kickoff_start_time;
+                (0.0..=SPEED_FLIP_MAX_START_AFTER_KICKOFF_SECONDS).contains(&elapsed)
+            })
+            .map(|kickoff_start_time| (dodge_time - kickoff_start_time).max(0.0))
+            .unwrap_or(0.0)
     }
 
-    fn maybe_start_candidate(
-        &mut self,
-        frame: &FrameInfo,
-        kickoff_approach_active: bool,
-        player: &PlayerSample,
-    ) {
-        let was_dodge_active = self
-            .previous_dodge_active
-            .insert(player.player_id.clone(), player.dodge_active)
-            .unwrap_or(false);
-        if !player.dodge_active || was_dodge_active {
-            return;
-        }
-
-        // (a) The dodge must fire from the ground.
-        let Some(player_position) = player.position() else {
-            return;
-        };
-        if player_position.z > SPEED_FLIP_MAX_START_Z {
-            return;
-        }
-        let recently_grounded = self
-            .last_ground_contacts
-            .get(&player.player_id)
-            .is_some_and(|contact| frame.time - *contact <= SPEED_FLIP_MAX_GROUND_LEAVE_SECONDS);
-        if !recently_grounded {
-            return;
-        }
-
-        let Some((start_forward, start_up)) = Self::orientation(player) else {
-            return;
-        };
-        let start_heading_xy = start_forward.truncate().normalize_or_zero();
-        if start_heading_xy.length_squared() <= f32::EPSILON {
-            return;
-        }
-        let start_velocity = player.velocity().unwrap_or(glam::Vec3::ZERO);
-        let start_speed = start_velocity.length();
-        let start_forward_speed = start_velocity.truncate().dot(start_heading_xy);
-
-        let kickoff_start_time = if kickoff_approach_active {
-            self.current_kickoff_start_time
-                .filter(|kickoff_start_time| {
-                    frame.time - kickoff_start_time <= SPEED_FLIP_MAX_START_AFTER_KICKOFF_SECONDS
-                })
-        } else {
-            None
-        };
-
-        self.active_candidates.arm(
-            player.player_id.clone(),
-            ActiveSpeedFlipCandidate {
-                is_team_0: player.is_team_0,
-                kickoff_start_time,
-                start_time: frame.time,
-                start_frame: frame.frame_number,
-                start_position: player_position.to_array(),
-                end_position: player_position.to_array(),
-                start_speed,
-                start_forward,
-                start_up,
-                start_heading_xy,
-                start_forward_speed,
-                max_speed: start_speed,
-                max_forward_speed: start_forward_speed,
-                min_travel_alignment: 1.0,
-                max_forward_deviation_degrees: 0.0,
-                roll_sweep_degrees: 0.0,
-                dodge_torque: player.dodge_torque,
-                has_landed: false,
-                latest_time: frame.time,
-                latest_frame: frame.frame_number,
-            },
-        );
-    }
-
-    fn update_candidate(
-        candidate: &mut ActiveSpeedFlipCandidate,
-        frame: &FrameInfo,
-        player: &PlayerSample,
-    ) {
-        if let Some(player_position) = player.position() {
-            candidate.end_position = player_position.to_array();
-            // The dodge fires airborne (mid-jump); the maneuver ends when the
-            // car comes back down and touches the ground.
-            if frame.time > candidate.start_time && player_position.z <= PLAYER_GROUND_Z_THRESHOLD {
-                candidate.has_landed = true;
-            }
-        }
-
-        if let Some(velocity) = player.velocity() {
-            candidate.max_speed = candidate.max_speed.max(velocity.length());
-            let velocity_xy = velocity.truncate();
-            candidate.max_forward_speed = candidate
-                .max_forward_speed
-                .max(velocity_xy.dot(candidate.start_heading_xy));
-
-            // (c) How well the nose stays pointed along the direction of travel.
-            if velocity_xy.length() >= SPEED_FLIP_MIN_TRAVEL_SPEED
-                && let Some((forward, _)) = Self::orientation(player)
-            {
-                let forward_xy = forward.truncate().normalize_or_zero();
-                let travel_xy = velocity_xy.normalize_or_zero();
-                if forward_xy.length_squared() > f32::EPSILON
-                    && travel_xy.length_squared() > f32::EPSILON
-                {
-                    candidate.min_travel_alignment = candidate
-                        .min_travel_alignment
-                        .min(forward_xy.dot(travel_xy));
-                }
-            }
-        }
-
-        // (d) Separate nose sweep (end-over-end) from roll about the nose axis.
-        if let Some((forward, up)) = Self::orientation(player) {
-            candidate.max_forward_deviation_degrees = candidate
-                .max_forward_deviation_degrees
-                .max(forward.angle_between(candidate.start_forward).to_degrees());
-            candidate.roll_sweep_degrees = candidate
-                .roll_sweep_degrees
-                .max(up.angle_between(candidate.start_up).to_degrees());
-        }
-
-        candidate.latest_time = frame.time;
-        candidate.latest_frame = frame.frame_number;
-    }
-
-    fn candidate_event(
-        player_id: &PlayerId,
-        candidate: ActiveSpeedFlipCandidate,
-    ) -> Option<SpeedFlipEvent> {
-        // The car must have come back down within the airborne budget. A
-        // candidate finalized at the cap (or at replay end) without landing was
-        // an aerial, not a speed flip.
-        if !candidate.has_landed {
-            return None;
-        }
-        // (b) The maneuver left the car fast.
-        if candidate.max_speed < SPEED_FLIP_MIN_MAX_SPEED {
-            return None;
-        }
-        // (c) The nose stayed pointed along travel.
-        if candidate.min_travel_alignment < SPEED_FLIP_MIN_TRAVEL_ALIGNMENT {
-            return None;
-        }
-        // (d) No end-over-end, and a real roll about the nose-to-tail axis.
-        if candidate.max_forward_deviation_degrees > SPEED_FLIP_MAX_FORWARD_DEVIATION_DEGREES {
-            return None;
-        }
-        if candidate.roll_sweep_degrees < SPEED_FLIP_MIN_ROLL_SWEEP_DEGREES {
-            return None;
-        }
-        let diagonal_score = candidate.dodge_torque.map(Self::diagonal_score_from_torque);
-        if diagonal_score.is_some_and(|score| score < SPEED_FLIP_MIN_DIAGONAL_SCORE) {
-            return None;
-        }
-        // A near-complete inversion is only a clean cancelled recovery when
-        // the car remains tightly aligned with its travel. This rejects full
-        // diagonal flips without dropping the high-alignment speed flips that
-        // briefly approach 180 degrees during their recovery.
-        if candidate.roll_sweep_degrees > 170.0
-            && candidate.min_travel_alignment < 0.89
-            && diagonal_score.is_none_or(|score| score < 0.90)
-        {
-            return None;
-        }
-        if candidate.roll_sweep_degrees >= 165.0 && candidate.min_travel_alignment < 0.75 {
-            return None;
-        }
-
-        let forward_speed_gain =
-            (candidate.max_forward_speed - candidate.start_forward_speed).max(0.0);
-        let time_since_kickoff_start = candidate
-            .kickoff_start_time
-            .map(|kickoff_start_time| (candidate.start_time - kickoff_start_time).max(0.0))
-            .unwrap_or(0.0);
-
-        // Confidence is a quality readout for the overlay, not a gate: the hard
-        // criteria above decide acceptance. It rewards staying level and aligned,
-        // a full roll, and high speed.
-        let level_term = 1.0
-            - Self::normalize_score(
-                candidate.max_forward_deviation_degrees,
-                10.0,
-                SPEED_FLIP_MAX_FORWARD_DEVIATION_DEGREES,
-            );
-        let alignment_term = Self::normalize_score(candidate.min_travel_alignment, 0.60, 0.95);
-        let roll_term = Self::normalize_score(
-            candidate.roll_sweep_degrees,
-            SPEED_FLIP_MIN_ROLL_SWEEP_DEGREES,
-            180.0,
-        );
-        let speed_term =
-            Self::normalize_score(candidate.max_speed, SPEED_FLIP_MIN_MAX_SPEED, 2300.0);
+    fn classify_dodge(&self, frame: &FrameInfo, dodge: &DodgeEvent) -> Option<SpeedFlipEvent> {
+        let physics = dodge.dodge_physics.as_ref()?;
+        let rotation = dodge.dodge_rotation.as_ref()?;
         let confidence =
-            (0.35 * level_term + 0.30 * alignment_term + 0.20 * roll_term + 0.15 * speed_term)
-                .clamp(0.0, 1.0);
+            score_speed_flip_from_dodge_physics(dodge.dodge_torque, Some(rotation), physics)?;
 
         Some(SpeedFlipEvent {
-            time: candidate.start_time,
-            frame: candidate.start_frame,
-            resolved_time: candidate.latest_time,
-            resolved_frame: candidate.latest_frame,
-            player: player_id.clone(),
-            is_team_0: candidate.is_team_0,
-            time_since_kickoff_start,
-            start_position: candidate.start_position,
-            end_position: candidate.end_position,
-            start_speed: candidate.start_speed,
-            max_speed: candidate.max_speed,
-            forward_speed_gain,
-            min_travel_alignment: candidate.min_travel_alignment,
-            max_forward_deviation_degrees: candidate.max_forward_deviation_degrees,
-            roll_sweep_degrees: candidate.roll_sweep_degrees,
-            dodge_side_component: candidate.dodge_torque.map_or(0.0, |torque| torque.x),
+            time: dodge.time,
+            frame: dodge.frame,
+            resolved_time: frame.time,
+            resolved_frame: frame.frame_number,
+            player: dodge.player.clone(),
+            is_team_0: dodge.is_team_0,
+            time_since_kickoff_start: self.time_since_kickoff_start(dodge.time),
+            start_position: physics.start_position,
+            end_position: physics.end_position,
+            start_speed: physics.start_speed,
+            max_speed: physics.max_speed,
+            forward_speed_gain: physics.forward_speed_gain,
+            min_travel_alignment: physics.min_travel_alignment,
+            max_forward_deviation_degrees: rotation.max_forward_deviation_degrees,
+            roll_sweep_degrees: rotation.max_up_deviation_degrees,
+            dodge_side_component: dodge.dodge_torque.map_or(0.0, |[x, _, _]| x),
             confidence,
         })
     }
 
-    fn finalize_candidates(&mut self, frame: &FrameInfo, force_all: bool) {
-        let mut finished_candidates = Vec::new();
-
-        for (player_id, candidate) in self.active_candidates.iter() {
-            let duration = frame.time - candidate.start_time;
-            if force_all || candidate.has_landed || duration >= SPEED_FLIP_MAX_AIRBORNE_SECONDS {
-                finished_candidates.push((
-                    candidate.start_time,
-                    candidate.start_frame,
-                    format!("{player_id:?}"),
-                    player_id.clone(),
-                ));
-            }
-        }
-
-        finished_candidates.sort_by(|left, right| {
-            left.0
-                .total_cmp(&right.0)
-                .then_with(|| left.1.cmp(&right.1))
-                .then_with(|| left.2.cmp(&right.2))
-        });
-
-        for (_, _, _, player_id) in finished_candidates {
-            let Some(candidate) = self
-                .active_candidates
-                .finalize(&player_id, FinalizeReason::Completed)
-            else {
-                continue;
-            };
-            if let Some(event) = Self::candidate_event(&player_id, candidate) {
-                self.events.push(event);
-            }
-        }
-    }
-
-    pub fn update_parts(
+    pub fn update_from_dodges(
         &mut self,
         frame: &FrameInfo,
         gameplay: &GameplayState,
-        _ball: &BallFrameState,
         players: &PlayerFrameState,
         live_play_state: &LivePlayState,
+        new_dodges: &[DodgeEvent],
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
         let kickoff_approach_active = self.update_kickoff_window(gameplay);
         if !live_play_state.is_live_play && !kickoff_approach_active {
-            self.active_candidates
-                .apply_boundary(Boundary::LivePlayEnded);
             self.current_kickoff_start_time = None;
             self.kickoff_approach_active_last_frame = false;
-            self.last_ground_contacts.clear();
-            self.previous_dodge_active.clear();
             return Ok(());
         }
 
         if kickoff_approach_active && !self.kickoff_approach_active_last_frame {
-            self.reset_kickoff_state();
+            self.current_kickoff_start_time = None;
         }
 
         self.update_kickoff_start_time(frame, kickoff_approach_active, players);
-        self.update_ground_contacts(frame, players);
 
-        for player in &players.players {
-            self.maybe_start_candidate(frame, kickoff_approach_active, player);
+        for dodge in new_dodges {
+            if let Some(event) = self.classify_dodge(frame, dodge) {
+                self.events.push(event);
+            }
         }
-
-        for (player_id, candidate) in self.active_candidates.iter_mut() {
-            let Some(player) = Self::player_by_id(players, player_id) else {
-                continue;
-            };
-            Self::update_candidate(candidate, frame, player);
-        }
-
-        self.finalize_candidates(frame, false);
-
-        self.active_candidates.retain(|_, candidate| {
-            frame.time - candidate.start_time <= SPEED_FLIP_MAX_AIRBORNE_SECONDS
-        });
 
         self.kickoff_approach_active_last_frame = kickoff_approach_active;
         Ok(())
-    }
-
-    pub fn finalize_parts(&mut self, frame: &FrameInfo) {
-        self.finalize_candidates(frame, true);
     }
 }
 

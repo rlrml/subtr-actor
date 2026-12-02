@@ -1,13 +1,13 @@
 use super::*;
 
 const FLIP_IMPULSE_EVALUATION_SECONDS: f32 = 0.18;
-/// The orientation trajectory (the cancel and inversion signals) plays out over
-/// a longer horizon than the velocity impulse, so the candidate is held — and
-/// the dodge event resolved — at this window while the impulse itself is still
+/// The orientation trajectory and pitch-cancel physics play out across Rocket
+/// League's 0.65s active dodge torque duration, so the candidate is held — and
+/// the dodge event emitted — at this window while the impulse itself is still
 /// measured over the short evaluation window above. `resolved_time`/`frame`
 /// continue to mark the impulse window's end, not this one.
-const FLIP_ROTATION_WINDOW_SECONDS: f32 = 0.45;
-const FLIP_IMPULSE_MAX_CANDIDATE_SECONDS: f32 = 0.6;
+const FLIP_ROTATION_WINDOW_SECONDS: f32 = DODGE_PHYSICS_WINDOW_SECONDS;
+const FLIP_IMPULSE_MAX_CANDIDATE_SECONDS: f32 = 0.80;
 const FLIP_IMPULSE_MIN_DELTA: f32 = 10.0;
 const FLIP_IMPULSE_STRONG_DELTA: f32 = 280.0;
 const BOOST_ACCELERATION_UU_PER_SECOND_SQUARED: f32 = 991.6667;
@@ -89,13 +89,18 @@ pub struct DodgeEvent {
     #[serde(default)]
     pub dodge_rotation: Option<DodgeRotation>,
     /// Replicated dodge torque (`TAGame.CarComponent_Dodge_TA:DodgeTorque`) read
-    /// straight off the dodge component at onset — the flip's world-frame rotation
-    /// axis (a horizontal vector; world-z ≈ 0). Unlike `dodge_rotation`'s onset
-    /// angular velocity (sampled a frame late and contaminated by any ongoing car
-    /// rotation), this is the exact commanded flip direction. `None` on inputs
-    /// that do not replicate it (e.g. the BakkesMod live path).
+    /// straight off the dodge component at onset — the flip's car-relative
+    /// rotation axis (a horizontal vector; z ≈ 0). Unlike `dodge_rotation`'s
+    /// onset angular velocity (sampled a frame late and contaminated by any
+    /// ongoing car rotation), this is the exact commanded flip direction.
+    /// `None` on inputs that do not replicate it (e.g. the BakkesMod live path).
     #[serde(default)]
     pub dodge_torque: Option<[f32; 3]>,
+    /// Unified rigid-body physics summary over the active dodge torque window
+    /// (`0..0.62s`), including reconstructed pitch-cancel input and
+    /// counterfactual uncancelled-twin divergence.
+    #[serde(default)]
+    pub dodge_physics: Option<DodgePhysics>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -121,8 +126,9 @@ struct ActiveFlipImpulseCandidate {
     max_up_deviation_degrees: f32,
     min_up_z: f32,
     rotation_sample_count: u32,
-    /// Replicated world-frame dodge torque captured at onset. See [`DodgeEvent`].
+    /// Replicated car-relative dodge torque captured at onset. See [`DodgeEvent`].
     dodge_torque: Option<glam::Vec3>,
+    physics: DodgePhysicsTracker,
 }
 
 impl InFlightItem for ActiveFlipImpulseCandidate {
@@ -139,12 +145,13 @@ impl InFlightItem for ActiveFlipImpulseCandidate {
     }
 }
 
-/// Detects dodge starts / flip impulses from player frame state.
+/// Detects dodge starts / flip impulses and unified dodge physics from player frame state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FlipImpulseCalculator {
     events: EventStream<DodgeEvent>,
     active_candidates: KeyedInFlightLedger<PlayerId, ActiveFlipImpulseCandidate>,
     previous_dodge_active: HashMap<PlayerId, bool>,
+    last_ground_contacts: HashMap<PlayerId, f32>,
 }
 
 impl FlipImpulseCalculator {
@@ -206,6 +213,21 @@ impl FlipImpulseCalculator {
         (0.20 + 0.80 * strength_score) * boost_penalty * sample_score
     }
 
+    fn update_ground_contacts(&mut self, frame: &FrameInfo, players: &PlayerFrameState) {
+        for player in &players.players {
+            if player
+                .position()
+                .is_some_and(|position| position.z <= PLAYER_GROUND_Z_THRESHOLD)
+            {
+                self.last_ground_contacts
+                    .insert(player.player_id.clone(), frame.time);
+            }
+        }
+
+        self.last_ground_contacts
+            .retain(|_, ground_contact_time| frame.time - *ground_contact_time <= 2.0);
+    }
+
     fn maybe_start_candidate(&mut self, frame: &FrameInfo, player: &PlayerSample) {
         let was_dodge_active = self
             .previous_dodge_active
@@ -234,6 +256,22 @@ impl FlipImpulseCalculator {
             .map(vec_to_glam)
             .map(|angular_velocity| rotation.inverse() * angular_velocity)
             .unwrap_or(glam::Vec3::ZERO);
+        let ground_launch = position.z <= DODGE_GROUND_LAUNCH_MAX_START_Z
+            && self
+                .last_ground_contacts
+                .get(&player.player_id)
+                .is_some_and(|contact| {
+                    frame.time - *contact <= DODGE_GROUND_LAUNCH_MAX_GAP_SECONDS
+                });
+        let physics = DodgePhysicsTracker::new(
+            frame,
+            position,
+            velocity,
+            rotation,
+            rigid_body.angular_velocity.as_ref(),
+            player.dodge_torque,
+            ground_launch,
+        );
         self.active_candidates.arm(
             player.player_id.clone(),
             ActiveFlipImpulseCandidate {
@@ -259,6 +297,7 @@ impl FlipImpulseCalculator {
                 min_up_z: local_up.z,
                 rotation_sample_count: 0,
                 dodge_torque: player.dodge_torque,
+                physics,
             },
         );
     }
@@ -292,6 +331,12 @@ impl FlipImpulseCalculator {
 
             candidate.latest_time = frame.time;
             candidate.latest_frame = frame.frame_number;
+        }
+
+        // Unified dodge physics tracker over the full dodge-torque window.
+        candidate.physics.update(frame, player);
+        if candidate.dodge_torque.is_none() {
+            candidate.dodge_torque = candidate.physics.dodge_torque();
         }
 
         // Orientation-trajectory window (longer): the nose/up vectors relative to
@@ -376,6 +421,8 @@ impl FlipImpulseCalculator {
             sample_count: candidate.rotation_sample_count,
         });
 
+        let dodge_physics = Some(candidate.physics.finish(dodge_rotation.as_ref()));
+
         DodgeEvent {
             time: candidate.start_time,
             frame: candidate.start_frame,
@@ -386,6 +433,7 @@ impl FlipImpulseCalculator {
             dodge_impulse,
             dodge_rotation,
             dodge_torque: candidate.dodge_torque.map(|torque| torque.to_array()),
+            dodge_physics,
         }
     }
 
@@ -434,8 +482,12 @@ impl FlipImpulseCalculator {
         if !live_play_state.counts_toward_player_motion() {
             self.active_candidates
                 .apply_boundary(Boundary::LivePlayEnded);
+            self.last_ground_contacts.clear();
+            self.previous_dodge_active.clear();
             return Ok(());
         }
+
+        self.update_ground_contacts(frame, players);
 
         for player in &players.players {
             self.maybe_start_candidate(frame, player);
