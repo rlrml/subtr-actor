@@ -612,6 +612,10 @@ void SubtrActorPlugin::onLoad() {
 }
 
 void SubtrActorPlugin::onUnload() {
+  {
+    std::lock_guard<std::recursive_mutex> lock(stateMutex);
+    statsKeyWindowClosed = true;
+  }
   detachStatsKeyWindow();
   {
     std::lock_guard<std::recursive_mutex> lock(stateMutex);

@@ -523,7 +523,9 @@ private:
   std::unordered_map<uintptr_t, uint32_t> priPlayerIndices;
   std::unordered_map<std::string, uint32_t> uniqueIdPlayerIndices;
   std::unordered_map<uint32_t, std::string> playerUniqueIdsByIndex;
-  std::unordered_map<uintptr_t, uint32_t> stablePriPlayerIndices;
+  // PRI -> (account, index); the account detects a reused PRI address.
+  std::unordered_map<uintptr_t, std::pair<std::string, uint32_t>> stablePriPlayerIndices;
+  std::unordered_map<uintptr_t, uint32_t> stableCarPlayerIndices;
   struct ClientRosterEntry {
     int matchPlayerId;
     std::string account;
@@ -554,6 +556,7 @@ private:
   uint32_t nextBoostPadId = 1;
   std::mutex hudMutex;
   HudFrame hudFrame;
+  std::chrono::steady_clock::time_point hudFramePublishedAt{};
   // Ordered by shownStart. Replay playback loads the whole replay's
   // annotations; live play appends events as they are detected.
   std::vector<HudEvent> hudEvents;
@@ -593,6 +596,8 @@ private:
   // Keys whose press the panel took, so their release and repeats are taken too.
   std::map<std::string, std::chrono::steady_clock::time_point, std::less<>> statsPanelHeldKeys;
   HWND statsKeyWindow = nullptr;
+  // Set by onUnload so a HUD build still running cannot re-attach the hook.
+  bool statsKeyWindowClosed = false;
   // Game-thread timeline key state: the kinds listed last frame and the
   // selected one, kept by kind so it survives entries appearing.
   std::vector<SaMechanicKind> statsTimelineKeyKinds;

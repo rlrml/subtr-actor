@@ -92,12 +92,12 @@ void SubtrActorPlugin::samplePlayers(ServerWrapper server, CarWrapper localCar) 
       for (int i = 0; i < carCount; i += 1) {
         CarWrapper car = cars.Get(i);
         if (!car.IsNull()) {
-          if (clientSampling()) {
-            auto pri = car.GetPRI();
-            if (pri.IsNull() || pri.IsSpectator() || pri.GetTeamNum() > 1 ||
-                priPlayerIndices.contains(pri.memory_address)) {
-              continue;
-            }
+          auto pri = car.GetPRI();
+          if (!pri.IsNull() && priPlayerIndices.contains(pri.memory_address)) {
+            continue;
+          }
+          if (clientSampling() && (pri.IsNull() || pri.IsSpectator() || pri.GetTeamNum() > 1)) {
+            continue;
           }
           sampledPlayers.push_back(samplePlayer(car, static_cast<uint32_t>(i)));
         }
@@ -220,7 +220,11 @@ SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper car, uint32_t playerInde
     populatePlayerFromPri(player, pri, playerIndex);
     playerIndex = player.player_index;
   } else {
-    nextPlayerIndex = std::max(nextPlayerIndex, playerIndex + 1);
+    // Its position in the car list may be another player's index.
+    const auto [entry, added] =
+        stableCarPlayerIndices.try_emplace(car.memory_address, nextPlayerIndex);
+    nextPlayerIndex += added ? 1 : 0;
+    playerIndex = player.player_index = entry->second;
     playerNamesByIndex.try_emplace(playerIndex, std::format("Player {}", playerIndex + 1));
     playerTeamsByIndex.try_emplace(playerIndex, player.is_team_0);
   }
@@ -314,6 +318,7 @@ void SubtrActorPlugin::resetLiveState() {
   uniqueIdPlayerIndices.clear();
   playerUniqueIdsByIndex.clear();
   stablePriPlayerIndices.clear();
+  stableCarPlayerIndices.clear();
   clientRoster.clear();
   playerNamesByIndex.clear();
   playerTeamsByIndex.clear();
@@ -687,6 +692,19 @@ void SubtrActorPlugin::recordDemolish(CarWrapper victim, ActorWrapper demolisher
     return;
   }
 
+  // Car_TA.Demolish takes any rigid-body actor, such as a map's kill volume.
+  ServerWrapper server = liveMatch().game;
+  if (server.IsNull()) {
+    return;
+  }
+  ArrayWrapper<CarWrapper> cars = server.GetCars();
+  bool demolisherIsCar = false;
+  for (int i = 0; !cars.IsNull() && i < cars.Count() && !demolisherIsCar; i += 1) {
+    demolisherIsCar = cars.Get(i).memory_address == demolisher.memory_address;
+  }
+  if (!demolisherIsCar) {
+    return;
+  }
   CarWrapper attacker(demolisher.memory_address);
   const auto victimIndex = playerIndexForCar(victim);
   const auto attackerIndex = playerIndexForCar(attacker);
@@ -853,26 +871,24 @@ uint32_t SubtrActorPlugin::stablePlayerIndexForPri(PriWrapper pri, uint32_t fall
     }
     return index;
   }
-  if (!uniqueId.empty()) {
-    const auto existing = uniqueIdPlayerIndices.find(uniqueId);
-    if (existing != uniqueIdPlayerIndices.end()) {
-      playerUniqueIdsByIndex[existing->second] = uniqueId;
-      return existing->second;
-    }
-
-    const uint32_t playerIndex = nextPlayerIndex++;
+  const auto owned = stablePriPlayerIndices.find(pri.memory_address);
+  if (owned != stablePriPlayerIndices.end() && owned->second.first == uniqueId) {
+    return owned->second.second;
+  }
+  // A rejoining account gets its index back, unless another PRI on the same
+  // account holds it.
+  const auto account =
+      uniqueId.empty() ? uniqueIdPlayerIndices.end() : uniqueIdPlayerIndices.find(uniqueId);
+  const bool accountIndexFree = account != uniqueIdPlayerIndices.end() &&
+      std::ranges::none_of(priPlayerIndices, [&](const auto &held) {
+        return held.first != pri.memory_address && held.second == account->second;
+      });
+  const uint32_t playerIndex = accountIndexFree ? account->second : nextPlayerIndex++;
+  if (!uniqueId.empty() && account == uniqueIdPlayerIndices.end()) {
     uniqueIdPlayerIndices[uniqueId] = playerIndex;
     playerUniqueIdsByIndex[playerIndex] = uniqueId;
-    return playerIndex;
   }
-
-  const auto existing = stablePriPlayerIndices.find(pri.memory_address);
-  if (existing != stablePriPlayerIndices.end()) {
-    return existing->second;
-  }
-
-  const uint32_t playerIndex = nextPlayerIndex++;
-  stablePriPlayerIndices[pri.memory_address] = playerIndex;
+  stablePriPlayerIndices.insert_or_assign(pri.memory_address, std::pair{uniqueId, playerIndex});
   return playerIndex;
 }
 
