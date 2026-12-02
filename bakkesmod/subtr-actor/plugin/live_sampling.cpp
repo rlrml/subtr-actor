@@ -229,7 +229,6 @@ void SubtrActorPlugin::resetLiveState() {
   playerNamesByIndex.clear();
   playerTeamsByIndex.clear();
   lastPlayerStats.clear();
-  lastDoubleJumped.clear();
   lastCanJump.clear();
   lastBallTouchFrames.clear();
   dodgeRefreshCounters.clear();
@@ -348,7 +347,6 @@ void SubtrActorPlugin::recordDodgeRefreshFromJumpState(
 
   const bool canJump = car.GetbCanJump() != 0;
   const bool onGround = car.GetbOnGround() != 0 || car.IsOnGround();
-  lastDoubleJumped[playerIndex] = car.GetbDoubleJumped() != 0;
   const auto previousCanJump = lastCanJump.find(playerIndex);
   const bool canJumpWasKnown = previousCanJump != lastCanJump.end();
   const bool regainedJump = canJumpWasKnown && !previousCanJump->second && canJump;

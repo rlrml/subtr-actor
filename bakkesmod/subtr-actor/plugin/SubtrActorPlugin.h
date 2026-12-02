@@ -487,7 +487,6 @@ private:
   std::unordered_map<uint32_t, std::string> playerNamesByIndex;
   std::unordered_map<uint32_t, uint8_t> playerTeamsByIndex;
   std::unordered_map<uintptr_t, PlayerStatSnapshot> lastPlayerStats;
-  std::unordered_map<uint32_t, bool> lastDoubleJumped;
   std::unordered_map<uint32_t, bool> lastCanJump;
   std::unordered_map<uint32_t, uint64_t> lastBallTouchFrames;
   std::unordered_map<uint32_t, int32_t> dodgeRefreshCounters;
