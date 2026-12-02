@@ -31,6 +31,9 @@ game_dir="${ROCKET_LEAGUE_DIR:-$(jq -er ".$app_name.install_path" "$legendary_co
 bakkesmod_dir="$prefix/pfx/drive_c/users/steamuser/AppData/Roaming/bakkesmod/bakkesmod"
 replay_dir="$prefix/pfx/drive_c/users/steamuser/Documents/My Games/Rocket League/TAGame/DemosEpic"
 fifo="$state_dir/cmd.fifo"
+testbed_build_dir="$repo_root/bakkesmod/subtr-actor/build-linux-msvc"
+release_build_dir="$cache_dir/build-linux-msvc-release"
+release_install="$cache_dir/release-install"
 
 # Cached nix store path for a nixpkgs attribute.
 nix_path() {
@@ -71,6 +74,38 @@ game_pid() {
   return 1
 }
 game_running() { game_pid >/dev/null; }
+
+# Copies an install tree file by file through a rename, so a DLL Wine still
+# maps is replaced rather than rewritten in place.
+install_tree() {
+  local src="$1" dst="$2" file
+  [[ -d "$src" ]] || return 1
+  while IFS= read -r -d '' file; do
+    file="${file#./}"
+    mkdir -p "$dst/$(dirname -- "$file")" &&
+      cp -f "$src/$file" "$dst/$file.rl-testbed-new" &&
+      mv -f "$dst/$file.rl-testbed-new" "$dst/$file" || return 1
+  done < <(cd "$src" && find . -type f -print0)
+}
+
+build_variant() {
+  (cd "$repo_root" && SUBTR_ACTOR_TESTBED="$1" BUILD_DIR="$2" \
+    XWIN_SYSROOT="${XWIN_SYSROOT:-$cache_dir/xwin-msvc}" \
+    nix develop .#bakkesmod -c bash bakkesmod/subtr-actor/build-linux-msvc.sh) \
+    >"$state_dir/build.log" 2>&1 || {
+    grep -nE '\berror\b' "$state_dir/build.log" | head -30
+    die "build failed; see $state_dir/build.log"
+  }
+}
+
+# Puts back the production build that `build` cached, so normal play never
+# runs the test-bed commands.
+restore_release() {
+  game_running && die "the game is still running; the production build was not restored"
+  [[ -d "$release_install" ]] || die "no production build cached; run rl-testbed build"
+  install_tree "$release_install" "$bakkesmod_dir" || die "could not restore the production build"
+  echo "production build restored"
+}
 rcon_listening() { ss -ltn 2>/dev/null | grep -q ':9002'; }
 rcon() { python3 "$script_dir/rcon.py" "$bakkesmod_dir" "$@"; }
 
@@ -218,6 +253,7 @@ case "$cmd" in
       pactl list short modules | awk '/sink_name=rl_testbed_null/ {print $1}' |
         xargs -r -n1 pactl unload-module 2>/dev/null
     fi
+    restore_release
     ;;
   rcon)
     rcon "$@"
@@ -232,14 +268,15 @@ case "$cmd" in
     rcon_listening && rcon rcon_refresh_allowed >/dev/null
     ;;
   build)
-    # Build the subtr-actor plugin and copy it into the BakkesMod tree.
-    (cd "$repo_root" && SUBTR_ACTOR_TESTBED=ON XWIN_SYSROOT="${XWIN_SYSROOT:-$cache_dir/xwin-msvc}" \
-      nix develop .#bakkesmod -c bash bakkesmod/subtr-actor/build-linux-msvc.sh) \
-      >"$state_dir/build.log" 2>&1 || {
-      grep -nE '\berror\b' "$state_dir/build.log" | head -30
-      die "build failed; see $state_dir/build.log"
-    }
-    cp -rf "$repo_root/bakkesmod/subtr-actor/build-linux-msvc/Release/bakkesmod-install/." "$bakkesmod_dir/"
+    # Cache a production build for `stop`, then install the test-bed build.
+    build_variant OFF "$release_build_dir"
+    rm -rf "$release_install.new" &&
+      cp -r "$release_build_dir/Release/bakkesmod-install" "$release_install.new" &&
+      rm -rf "$release_install" && mv "$release_install.new" "$release_install" ||
+      die "could not cache the production build"
+    build_variant ON "$testbed_build_dir"
+    install_tree "$testbed_build_dir/Release/bakkesmod-install" "$bakkesmod_dir" ||
+      die "could not install the test-bed build"
     echo "built and installed"
     ;;
   reload)

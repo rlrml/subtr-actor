@@ -33,7 +33,11 @@ bakkesmod/dev/rl-testbed key keydown Next sleep 0.15 keyup Next  # Page Down
 bakkesmod/dev/rl-testbed stop --all    # game, compositor, null sink
 ```
 
-`reload` takes about half a minute and does not restart the game. `replay`
+`build` and `reload` also build and cache a production build (no test-bed
+commands); `stop`, with or without `--all`, installs that cached build back once
+the game has exited, so normal play never runs the test-bed build.
+
+`reload` takes about a minute and does not restart the game. `replay`
 takes a file name from the prefix's `DemosEpic` folder or an absolute path.
 `start --visible` runs the game on the current desktop instead of the headless
 compositor. `crash` prints the last crash stack from the game's log; the frames
