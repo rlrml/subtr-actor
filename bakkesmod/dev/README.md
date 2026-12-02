@@ -59,11 +59,14 @@ A script is a list of lines. `car x y z pitch yaw roll [vx vy vz]` and
 input that holds until changed (`throttle`, `steer`, `pitch`, `yaw`, `roll`,
 `jump`, `boost`, `handbrake`, and `boost_amount` as a percentage);
 `follow dx dy dz` keeps the ball at an offset from the car until `release`;
-`end` stops. A leading `N:` runs the line at tick `N`.
+`end` stops. A leading `N:` runs the line at tick `N`. In a match with bots,
+`bot x y z pitch yaw roll [vx vy vz]` places the first bot, and `hold_bot=1`
+keeps it at that pose, at rest, every tick until `hold_bot=0`.
 
 To inspect a specific tick, add `N: trace=1` to write the car and ball
-pose and velocity, plus the car's dodge and ground flags, to the plugin log
-before that tick's physics step.
+pose and velocity, plus the car's dodge, ground, flip and jump flags and how
+many wheels touch anything and the ball, to the plugin log before that
+tick's physics step.
 
 Because the car is really simulated, the game's own touch, jump, and
 dodge-refresh events fire, which replay playback cannot exercise. The scripts

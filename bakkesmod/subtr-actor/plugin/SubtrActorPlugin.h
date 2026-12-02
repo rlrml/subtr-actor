@@ -295,6 +295,8 @@ private:
     int tick = 0;
     // x y z, pitch yaw roll (degrees), velocity
     std::optional<std::array<float, 9>> car;
+    // The first bot's state, in the same layout as car.
+    std::optional<std::array<float, 9>> bot;
     // x y z, velocity
     std::optional<std::array<float, 6>> ball;
     std::optional<std::array<float, 3>> follow;
@@ -310,6 +312,8 @@ private:
     ControllerInput input{};
     bool jumpWasDown = false;
     std::optional<std::array<float, 3>> follow;
+    std::optional<std::array<float, 9>> bot;
+    bool holdBot = false;
     uintptr_t gameEventAddress = 0;
   };
 
@@ -498,6 +502,9 @@ private:
   bool loaded = false;
   bool wasInGame = false;
   bool goalReplayActive = false;
+#ifdef SUBTR_ACTOR_TESTBED
+  std::function<void(const char *, ActorWrapper, void *, bool)> padProbe;
+#endif
 #ifdef SUBTR_ACTOR_TESTBED
   std::array<uint64_t, 8> observedHooks{};
 #endif

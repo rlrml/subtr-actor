@@ -1,0 +1,19 @@
+# Two flip resets before the dodge is used: catch the ball on the wheels,
+# leave it, catch it again while still holding the first reset, then dodge
+# into it.
+car 0 -2000 17.01  0 90 0
+ball 2500 2500 93
+0:   boost_amount=100
+9:   jump=1
+19:  jump=0
+24:  jump=1
+28:  jump=0
+30:  ball 0 -175 955  0 605 -44
+60:  car 0 0 799  0 90 180  0 300 0
+100: car 0 -1500 400  0 90 180
+110: ball 0 -175 955  0 605 -44
+140: car 0 0 799  0 90 180  0 300 0
+176: jump=1 pitch=-1 boost=1
+180: jump=0 pitch=0
+208: boost=0
+340: end

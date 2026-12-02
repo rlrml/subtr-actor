@@ -70,12 +70,13 @@ void SubtrActorPlugin::runInputScriptCommand(std::vector<std::string> params) {
         continue;
       }
       float values[9]{};
-      if (word == "car" && scriptFloats(words, index + 1, 6, values)) {
-        step.car = std::array<float, 9>{};
-        std::copy_n(values, 6, step.car->begin());
+      if ((word == "car" || word == "bot") && scriptFloats(words, index + 1, 6, values)) {
+        auto &state = word == "car" ? step.car : step.bot;
+        state = std::array<float, 9>{};
+        std::copy_n(values, 6, state->begin());
         index += 6;
         if (scriptFloats(words, index + 1, 3, values)) {
-          std::copy_n(values, 3, step.car->begin() + 6);
+          std::copy_n(values, 3, state->begin() + 6);
           index += 3;
         }
       } else if (word == "ball" && scriptFloats(words, index + 1, 3, values)) {
@@ -174,20 +175,42 @@ void SubtrActorPlugin::tickInputScript(CarWrapper car, ControllerInput *input) {
   BallWrapper ball = server.IsNull() ? BallWrapper(0) : server.GetBall();
 
   InputScript &script = *inputScript;
+  const auto place = [](CarWrapper target, const std::array<float, 9> &state) {
+    target.SetLocation(Vector{state[0], state[1], state[2]});
+    target.SetCarRotation(Rotator{
+        static_cast<int>(state[3] * SCRIPT_DEGREES_TO_UNREAL),
+        static_cast<int>(state[4] * SCRIPT_DEGREES_TO_UNREAL),
+        static_cast<int>(state[5] * SCRIPT_DEGREES_TO_UNREAL),
+    });
+    target.SetVelocity(Vector{state[6], state[7], state[8]});
+    target.SetAngularVelocity(Vector{0.0f, 0.0f, 0.0f}, false);
+  };
+  const auto firstBot = [&server]() {
+    if (server.IsNull()) {
+      return CarWrapper(0);
+    }
+    auto cars = server.GetCars();
+    for (int i = 0; !cars.IsNull() && i < cars.Count(); ++i) {
+      auto other = cars.Get(i);
+      auto pri = other.IsNull() ? PriWrapper(0) : other.GetPRI();
+      if (!pri.IsNull() && pri.GetbBot()) {
+        return other;
+      }
+    }
+    return CarWrapper(0);
+  };
   bool finished = false;
   while (script.nextStep < script.steps.size() &&
          script.steps[script.nextStep].tick <= script.tick) {
     const InputScriptStep &step = script.steps[script.nextStep++];
     if (step.car) {
-      const std::array<float, 9> &state = *step.car;
-      car.SetLocation(Vector{state[0], state[1], state[2]});
-      car.SetCarRotation(Rotator{
-          static_cast<int>(state[3] * SCRIPT_DEGREES_TO_UNREAL),
-          static_cast<int>(state[4] * SCRIPT_DEGREES_TO_UNREAL),
-          static_cast<int>(state[5] * SCRIPT_DEGREES_TO_UNREAL),
-      });
-      car.SetVelocity(Vector{state[6], state[7], state[8]});
-      car.SetAngularVelocity(Vector{0.0f, 0.0f, 0.0f}, false);
+      place(car, *step.car);
+    }
+    if (step.bot) {
+      script.bot = step.bot;
+      if (auto bot = firstBot(); !bot.IsNull()) {
+        place(bot, *step.bot);
+      }
     }
     if (step.ball && !ball.IsNull()) {
       const std::array<float, 6> &state = *step.ball;
@@ -227,16 +250,30 @@ void SubtrActorPlugin::tickInputScript(CarWrapper car, ControllerInput *input) {
         const SaQuat quat = sampleRigidBody(car).rotation;
         auto dodge = car.GetDodgeComponent();
         const float time = server.IsNull() ? 0.0f : server.GetSecondsElapsed();
+        auto sim = car.GetVehicleSim();
+        auto wheels = sim.IsNull() ? ArrayWrapper<WheelWrapper>(0) : sim.GetWheels();
+        int wheelContacts = 0;
+        int ballWheels = 0;
+        for (int index = 0; !wheels.IsNull() && index < wheels.Count(); ++index) {
+          const auto contact = wheels.Get(index).GetContact();
+          wheelContacts += contact.bHasContact ? 1 : 0;
+          ballWheels += contact.bHasContact && !ball.IsNull() &&
+                                reinterpret_cast<uintptr_t>(contact.Actor) == ball.memory_address
+                            ? 1
+                            : 0;
+        }
         cvarManager->log(std::format(
             "subtr-actor: script trace tick={} time={:.4f} "
             "car=({:.1f},{:.1f},{:.1f}) velocity=({:.1f},{:.1f},{:.1f}) "
             "angles=({:.1f},{:.1f},{:.1f}) quat=({:.4f},{:.4f},{:.4f},{:.4f}) "
-            "spin=({:.2f},{:.2f},{:.2f}) dodge={} ground={}",
+            "spin=({:.2f},{:.2f},{:.2f}) dodge={} ground={} flip={} jumped={} doubleJumped={} "
+            "wheels={} ballWheels={}",
             script.tick, time,
             position.X, position.Y, position.Z, velocity.X, velocity.Y, velocity.Z,
             rotation.Pitch / SCRIPT_DEGREES_TO_UNREAL, rotation.Yaw / SCRIPT_DEGREES_TO_UNREAL,
             rotation.Roll / SCRIPT_DEGREES_TO_UNREAL, quat.x, quat.y, quat.z, quat.w, spin.X, spin.Y, spin.Z,
-            !dodge.IsNull() && dodge.GetbActive() != 0, car.IsOnGround()));
+            !dodge.IsNull() && dodge.GetbActive() != 0, car.IsOnGround(), car.HasFlip(),
+            car.GetbJumped() != 0, car.GetbDoubleJumped() != 0, wheelContacts, ballWheels));
         if (!ball.IsNull()) {
           const Vector position = ball.GetLocation();
           const Vector velocity = ball.GetVelocity();
@@ -257,6 +294,8 @@ void SubtrActorPlugin::tickInputScript(CarWrapper car, ControllerInput *input) {
             other.SetAngularVelocity(Vector{0, 0, 0}, false);
           }
         }
+      } else if (name == "hold_bot") {
+        script.holdBot = value != 0.0f;
       } else if (name == "boost_amount") {
         BoostWrapper boost = car.GetBoostComponent();
         if (!boost.IsNull()) {
@@ -265,6 +304,15 @@ void SubtrActorPlugin::tickInputScript(CarWrapper car, ControllerInput *input) {
       }
     }
     finished = finished || step.end;
+  }
+
+  if (script.holdBot && script.bot) {
+    // Pin the bot as a platform; its own inputs would drive it away.
+    if (auto bot = firstBot(); !bot.IsNull()) {
+      std::array<float, 9> state = *script.bot;
+      std::fill(state.begin() + 6, state.end(), 0.0f);
+      place(bot, state);
+    }
   }
 
   if (script.follow && !ball.IsNull()) {
