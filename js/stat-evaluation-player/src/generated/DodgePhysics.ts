@@ -32,6 +32,25 @@ forward_diagonal_score: number | null,
  */
 torque_pitch_angle_degrees: number | null,
 /**
+ * Commanded dodge stick angle off forward in degrees (`[0°, 180°]`) after
+ * removing Rocket League's `(2.60, 2.24)` roll/pitch torque-ellipse scaling:
+ * `0°` = pure front flip, `30°` = controller speedflip sweet spot, `45°` =
+ * KBM diagonal, `90°` = side flip, `180°` = backflip.
+ */
+stick_angle_off_forward_degrees: number | null,
+/**
+ * Elapsed seconds between the car's last ground contact (first jump
+ * takeoff) and dodge onset, when `ground_launch` is true.
+ */
+first_jump_to_dodge_seconds: number | null,
+/**
+ * Signed horizontal pre-turn yaw angle (degrees) over the `0.25s` leading
+ * into dodge onset, canonicalized by flip side: positive means counter-
+ * steering away from the flip impulse direction, negative means turning
+ * into it.
+ */
+pre_turn_angle_degrees: number,
+/**
  * Time-averaged reconstructed opposing pitch-cancel input in `[0, 1]` over
  * `[0.08s, 0.60s]` from exact 120 Hz dodge-torque inverse dynamics.
  */
@@ -49,9 +68,16 @@ late_pitch_cancel: number,
 cancel_duration_seconds: number,
 /**
  * Elapsed seconds after dodge onset when reconstructed pitch cancel first
- * reached `0.60`, if ever.
+ * reached `0.60` inside `[0.08s, 0.60s]`, if ever.
  */
 cancel_onset_seconds: number | null,
+/**
+ * Sub-frame interpolated cancel onset latency (seconds) measured from the
+ * first frame (`>= 0.02s`) where reconstructed pitch cancel reaches `0.45`.
+ * Captures fast pro cancels (`20-60 ms`) without shifting the detection
+ * window.
+ */
+subframe_cancel_onset_seconds: number | null,
 /**
  * Peak angle (degrees) between the observed car nose and the counterfactual
  * uncancelled rigid-body twin simulated from the same onset state and
@@ -140,6 +166,34 @@ max_height_during_dodge: number,
  * the dodge window, if it landed early (e.g. a wavedash).
  */
 early_landing_seconds: number | null,
+/**
+ * Total seconds during the active dodge window with boost active.
+ */
+boost_active_duration_seconds: number,
+/**
+ * Cosine-weighted alignment in `[0, 1]` between horizontal nose direction
+ * and travel direction while boosting during the dodge window (`None` when
+ * boost was not used).
+ */
+boost_alignment_efficiency: number | null,
+/**
+ * Whether the car reached supersonic (`>= 2200 uu/s`) during the dodge window.
+ */
+reached_supersonic: boolean,
+/**
+ * Car uprightness (`up.z` in `[-1, 1]`) at the end of the dodge window.
+ */
+end_uprightness: number,
+/**
+ * Horizontal angle (degrees, `[0°, 180°]`) between the car's nose and
+ * travel direction at the end of the dodge window.
+ */
+end_heading_alignment_degrees: number,
+/**
+ * Whether the nose dipped steeply downward near floor height during the
+ * dodge (nose scrape).
+ */
+nose_scrape_detected: boolean,
 /**
  * Canonical mutually-exclusive mechanic classification for this dodge.
  */

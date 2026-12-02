@@ -2737,7 +2737,7 @@ def main() -> int:
         )
     require_contains(
         web_player_timeline_markers_source,
-        'label: `${playerName} speed flip ${qualityPercent}%`,',
+        'label: `${playerName} speed flip ${qualityPercent}%${flawSuffix}`,',
         "stats evaluation player player mechanics include player names in titles",
         errors,
     )

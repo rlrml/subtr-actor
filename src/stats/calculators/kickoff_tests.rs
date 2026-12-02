@@ -172,6 +172,7 @@ fn speed_flip_event(player: PlayerId, is_team_0: bool, time: f32, frame: usize) 
         roll_sweep_degrees: 160.0,
         dodge_side_component: 0.8,
         confidence: 0.9,
+        quality: None,
     }
 }
 

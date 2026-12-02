@@ -6,6 +6,7 @@ import {
   renderAbsolutePositioningStats,
   renderHalfFlipStats,
   renderRelativePositioningStats,
+  renderSpeedFlipStats,
   renderWavedashStats,
   renderWhiffStats,
 } from "./stat-modules/renderers.ts";
@@ -192,4 +193,68 @@ test("half flip renderer shows quality counts and derives average quality", () =
   assert.match(html, /Avg quality.*70%/s);
   assert.match(html, /Best quality.*88%/s);
   assert.match(html, /Since last.*0\.75s/s);
+});
+
+test("speed flip renderer shows quality distributions, averages, sub-scores, and top flaws", () => {
+  const speedFlip = createPlayerStatsSnapshot({
+    speed_flip: {
+      count: 4,
+      high_confidence_count: 3,
+      clean_count: 2,
+      elite_quality_count: 2,
+      solid_quality_count: 1,
+      rough_quality_count: 1,
+      boosted_count: 3,
+      boostless_count: 1,
+      kickoff_count: 2,
+      supersonic_count: 3,
+      last_quality: 0.88,
+      best_quality: 0.94,
+      cumulative_quality: 3.2,
+      last_cancel_onset_ms: 48,
+      best_cancel_onset_ms: 35,
+      cumulative_cancel_onset_ms: 240,
+      cancel_onset_sample_count: 4,
+      last_dodge_angle_degrees: 34,
+      cumulative_dodge_angle_degrees: 144,
+      dodge_angle_sample_count: 4,
+      quality_sample_count: 4,
+      cumulative_cancel_timing_score: 3.4,
+      cumulative_cancel_hold_score: 3.2,
+      cumulative_dodge_angle_score: 3.6,
+      cumulative_jump_crispness_score: 3.0,
+      cumulative_recovery_score: 3.2,
+      cumulative_boost_efficiency_score: 2.7,
+      boost_efficiency_sample_count: 3,
+      cumulative_pre_turn_angle_degrees: 24,
+      cumulative_max_height: 340,
+      cumulative_first_jump_delay_seconds: 0.44,
+      first_jump_delay_sample_count: 4,
+      last_primary_flaw: "late_cancel",
+      time_since_last_speed_flip: 1.5,
+      labeled_event_counts: {
+        entries: [
+          {
+            labels: [{ key: "primary_flaw", value: "clean" }],
+            count: 2,
+          },
+          {
+            labels: [{ key: "primary_flaw", value: "late_cancel" }],
+            count: 2,
+          },
+        ],
+      },
+    },
+  }).speed_flip;
+
+  const html = renderSpeedFlipStats(speedFlip);
+
+  assert.match(html, /Attempts.*4/s);
+  assert.match(html, /Clean.*2 \(50%\)/s);
+  assert.match(html, /Elite \/ Solid \/ Rough.*2 \/ 1 \/ 1/s);
+  assert.match(html, /Boosted \/ boostless.*3 \/ 1/s);
+  assert.match(html, /Last \/ Avg \/ Best.*88% \/ 80% \/ 94%/s);
+  assert.match(html, /Cancel avg \/ best.*60ms \/ 35ms/s);
+  assert.match(html, /Top flaws.*late cancel \(2\)/s);
+  assert.match(html, /Last feedback.*late cancel/s);
 });

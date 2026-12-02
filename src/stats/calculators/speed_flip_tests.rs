@@ -614,3 +614,93 @@ fn rejects_aerial_dodge_not_started_from_ground() {
         pipeline.events()
     );
 }
+
+#[test]
+fn quality_assessment_grades_clean_execution_above_late_or_wide_flips() {
+    // Clean fast-cancelled ~34-degree speed flip.
+    let clean_events = run_simulated_dodge(
+        glam::Vec3::new(1.45, 1.86, 0.0),
+        glam::Vec3::new(FAST, 0.0, 0.0),
+        |elapsed| if elapsed >= 0.04 { 1.0 } else { 0.0 },
+    );
+    assert_eq!(clean_events.len(), 1);
+    let clean = clean_events[0].quality.as_ref().expect("quality present");
+    assert_eq!(clean.primary_flaw, SpeedFlipFlaw::Clean);
+    assert_eq!(clean.boost_mode, SpeedFlipBoostMode::Boostless);
+    assert!(
+        clean.overall_score >= 0.85,
+        "expected clean speed flip to score >= 0.85, got {clean:#?}"
+    );
+    assert!(clean.cancel_onset_ms.expect("cancel onset") < 60.0);
+
+    // Late-cancelled speed flip should score lower and diagnose LateCancel.
+    let late_events = run_simulated_dodge(
+        glam::Vec3::new(1.45, 1.86, 0.0),
+        glam::Vec3::new(FAST, 0.0, 0.0),
+        |elapsed| if elapsed >= 0.17 { 1.0 } else { 0.0 },
+    );
+    assert_eq!(late_events.len(), 1);
+    let late = late_events[0].quality.as_ref().expect("quality present");
+    assert!(
+        late.overall_score < clean.overall_score - 0.15,
+        "late cancel ({:.2}) should score well below clean ({:.2})",
+        late.overall_score,
+        clean.overall_score
+    );
+    assert_eq!(late.primary_flaw, SpeedFlipFlaw::LateCancel);
+
+    // Wide side-biased (~64° stick angle) speed flip should diagnose WideDodgeAngle.
+    let wide_events = run_simulated_dodge(
+        glam::Vec3::new(2.34, 0.98, 0.0),
+        glam::Vec3::new(FAST, 0.0, 0.0),
+        |elapsed| if elapsed >= 0.04 { 1.0 } else { 0.0 },
+    );
+    assert_eq!(wide_events.len(), 1);
+    let wide = wide_events[0].quality.as_ref().expect("quality present");
+    assert!(wide.dodge_angle_off_forward_degrees.expect("angle") > 60.0);
+    assert_eq!(wide.primary_flaw, SpeedFlipFlaw::WideDodgeAngle);
+}
+
+#[test]
+fn speed_flip_stats_accumulator_tracks_quality_and_boost_modes() {
+    let clean_events = run_simulated_dodge(
+        glam::Vec3::new(1.45, 1.86, 0.0),
+        glam::Vec3::new(FAST, 0.0, 0.0),
+        |elapsed| if elapsed >= 0.04 { 1.0 } else { 0.0 },
+    );
+    let late_events = run_simulated_dodge(
+        glam::Vec3::new(1.45, 1.86, 0.0),
+        glam::Vec3::new(FAST, 0.0, 0.0),
+        |elapsed| if elapsed >= 0.17 { 1.0 } else { 0.0 },
+    );
+    let mut accumulator = SpeedFlipStatsAccumulator::new();
+    accumulator.apply_event(&clean_events[0]);
+    accumulator.apply_event(&late_events[0]);
+
+    let stats = accumulator
+        .player_stats()
+        .get(&boxcars::RemoteId::Steam(1))
+        .expect("player stats");
+    let clean_q = clean_events[0].quality.as_ref().expect("clean quality");
+    let late_q = late_events[0].quality.as_ref().expect("late quality");
+    assert_eq!(stats.count, 2);
+    assert_eq!(stats.clean_count, 1);
+    assert_eq!(stats.elite_quality_count, 1);
+    assert_eq!(stats.solid_quality_count + stats.rough_quality_count, 1);
+    assert_eq!(stats.boostless_count, 2);
+    assert_eq!(stats.boosted_count, 0);
+    assert_eq!(stats.quality_sample_count, 2);
+    assert_eq!(stats.flaw_count(SpeedFlipFlaw::Clean), 1);
+    assert_eq!(stats.flaw_count(SpeedFlipFlaw::LateCancel), 1);
+    assert_eq!(stats.last_primary_flaw, Some(SpeedFlipFlaw::LateCancel));
+    assert_eq!(stats.last_quality, Some(late_q.overall_score));
+    assert_eq!(stats.best_quality, clean_q.overall_score);
+    assert_eq!(stats.best_cancel_onset_ms, clean_q.cancel_onset_ms);
+    assert!(stats.average_cancel_onset_ms().is_some());
+    assert!(stats.average_dodge_angle_degrees().is_some());
+    assert!(stats.average_cancel_timing_score().is_some());
+    assert!(stats.average_cancel_hold_score().is_some());
+    assert!(stats.average_dodge_angle_score().is_some());
+    assert!(stats.average_jump_crispness_score().is_some());
+    assert!(stats.average_recovery_score().is_some());
+}

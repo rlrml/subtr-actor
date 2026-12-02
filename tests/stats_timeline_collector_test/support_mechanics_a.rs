@@ -166,6 +166,10 @@ fn assert_speed_flip_events_reconstruct_serialized_partial_sums(
                 && speed_flip_events[speed_flip_event_index].resolved_frame <= frame.frame_number
             {
                 let event = &speed_flip_events[speed_flip_event_index];
+                let quality_score = event
+                    .quality
+                    .as_ref()
+                    .map_or(event.confidence, |quality| quality.overall_score);
                 speed_flip_players
                     .entry(event.player.clone())
                     .or_default()
@@ -174,7 +178,7 @@ fn assert_speed_flip_events_reconstruct_serialized_partial_sums(
                         event.time,
                         event.resolved_frame,
                         event.resolved_time,
-                        event.confidence,
+                        quality_score,
                         event.confidence >= SPEED_FLIP_HIGH_CONFIDENCE,
                     );
                 last_speed_flip_player = Some(event.player.clone());

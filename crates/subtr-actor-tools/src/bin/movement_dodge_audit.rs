@@ -57,7 +57,7 @@ fn main() -> anyhow::Result<()> {
     };
 
     println!(
-        "idx\tclock\tabs_time\tframe\tplayer\tteam\tz\tspeed\tdspeed\timpulse_mag\tfwd\tright\tup\tdir_label\tconf\tonset_pitch\tonset_roll\tmin_fwd_z\tmax_fwd_dev\tmax_up_dev\tmin_up_z\ttq_x\ttq_y\ttq_hmag\tmean_c\tlate_c\tc_dur\ttwin_div\ttwin_pref\tconv_deg\troll_dom\tmech_kind\tcurrent\tsf_conf\tsf_align\tsf_nose_sweep\tsf_roll_sweep\ttrue_label"
+        "idx\tclock\tabs_time\tframe\tplayer\tteam\tz\tspeed\tdspeed\timpulse_mag\tfwd\tright\tup\tdir_label\tconf\tonset_pitch\tonset_roll\tmin_fwd_z\tmax_fwd_dev\tmax_up_dev\tmin_up_z\ttq_x\ttq_y\ttq_hmag\tmean_c\tlate_c\tc_dur\ttwin_div\ttwin_pref\tconv_deg\troll_dom\tmech_kind\tcurrent\tsf_conf\tsf_qual\tsf_onset_ms\tsf_stick_ang\tsf_pre_turn\tsf_flaw\tsf_align\tsf_nose_sweep\tsf_roll_sweep\ttrue_label"
     );
     let mut idx = 0;
     for dodge in &dodges {
@@ -118,8 +118,9 @@ fn main() -> anyhow::Result<()> {
                 None => (None, None, None, None, None, None, None, String::new()),
             };
         let speed_flip = matching_speed_flip(dodge);
+        let sf_quality = speed_flip.and_then(|event| event.quality.as_ref());
         println!(
-            "{idx}\t{clock}\t{:.3}\t{}\t{}\t{}\t{}\t{:.0}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t",
+            "{idx}\t{clock}\t{:.3}\t{}\t{}\t{}\t{}\t{:.0}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t",
             dodge.time,
             dodge.frame,
             player_name(&names, &dodge.player),
@@ -156,6 +157,16 @@ fn main() -> anyhow::Result<()> {
                 ""
             },
             opt(speed_flip.map(|event| event.confidence), 3),
+            opt(sf_quality.map(|q| q.overall_score), 3),
+            opt(sf_quality.and_then(|q| q.cancel_onset_ms), 1),
+            opt(
+                sf_quality.and_then(|q| q.dodge_angle_off_forward_degrees),
+                1
+            ),
+            opt(sf_quality.map(|q| q.pre_turn_angle_degrees), 1),
+            sf_quality
+                .map(|q| format!("{:?}", q.primary_flaw))
+                .unwrap_or_default(),
             opt(speed_flip.map(|event| event.min_travel_alignment), 3),
             opt(
                 speed_flip.map(|event| event.max_forward_deviation_degrees),

@@ -13,7 +13,7 @@ use clap::Parser;
 use serde::Serialize;
 use subtr_actor::{
     DodgeEvent, DodgeMechanicKind, EventPayload, PlayerId, ReplayMeta, SpeedFlipEvent,
-    StatsTimelineCollector,
+    SpeedFlipQuality, StatsTimelineCollector,
 };
 
 #[derive(Debug, Parser)]
@@ -45,6 +45,7 @@ struct CanonicalDodgeRecord {
     mechanic_kind: Option<DodgeMechanicKind>,
     current_speed_flip: bool,
     current_speed_flip_confidence: Option<f32>,
+    speed_flip_quality: Option<SpeedFlipQuality>,
     has_dodge_torque: bool,
     roll_direction_sign: f32,
     abs_torque_x: Option<f32>,
@@ -52,10 +53,14 @@ struct CanonicalDodgeRecord {
     torque_horizontal_magnitude: Option<f32>,
     forward_diagonal_score: Option<f32>,
     torque_pitch_angle_degrees: Option<f32>,
+    stick_angle_off_forward_degrees: Option<f32>,
+    first_jump_to_dodge_seconds: Option<f32>,
+    pre_turn_angle_degrees: Option<f32>,
     mean_pitch_cancel: Option<f32>,
     late_pitch_cancel: Option<f32>,
     cancel_duration_seconds: Option<f32>,
     cancel_onset_seconds: Option<f32>,
+    subframe_cancel_onset_seconds: Option<f32>,
     twin_forward_divergence_degrees: Option<f32>,
     twin_orientation_divergence_degrees: Option<f32>,
     uncancelled_twin_forward_error_degrees: Option<f32>,
@@ -170,6 +175,7 @@ fn main() -> anyhow::Result<()> {
                 mechanic_kind: p.map(|physics| physics.mechanic_kind),
                 current_speed_flip: sf.is_some(),
                 current_speed_flip_confidence: sf.map(|event| event.confidence),
+                speed_flip_quality: sf.and_then(|event| event.quality.clone()),
                 has_dodge_torque: dodge.dodge_torque.is_some(),
                 roll_direction_sign,
                 abs_torque_x,
@@ -178,10 +184,17 @@ fn main() -> anyhow::Result<()> {
                 forward_diagonal_score: p.and_then(|physics| physics.forward_diagonal_score),
                 torque_pitch_angle_degrees: p
                     .and_then(|physics| physics.torque_pitch_angle_degrees),
+                stick_angle_off_forward_degrees: p
+                    .and_then(|physics| physics.stick_angle_off_forward_degrees),
+                first_jump_to_dodge_seconds: p
+                    .and_then(|physics| physics.first_jump_to_dodge_seconds),
+                pre_turn_angle_degrees: p.map(|physics| physics.pre_turn_angle_degrees),
                 mean_pitch_cancel: p.map(|physics| physics.mean_pitch_cancel),
                 late_pitch_cancel: p.map(|physics| physics.late_pitch_cancel),
                 cancel_duration_seconds: p.map(|physics| physics.cancel_duration_seconds),
                 cancel_onset_seconds: p.and_then(|physics| physics.cancel_onset_seconds),
+                subframe_cancel_onset_seconds: p
+                    .and_then(|physics| physics.subframe_cancel_onset_seconds),
                 twin_forward_divergence_degrees: p
                     .map(|physics| physics.twin_forward_divergence_degrees),
                 twin_orientation_divergence_degrees: p

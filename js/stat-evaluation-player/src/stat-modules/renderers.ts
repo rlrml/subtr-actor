@@ -537,17 +537,117 @@ export function renderFlickStats(flick: PlayerStatsSnapshot["flick"] | undefined
   `;
 }
 
+function formatSpeedFlipFlaw(flaw: string | null | undefined): string {
+  if (!flaw) {
+    return "—";
+  }
+  return flaw.replaceAll("_", " ");
+}
+
+function formatSpeedFlipFlawDistribution(
+  speedFlip: PlayerStatsSnapshot["speed_flip"] | undefined,
+): string {
+  const entries = speedFlip?.labeled_event_counts?.entries;
+  if (!entries?.length) {
+    return "—";
+  }
+  const flawTotals = new Map<string, number>();
+  for (const entry of entries) {
+    const flawLabel = entry.labels.find((label) => label.key === "primary_flaw")?.value;
+    if (!flawLabel || flawLabel === "clean") {
+      continue;
+    }
+    flawTotals.set(flawLabel, (flawTotals.get(flawLabel) ?? 0) + entry.count);
+  }
+  if (flawTotals.size === 0) {
+    return "none";
+  }
+  return [...flawTotals.entries()]
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+    .slice(0, 3)
+    .map(([flaw, count]) => `${flaw.replaceAll("_", " ")} (${count})`)
+    .join(", ");
+}
+
 export function renderSpeedFlipStats(
   speedFlip: PlayerStatsSnapshot["speed_flip"] | undefined,
 ): string {
-  const averageQuality =
-    speedFlip && speedFlip.count > 0 ? speedFlip.cumulative_quality / speedFlip.count : undefined;
+  const count = speedFlip?.count ?? 0;
+  const averageQuality = speedFlip && count > 0 ? speedFlip.cumulative_quality / count : undefined;
+  const cleanRate = speedFlip && count > 0 ? (speedFlip.clean_count * 100) / count : undefined;
+  const lastQualityPercent = percentageFromUnit(speedFlip?.last_quality);
+  const averageQualityPercent = percentageFromUnit(averageQuality);
+  const bestQualityPercent = percentageFromUnit(speedFlip?.best_quality);
+  const avgCancelMs =
+    speedFlip && speedFlip.cancel_onset_sample_count > 0
+      ? speedFlip.cumulative_cancel_onset_ms / speedFlip.cancel_onset_sample_count
+      : undefined;
+  const avgDodgeAngle =
+    speedFlip && speedFlip.dodge_angle_sample_count > 0
+      ? speedFlip.cumulative_dodge_angle_degrees / speedFlip.dodge_angle_sample_count
+      : undefined;
+  const qualitySamples = speedFlip?.quality_sample_count ?? 0;
+  const avgCancelTimingPercent =
+    speedFlip && qualitySamples > 0
+      ? percentageFromUnit(speedFlip.cumulative_cancel_timing_score / qualitySamples)
+      : undefined;
+  const avgCancelHoldPercent =
+    speedFlip && qualitySamples > 0
+      ? percentageFromUnit(speedFlip.cumulative_cancel_hold_score / qualitySamples)
+      : undefined;
+  const avgDodgeAngleScorePercent =
+    speedFlip && qualitySamples > 0
+      ? percentageFromUnit(speedFlip.cumulative_dodge_angle_score / qualitySamples)
+      : undefined;
+  const avgJumpCrispnessPercent =
+    speedFlip && qualitySamples > 0
+      ? percentageFromUnit(speedFlip.cumulative_jump_crispness_score / qualitySamples)
+      : undefined;
+  const avgRecoveryPercent =
+    speedFlip && qualitySamples > 0
+      ? percentageFromUnit(speedFlip.cumulative_recovery_score / qualitySamples)
+      : undefined;
+  const avgBoostEffPercent =
+    speedFlip && speedFlip.boost_efficiency_sample_count > 0
+      ? percentageFromUnit(
+          speedFlip.cumulative_boost_efficiency_score / speedFlip.boost_efficiency_sample_count,
+        )
+      : undefined;
+  const avgPreTurn =
+    speedFlip && qualitySamples > 0
+      ? speedFlip.cumulative_pre_turn_angle_degrees / qualitySamples
+      : undefined;
+  const avgMaxHeight =
+    speedFlip && qualitySamples > 0 ? speedFlip.cumulative_max_height / qualitySamples : undefined;
+  const avgJumpDelayMs =
+    speedFlip && speedFlip.first_jump_delay_sample_count > 0
+      ? (speedFlip.cumulative_first_jump_delay_seconds / speedFlip.first_jump_delay_sample_count) *
+        1000
+      : undefined;
+  const qualityBandSummary =
+    speedFlip && count > 0
+      ? `${speedFlip.elite_quality_count} / ${speedFlip.solid_quality_count} / ${speedFlip.rough_quality_count}`
+      : "—";
+  const cleanSummary =
+    speedFlip && count > 0
+      ? `${speedFlip.clean_count} (${formatPercentage(cleanRate)})`
+      : formatInteger(speedFlip?.clean_count);
+
   return `
     <div class="stat-row"><span class="label">Attempts</span><span class="value">${formatInteger(speedFlip?.count)}</span></div>
-    <div class="stat-row"><span class="label">High conf</span><span class="value">${formatInteger(speedFlip?.high_confidence_count)}</span></div>
-    <div class="stat-row"><span class="label">Last quality</span><span class="value">${formatNumber(asNumber(speedFlip?.last_quality), 0, "%")}</span></div>
-    <div class="stat-row"><span class="label">Avg quality</span><span class="value">${formatNumber(averageQuality, 0, "%")}</span></div>
-    <div class="stat-row"><span class="label">Best quality</span><span class="value">${formatNumber(asNumber(speedFlip?.best_quality), 0, "%")}</span></div>
+    <div class="stat-row"><span class="label">Clean</span><span class="value">${cleanSummary}</span></div>
+    <div class="stat-row"><span class="label">Elite / Solid / Rough</span><span class="value">${qualityBandSummary}</span></div>
+    <div class="stat-row"><span class="label">Boosted / boostless</span><span class="value">${formatInteger(speedFlip?.boosted_count)} / ${formatInteger(speedFlip?.boostless_count)}</span></div>
+    <div class="stat-row"><span class="label">Kickoff / supersonic</span><span class="value">${formatInteger(speedFlip?.kickoff_count)} / ${formatInteger(speedFlip?.supersonic_count)}</span></div>
+    <div class="stat-row"><span class="label">Last / Avg / Best</span><span class="value">${formatNumber(lastQualityPercent, 0, "%")} / ${formatNumber(averageQualityPercent, 0, "%")} / ${formatNumber(bestQualityPercent, 0, "%")}</span></div>
+    <div class="stat-row"><span class="label">Cancel avg / best</span><span class="value">${formatNumber(avgCancelMs, 0, "ms")} / ${formatNumber(asNumber(speedFlip?.best_cancel_onset_ms), 0, "ms")}</span></div>
+    <div class="stat-row"><span class="label">Avg angle / pre-turn</span><span class="value">${formatNumber(avgDodgeAngle, 1, "°")} / ${formatNumber(avgPreTurn, 1, "°")}</span></div>
+    <div class="stat-row"><span class="label">Jump delay / height</span><span class="value">${formatNumber(avgJumpDelayMs, 0, "ms")} / ${formatNumber(avgMaxHeight, 0, "uu")}</span></div>
+    <div class="stat-row"><span class="label">Sub: timing / hold</span><span class="value">${formatNumber(avgCancelTimingPercent, 0, "%")} / ${formatNumber(avgCancelHoldPercent, 0, "%")}</span></div>
+    <div class="stat-row"><span class="label">Sub: angle / jump</span><span class="value">${formatNumber(avgDodgeAngleScorePercent, 0, "%")} / ${formatNumber(avgJumpCrispnessPercent, 0, "%")}</span></div>
+    <div class="stat-row"><span class="label">Sub: recov / boost</span><span class="value">${formatNumber(avgRecoveryPercent, 0, "%")} / ${formatNumber(avgBoostEffPercent, 0, "%")}</span></div>
+    <div class="stat-row"><span class="label">Top flaws</span><span class="value">${formatSpeedFlipFlawDistribution(speedFlip)}</span></div>
+    <div class="stat-row"><span class="label">Last feedback</span><span class="value">${formatSpeedFlipFlaw(speedFlip?.last_primary_flaw)}</span></div>
     <div class="stat-row"><span class="label">Since last</span><span class="value">${formatNumber(asNumber(speedFlip?.time_since_last_speed_flip), 2, "s")}</span></div>
   `;
 }
