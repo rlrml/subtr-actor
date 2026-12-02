@@ -15,6 +15,14 @@ const AIR_DRIBBLE_TOUCH_MAX_GAP_SECONDS: f32 = 3.0;
 /// where breaking the dribble is correct, while a true wall dribble keeps the
 /// ball well above resting height.
 const AIR_DRIBBLE_BALL_GROUND_RETURN_MAX_Z: f32 = 110.0;
+/// Ball clearance from a wall or the ceiling at which the ball is touching it.
+const AIR_DRIBBLE_BALL_SURFACE_CONTACT_MAX_GAP: f32 = 15.0;
+/// A sampled frame can miss the contact itself, so within this clearance a
+/// reversal of the ball's velocity along the surface normal (toward it, then
+/// away, by at least [`AIR_DRIBBLE_BALL_SURFACE_REBOUND_MIN_SPEED`]) also counts.
+const AIR_DRIBBLE_BALL_SURFACE_REBOUND_MAX_GAP: f32 = 80.0;
+const AIR_DRIBBLE_BALL_SURFACE_REBOUND_MIN_SPEED: f32 = 50.0;
+const GOAL_MOUTH_MAX_BALL_Z: f32 = 642.775 + BALL_RADIUS_Z;
 const WALL_TAKEOFF_MIN_Z: f32 = 120.0;
 const SIDE_WALL_START_ABS_X: f32 = 3200.0;
 const BACK_WALL_START_ABS_Y: f32 = 4600.0;
@@ -77,6 +85,8 @@ struct ActiveAirDribble {
     /// minimum — not the touch's own ball height — is what detects the ball
     /// returning to the ground between touches.
     min_ball_z_since_last_touch: f32,
+    /// The ball touched a wall or the ceiling since the most recent touch.
+    ball_hit_surface_since_last_touch: bool,
 }
 
 impl ActiveAirDribble {
@@ -99,6 +109,7 @@ impl ActiveAirDribble {
             touch_count: 1,
             air_touch_count: u32::from(is_qualifying_air_dribble_touch(touch)),
             min_ball_z_since_last_touch: f32::INFINITY,
+            ball_hit_surface_since_last_touch: false,
         })
     }
 
@@ -115,6 +126,7 @@ impl ActiveAirDribble {
         self.touch_count += 1;
         self.air_touch_count += u32::from(is_qualifying_air_dribble_touch(touch));
         self.min_ball_z_since_last_touch = f32::INFINITY;
+        self.ball_hit_surface_since_last_touch = false;
         Some(())
     }
 
@@ -122,8 +134,9 @@ impl ActiveAirDribble {
         self.min_ball_z_since_last_touch = self.min_ball_z_since_last_touch.min(ball_z);
     }
 
-    fn ball_returned_to_ground_since_last_touch(&self) -> bool {
+    fn ball_left_the_dribble_since_last_touch(&self) -> bool {
         self.min_ball_z_since_last_touch <= AIR_DRIBBLE_BALL_GROUND_RETURN_MAX_Z
+            || self.ball_hit_surface_since_last_touch
     }
 
     fn event(self) -> Option<BallCarryEvent> {
@@ -181,6 +194,43 @@ fn touch_gaps(player_position: glam::Vec3, ball_position: glam::Vec3) -> (f32, f
     )
 }
 
+/// Whether the ball is touching, or has just rebounded off, a wall or the
+/// ceiling (goal mouths are openings, not walls).
+fn ball_contacts_wall_or_ceiling(
+    position: glam::Vec3,
+    velocity: glam::Vec3,
+    previous_velocity: Option<glam::Vec3>,
+) -> bool {
+    let (wall, outward, wall_distance) = nearest_arena_wall(position);
+    let in_goal_mouth = wall == ArenaWall::Back
+        && position.x.abs() <= BACK_WALL_GOAL_MOUTH_HALF_WIDTH_X
+        && position.z <= GOAL_MOUTH_MAX_BALL_Z;
+    let ceiling = (glam::Vec3::Z, SOCCAR_CEILING_Z - position.z);
+    let wall = (!in_goal_mouth).then_some((outward, wall_distance));
+    std::iter::once(ceiling)
+        .chain(wall)
+        .any(|(normal, distance)| {
+            let clearance = distance - BALL_RADIUS_Z;
+            clearance <= AIR_DRIBBLE_BALL_SURFACE_CONTACT_MAX_GAP
+                || (clearance <= AIR_DRIBBLE_BALL_SURFACE_REBOUND_MAX_GAP
+                    && previous_velocity.is_some_and(|previous| {
+                        previous.dot(normal) >= AIR_DRIBBLE_BALL_SURFACE_REBOUND_MIN_SPEED
+                            && velocity.dot(normal) <= -AIR_DRIBBLE_BALL_SURFACE_REBOUND_MIN_SPEED
+                    }))
+        })
+}
+
+/// Whether the car is on the floor, a wall or the ceiling.
+fn player_touches_surface(player: &PlayerSample) -> bool {
+    let (Some(body), Some(position)) = (player.rigid_body.as_ref(), player.position()) else {
+        return false;
+    };
+    PlayerVerticalBand::from_height(position.z).is_grounded()
+        || car_hitbox_touches_floor(body, player.hitbox)
+        || wall_aerial_surface_contact(body).is_some()
+        || player_is_on_ceiling(position)
+}
+
 fn is_qualifying_air_dribble_touch(touch: &TouchClassificationEvent) -> bool {
     matches!(touch.tag("surface"), Some("air"))
         && touch
@@ -194,6 +244,7 @@ pub struct AirDribbleCalculator {
     events: EventStream<BallCarryEvent>,
     active: Option<ActiveAirDribble>,
     processed_touch_count: usize,
+    previous_ball_velocity: Option<glam::Vec3>,
 }
 
 impl AirDribbleCalculator {
@@ -224,7 +275,7 @@ impl AirDribbleCalculator {
             active.player_id == touch.player
                 && active.is_team_0 == touch.is_team_0
                 && touch.time - active.end_time <= AIR_DRIBBLE_TOUCH_MAX_GAP_SECONDS
-                && !active.ball_returned_to_ground_since_last_touch()
+                && !active.ball_left_the_dribble_since_last_touch()
         });
         if same_sequence {
             if self
@@ -263,7 +314,7 @@ impl AirDribbleCalculator {
         &mut self,
         frame: &FrameInfo,
         ball: &BallFrameState,
-        _players: &PlayerFrameState,
+        players: &PlayerFrameState,
         live_play: &LivePlayState,
         touch_events: &[TouchClassificationEvent],
     ) -> SubtrActorResult<()> {
@@ -271,10 +322,38 @@ impl AirDribbleCalculator {
         if !live_play.is_live_play {
             self.finish_active();
             self.processed_touch_count = touch_events.len();
+            self.previous_ball_velocity = ball.velocity();
             return Ok(());
         }
-        if let (Some(active), Some(position)) = (self.active.as_mut(), ball.position()) {
-            active.observe_ball_height(position.z);
+        let touched_this_frame = touch_events[self.processed_touch_count..]
+            .iter()
+            .any(|touch| touch.frame <= frame.frame_number);
+        let previous_ball_velocity =
+            std::mem::replace(&mut self.previous_ball_velocity, ball.velocity());
+        if let (Some(active), Some(sample)) = (self.active.as_mut(), ball.sample()) {
+            active.observe_ball_height(sample.position().z);
+            // A wall or ceiling bounce between airborne touches breaks the
+            // dribble; a wall carry before them does not.
+            if active.has_qualifying_air_touch()
+                && !touched_this_frame
+                && ball_contacts_wall_or_ceiling(
+                    sample.position(),
+                    sample.velocity(),
+                    previous_ball_velocity,
+                )
+            {
+                active.ball_hit_surface_since_last_touch = true;
+            }
+        }
+        // Once airborne touches have started, the dribbler landing on any
+        // surface ends the dribble.
+        if self.active.as_ref().is_some_and(|active| {
+            active.has_qualifying_air_touch()
+                && players
+                    .player(&active.player_id)
+                    .is_some_and(player_touches_surface)
+        }) {
+            self.finish_active();
         }
         if self
             .active
