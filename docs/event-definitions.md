@@ -343,6 +343,7 @@ A touch that moves the ball from a wide attacking position toward the central at
 - Start a pending center from a live-play touch, unless that player immediately has a shot or goal event.
 - Watch the ball for a short window after the touch and require meaningful travel from a wide x-position toward a more central x-position in the attacking half.
 - Clear the candidate when it ages out, loses attribution, or becomes a shot/goal by the same player instead of a center.
+- Hold a completed center until 3s after its touch, and drop it if the game credits that player with a shot or goal before the hold ends and before anyone on their team touches the ball again.
 
 **Limitations**
 

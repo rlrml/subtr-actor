@@ -138,6 +138,15 @@ fn update_with_events(
         .unwrap();
 }
 
+fn end_shot_credit_hold(calculator: &mut CenterCalculator, frame_number: usize, time: f32) {
+    update(
+        calculator,
+        frame(frame_number, time),
+        ball(glam::Vec3::new(0.0, 3000.0, BALL_RADIUS_Z)),
+        vec![],
+    );
+}
+
 #[test]
 fn counts_wide_touch_that_moves_ball_into_central_attacking_lane() {
     let player = PlayerId::Steam(1);
@@ -155,6 +164,8 @@ fn counts_wide_touch_that_moves_ball_into_central_attacking_lane() {
         ball(glam::Vec3::new(900.0, 3000.0, BALL_RADIUS_Z)),
         vec![],
     );
+
+    end_shot_credit_hold(&mut calculator, 50, 4.0);
 
     assert_eq!(calculator.events().len(), 1);
     assert_eq!(calculator.team_zero_stats().count, 1);
@@ -186,6 +197,8 @@ fn uses_latest_touch_as_pending_center_when_aggregate_events_are_out_of_order() 
         vec![],
     );
 
+    end_shot_credit_hold(&mut calculator, 60, 5.0);
+
     assert_eq!(calculator.events().len(), 1);
     let center = &calculator.events()[0];
     assert_eq!(center.player, latest_player);
@@ -214,6 +227,8 @@ fn uses_best_contact_as_pending_center_when_aggregate_events_have_same_timestamp
         ball(glam::Vec3::new(900.0, 3000.0, BALL_RADIUS_Z)),
         vec![],
     );
+
+    end_shot_credit_hold(&mut calculator, 60, 5.0);
 
     assert_eq!(calculator.events().len(), 1);
     assert_eq!(calculator.events()[0].player, best_contact);
@@ -393,4 +408,69 @@ fn opponent_touch_replaces_pending_center() {
 
     assert!(calculator.events().is_empty());
     assert_eq!(calculator.team_zero_stats().count, 0);
+}
+
+#[test]
+fn completed_center_is_dropped_by_shot_credited_while_held() {
+    let player = PlayerId::Steam(1);
+    let opponent = PlayerId::Steam(2);
+    let mut calculator = CenterCalculator::new();
+
+    update(
+        &mut calculator,
+        frame(10, 1.0),
+        ball(glam::Vec3::new(2600.0, 2600.0, BALL_RADIUS_Z)),
+        vec![touch(10, 1.0, Some(player.clone()), true)],
+    );
+    update(
+        &mut calculator,
+        frame(20, 1.8),
+        ball(glam::Vec3::new(900.0, 3000.0, BALL_RADIUS_Z)),
+        vec![],
+    );
+    update_with_events(
+        &mut calculator,
+        frame(30, 2.6),
+        ball(glam::Vec3::new(600.0, 4800.0, BALL_RADIUS_Z)),
+        vec![touch(30, 2.6, Some(opponent), false)],
+        FrameEventsState {
+            player_stat_events: vec![shot_event(30, 2.6, player, true)],
+            ..FrameEventsState::default()
+        },
+    );
+    end_shot_credit_hold(&mut calculator, 50, 4.0);
+
+    assert!(calculator.events().is_empty());
+}
+
+#[test]
+fn shot_after_centering_players_retouch_does_not_drop_center() {
+    let player = PlayerId::Steam(1);
+    let mut calculator = CenterCalculator::new();
+
+    update(
+        &mut calculator,
+        frame(10, 1.0),
+        ball(glam::Vec3::new(2600.0, 2600.0, BALL_RADIUS_Z)),
+        vec![touch(10, 1.0, Some(player.clone()), true)],
+    );
+    update(
+        &mut calculator,
+        frame(20, 1.8),
+        ball(glam::Vec3::new(900.0, 3000.0, BALL_RADIUS_Z)),
+        vec![],
+    );
+    update_with_events(
+        &mut calculator,
+        frame(30, 2.6),
+        ball(glam::Vec3::new(600.0, 3800.0, BALL_RADIUS_Z)),
+        vec![touch(30, 2.6, Some(player.clone()), true)],
+        FrameEventsState {
+            player_stat_events: vec![shot_event(30, 2.6, player.clone(), true)],
+            ..FrameEventsState::default()
+        },
+    );
+
+    assert_eq!(calculator.events().len(), 1);
+    assert_eq!(calculator.events()[0].player, player);
 }

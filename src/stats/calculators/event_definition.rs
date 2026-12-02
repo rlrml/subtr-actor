@@ -693,6 +693,7 @@ define_stats_event!(
         "Start a pending center from a live-play touch, unless that player immediately has a shot or goal event.",
         "Watch the ball for a short window after the touch and require meaningful travel from a wide x-position toward a more central x-position in the attacking half.",
         "Clear the candidate when it ages out, loses attribution, or becomes a shot/goal by the same player instead of a center.",
+        "Hold a completed center until 3s after its touch, and drop it if the game credits that player with a shot or goal before the hold ends and before anyone on their team touches the ball again.",
     ],
     scope = EventScope::Player
 );
@@ -1290,7 +1291,8 @@ pub(crate) const WALL_AERIAL_SHOT_EMITTED_EVENTS: &[EmittedEvent] = &[produced_e
 pub(crate) const CENTER_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
     &CENTER_EVENT_DEFINITION,
     "center",
-    FinalizationHorizon::EndPlus(0.0),
+    // Held until the touch's Shot/Goal credit window closes.
+    FinalizationHorizon::EndPlus(3.0),
     "center",
     "CenterNode",
     "CenterCalculator",
