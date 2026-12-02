@@ -211,6 +211,10 @@ SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper car, uint32_t playerInde
 }
 
 void SubtrActorPlugin::resetLiveState() {
+  rejectNextLiveFrame = false;
+  if (liveCapture.is_open()) {
+    liveCapture.close();
+  }
   stopInputScript();
   frameNumber = 0;
   inputTickNumber = 0;

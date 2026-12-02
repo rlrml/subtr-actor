@@ -353,7 +353,35 @@ bool SubtrActorPlugin::processLiveSample() {
   inputTickNumber += 1;
   const auto sampleStarted = std::chrono::steady_clock::now();
   SaLiveFrame frame = sampleFrame();
+#ifdef SUBTR_ACTOR_TESTBED
+  if (std::exchange(rejectNextLiveFrame, false) && inputScriptAllowed()) {
+    frame.dt = -std::numeric_limits<float>::infinity();
+  }
+#endif
+  const auto sampled = std::chrono::steady_clock::now();
+#ifdef SUBTR_ACTOR_TESTBED
+  auto record = cvarManager->getCvar("subtr_actor_record_frames");
+  if (record.getBoolValue() && inputScriptAllowed()) {
+    if (!liveCapture.is_open()) {
+      const auto path = gameWrapper->GetDataFolder() / "subtr-actor" /
+          std::format("frames-{}.saf", std::chrono::system_clock::now().time_since_epoch().count());
+      liveCapture.open(path, std::ios::binary);
+      liveCapture.write(live_capture::magic, sizeof(live_capture::magic) - 1);
+      cvarManager->log(std::format("subtr-actor: recording live frames to {}", path.string()));
+    }
+    live_capture::Writer{liveCapture}.frame(frame);
+    if (!liveCapture) {
+      cvarManager->log("subtr-actor: could not write live frame capture");
+      liveCapture.close();
+      record.setValue(0);
+    }
+  } else if (liveCapture.is_open()) {
+    liveCapture.close();
+  }
   const auto processStarted = std::chrono::steady_clock::now();
+#else
+  const auto processStarted = sampled;
+#endif
   const int32_t processResult = processFrame(engine, &frame);
   const auto drainStarted = std::chrono::steady_clock::now();
   if (processResult < 0) {
@@ -394,7 +422,7 @@ bool SubtrActorPlugin::processLiveSample() {
 
   if (profileTimingEnabled()) {
     const double samplingMs =
-        std::chrono::duration<double, std::milli>(processStarted - sampleStarted).count();
+        std::chrono::duration<double, std::milli>(sampled - sampleStarted).count();
     const double processingMs =
         std::chrono::duration<double, std::milli>(drainStarted - processStarted).count();
     const double drainMs =
@@ -501,6 +529,9 @@ void SubtrActorPlugin::tick(std::string) {
     if (!liveMatchFinished) {
       processLiveSample();
       finishAndDrainPendingEvents("match end");
+      if (liveCapture.is_open()) {
+        liveCapture.close();
+      }
       liveMatchFinished = true;
       clearPendingFrameEvents();
     }

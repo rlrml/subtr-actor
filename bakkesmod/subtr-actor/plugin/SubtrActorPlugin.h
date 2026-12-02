@@ -530,9 +530,14 @@ private:
   std::chrono::steady_clock::time_point nextHudMenuOpenAttempt =
       std::chrono::steady_clock::time_point{};
   std::optional<InputScript> inputScript;
+  uintptr_t joinPreviousServer = 0;
+  std::string joinPreviousGuid;
+  std::string joinRequest;
+  bool rejectNextLiveFrame = false;
   bool inputScriptFinished = false;
   bool statsPanelOpen = false;
   bool statsPanelFullMatch = false;
+  std::ofstream liveCapture;
   bool liveMatchEnded = false;
   bool liveMatchFinished = false;
   // Set when the engine reports itself unusable; cleared by resetLiveState.
@@ -958,6 +963,8 @@ private:
   void verifyGraphRuntime(std::vector<std::string> params);
   void selfTestGraphRuntime(std::vector<std::string> params);
   void runInputScriptCommand(std::vector<std::string> params);
+  void offlineJoinCommand(std::vector<std::string> params);
+  void logHudStatus();
   bool inputScriptAllowed();
   void tickPostGameStatsPanel();
   bool processLiveSample();

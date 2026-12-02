@@ -329,6 +329,11 @@ void SubtrActorPlugin::onLoad() {
       1,
       true,
       1000);
+#ifdef SUBTR_ACTOR_TESTBED
+  cvarManager->registerCvar(
+      "subtr_actor_record_frames", "0", "Capture offline live frames for benchmarking.", true,
+      true, 0, true, 1, false);
+#endif
   cvarManager->registerCvar(
       "subtr_actor_profile_enabled",
       "0",
@@ -516,6 +521,32 @@ void SubtrActorPlugin::onLoad() {
       "Shows or hides one event on the stats timeline. "
       "Usage: subtr_actor_stats_timeline_event <event> <on|off|default>",
       PERMISSION_ALL);
+#ifdef SUBTR_ACTOR_TESTBED
+  cvarManager->registerNotifier(
+      "subtr_actor_offline_join", [this](auto params) { offlineJoinCommand(std::move(params)); },
+      "Request or confirm the blue team in a new locally hosted bot match.", PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_offline_clock", [this](std::vector<std::string> params) {
+        if (params.size() != 2 || !inputScriptAllowed()) {
+          return;
+        }
+        auto server = gameWrapper->GetGameEventAsServer();
+        const int seconds = std::atoi(params[1].c_str());
+        if (!server.IsNull() && seconds > 0 && seconds <= 300) {
+          server.SetGameTimeRemaining(static_cast<float>(seconds));
+          server.SetSecondsRemaining(seconds);
+        }
+      }, "Set remaining regulation seconds in a locally hosted match.", PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_offline_reject", [this](auto) {
+        if (inputScriptAllowed() && wasInGame) {
+          rejectNextLiveFrame = true;
+        }
+      }, "Exercise the fatal engine error path on the next offline sample.", PERMISSION_ALL);
+#endif
+  cvarManager->registerNotifier(
+      "subtr_actor_hud_status", [this](auto) { logHudStatus(); },
+      "Log stats panel scope, clock, timeline selection and visible marks.", PERMISSION_ALL);
   cvarManager->registerNotifier(
       "subtr_actor_run_script",
       [this](std::vector<std::string> params) { runInputScriptCommand(std::move(params)); },
