@@ -50,6 +50,9 @@ pub struct HalfVolleyEvent {
 struct FloorBounce {
     time: f32,
     frame: usize,
+    /// The frame of the first contact after the bounce and who touched then;
+    /// only they can still strike the half volley.
+    first_contact: Option<(usize, Vec<Option<PlayerId>>)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -125,6 +128,7 @@ impl HalfVolleyCalculator {
         Some(FloorBounce {
             time: frame.time,
             frame: frame.frame_number,
+            first_contact: None,
         })
     }
 
@@ -135,6 +139,12 @@ impl HalfVolleyCalculator {
     ) -> Option<HalfVolleyEvent> {
         let player = touch.player.clone()?;
         let bounce = self.last_floor_bounce.as_ref()?;
+        if let Some((first_frame, first_players)) = &bounce.first_contact
+            && *first_frame != touch.frame
+            && !first_players.contains(&touch.player)
+        {
+            return None;
+        }
         let bounce_to_touch_seconds = touch.time - bounce.time;
         if !(0.0..=self.config.max_bounce_to_touch_seconds).contains(&bounce_to_touch_seconds) {
             return None;
@@ -261,6 +271,14 @@ impl HalfVolleyCalculator {
         for touch in chronological_touch_events(&touch_state.touch_events) {
             if let Some(event) = self.event_for_touch(ball, touch) {
                 self.record_half_volley(frame, event);
+            }
+            if let Some(bounce) = self.last_floor_bounce.as_mut() {
+                let (first_frame, first_players) = bounce
+                    .first_contact
+                    .get_or_insert_with(|| (touch.frame, Vec::new()));
+                if *first_frame == touch.frame {
+                    first_players.push(touch.player.clone());
+                }
             }
         }
 
