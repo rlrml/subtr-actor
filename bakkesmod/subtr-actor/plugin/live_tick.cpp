@@ -326,20 +326,71 @@ void SubtrActorPlugin::tickMechanicsReviewClipBoundary() {
 }
 
 void SubtrActorPlugin::tickPostGameStatsPanel() {
+  if (gameWrapper->IsInGame() && gameWrapper->GetCurrentGameState().IsNull()) {
+    return;
+  }
   ServerWrapper game =
       gameWrapper->IsInGame() ? gameWrapper->GetCurrentGameState() : ServerWrapper(0);
   const bool matchEnded = !game.IsNull() && game.GetbMatchEnded() != 0;
   if (matchEnded && !liveMatchEnded && liveProcessingEnabled() &&
       cvarBool("subtr_actor_stats_auto_show", true)) {
-    statsPanelScopeBeforeAutoShow = statsPanelFullMatch;
+    if (!statsPanelBeforeAutoShow) {
+      statsPanelBeforeAutoShow = StatsPanelView{statsPanelOpen, statsPanelFullMatch};
+    }
     statsPanelOpen = true;
     statsPanelFullMatch = true;
-  } else if (!matchEnded && statsPanelScopeBeforeAutoShow) {
-    statsPanelOpen = false;
-    statsPanelFullMatch = *statsPanelScopeBeforeAutoShow;
-    statsPanelScopeBeforeAutoShow.reset();
+  } else if (!matchEnded && statsPanelBeforeAutoShow) {
+    statsPanelOpen = statsPanelBeforeAutoShow->open;
+    statsPanelFullMatch = statsPanelBeforeAutoShow->fullMatch;
+    statsPanelBeforeAutoShow.reset();
   }
   liveMatchEnded = matchEnded;
+}
+
+bool SubtrActorPlugin::processLiveSample() {
+  inputTickNumber += 1;
+  const auto sampleStarted = std::chrono::steady_clock::now();
+  SaLiveFrame frame = sampleFrame();
+  const auto processStarted = std::chrono::steady_clock::now();
+  const int32_t processResult = processFrame(engine, &frame);
+  const auto drainStarted = std::chrono::steady_clock::now();
+  if (processResult != 0) {
+    cvarManager->log(
+        std::format("subtr-actor: live frame processing failed: {}", processResult));
+    return false;
+  }
+  cachedStatsJson.clear();
+  cachedStatsJsonFrameNumber = std::numeric_limits<uint64_t>::max();
+
+  commitPendingFrameEvents();
+  clearPendingFrameEvents();
+  drainPendingEvents();
+  const auto drainFinished = std::chrono::steady_clock::now();
+
+  if (profileTimingEnabled()) {
+    const double samplingMs =
+        std::chrono::duration<double, std::milli>(processStarted - sampleStarted).count();
+    const double processingMs =
+        std::chrono::duration<double, std::milli>(drainStarted - processStarted).count();
+    const double drainMs =
+        std::chrono::duration<double, std::milli>(drainFinished - drainStarted).count();
+    recordProfileTiming(samplingMs, processingMs, drainMs);
+  } else {
+    resetProfileTiming();
+  }
+  return true;
+}
+
+bool SubtrActorPlugin::liveHookEventsAccepted(bool goal) {
+  if (!liveProcessingEnabled() || liveMatchFinished) {
+    return false;
+  }
+  if (goal || !gameWrapper->IsInGame()) {
+    return true;
+  }
+  // A goal can end the match; anything after that is post-game.
+  ServerWrapper game = gameWrapper->GetCurrentGameState();
+  return game.IsNull() || game.GetbMatchEnded() == 0;
 }
 
 void SubtrActorPlugin::tick(std::string) {
@@ -365,7 +416,9 @@ void SubtrActorPlugin::tick(std::string) {
 
   if (!gameWrapper->IsInGame()) {
     if (wasInGame && engineReset) {
-      finishAndDrainPendingEvents("game exit");
+      if (!liveMatchFinished) {
+        finishAndDrainPendingEvents("game exit");
+      }
       engineReset(engine);
       resetLiveState();
     }
@@ -373,9 +426,13 @@ void SubtrActorPlugin::tick(std::string) {
     return;
   }
   // A new match can load without IsInGame ever turning false (the next
-  // match after a post-game screen, or `start` from inside a match).
+  // match after a post-game screen, or `start` from inside a match). The
+  // wrapper can also be briefly unavailable mid-match; that is not a new one.
   ServerWrapper gameEvent = gameWrapper->GetCurrentGameState();
-  const uintptr_t gameEventAddress = gameEvent.IsNull() ? 0 : gameEvent.memory_address;
+  if (gameEvent.IsNull()) {
+    return;
+  }
+  const uintptr_t gameEventAddress = gameEvent.memory_address;
   const bool newMatch = !wasInGame || gameEventAddress != liveGameEventAddress ||
                         (liveMatchFinished && !liveMatchEnded);
   if (newMatch && engineReset) {
@@ -385,11 +442,14 @@ void SubtrActorPlugin::tick(std::string) {
   wasInGame = true;
   liveGameEventAddress = gameEventAddress;
 
-  // Bots keep driving on the post-game screen; that is not match play.
+  // Bots keep driving on the post-game screen; that is not match play. One
+  // last sample delivers the hook events and scoreboard since the previous one.
   if (liveMatchEnded) {
     if (!liveMatchFinished) {
+      processLiveSample();
       finishAndDrainPendingEvents("match end");
       liveMatchFinished = true;
+      clearPendingFrameEvents();
     }
     return;
   }
@@ -404,34 +464,5 @@ void SubtrActorPlugin::tick(std::string) {
     lastProcessedGameTime = now;
   }
 
-  inputTickNumber += 1;
-  const auto sampleStarted = std::chrono::steady_clock::now();
-  SaLiveFrame frame = sampleFrame();
-  const auto processStarted = std::chrono::steady_clock::now();
-  const int32_t processResult = processFrame(engine, &frame);
-  const auto drainStarted = std::chrono::steady_clock::now();
-  if (processResult != 0) {
-    cvarManager->log(
-        std::format("subtr-actor: live frame processing failed: {}", processResult));
-    return;
-  }
-  cachedStatsJson.clear();
-  cachedStatsJsonFrameNumber = std::numeric_limits<uint64_t>::max();
-
-  commitPendingFrameEvents();
-  clearPendingFrameEvents();
-  drainPendingEvents();
-  const auto drainFinished = std::chrono::steady_clock::now();
-
-  if (profileTimingEnabled()) {
-    const double samplingMs =
-        std::chrono::duration<double, std::milli>(processStarted - sampleStarted).count();
-    const double processingMs =
-        std::chrono::duration<double, std::milli>(drainStarted - processStarted).count();
-    const double drainMs =
-        std::chrono::duration<double, std::milli>(drainFinished - drainStarted).count();
-    recordProfileTiming(samplingMs, processingMs, drainMs);
-  } else {
-    resetProfileTiming();
-  }
+  processLiveSample();
 }

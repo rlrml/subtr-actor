@@ -103,8 +103,8 @@ to the current playback time; `subtr_actor_stats_scope` switches to full-match
 totals.
 
 When a live match ends, the panel opens by itself with full-match totals over
-the game's post-game screen, and closes again when you leave the match or
-the next one starts. `subtr_actor_stats_auto_show 0` turns this off. Live
+the game's post-game screen. When you leave the match or the next one starts,
+it goes back to how you had it (closed, or open in the scope you chose). `subtr_actor_stats_auto_show 0` turns this off. Live
 analysis stops at the end of the match, so the bots driving around on the
 post-game screen do not add to the totals.
 

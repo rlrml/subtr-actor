@@ -517,7 +517,11 @@ private:
   bool liveMatchEnded = false;
   bool liveMatchFinished = false;
   uintptr_t liveGameEventAddress = 0;
-  std::optional<bool> statsPanelScopeBeforeAutoShow;
+  struct StatsPanelView {
+    bool open = false;
+    bool fullMatch = false;
+  };
+  std::optional<StatsPanelView> statsPanelBeforeAutoShow;
   size_t statsPanelPage = 0;
   std::array<bool, 9> statsPanelKeysDown{};
   // Game-thread timeline key state: the kinds listed last frame and the
@@ -930,6 +934,8 @@ private:
   void runInputScriptCommand(std::vector<std::string> params);
   bool inputScriptAllowed();
   void tickPostGameStatsPanel();
+  bool processLiveSample();
+  bool liveHookEventsAccepted(bool goal);
   void stopInputScript();
   void tickInputScript(CarWrapper car, ControllerInput *input);
   void logHudEventsCommand(std::vector<std::string> params);

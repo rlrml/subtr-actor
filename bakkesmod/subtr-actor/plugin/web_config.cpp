@@ -638,7 +638,7 @@ void SubtrActorPlugin::hookGameEvents() {
       BALL_TOUCH_EVENT,
       [this](BallWrapper, void *params, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
-        if (!liveProcessingEnabled()) {
+        if (!liveHookEventsAccepted(false)) {
           return;
         }
         if (!params) {
@@ -652,7 +652,7 @@ void SubtrActorPlugin::hookGameEvents() {
       BOOST_PICKED_UP_EVENT,
       [this](ActorWrapper pickup, void *, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
-        if (!liveProcessingEnabled()) {
+        if (!liveHookEventsAccepted(false)) {
           return;
         }
         recordBoostPadEvent(pickup, SaBoostPadEventKindPickedUp);
@@ -661,7 +661,7 @@ void SubtrActorPlugin::hookGameEvents() {
       BOOST_SPAWNED_EVENT,
       [this](ActorWrapper pickup, void *, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
-        if (!liveProcessingEnabled()) {
+        if (!liveHookEventsAccepted(false)) {
           return;
         }
         recordBoostPadEvent(pickup, SaBoostPadEventKindAvailable);
@@ -671,7 +671,7 @@ void SubtrActorPlugin::hookGameEvents() {
       GOAL_SCORED_EVENT,
       [this](ServerWrapper server, void *params, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
-        if (!liveProcessingEnabled()) {
+        if (!liveHookEventsAccepted(true)) {
           return;
         }
         auto goal = GoalWrapper(0);
@@ -688,7 +688,7 @@ void SubtrActorPlugin::hookGameEvents() {
       CAR_DEMOLISHED_EVENT,
       [this](CarWrapper victim, void *params, std::string) {
         std::lock_guard<std::recursive_mutex> lock(stateMutex);
-        if (!liveProcessingEnabled()) {
+        if (!liveHookEventsAccepted(false)) {
           return;
         }
         if (!params) {
