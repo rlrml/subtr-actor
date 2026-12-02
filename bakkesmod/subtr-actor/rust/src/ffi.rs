@@ -754,6 +754,21 @@ enum RefreshContacts {
     Reported,
 }
 
+/// The plugin's goal-replay hooks mark playback with its host phase code, or
+/// the canonical code when client sampling. Playback re-renders the goal and
+/// is not in replay files, so it never reaches the detectors; the celebration
+/// before it is ordinary post-goal play and is analyzed.
+const HOST_GOAL_REPLAY_PLAYBACK: i32 = 86;
+
+fn is_goal_replay_playback(frame: &SaLiveFrame, client: bool) -> bool {
+    let playback = if client {
+        subtr_actor::GAME_STATE_GOAL_SCORED_REPLAY
+    } else {
+        HOST_GOAL_REPLAY_PLAYBACK
+    };
+    frame.has_game_state != 0 && frame.game_state == playback
+}
+
 unsafe fn process_frame(
     engine: *mut SaEngine,
     frame: *const SaLiveFrame,
@@ -785,6 +800,9 @@ unsafe fn process_frame(
         else {
             return engine.fail(-1, &context, "invalid explicit event kind");
         };
+        if is_goal_replay_playback(frame, client_local_index.is_some()) {
+            return 0;
+        }
         crate::engine_guard(engine, &context, |engine| {
             #[cfg(feature = "testbed")]
             assert_ne!(frame.dt, f32::NEG_INFINITY, "offline test-bed fault");
