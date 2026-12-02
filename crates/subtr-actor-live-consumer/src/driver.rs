@@ -441,6 +441,8 @@ impl LiveGraphDriver {
                     self.coverage.interrupted = true;
                 }
             }
+        } else if first_frame_looks_mid_match(&latest.frame) {
+            self.coverage.joined_mid_match = true;
         }
         let effective = effective_dt(self.last_evaluated_frame, &latest.frame);
         if effective.large_dt_jump {
@@ -545,9 +547,38 @@ struct EffectiveDt {
     large_dt_jump: bool,
 }
 
+/// Detects when the first frame evaluated for a match session already reflects
+/// an in-progress match (for example when a host skips sampling until a client
+/// connects, or after a reconnect across a missed `MatchEnd`).
+fn first_frame_looks_mid_match(frame: &subtr_actor_live::LiveFrame) -> bool {
+    let has_score = frame.team_zero_score.is_some_and(|score| score > 0)
+        || frame.team_one_score.is_some_and(|score| score > 0);
+    let clock_elapsed = frame
+        .seconds_remaining
+        .is_some_and(|remaining| remaining < 300);
+    let ball_already_hit = frame.ball_has_been_hit == Some(true);
+    let has_player_match_stats = frame.players.iter().any(|player| {
+        player.match_stats.is_some_and(|stats| {
+            stats.goals > 0
+                || stats.assists > 0
+                || stats.saves > 0
+                || stats.shots > 0
+                || stats.score > 0
+        })
+    });
+    let in_opening_kickoff = frame.kickoff_countdown_time.is_some_and(|t| t > 0)
+        || frame.ball_has_been_hit == Some(false);
+    has_score
+        || clock_elapsed
+        || ball_already_hit
+        || has_player_match_stats
+        || (!in_opening_kickoff && frame.frame_number > 0)
+}
+
 /// A server honoring `max_frame_hz` skips frames, but each delivered frame
 /// still carries its own one-frame `dt`; integrate over the skipped gap while
-/// guarding against `u64::MAX` overflow and capping excessively large jumps.
+/// guarding against `u64::MAX` overflow and capping excessively large jumps
+/// (including consecutive-frame host stalls).
 fn effective_dt(
     last_evaluated: Option<(u64, f32)>,
     frame: &subtr_actor_live::LiveFrame,
@@ -579,6 +610,10 @@ fn effective_dt(
                 }
             }
         }
+        _ if base_dt > MAX_EFFECTIVE_DT_SECONDS => EffectiveDt {
+            dt: MAX_EFFECTIVE_DT_SECONDS,
+            large_dt_jump: true,
+        },
         _ => EffectiveDt {
             dt: base_dt,
             large_dt_jump: false,

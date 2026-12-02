@@ -942,16 +942,135 @@ fn max_clients_cap_rejects_excess_connections() {
         "connection beyond max_clients cap should be rejected"
     );
 
-    // Dropping the first client frees the slot for a new subscriber.
+    // Dropping the first client frees the slot for a new subscriber (retry briefly
+    // in case the connection thread is still releasing its cap slot after drain).
     let _ = first.close(None);
     drop(first);
     let deadline = Instant::now() + TEST_IO_TIMEOUT;
-    while handle.client_count() > 0 && Instant::now() < deadline {
+    let mut replacement = loop {
+        if handle.client_count() == 0 {
+            let stream = TcpStream::connect(handle.local_addr()).unwrap();
+            stream.set_read_timeout(Some(TEST_IO_TIMEOUT)).unwrap();
+            stream.set_write_timeout(Some(TEST_IO_TIMEOUT)).unwrap();
+            if let Ok((ws, _)) = tungstenite::client::client(
+                format!("ws://{}/?format=json", handle.local_addr()).as_str(),
+                stream,
+            ) {
+                break ws;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for replacement client slot"
+        );
         std::thread::sleep(Duration::from_millis(10));
-    }
-    assert_eq!(handle.client_count(), 0);
-
-    let mut replacement = connect(handle.local_addr(), "/?format=json");
+    };
     expect_server_info(&recv(&mut replacement, Encoding::Json));
+    handle.shutdown();
+}
+
+#[test]
+fn post_match_suspension_ignores_podium_roster_change_and_resumes_on_countdown_reset() {
+    let handle = LiveExportServer::start(test_config()).unwrap();
+    let mut client = connect(handle.local_addr(), "/?format=json");
+    expect_server_info(&recv(&mut client, Encoding::Json));
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::EventHistorySnapshot { .. } => {}
+        other => panic!("expected EventHistorySnapshot, got {other:?}"),
+    }
+
+    // Match 1 with two players and live_play: None (as in-repo BakkesMod plugins send).
+    let mut m1 = test_frame(10);
+    m1.live_play = None;
+    m1.players.push(LivePlayerFrame {
+        player_index: 1,
+        name: Some("Bob".to_owned()),
+        is_team_0: false,
+        ..LivePlayerFrame::default()
+    });
+    handle.push_frame(m1);
+    handle.match_end();
+
+    // Podium tick where one player leaves: roster changes, live_play is None,
+    // frame/time keep advancing -> must stay suspended (no phantom Match 2).
+    let mut podium_leave = test_frame(11);
+    podium_leave.live_play = None;
+    handle.push_frame(podium_leave);
+
+    // Next match begins at frame 0 during opening kickoff countdown with live_play: Some(false):
+    // must resume immediately without dropping countdown frames.
+    let mut countdown = test_frame(0);
+    countdown.live_play = Some(false);
+    countdown.kickoff_countdown_time = Some(3);
+    countdown.ball_has_been_hit = Some(false);
+    handle.push_frame(countdown);
+
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::MatchStart { match_id, .. } => assert_eq!(match_id, 1),
+        other => panic!("expected MatchStart 1, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::Frame {
+            match_id, payload, ..
+        } => {
+            assert_eq!(match_id, 1);
+            assert_eq!(payload.frame.frame_number, 10);
+        }
+        other => panic!("expected Frame 10, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::MatchEnd { match_id, .. } => assert_eq!(match_id, 1),
+        other => panic!("expected MatchEnd 1, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::MatchStart { match_id, .. } => assert_eq!(match_id, 2),
+        other => panic!("expected MatchStart 2, got {other:?}"),
+    }
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::Frame {
+            match_id, payload, ..
+        } => {
+            assert_eq!(match_id, 2);
+            assert_eq!(payload.frame.frame_number, 0);
+        }
+        other => panic!("expected countdown Frame 0 of match 2, got {other:?}"),
+    }
+    handle.shutdown();
+}
+
+#[test]
+fn skipped_playerless_frames_do_not_starve_heartbeats() {
+    let mut config = test_config();
+    config.heartbeat_interval = Duration::from_millis(50);
+    let handle = LiveExportServer::start(config).unwrap();
+    let mut client = connect(handle.local_addr(), "/?format=json");
+    expect_server_info(&recv(&mut client, Encoding::Json));
+    match recv(&mut client, Encoding::Json) {
+        ServerMessage::EventHistorySnapshot { .. } => {}
+        other => panic!("expected EventHistorySnapshot, got {other:?}"),
+    }
+
+    // Continuously push playerless frames faster than heartbeat_interval.
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let msg = std::thread::scope(|scope| {
+        let pusher = scope.spawn(|| {
+            let mut n = 0u64;
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let mut empty = test_frame(n);
+                empty.players.clear();
+                handle.push_frame(empty);
+                n += 1;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        });
+        let msg = recv(&mut client, Encoding::Json);
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        pusher.join().unwrap();
+        msg
+    });
+    assert!(
+        matches!(msg, ServerMessage::Heartbeat { .. }),
+        "expected Heartbeat while playerless frames are skipped, got {msg:?}"
+    );
     handle.shutdown();
 }

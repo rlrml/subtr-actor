@@ -329,11 +329,8 @@ impl LiveStateStore {
     /// `MissedMatchEnd`, or `ServerRestart`), falls back to the ending match's
     /// roster so finalized events still resolve player names.
     pub fn player_name(&self, player_id: &PlayerId) -> Option<&str> {
-        if self.meta.is_some() {
-            find_player_name(self.meta.as_ref(), player_id)
-        } else {
-            find_player_name(self.previous_meta.as_ref(), player_id)
-        }
+        find_player_name(self.meta.as_ref(), player_id)
+            .or_else(|| find_player_name(self.previous_meta.as_ref(), player_id))
     }
 
     /// Builds the shared [`LiveProcessorView`] over the stored state, or

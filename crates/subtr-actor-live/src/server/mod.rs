@@ -75,8 +75,9 @@ const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);
 const MAX_CLIENT_MESSAGE_BYTES: usize = 64 * 1024;
 const MIN_HEARTBEAT_INTERVAL: Duration = Duration::from_millis(10);
 /// Minimum per-client queue capacity so the 3-message mid-match subscription
-/// prologue (`ServerInfo`, `MatchStart`, `EventHistorySnapshot`) always fits.
-pub const MIN_CLIENT_QUEUE: usize = 3;
+/// prologue (`ServerInfo`, `MatchStart`, `EventHistorySnapshot`) fits with
+/// headroom for live broadcasts racing prologue serialization.
+pub const MIN_CLIENT_QUEUE: usize = 8;
 /// Default cap on concurrent client connections (including handshaking peers).
 pub const DEFAULT_MAX_CLIENTS: usize = 64;
 
@@ -417,42 +418,23 @@ struct PostMatchSuspension {
     last_frame_number: u64,
     last_time: f32,
     last_seconds_remaining: Option<i32>,
-    ended_roster_ids: Vec<PlayerId>,
-    saw_non_live_after_end: bool,
 }
 
 impl PostMatchSuspension {
-    fn from_ended_match(summary: Option<FrameSummary>, roster: Option<&LiveMatchMeta>) -> Self {
-        let mut ended_roster_ids: Vec<PlayerId> = roster
-            .map(|meta| {
-                meta.players
-                    .iter()
-                    .map(|player| player.player_id.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        ended_roster_ids.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
+    fn from_ended_match(summary: Option<FrameSummary>) -> Self {
         Self {
             last_frame_number: summary.map_or(0, |s| s.frame_number),
             last_time: summary.map_or(0.0, |s| s.time),
             last_seconds_remaining: summary.and_then(|s| s.seconds_remaining),
-            ended_roster_ids,
-            saw_non_live_after_end: false,
         }
     }
 
-    /// Returns `true` when `frame` shows evidence of a new match rather than a
-    /// stale postgame/podium tick of the just-ended match.
+    /// Returns `true` when `frame` shows a frame-number, time, or match-clock
+    /// reset indicating a new match rather than a stale postgame/podium tick of
+    /// the just-ended match. Evaluated before any `live_play` state so opening
+    /// kickoff countdown frames of the next match are never dropped.
     fn should_resume(&mut self, frame: &LiveFrame) -> bool {
         if frame.players.is_empty() {
-            return false;
-        }
-        if frame.live_play == Some(false) {
-            self.saw_non_live_after_end = true;
-            self.last_frame_number = self.last_frame_number.max(frame.frame_number);
-            if frame.time.is_finite() {
-                self.last_time = self.last_time.max(frame.time);
-            }
             return false;
         }
         let frame_reset = frame.frame_number <= self.last_frame_number;
@@ -461,25 +443,7 @@ impl PostMatchSuspension {
             (Some(next), Some(prev)) => next > prev,
             _ => false,
         };
-        let kickoff_started = frame.kickoff_countdown_time.is_some_and(|time| time > 0);
-        let resumed_live_after_non_live =
-            self.saw_non_live_after_end && frame.live_play == Some(true);
-        let mut next_roster_ids: Vec<PlayerId> = frame
-            .players
-            .iter()
-            .map(|player| player.canonical_player_id())
-            .collect();
-        next_roster_ids.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
-        let roster_changed =
-            !self.ended_roster_ids.is_empty() && next_roster_ids != self.ended_roster_ids;
-
-        if frame_reset
-            || time_reset
-            || clock_reset
-            || kickoff_started
-            || resumed_live_after_non_live
-            || roster_changed
-        {
+        if frame_reset || time_reset || clock_reset {
             return true;
         }
         self.last_frame_number = frame.frame_number;
@@ -499,9 +463,8 @@ struct SharedState {
     match_live: bool,
     /// Set after `MatchEnd` so stale podium/postgame ticks of the ended match
     /// cannot immediately reopen it. Cleared explicitly by `set_match_context`
-    /// or `resume_frames`, or automatically when a new match's first live frame
-    /// arrives (e.g. frame/clock reset, kickoff, roster change, or return to
-    /// live play after postgame).
+    /// or `resume_frames`, or automatically when a new match resets frame
+    /// number, time, or match clock.
     match_end_suspension: Option<PostMatchSuspension>,
     last_frame_summary: Option<FrameSummary>,
     roster: Option<LiveMatchMeta>,
@@ -527,10 +490,6 @@ struct ClientSlot {
 
 #[derive(Default)]
 struct ClientQueue {
-    /// Stays `false` while `subscribe()` serializes the subscription prologue
-    /// outside `core.shared`, preventing `pump_client` from sending live
-    /// broadcasts before the prepended prologue.
-    prologue_ready: bool,
     messages: VecDeque<Message>,
     last_frame_enqueued: Option<Instant>,
 }
@@ -704,8 +663,9 @@ fn broadcaster_loop(core: &Arc<ServerCore>) {
                 broadcast(core, &state.clients, &message, None);
             }
             BroadcasterWake::Item(IngestItem::Frame(frame)) => {
-                last_activity = Instant::now();
-                process_frame(core, &mut generator, *frame);
+                if process_frame(core, &mut generator, *frame) {
+                    last_activity = Instant::now();
+                }
             }
             BroadcasterWake::Item(IngestItem::MatchContext(context)) => {
                 apply_match_context(core, context);
@@ -723,9 +683,9 @@ fn broadcaster_loop(core: &Arc<ServerCore>) {
                         match_id: state.active_match_id,
                     };
                     broadcast(core, &state.clients, &message, None);
+                    last_activity = Instant::now();
                     state.match_end_suspension = Some(PostMatchSuspension::from_ended_match(
                         state.last_frame_summary,
-                        state.roster.as_ref(),
                     ));
                 }
                 state.match_live = false;
@@ -770,12 +730,16 @@ fn apply_match_context(core: &Arc<ServerCore>, context: LiveMatchContext) {
     broadcast(core, &state.clients, &message, None);
 }
 
-fn process_frame(core: &Arc<ServerCore>, generator: &mut LiveEventGenerator, frame: LiveFrame) {
+fn process_frame(
+    core: &Arc<ServerCore>,
+    generator: &mut LiveEventGenerator,
+    frame: LiveFrame,
+) -> bool {
     {
         let mut state = lock(&core.shared);
         if let Some(suspension) = state.match_end_suspension.as_mut() {
             if !suspension.should_resume(&frame) {
-                return;
+                return false;
             }
             state.match_end_suspension = None;
         }
@@ -783,7 +747,7 @@ fn process_frame(core: &Arc<ServerCore>, generator: &mut LiveEventGenerator, fra
         // players are present: without players no `MatchStart` can be emitted,
         // which would otherwise leak matchless frames and skip `MatchEnd`.
         if !state.match_live && frame.players.is_empty() {
-            return;
+            return false;
         }
     }
 
@@ -843,6 +807,7 @@ fn process_frame(core: &Arc<ServerCore>, generator: &mut LiveEventGenerator, fra
     };
     broadcast(core, &state.clients, &message, Some(has_events));
     core.frames_sent.fetch_add(1, Ordering::Relaxed);
+    true
 }
 
 fn encode_ws_message(message: &ServerMessage, encoding: Encoding) -> Option<Message> {
@@ -1145,7 +1110,6 @@ fn subscribe(core: &Arc<ServerCore>, slot: &Arc<ClientSlot>) {
     for ws_message in encoded.into_iter().rev() {
         queue.messages.push_front(ws_message);
     }
-    queue.prologue_ready = true;
     if queue.messages.len() > core.config.max_client_queue {
         drop(queue);
         slot.disconnect.store(true, Ordering::SeqCst);
@@ -1244,14 +1208,10 @@ fn pump_client(core: &Arc<ServerCore>, slot: &Arc<ClientSlot>, ws: &mut WebSocke
         }
         let batch: Vec<Message> = {
             let mut queue = lock(&slot.queue);
-            if !queue.prologue_ready || queue.messages.is_empty() {
+            if queue.messages.is_empty() {
                 queue = wait_timeout(&slot.signal, queue, CLIENT_IDLE_WAIT);
             }
-            if queue.prologue_ready {
-                queue.messages.drain(..).collect()
-            } else {
-                Vec::new()
-            }
+            queue.messages.drain(..).collect()
         };
         // The queue lock is dropped before any socket write.
         for message in batch {

@@ -35,8 +35,8 @@ fn frame(frame_number: u64) -> LiveFrame {
         frame_number,
         time: frame_number as f32 / 30.0,
         dt: 1.0 / 30.0,
-        seconds_remaining: Some(280),
-        ball_has_been_hit: Some(true),
+        seconds_remaining: Some(300),
+        ball_has_been_hit: Some(frame_number > 0),
         live_play: Some(true),
         ball: Some(rigid_body(0.0, 2000.0, 92.75, 0.0)),
         players: vec![LivePlayerFrame {
@@ -619,4 +619,126 @@ fn throttled_stream_cannot_claim_complete_coverage() {
         }
         other => panic!("throttled stream must report Partial coverage, got {other:?}"),
     }
+}
+
+#[test]
+fn mid_match_first_frame_marks_joined_mid_match_partial_coverage() {
+    let mut store = LiveStateStore::new();
+    let mut driver = LiveGraphDriver::new();
+
+    driver
+        .on_message(&mut store, server_info(1, 90, 0, false), &mut |_| {})
+        .unwrap();
+    driver
+        .on_message(
+            &mut store,
+            ServerMessage::EventHistorySnapshot {
+                seq: 2,
+                match_id: 0,
+                history: WireEventHistory::default(),
+                latest_frame: None,
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+    driver
+        .on_message(
+            &mut store,
+            ServerMessage::MatchStart {
+                seq: 3,
+                match_id: 1,
+                meta: meta_named("Alice"),
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+
+    let mut late_frame = frame(0);
+    late_frame.time = 185.0;
+    late_frame.seconds_remaining = Some(115);
+    late_frame.team_zero_score = Some(2);
+    late_frame.team_one_score = Some(1);
+    late_frame.ball_has_been_hit = Some(true);
+
+    driver
+        .on_message(
+            &mut store,
+            ServerMessage::Frame {
+                seq: 4,
+                match_id: 1,
+                payload: Box::new(FramePayload {
+                    frame: late_frame,
+                    derived_events: WireFrameEventsState::default(),
+                    live_play: LivePlayState::new(GameplayPhase::ActivePlay),
+                }),
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+
+    assert_eq!(
+        driver.coverage(),
+        AnalysisCoverage::Partial {
+            missed_frames: 0,
+            throttled: false,
+            joined_mid_match: true,
+            interrupted: false,
+            large_dt_jumps: 0,
+        }
+    );
+}
+
+#[test]
+fn consecutive_frame_large_dt_is_capped_and_flagged() {
+    let mut store = LiveStateStore::new();
+    let mut driver = LiveGraphDriver::new();
+
+    driver
+        .on_message(&mut store, server_info(1, 91, 0, false), &mut |_| {})
+        .unwrap();
+    driver
+        .on_message(
+            &mut store,
+            ServerMessage::MatchStart {
+                seq: 2,
+                match_id: 1,
+                meta: meta_named("Alice"),
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+    driver
+        .on_message(&mut store, frame_message(3, 1, 0), &mut |_| {})
+        .unwrap();
+    assert_eq!(driver.coverage(), AnalysisCoverage::Complete);
+
+    let mut stalled = frame(1);
+    stalled.dt = 60.0;
+    stalled.time = 60.0;
+    driver
+        .on_message(
+            &mut store,
+            ServerMessage::Frame {
+                seq: 4,
+                match_id: 1,
+                payload: Box::new(FramePayload {
+                    frame: stalled,
+                    derived_events: WireFrameEventsState::default(),
+                    live_play: LivePlayState::new(GameplayPhase::ActivePlay),
+                }),
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+
+    assert_eq!(
+        driver.coverage(),
+        AnalysisCoverage::Partial {
+            missed_frames: 0,
+            throttled: false,
+            joined_mid_match: false,
+            interrupted: false,
+            large_dt_jumps: 1,
+        }
+    );
 }
