@@ -55,11 +55,13 @@ release_build_dir="$cache_dir/build-linux-msvc-release"
 release_install="$cache_dir/release-install"
 [[ "$instance" == 2 ]] && release_install="$state_dir/release-install"
 
-# Cached nix store path for a nixpkgs attribute.
+# Cached nix store path for a nixpkgs attribute, from the repository's pinned
+# nixpkgs rather than the system registry's.
 nix_path() {
   local cache="$cache_dir/nix-path-$1"
   if [[ ! -e "$(cat "$cache" 2>/dev/null)" ]]; then
-    nix build --no-link --print-out-paths "nixpkgs#$1" 2>/dev/null | head -1 >"$cache"
+    nix build --no-link --print-out-paths --inputs-from "$repo_root" "nixpkgs#$1" 2>/dev/null |
+      head -1 >"$cache"
   fi
   cat "$cache"
 }
