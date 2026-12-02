@@ -252,6 +252,17 @@ void SubtrActorPlugin::tickInputScript(CarWrapper car, ControllerInput *input) {
               script.tick, time,
               position.X, position.Y, position.Z, velocity.X, velocity.Y, velocity.Z));
         }
+      } else if (name == "clear_bots" && value != 0.0f && !server.IsNull()) {
+        auto cars = server.GetCars();
+        for (int i = 0; !cars.IsNull() && i < cars.Count(); ++i) {
+          auto other = cars.Get(i);
+          auto pri = other.IsNull() ? PriWrapper(0) : other.GetPRI();
+          if (!pri.IsNull() && pri.GetbBot()) {
+            other.SetLocation(Vector{-3000.0f + 500.0f * (i % 12), -4200.0f, 25.0f});
+            other.SetVelocity(Vector{0, 0, 0});
+            other.SetAngularVelocity(Vector{0, 0, 0}, false);
+          }
+        }
       } else if (name == "boost_amount") {
         BoostWrapper boost = car.GetBoostComponent();
         if (!boost.IsNull()) {
