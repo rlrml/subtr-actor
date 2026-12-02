@@ -1,0 +1,52 @@
+# Paired live and replay regression
+
+Run `python3 tests/live_parity/check.py` on Linux with Cargo and a C++20 compiler.
+The Rust tests job runs this check on every pull request. It takes the opening
+90 seconds of one offline Stadium 3v3 match, including two goals, kickoffs,
+touches, bumps and pad pickups. The live input is a prefix of the recorded ABI
+frames. Replay processing reads the original replay header and network data,
+then stops at the equivalent game time. Keeping the original replay preserves
+its parser metadata and checksum.
+
+The check uses the native BakkesMod ABI at the original cadence and again at
+stride four. The stride runner preserves explicit events on skipped samples.
+The replay uses the regular replay processor. Each pipeline finishes at the
+window boundary before the check reads its event stream. Replay times are
+aligned using the full match's measured live-minus-replay offset of −0.0125 s.
+
+The columns in `tolerances.tsv` cover three comparisons, in order:
+
+1. Original capture versus the same capture at stride four.
+2. Stride-four capture versus saved replay.
+3. Original capture versus saved replay.
+
+Each comparison requires a minimum number of matches and permits a maximum
+number of unmatched events, counting both sides. An event can match only once.
+Moment times must agree within 0.5 s. Both endpoints of a span must agree
+within 0.5 s. The check compares player names, teams, state labels and the
+listed participant roles. Each goal tag is also compared as a separate
+observation. Streams absent from the fixture have no positive coverage.
+Previously unseen streams must agree across all three pipelines.
+
+## Reproduce the fixture
+
+Use match 2 under
+`~/.cache/subtr-actor/demo/followups/flip-false-positives/pairs/`.
+From the repository root:
+
+```sh
+pair="$HOME/.cache/subtr-actor/demo/followups/flip-false-positives/pairs/2"
+(cd "$pair" && sha256sum -c - <<'SUMS'
+06fa308ccb4df23effb26308217b90280ebaca40e746a1fac14d41403efe84ea  match-2.saf
+6f9eec99aca84197a5268f5d1d378aa68b486efcba7ba67dfb998ffe110ea5b8  match-2.replay
+SUMS
+)
+head -c 7115196 "$pair/match-2.saf" | xz -6 > tests/live_parity/match-start.saf.xz
+xz -6c "$pair/match-2.replay" > tests/live_parity/match.replay.xz
+```
+
+Byte 7,115,196 (zero based) begins the first SAF frame later than 90 s
+(90.0034 s). The prefix ends immediately before that frame. These are
+SAFRAME2 host inputs. They include verified wheel-on-ball refresh events and
+use the older replicated boost amount. The fixture does not exercise the
+current sampler's boost readings or online client sampling.
