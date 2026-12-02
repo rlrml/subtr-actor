@@ -216,4 +216,7 @@ Changing the switch resets analysis and closes the capture. For a native
 comparison, run `bench-capture frames.saf --compare-client 1 comparison` to
 treat player index 1 as local. The runner writes raw host events to
 `comparison.tsv` and the client-derived history to `comparison.json`.
-Host recordings lack client ticker messages and the local simulated boost amount.
+Host recordings lack client ticker messages and replicated pad bits. SAF1/2
+host recordings used the replication byte even for locally simulated cars.
+Comparison treats a pair of zero readings from those versions as unknown.
+Host playback always uses the amounts as recorded.

@@ -23,6 +23,7 @@ enum class Mode : uint8_t { Host, Client, SimulatedClient };
 struct Format {
   Mode mode;
   bool wheelContacts;
+  bool legacyHostBoost = false;
   bool client() const { return mode != Mode::Host; }
 };
 
@@ -31,7 +32,7 @@ inline Format readFormat(std::istream &in) {
   in.read(header.data(), header.size());
   const std::string_view version(header.data(), header.size());
   if (version == legacyMagic || version == wheelMagic) {
-    return {Mode::Host, version == wheelMagic};
+    return {Mode::Host, version == wheelMagic, true};
   }
   if (version != magic) {
     throw std::runtime_error("unknown capture version");

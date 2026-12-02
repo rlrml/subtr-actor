@@ -179,10 +179,14 @@ back to zero for custom rules. Other playlists use the scoreboard and available
 demolition notifications.
 
 The client estimates touches from ball motion and car geometry. Goals, shots,
-saves and assists come from scoreboard changes. Demolitions depend on a HUD
-ticker message with identifiable players and car states. Local boost gains near
-standard pads are estimated pickups. Other cars' flip resets, dodge-dependent
-mechanics and pad pickups are marked unavailable. While spectating, the plugin
+saves and assists come from scoreboard changes. A disappearing car with a remaining player
+record and one nearby supersonic opponent can establish a demolition. A HUD
+ticker notification can confirm it. A standard pad's sampled picked-up bit or a
+gain in a nearby car's readable boost amount identifies a pickup. Where neither
+source is visible, the client estimates pickups from cars entering standard pad
+locations, with separate cooldowns for large and small pads. Remote boost
+stays unknown until the component supplies a nonzero replicated value. Remote
+flip resets and dodge-dependent mechanics are unavailable. While spectating, the plugin
 continues sampling the other cars and their scoreboard records.
 
 ## Scripted inputs

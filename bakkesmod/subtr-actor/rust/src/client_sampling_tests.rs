@@ -14,6 +14,7 @@ fn joining_mid_match_baselines_scores_and_attributes_only_observed_changes() {
                 ..Default::default()
             }),
             dodge_active: 1,
+            boost_amount: -1.0,
             ..Default::default()
         }],
         ..Default::default()
@@ -34,7 +35,7 @@ fn joining_mid_match_baselines_scores_and_attributes_only_observed_changes() {
 }
 
 #[test]
-fn boost_requires_a_continuous_local_car_near_a_pad() {
+fn boost_gain_requires_a_continuous_car_near_a_pad() {
     let mut frame = LiveFrame {
         dt: 0.01,
         players: vec![LivePlayerFrame {
@@ -91,4 +92,135 @@ fn replacements_and_gaps_start_new_scoreboard_baselines() {
     frame.team_zero_score = Some(4);
     gap.derive(&mut frame, SA_NO_PLAYER_INDEX);
     assert_eq!(frame.events, LiveExplicitEvents::default());
+}
+
+fn moving_car(index: u32, team: bool, x: f32, vx: f32) -> LivePlayerFrame {
+    LivePlayerFrame {
+        player_index: index,
+        is_team_0: team,
+        match_stats: Some(LiveMatchStats::default()),
+        boost_amount: -1.0,
+        rigid_body: Some(rigid_body(SaRigidBody {
+            location: SaVec3 {
+                x,
+                y: -4240.0,
+                z: 20.0,
+            },
+            rotation: SaQuat {
+                w: 1.0,
+                ..Default::default()
+            },
+            has_linear_velocity: 1,
+            linear_velocity: SaVec3 {
+                x: vx,
+                ..Default::default()
+            },
+            ..Default::default()
+        })),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn estimate_an_unobserved_pad_only_on_entry_and_yield_to_replicated_edges() {
+    let mut frame = LiveFrame {
+        dt: 0.01,
+        ball: moving_car(0, true, 0.0, 0.0).rigid_body,
+        ball_has_been_hit: Some(true),
+        players: vec![moving_car(3, true, -180.0, 2000.0)],
+        ..Default::default()
+    };
+    let prior = ClientSample::default().derive(&mut frame, 0);
+    frame.time = 4.1;
+    frame.players[0].rigid_body.as_mut().unwrap().location.x = -160.0;
+    let after = prior.derive(&mut frame, 0);
+    assert_eq!(frame.events.boost_pad_events.len(), 1);
+    let mut edge = frame.events.boost_pad_events.pop().unwrap();
+    assert_eq!(edge.player, Some(player_id(3)));
+    edge.player = None;
+    frame.events.boost_pad_events.push(edge.clone());
+    frame.time += 0.01;
+    after.derive(&mut frame, 0);
+    assert!(frame.events.boost_pad_events.is_empty());
+    frame.players[0].boost_amount = 128.0;
+    frame.events.boost_pad_events.push(edge);
+    let mut before_gain = moving_car(3, true, -180.0, 2000.0);
+    before_gain.boost_amount = 100.0;
+    let mut first = LiveFrame {
+        players: vec![before_gain],
+        ..Default::default()
+    };
+    ClientSample::default()
+        .derive(&mut first, 0)
+        .derive(&mut frame, 0);
+    assert_eq!(frame.events.boost_pad_events.len(), 1);
+    assert_eq!(frame.events.boost_pad_events[0].player, Some(player_id(3)));
+}
+
+#[test]
+fn demolition_requires_a_retained_victim_and_yields_to_ticker_confirmation() {
+    let mut frame = LiveFrame {
+        ball: moving_car(0, true, 0.0, 0.0).rigid_body,
+        time: 7.0,
+        dt: 0.01,
+        ball_has_been_hit: Some(true),
+        players: vec![
+            moving_car(3, true, 0.0, 2200.0),
+            moving_car(4, false, 145.0, 0.0),
+        ],
+        ..Default::default()
+    };
+    let before = ClientSample::default().derive(&mut frame, SA_NO_PLAYER_INDEX);
+    frame.time += 0.01;
+    let mut departing = frame.clone();
+    departing.players.pop();
+    let departed = before.derive(&mut departing, SA_NO_PLAYER_INDEX);
+    assert!(departed.pending_demos.is_empty());
+    frame.players[1].rigid_body = None;
+    let pending = before.derive(&mut frame, SA_NO_PLAYER_INDEX);
+    assert!(frame.events.demolishes.is_empty());
+    frame.time += 0.21;
+    let mut no_ticker = frame.clone();
+    pending.derive(&mut no_ticker, SA_NO_PLAYER_INDEX);
+    let demo = &no_ticker.events.demolishes[0];
+    assert_eq!(
+        (&demo.attacker, &demo.victim),
+        (&player_id(3), &player_id(4))
+    );
+    assert_eq!(demo.timing.frame_and_time.unwrap().1, 7.01);
+    let mut ticker = demo.clone();
+    ticker.attacker = player_id(5);
+    frame.events.demolishes.push(ticker);
+    let confirmed = pending.derive(&mut frame, SA_NO_PLAYER_INDEX);
+    assert_eq!(frame.events.demolishes.len(), 1);
+    assert_eq!(frame.events.demolishes[0].attacker, player_id(5));
+    frame.time += 0.02;
+    confirmed.derive(&mut frame, SA_NO_PLAYER_INDEX);
+    assert!(frame.events.demolishes.is_empty());
+}
+
+#[test]
+fn a_team_change_needs_a_ball_impulse_and_a_car_in_contact() {
+    let car = moving_car(7, true, 0.0, 0.0);
+    let mut ball = car.rigid_body.unwrap();
+    ball.location.x = 135.0;
+    let mut frame = LiveFrame {
+        dt: 0.01,
+        ball_has_been_hit: Some(true),
+        possession_team_is_team_0: Some(false),
+        ball: Some(ball),
+        players: vec![car],
+        ..Default::default()
+    };
+    let last = ClientSample::default().derive(&mut frame, SA_NO_PLAYER_INDEX);
+    frame.possession_team_is_team_0 = Some(true);
+    assert!(last.contest_touch(&frame).is_none());
+    ball.linear_velocity.as_mut().unwrap().x = 600.0;
+    frame.ball = Some(ball);
+    assert_eq!(
+        last.contest_touch(&frame).unwrap().player,
+        Some(player_id(7))
+    );
+    frame.players[0].rigid_body.as_mut().unwrap().location.x = -500.0;
+    assert!(last.contest_touch(&frame).is_none());
 }

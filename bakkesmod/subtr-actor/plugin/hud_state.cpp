@@ -1176,14 +1176,14 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
       const bool needsWheels = spec.kind == SaMechanicKindFlipReset ||
           spec.kind == SaMechanicKindFlipResetUsed || spec.kind == SaMechanicKindFlipResetGoal;
       const bool needsBoost = spec.kind == SaMechanicKindBoostPickup;
-      const bool localOnly = needsWheels || needsBoost || spec.kind == SaMechanicKindSpeedFlip ||
+      const bool localOnly = needsWheels || spec.kind == SaMechanicKindSpeedFlip ||
           spec.kind == SaMechanicKindHalfFlip || spec.kind == SaMechanicKindWavedash ||
           spec.kind == SaMechanicKindFlick || spec.kind == SaMechanicKindFlickGoal ||
           spec.kind == SaMechanicKindFlipIntoBallGoal;
       if (clientSampling() &&
           ((!clientMechanics && statsPanelPage != statsPanelScoringPage() &&
             spec.kind != SaMechanicKindDeath && spec.kind != SaMechanicKindDemo) ||
-           (needsWheels && !clientFeeds.wheels) || (needsBoost && !clientFeeds.boost) ||
+           (needsWheels && !clientFeeds.wheels) || (needsBoost && !clientFeeds.pads && !clientFeeds.cars && total <= 0.0f) ||
            (localOnly && playerIndices[column] != localSampleIndex))) {
         row.values.emplace_back("N/A");
         row.fractions.push_back(0.0f);
@@ -1249,9 +1249,9 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
         } else if (!clientFeeds.ball || !clientFeeds.cars) {
           frame.status = "CLIENT ESTIMATES | WAITING FOR BALL AND CARS";
         } else if (!clientFeeds.localCar) {
-          frame.status = "CLIENT ESTIMATES | NO LOCAL CAR: CONTROLS, RESETS & PADS UNAVAILABLE";
+          frame.status = "CLIENT ESTIMATES | NO LOCAL CAR FOR DODGES OR RESETS";
         } else {
-          frame.status = "CLIENT ESTIMATES | CONTROLS, RESETS & PADS: LOCAL CAR ONLY";
+          frame.status = "CLIENT ESTIMATES | LOCAL CAR DODGES AND RESETS ONLY";
         }
         frame.statusAlpha = 1.0f;
       } else if (cvarBool("subtr_actor_status_overlay_enabled", true) && !hudStatusText.empty()) {

@@ -308,7 +308,7 @@ void SubtrActorPlugin::resetLiveState() {
   boostPadSequences.clear();
   lastTeamScores.reset();
   lastGoalEvent.reset();
-  lastTouch.reset();
+  sampledPadStates.clear();
   nextPlayerIndex = 0;
   nextBoostPadId = 1;
   goalReplayActive = false;
@@ -405,12 +405,6 @@ void SubtrActorPlugin::recordTouch(CarWrapper car) {
     PriWrapper pri = car.GetPRI();
     event.is_team_0 = pri.IsNull() || pri.GetTeamNum() == 0 ? 1 : 0;
   }
-  if (event.has_player != 0) {
-    lastTouch = TouchAttribution{
-        event.player_index,
-        event.is_team_0,
-    };
-  }
   pendingTouches.push_back(event);
 }
 
@@ -483,6 +477,28 @@ void SubtrActorPlugin::recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFra
   pendingDodgeRefreshes.push_back(event);
 }
 
+void SubtrActorPlugin::samplePadState(ActorWrapper actor) {
+  if (!clientSampling() || !clientMechanics || !liveProcessingEnabled() ||
+      liveMatchFinished || liveEngineUnusable || actor.IsNull()) {
+    return;
+  }
+  auto match = liveMatch();
+  if (match.game.IsNull() || match.mode != activeMode || match.game.memory_address != liveGameEventAddress ||
+      actor.GetWorldInfo().IsNull() || actor.GetWorldInfo().memory_address != match.game.GetWorldInfo().memory_address) {
+    return;
+  }
+  const auto pad = nearestStandardBoostPadId(actor.GetLocation());
+  if (!pad) {
+    return;
+  }
+  // Poll while the game owns the caller. SDK wrappers do not keep actors alive.
+  const bool pickedUp = VehiclePickupWrapper(actor.memory_address).GetbPickedUp() != 0;
+  const auto [it, inserted] = sampledPadStates.try_emplace(*pad, pickedUp);
+  if (!inserted && std::exchange(it->second, pickedUp) != pickedUp) {
+    recordBoostPadEvent(actor, pickedUp ? SaBoostPadEventKindPickedUp : SaBoostPadEventKindAvailable);
+  }
+}
+
 void SubtrActorPlugin::recordBoostPadEvent(ActorWrapper pickup, SaBoostPadEventKind kind) {
   if (pickup.IsNull()) {
     return;
@@ -502,7 +518,7 @@ void SubtrActorPlugin::recordBoostPadEvent(ActorWrapper pickup, SaBoostPadEventK
   pendingBoostPadEvents.push_back(event);
 }
 
-void SubtrActorPlugin::recordGoal(ServerWrapper server, GoalWrapper goal, int scoreIndex) {
+void SubtrActorPlugin::recordGoal(ServerWrapper server, GoalWrapper goal) {
   SaGoalEvent event{};
   event.timing = currentEventTiming();
   sampleTeamScores(server, event);
@@ -516,12 +532,26 @@ void SubtrActorPlugin::recordGoal(ServerWrapper server, GoalWrapper goal, int sc
       event.scoring_team_is_team_0 = scoredOnTeam == 0 ? 0 : 1;
     }
   }
-  if (auto scorerIndex = playerIndexForScoreIndex(server, scoreIndex)) {
-    event.player_index = *scorerIndex;
-    event.has_player = 1;
-  } else if (lastTouch && lastTouch->is_team_0 == event.scoring_team_is_team_0) {
-    event.player_index = lastTouch->player_index;
-    event.has_player = 1;
+  // The hook's score index identifies the team. Only a player counter credits a scorer.
+  if (!server.IsNull()) {
+    auto pris = server.GetPRIs();
+    for (int i = 0; !pris.IsNull() && i < pris.Count(); ++i) {
+      auto pri = pris.Get(i);
+      if (pri.IsNull() || pri.GetTeamNum() != (event.scoring_team_is_team_0 ? 0 : 1)) {
+        continue;
+      }
+      const auto prior = lastPlayerStats.find(pri.memory_address);
+      if (prior != lastPlayerStats.end() && pri.GetMatchGoals() - prior->second.goals == 1) {
+        if (event.has_player) {
+          event.has_player = 0;
+          break;
+        }
+        if (auto scorer = playerIndexForPri(pri)) {
+          event.player_index = *scorer;
+          event.has_player = 1;
+        }
+      }
+    }
   }
   if (goalEventIsDuplicate(event)) {
     return;
@@ -603,6 +633,7 @@ void SubtrActorPlugin::recordPlayerStatDeltas(
       pri.GetMatchSaves(),
       pri.GetMatchAssists(),
       pri.GetMatchDemolishes(),
+      pri.GetMatchGoals(),
   };
   auto [it, inserted] = lastPlayerStats.emplace(pri.memory_address, current);
   if (inserted) {
@@ -673,25 +704,6 @@ std::optional<uint32_t> SubtrActorPlugin::playerIndexForPri(PriWrapper pri) {
   const uint32_t playerIndex = stablePlayerIndexForPri(pri, nextPlayerIndex);
   priPlayerIndices[pri.memory_address] = playerIndex;
   return playerIndex;
-}
-
-PriWrapper SubtrActorPlugin::priForScoreIndex(ServerWrapper server, int scoreIndex) {
-  if (server.IsNull() || scoreIndex < 0) {
-    return PriWrapper(0);
-  }
-
-  ArrayWrapper<PriWrapper> pris = server.GetPRIs();
-  if (pris.IsNull() || scoreIndex >= pris.Count()) {
-    return PriWrapper(0);
-  }
-
-  return pris.Get(scoreIndex);
-}
-
-std::optional<uint32_t> SubtrActorPlugin::playerIndexForScoreIndex(
-    ServerWrapper server,
-    int scoreIndex) {
-  return playerIndexForPri(priForScoreIndex(server, scoreIndex));
 }
 
 std::optional<uint32_t> SubtrActorPlugin::playerIndexForNearestCar(
