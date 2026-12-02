@@ -300,10 +300,27 @@ case "$cmd" in
     ;;
   events)
     # Events the HUD has seen, most recent last.
-    rcon "subtr_actor_hud_events ${1:-20}" >/dev/null
-    sleep 0.5
-    grep 'subtr-actor: hud event' "$bakkesmod_dir/bakkesmod.log" | tail -n "$((${1:-20} + 1))" |
-      sed 's/^.*subtr-actor: //'
+    count="${1:-20}"
+    [[ "$count" =~ ^[0-9]+$ ]] || die "event count must be a non-negative integer"
+    log="$bakkesmod_dir/bakkesmod.log"
+    offset=$(stat -c %s "$log") || die "cannot read the game log"
+    rcon "subtr_actor_hud_events $count" >/dev/null || die "RCON unavailable"
+    deadline=$((SECONDS + 5))
+    until snapshot=$(tail -c "+$((offset + 1))" "$log" | awk -v count="$count" '
+      /subtr-actor: hud events: / {
+        sub(/^.*subtr-actor: /, ""); total = $3 + 0
+        expected = total < count ? total : count
+        header = $0; events = ""; seen = 0
+      }
+      /subtr-actor: hud event: / && header {
+        sub(/^.*subtr-actor: /, ""); events = events "\n" $0; seen++
+      }
+      END { if (!header || seen != expected) exit 1; print header events }
+    '); do
+      (( SECONDS < deadline )) || die "timed out waiting for the HUD event list"
+      sleep 0.1
+    done
+    printf '%s\n' "$snapshot"
     ;;
   shot)
     out="${1:?usage: rl-testbed shot <file.png>}"
