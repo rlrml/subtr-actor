@@ -389,11 +389,13 @@ bool SubtrActorPlugin::processLiveSample() {
     // otherwise log every sample.
     if (!liveFrameFailureLogged) {
       liveFrameFailureLogged = true;
+      auto error = engineLastErrorText();
+      std::ranges::replace_if(error, [](char c) { return c == '\r' || c == '\n'; }, ' ');
       cvarManager->log(std::format(
           "subtr-actor: live frame {} rejected ({}): {}",
           frame.frame_number,
           processResult,
-          engineLastErrorText()));
+          error));
     }
     if (processResult == SA_PROCESS_FRAME_ENGINE_UNUSABLE) {
       cvarManager->log("subtr-actor: live analysis stopped until the next match");
