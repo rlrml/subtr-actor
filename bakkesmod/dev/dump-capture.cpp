@@ -172,7 +172,20 @@ void drainEvents(SaEngine *engine, std::ostream &out) {
   } while (n == goals.size());
 }
 
-void run(std::istream &in, const std::filesystem::path &outDir) {
+template <class T> void keep(std::vector<T> &pending, const T *items, size_t count) {
+  pending.insert(pending.end(), items, items + count);
+}
+
+template <class T>
+void flush(std::vector<T> &pending, const T *&items, size_t &count, uint64_t frame) {
+  for (T &item : pending) {
+    item.timing.frame_number = frame;
+  }
+  items = pending.data();
+  count = pending.size();
+}
+
+void run(std::istream &in, const std::filesystem::path &outDir, size_t stride) {
   Reader reader{in};
   std::array<char, sizeof(live_capture::magic) - 1> header;
   in.read(header.data(), header.size());
@@ -192,6 +205,14 @@ void run(std::istream &in, const std::filesystem::path &outDir) {
   frames << std::setprecision(7);
   drained << std::setprecision(9);
   std::vector<std::string> knownNames;
+  std::vector<SaTouchEvent> pendingTouches;
+  std::vector<SaDodgeRefreshedEvent> pendingDodges;
+  std::vector<SaBoostPadEvent> pendingPads;
+  std::vector<SaGoalEvent> pendingGoals;
+  std::vector<SaPlayerStatEvent> pendingStats;
+  std::vector<SaDemolishEvent> pendingDemos;
+  float pendingDt = 0;
+  uint64_t inputFrames = 0, outputFrames = 0;
   while (in.peek() != EOF) {
     SaLiveFrame frame{};
     reader.value(frame);
@@ -204,14 +225,13 @@ void run(std::istream &in, const std::filesystem::path &outDir) {
       if (hasName) {
         names[i].resize(reader.size(1 << 20));
         in.read(names[i].data(), names[i].size());
-        playerFrames[i].player_name = names[i].c_str();
         const auto index = playerFrames[i].player_index;
         if (knownNames.size() <= index) {
           knownNames.resize(index + 1);
         }
         if (knownNames[index] != names[i]) {
           knownNames[index] = names[i];
-          players << "{\"frame\":" << frame.frame_number << ",\"index\":" << index
+          players << "{\"frame\":" << outputFrames << ",\"index\":" << index
                   << ",\"team0\":" << int(playerFrames[i].is_team_0)
                   << ",\"name\":" << jsonString(names[i]) << "}\n";
         }
@@ -225,11 +245,46 @@ void run(std::istream &in, const std::filesystem::path &outDir) {
     auto goals = reader.array(frame.goals, frame.goal_count);
     auto stats = reader.array(frame.player_stat_events, frame.player_stat_event_count);
     auto demos = reader.array(frame.demolishes, frame.demolish_count);
+    keep(pendingTouches, frame.touches, frame.touch_count);
+    keep(pendingDodges, frame.dodge_refreshes, frame.dodge_refresh_count);
+    keep(pendingPads, frame.boost_pad_events, frame.boost_pad_event_count);
+    keep(pendingGoals, frame.goals, frame.goal_count);
+    keep(pendingStats, frame.player_stat_events, frame.player_stat_event_count);
+    keep(pendingDemos, frame.demolishes, frame.demolish_count);
+    pendingDt += frame.dt;
+    if (++inputFrames % stride != 0) {
+      continue;
+    }
+    if (stride > 1) {
+      frame.frame_number = outputFrames;
+      frame.dt = pendingDt;
+    }
+    for (size_t i = 0; i < playerFrames.size(); ++i) {
+      const auto index = playerFrames[i].player_index;
+      playerFrames[i].player_name = index < knownNames.size() && !knownNames[index].empty()
+                                        ? knownNames[index].c_str()
+                                        : nullptr;
+    }
+    flush(pendingTouches, frame.touches, frame.touch_count, frame.frame_number);
+    flush(pendingDodges, frame.dodge_refreshes, frame.dodge_refresh_count, frame.frame_number);
+    flush(pendingPads, frame.boost_pad_events, frame.boost_pad_event_count, frame.frame_number);
+    flush(pendingGoals, frame.goals, frame.goal_count, frame.frame_number);
+    flush(pendingStats, frame.player_stat_events, frame.player_stat_event_count,
+          frame.frame_number);
+    flush(pendingDemos, frame.demolishes, frame.demolish_count, frame.frame_number);
+    ++outputFrames;
     writeFrame(frames, frame);
     if (process(engine.get(), &frame) < 0) {
       throw std::runtime_error("frame rejected at " + std::to_string(frame.frame_number));
     }
     drainEvents(engine.get(), drained);
+    pendingTouches.clear();
+    pendingDodges.clear();
+    pendingPads.clear();
+    pendingGoals.clear();
+    pendingStats.clear();
+    pendingDemos.clear();
+    pendingDt = 0;
   }
   if (subtr_actor_bakkesmod_finish(engine.get()) != 0) {
     throw std::runtime_error("finish failed");
@@ -244,12 +299,18 @@ void run(std::istream &in, const std::filesystem::path &outDir) {
 
 int main(int argc, char **argv) {
   try {
-    if (argc != 3) {
-      throw std::runtime_error("usage: dump-capture <frames.saf> <out-dir>");
+    size_t stride = 1;
+    if (argc == 5 && std::string_view(argv[3]) == "--stride") {
+      stride = std::stoul(argv[4]);
+    } else if (argc != 3) {
+      throw std::runtime_error("usage: dump-capture <frames.saf> <out-dir> [--stride N]");
+    }
+    if (stride == 0) {
+      throw std::runtime_error("stride must be positive");
     }
     std::ifstream in(argv[1], std::ios::binary);
     in.exceptions(std::ios::badbit | std::ios::failbit);
-    run(in, argv[2]);
+    run(in, argv[2], stride);
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

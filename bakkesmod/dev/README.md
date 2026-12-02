@@ -158,7 +158,9 @@ in the schema `timeline_events_dump` prints for replays), `drained.jsonl` (the
 and the explicit touch, dodge refresh, goal, stat and demolition events). For a
 replay, `cargo run --release -p subtr-actor-tools --example audit_dump --
 <replay> <out-dir>` writes the same files, with frame numbers that are replay
-frame indices.
+frame indices. `--stride 4` submits every fourth frame, with the skipped
+frames' explicit events merged into it and frames renumbered, which approximates
+the 30 Hz rate of a replay and shows which detectors depend on the sample rate.
 
 ## Why it is built this way
 
