@@ -123,6 +123,7 @@ fn rust_event_abi_layout_matches_plugin_header_expectations() {
     assert_offset!(SaLiveFrame, has_kickoff_countdown_time, 36);
     assert_offset!(SaLiveFrame, ball_has_been_hit, 37);
     assert_offset!(SaLiveFrame, has_ball_has_been_hit, 38);
+    assert_offset!(SaLiveFrame, has_replicated_car_components, 39);
     assert_offset!(SaLiveFrame, team_zero_score, 40);
     assert_offset!(SaLiveFrame, has_team_zero_score, 44);
     assert_offset!(SaLiveFrame, team_one_score, 48);

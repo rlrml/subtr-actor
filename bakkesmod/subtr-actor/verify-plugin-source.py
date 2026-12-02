@@ -4416,14 +4416,12 @@ def main() -> int:
         require_contains(plugin_source, needle, label, errors)
     sample_start = plugin_source.find("SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper")
     sample_body = plugin_source[sample_start : plugin_source.find("\n}\n", sample_start)]
-    simulated_start = sample_body.find("if (simulatedHere) {")
-    simulated_body = sample_body[simulated_start : sample_body.find("\n  }\n", simulated_start)]
     for needle, label in (
         ("dodge.GetDodgeTorque()", "dodge torque is read from the dodge component"),
         ("std::isfinite(torque.X)", "dodge torque is sent only when finite"),
-        ("sampledDodgeTorques.push_back", "dodge torque is sampled for simulated cars"),
+        ("sampledDodgeTorques.push_back", "dodge torque is sampled for cars with a dodge component"),
     ):
-        require_contains(simulated_body, needle, label, errors)
+        require_contains(sample_body, needle, label, errors)
 
     for symbol, pointer_name in REQUIRED_PLUGIN_ABI_EXPORTS:
         require_contains(

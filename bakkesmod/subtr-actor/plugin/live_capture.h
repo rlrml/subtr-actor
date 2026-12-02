@@ -18,7 +18,8 @@ constexpr char legacyMagic[] = "SAFRAME1";
 constexpr char wheelMagic[] = "SAFRAME2";
 constexpr char modeMagic[] = "SAFRAME3";
 constexpr char refreshContactMagic[] = "SAFRAME4";
-constexpr char magic[] = "SAFRAME5";
+constexpr char torqueMagic[] = "SAFRAME5";
+constexpr char magic[] = "SAFRAME6";
 static_assert(std::endian::native == std::endian::little);
 
 enum class Mode : uint8_t { Host, Client, SimulatedClient };
@@ -31,6 +32,7 @@ struct Format {
   bool refreshContacts = false;
   // SAFRAME5 frames end with the sampled cars' dodge torques.
   bool dodgeTorques = false;
+  bool replicatedCarComponents = false;
   bool client() const { return mode != Mode::Host; }
 };
 
@@ -41,14 +43,15 @@ inline Format readFormat(std::istream &in) {
   if (version == legacyMagic || version == wheelMagic) {
     return {Mode::Host, version == wheelMagic, true};
   }
-  if (version != modeMagic && version != refreshContactMagic && version != magic) {
+  if (version != modeMagic && version != refreshContactMagic && version != torqueMagic && version != magic) {
     throw std::runtime_error("unknown capture version");
   }
   const int mode = in.get();
   if (mode < 0 || mode > static_cast<int>(Mode::SimulatedClient)) {
     throw std::runtime_error("unknown capture mode");
   }
-  return {static_cast<Mode>(mode), true, false, version != modeMagic, version == magic};
+  return {static_cast<Mode>(mode), true, false, version != modeMagic,
+          version == torqueMagic || version == magic, version == magic};
 }
 
 template <class Archive> void fields(Archive &archive, SaVec3 &v) { archive(v.x, v.y, v.z); }
@@ -114,11 +117,15 @@ template <class Archive> void fields(Archive &archive, SaLiveFrame &v) {
           v.team_one_score, v.has_team_one_score, v.possession_team_is_team_0,
           v.has_possession_team, v.scored_on_team_is_team_0, v.has_scored_on_team, v.live_play,
           v.has_live_play, v.has_ball, v.ball);
+  if (archive.replicatedCarComponents) {
+    archive(v.has_replicated_car_components);
+  }
 }
 
 struct Writer {
   std::ostream &out;
   static constexpr bool refreshContacts = true;
+  static constexpr bool replicatedCarComponents = true;
 
   template <class T> void value(T v) {
     if constexpr (std::is_arithmetic_v<T> || std::is_enum_v<T>) {
@@ -136,7 +143,6 @@ struct Writer {
     }
   }
 
-  // Writes SAFRAME5: the frame, then the sampled cars' dodge torques.
   void frame(const SaLiveFrame &f, std::span<const SaPlayerDodgeTorque> dodgeTorques) {
     value(f);
     value(static_cast<uint64_t>(f.player_count));

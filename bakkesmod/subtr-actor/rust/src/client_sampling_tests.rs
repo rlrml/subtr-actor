@@ -19,14 +19,14 @@ fn joining_mid_match_baselines_scores_and_attributes_only_observed_changes() {
         }],
         ..Default::default()
     };
-    let previous = ClientSample::default().derive(&mut frame, SA_NO_PLAYER_INDEX);
+    let previous = ClientSample::default().derive(&mut frame, Some(SA_NO_PLAYER_INDEX));
     assert_eq!(frame.events, LiveExplicitEvents::default());
     assert_eq!(frame.players[0].dodge_active, 0);
     assert_eq!(frame.players[0].boost_amount, -1.0);
     frame.team_zero_score = Some(4);
     frame.players[0].match_stats.as_mut().unwrap().goals += 1;
     frame.players[0].match_stats.as_mut().unwrap().shots += 1;
-    previous.derive(&mut frame, SA_NO_PLAYER_INDEX);
+    previous.derive(&mut frame, Some(SA_NO_PLAYER_INDEX));
     assert_eq!(frame.events.goals[0].player, Some(player_id(7)));
     assert_eq!(
         frame.events.player_stat_events[0].kind,
@@ -51,13 +51,13 @@ fn boost_gain_requires_a_continuous_car_near_a_pad() {
         }],
         ..Default::default()
     };
-    let previous = ClientSample::default().derive(&mut frame, 0);
+    let previous = ClientSample::default().derive(&mut frame, Some(0));
     frame.players[0].boost_amount = 30.0;
-    previous.derive(&mut frame, 0);
+    previous.derive(&mut frame, Some(0));
     assert_eq!(frame.events.boost_pad_events[0].pad_id, "1");
     frame.events = Default::default();
     frame.players[0].rigid_body.as_mut().unwrap().location.y = 4240.0;
-    previous.derive(&mut frame, 0);
+    previous.derive(&mut frame, Some(0));
     assert!(frame.events.boost_pad_events.is_empty());
 }
 
@@ -74,13 +74,13 @@ fn replacements_and_gaps_start_new_scoreboard_baselines() {
         }],
         ..Default::default()
     };
-    let prior = ClientSample::default().derive(&mut frame, SA_NO_PLAYER_INDEX);
+    let prior = ClientSample::default().derive(&mut frame, Some(SA_NO_PLAYER_INDEX));
     frame.players[0].player_index = 9;
     let stats = frame.players[0].match_stats.as_mut().unwrap();
     stats.shots = 5;
     stats.goals = 2;
     frame.team_zero_score = Some(2);
-    let replacement = prior.derive(&mut frame, SA_NO_PLAYER_INDEX);
+    let replacement = prior.derive(&mut frame, Some(SA_NO_PLAYER_INDEX));
     assert_eq!(frame.events.goals.len(), 1);
     assert!(frame.events.goals[0].player.is_none());
     assert!(frame.events.player_stat_events.is_empty());
@@ -88,9 +88,9 @@ fn replacements_and_gaps_start_new_scoreboard_baselines() {
     frame.events = Default::default();
     frame.team_zero_score = None;
     frame.players.clear();
-    let gap = replacement.derive(&mut frame, SA_NO_PLAYER_INDEX);
+    let gap = replacement.derive(&mut frame, Some(SA_NO_PLAYER_INDEX));
     frame.team_zero_score = Some(4);
-    gap.derive(&mut frame, SA_NO_PLAYER_INDEX);
+    gap.derive(&mut frame, Some(SA_NO_PLAYER_INDEX));
     assert_eq!(frame.events, LiveExplicitEvents::default());
 }
 
@@ -130,17 +130,17 @@ fn estimate_an_unobserved_pad_only_on_entry_and_yield_to_replicated_edges() {
         players: vec![moving_car(3, true, -180.0, 2000.0)],
         ..Default::default()
     };
-    let prior = ClientSample::default().derive(&mut frame, 0);
+    let prior = ClientSample::default().derive(&mut frame, Some(0));
     frame.time = 4.1;
     frame.players[0].rigid_body.as_mut().unwrap().location.x = -160.0;
-    let after = prior.derive(&mut frame, 0);
+    let after = prior.derive(&mut frame, Some(0));
     assert_eq!(frame.events.boost_pad_events.len(), 1);
     let mut edge = frame.events.boost_pad_events.pop().unwrap();
     assert_eq!(edge.player, Some(player_id(3)));
     edge.player = None;
     frame.events.boost_pad_events.push(edge.clone());
     frame.time += 0.01;
-    after.derive(&mut frame, 0);
+    after.derive(&mut frame, Some(0));
     assert!(frame.events.boost_pad_events.is_empty());
     frame.players[0].boost_amount = 128.0;
     frame.events.boost_pad_events.push(edge);
@@ -151,8 +151,8 @@ fn estimate_an_unobserved_pad_only_on_entry_and_yield_to_replicated_edges() {
         ..Default::default()
     };
     ClientSample::default()
-        .derive(&mut first, 0)
-        .derive(&mut frame, 0);
+        .derive(&mut first, Some(0))
+        .derive(&mut frame, Some(0));
     assert_eq!(frame.events.boost_pad_events.len(), 1);
     assert_eq!(frame.events.boost_pad_events[0].player, Some(player_id(3)));
 }
@@ -170,18 +170,18 @@ fn demolition_requires_a_retained_victim_and_yields_to_ticker_confirmation() {
         ],
         ..Default::default()
     };
-    let before = ClientSample::default().derive(&mut frame, SA_NO_PLAYER_INDEX);
+    let before = ClientSample::default().derive(&mut frame, Some(SA_NO_PLAYER_INDEX));
     frame.time += 0.01;
     let mut departing = frame.clone();
     departing.players.pop();
-    let departed = before.derive(&mut departing, SA_NO_PLAYER_INDEX);
+    let departed = before.derive(&mut departing, Some(SA_NO_PLAYER_INDEX));
     assert!(departed.pending_demos.is_empty());
     frame.players[1].rigid_body = None;
-    let pending = before.derive(&mut frame, SA_NO_PLAYER_INDEX);
+    let pending = before.derive(&mut frame, Some(SA_NO_PLAYER_INDEX));
     assert!(frame.events.demolishes.is_empty());
     frame.time += 0.21;
     let mut no_ticker = frame.clone();
-    pending.derive(&mut no_ticker, SA_NO_PLAYER_INDEX);
+    pending.derive(&mut no_ticker, Some(SA_NO_PLAYER_INDEX));
     let demo = &no_ticker.events.demolishes[0];
     assert_eq!(
         (&demo.attacker, &demo.victim),
@@ -191,11 +191,11 @@ fn demolition_requires_a_retained_victim_and_yields_to_ticker_confirmation() {
     let mut ticker = demo.clone();
     ticker.attacker = player_id(5);
     frame.events.demolishes.push(ticker);
-    let confirmed = pending.derive(&mut frame, SA_NO_PLAYER_INDEX);
+    let confirmed = pending.derive(&mut frame, Some(SA_NO_PLAYER_INDEX));
     assert_eq!(frame.events.demolishes.len(), 1);
     assert_eq!(frame.events.demolishes[0].attacker, player_id(5));
     frame.time += 0.02;
-    confirmed.derive(&mut frame, SA_NO_PLAYER_INDEX);
+    confirmed.derive(&mut frame, Some(SA_NO_PLAYER_INDEX));
     assert!(frame.events.demolishes.is_empty());
 }
 
@@ -212,7 +212,7 @@ fn a_team_change_needs_a_ball_impulse_and_a_car_in_contact() {
         players: vec![car],
         ..Default::default()
     };
-    let last = ClientSample::default().derive(&mut frame, SA_NO_PLAYER_INDEX);
+    let last = ClientSample::default().derive(&mut frame, Some(SA_NO_PLAYER_INDEX));
     frame.possession_team_is_team_0 = Some(true);
     assert!(last.contest_touch(&frame).is_none());
     ball.linear_velocity.as_mut().unwrap().x = 600.0;

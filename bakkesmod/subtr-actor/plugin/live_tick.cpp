@@ -579,7 +579,7 @@ void SubtrActorPlugin::tick(std::string) {
         !gameEvent.GetCars().IsNull(), !gameEvent.GetPRIs().IsNull(), !gameEvent.GetWorldInfo().IsNull(),
         playlist.IsNull() ? -1 : playlist.GetPlaylistId(),
         !client ? "hooks,all-car-controls,wheels,scoreboard" :
-        clientMechanics ? "sampled-touches,local-wheels/controls,pad-state/boost-gain/pad-crossing,scoreboard,car-loss-or-ticker-demos" :
+        clientMechanics ? "sampled-touches,local-wheels/controls,replicated-car-components,pad-state/boost-gain/pad-crossing,scoreboard,car-loss-or-ticker-demos" :
                           "scoreboard,ticker-demos-if-delivered; soccar mechanics unavailable"));
     lastSamplingDiagnostic = "active";
   }

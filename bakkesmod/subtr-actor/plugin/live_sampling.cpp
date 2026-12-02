@@ -11,6 +11,7 @@ SaLiveFrame SubtrActorPlugin::sampleFrame(ServerWrapper server) {
   localSampleIndex = local == carPlayerIndices.end() ? SA_NO_PLAYER_INDEX : local->second;
 
   SaLiveFrame frame{};
+  frame.has_replicated_car_components = activeMode == LiveMode::Client && clientMechanics;
   frame.frame_number = frameNumber++;
   frame.time = now;
   frame.dt = dt;
@@ -55,7 +56,7 @@ SaLiveFrame SubtrActorPlugin::sampleFrame(ServerWrapper server) {
     BallWrapper ball = server.GetBall();
     if (!ball.IsNull() && (!clientSampling() || clientMechanics)) {
       frame.has_ball = 1;
-      frame.ball = sampleRigidBody(ball);
+      frame.ball = sampleRigidBody(ball, activeMode == LiveMode::Client);
       const unsigned char hitTeam = ball.GetHitTeamNum();
       if (hitTeam == 0 || hitTeam == 1) {
         frame.possession_team_is_team_0 = hitTeam == 0 ? 1 : 0;
@@ -140,11 +141,21 @@ void SubtrActorPlugin::samplePlayers(ServerWrapper server, CarWrapper localCar) 
   });
 }
 
-SaRigidBody SubtrActorPlugin::sampleRigidBody(ActorWrapper actor) {
+SaRigidBody SubtrActorPlugin::sampleRigidBody(RBActorWrapper actor, bool replicated) {
   SaRigidBody body{};
   if (actor.IsNull()) {
     body.sleeping = 1;
     return body;
+  }
+
+  if (replicated) {
+    const auto state = actor.GetReplicatedRBState();
+    const auto &q = state.Quaternion;
+    // Replicated positions precede the smoothed actor transform during corrections.
+    if (state.Time > 0.0f) {
+      return {toSaVec3(state.Location), {q.X, q.Y, q.Z, q.W}, toSaVec3(state.LinearVelocity),
+              toSaVec3(state.AngularVelocity * 100.0f), 1, 1, static_cast<uint8_t>(state.bSleeping)};
+    }
   }
 
   const Rotator rotation = actor.GetRotation();
@@ -220,21 +231,29 @@ SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper car, uint32_t playerInde
     return player;
   }
   player.has_rigid_body = 1;
-  player.rigid_body = sampleRigidBody(car);
   const bool simulatedHere = !clientSampling() ||
       car.memory_address == gameWrapper->GetLocalCar().memory_address;
+  player.rigid_body = sampleRigidBody(car, activeMode == LiveMode::Client && !simulatedHere);
+  auto dodge = car.GetDodgeComponent();
   if (simulatedHere) {
     player.jump_active = car.GetbJumped() != 0;
     player.double_jump_active = car.GetbDoubleJumped() != 0;
     recordWheelDodgeRefresh(car, player);
-    DodgeComponentWrapper dodge = car.GetDodgeComponent();
     player.dodge_active = dodge.IsNull() ? 0 : dodge.GetbActive();
-    if (!dodge.IsNull()) {
-      // The replay DodgeTorque attribute: the most recent dodge's flip torque.
-      const Vector torque = dodge.GetDodgeTorque();
-      if (std::isfinite(torque.X) && std::isfinite(torque.Y) && std::isfinite(torque.Z)) {
-        sampledDodgeTorques.push_back({playerIndex, {torque.X, torque.Y, torque.Z}});
-      }
+  } else if (activeMode == LiveMode::Client) {
+    if (frameNumber == 0) {
+      replicatedRefreshCars.try_emplace(car.memory_address, car.GetCreationTime());
+    }
+    auto jump = car.GetJumpComponent();
+    auto doubleJump = car.GetDoubleJumpComponent();
+    player.jump_active = jump.IsNull() ? 0 : jump.GetReplicatedActive();
+    player.double_jump_active = doubleJump.IsNull() ? 0 : doubleJump.GetReplicatedActive();
+    player.dodge_active = dodge.IsNull() ? 0 : dodge.GetReplicatedActive();
+  }
+  if (!dodge.IsNull() && (simulatedHere || activeMode == LiveMode::Client)) {
+    const Vector torque = dodge.GetDodgeTorque();
+    if (std::isfinite(torque.X) && std::isfinite(torque.Y) && std::isfinite(torque.Z)) {
+      sampledDodgeTorques.push_back({playerIndex, {torque.X, torque.Y, torque.Z}});
     }
   }
   player.powerslide_active = car.GetbReplicatedHandbrake() != 0;
@@ -309,6 +328,7 @@ void SubtrActorPlugin::resetLiveState() {
   playerTeamsByIndex.clear();
   lastPlayerStats.clear();
   airborneDodges.clear();
+  replicatedRefreshCars.clear();
   wheelsFreeSamples.clear();
   dodgeRefreshCounters.clear();
   statsPanelHeldKeys.clear();
@@ -415,6 +435,34 @@ void SubtrActorPlugin::recordTouch(CarWrapper car) {
     event.is_team_0 = pri.IsNull() || pri.GetTeamNum() == 0 ? 1 : 0;
   }
   pendingTouches.push_back(event);
+}
+
+void SubtrActorPlugin::recordReplicatedDodgeRefresh(CarWrapper car) {
+  auto match = liveMatch();
+  if (match.mode != LiveMode::Client || match.game.memory_address != liveGameEventAddress ||
+      liveMatchFinished || liveEngineUnusable || car.GetbDeleteMe() ||
+      car.GetWorldInfo().memory_address != match.game.GetWorldInfo().memory_address ||
+      car.memory_address == gameWrapper->GetLocalCar().memory_address) {
+    return;
+  }
+  // Initial replication announces the current counter, including zero at spawn.
+  const auto created = car.GetCreationTime();
+  const auto [it, first] = replicatedRefreshCars.try_emplace(car.memory_address, created);
+  if (first || std::exchange(it->second, created) != created || goalReplayActive) {
+    return;
+  }
+  auto pri = car.GetPRI();
+  const auto index = playerIndexForCar(car);
+  if (!index || pri.IsNull() || pri.IsSpectator() || pri.GetTeamNum() > 1) {
+    return;
+  }
+  SaDodgeRefreshedEvent event{};
+  event.timing = currentEventTiming();
+  event.player_index = *index;
+  event.is_team_0 = pri.GetTeamNum() == 0;
+  event.counter_value = ++dodgeRefreshCounters[*index];
+  event.wheel_contact = SA_WHEEL_CONTACT_UNKNOWN;
+  pendingDodgeRefreshes.push_back(event);
 }
 
 void SubtrActorPlugin::recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFrame &player) {

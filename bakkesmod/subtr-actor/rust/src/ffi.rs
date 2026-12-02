@@ -773,8 +773,8 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_torque_contact_frame(
 
 #[unsafe(no_mangle)]
 /// [`subtr_actor_bakkesmod_process_client_contact_frame`] with the dodge torque
-/// sidecar of [`subtr_actor_bakkesmod_process_torque_contact_frame`]. Only the
-/// local car's torque is used; other cars' dodges are not simulated here.
+/// sidecar of [`subtr_actor_bakkesmod_process_torque_contact_frame`]. Set
+/// `has_replicated_car_components` when the sampler reads remote activity and torque.
 ///
 /// # Safety
 /// Same pointer requirements as
@@ -799,22 +799,29 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_client_torque_contact_fra
 
 const NO_DODGE_TORQUES: (*const SaPlayerDodgeTorque, usize) = (ptr::null(), 0);
 
-fn off_ball_dodge_refreshes(
+#[derive(Default)]
+struct RefreshSurfaces {
+    off_ball: Vec<LiveDodgeRefreshedEvent>,
+    unknown: Vec<LiveDodgeRefreshedEvent>,
+}
+
+fn dodge_refresh_surfaces(
     refresh_contacts: RefreshContacts,
     events: &SaFrameEventSlices<'_>,
-) -> Result<Vec<LiveDodgeRefreshedEvent>, ()> {
+) -> Result<RefreshSurfaces, ()> {
+    let mut surfaces = RefreshSurfaces::default();
     if refresh_contacts != RefreshContacts::Reported {
-        return Ok(Vec::new());
+        return Ok(surfaces);
     }
-    let mut off_ball = Vec::new();
     for event in events.dodge_refreshes {
         match event.wheel_contact {
             SA_WHEEL_CONTACT_BALL => {}
-            SA_WHEEL_CONTACT_CAR => off_ball.push(live_dodge_refreshed_event(event)),
+            SA_WHEEL_CONTACT_CAR => surfaces.off_ball.push(live_dodge_refreshed_event(event)),
+            SA_WHEEL_CONTACT_UNKNOWN => surfaces.unknown.push(live_dodge_refreshed_event(event)),
             _ => return Err(()),
         }
     }
-    Ok(off_ball)
+    Ok(surfaces)
 }
 
 /// What the caller knows about the surface under each dodge refresh's wheels.
@@ -876,9 +883,7 @@ unsafe fn process_frame(
         if apply_dodge_torques(&mut live_frame, dodge_torques).is_err() {
             return engine.fail(-1, &context, "invalid dodge torque");
         }
-        let Ok(mut off_ball_refreshes) =
-            off_ball_dodge_refreshes(refresh_contacts, &explicit_events)
-        else {
+        let Ok(mut surfaces) = dodge_refresh_surfaces(refresh_contacts, &explicit_events) else {
             return engine.fail(-1, &context, "invalid explicit event kind");
         };
         if is_goal_replay_playback(frame, client_local_index.is_some()) {
@@ -891,15 +896,22 @@ unsafe fn process_frame(
                 return engine.fail(-2, &context, error.variant);
             }
             let next_client = client_local_index.map(|local| {
-                live_frame
-                    .events
-                    .dodge_refreshes
-                    .retain(|e| e.player == player_id(local));
-                off_ball_refreshes.retain(|e| e.player == player_id(local));
-                live_frame.events.touches.clear();
+                if frame.has_replicated_car_components == 0 {
+                    let local_id = player_id(local);
+                    live_frame
+                        .events
+                        .dodge_refreshes
+                        .retain(|e| e.player == local_id);
+                    surfaces.off_ball.retain(|e| e.player == local_id);
+                    surfaces.unknown.retain(|e| e.player == local_id);
+                    live_frame.events.touches.clear();
+                }
                 live_frame.events.goals.clear();
                 live_frame.events.player_stat_events.clear();
-                engine.client_sample.derive(&mut live_frame, local)
+                engine.client_sample.derive(
+                    &mut live_frame,
+                    (frame.has_replicated_car_components == 0).then_some(local),
+                )
             });
             let frame_time = live_frame.time;
             let rollback = LiveEventRollbackSnapshot::capture(engine, &live_frame);
@@ -910,8 +922,16 @@ unsafe fn process_frame(
                 &mut engine.live_event_history,
                 engine.live_replay_meta.as_ref(),
                 live_frame,
-                &off_ball_refreshes,
+                &surfaces.off_ball,
+                &surfaces.unknown,
             );
+            if let Some(local) = client_local_index
+                && frame.has_replicated_car_components != 0
+            {
+                frame_input.use_replicated_dodge_timing(
+                    (local != SA_NO_PLAYER_INDEX).then(|| player_id(local)),
+                );
+            }
             if refresh_contacts != RefreshContacts::Unverified {
                 frame_input.mark_wheel_verified_dodge_refreshes();
             }

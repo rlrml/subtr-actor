@@ -165,6 +165,7 @@ class SaLiveFrame(ctypes.Structure):
         ("has_kickoff_countdown_time", ctypes.c_uint8),
         ("ball_has_been_hit", ctypes.c_uint8),
         ("has_ball_has_been_hit", ctypes.c_uint8),
+        ("has_replicated_car_components", ctypes.c_uint8),
         ("team_zero_score", ctypes.c_int32),
         ("has_team_zero_score", ctypes.c_uint8),
         ("team_one_score", ctypes.c_int32),

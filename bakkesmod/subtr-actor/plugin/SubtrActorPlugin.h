@@ -539,6 +539,7 @@ private:
     uint64_t frame;
   };
   std::unordered_map<uint32_t, AirborneDodge> airborneDodges;
+  std::unordered_map<uintptr_t, float> replicatedRefreshCars;
   // The last sample in which each car had no wheel in contact with anything.
   std::unordered_map<uint32_t, AirborneDodge> wheelsFreeSamples;
   std::unordered_map<uint32_t, int32_t> dodgeRefreshCounters;
@@ -1065,7 +1066,7 @@ private:
   void drainPendingEvents();
   SaLiveFrame sampleFrame(ServerWrapper game);
   void samplePlayers(ServerWrapper server, CarWrapper localCar);
-  SaRigidBody sampleRigidBody(ActorWrapper actor);
+  SaRigidBody sampleRigidBody(RBActorWrapper actor, bool replicated = false);
   SaPlayerFrame samplePlayer(CarWrapper car, uint32_t playerIndex);
   SaPlayerFrame samplePlayer(PriWrapper pri, uint32_t playerIndex);
   void populatePlayerFromPri(SaPlayerFrame &player, PriWrapper pri, uint32_t fallbackIndex);
@@ -1077,6 +1078,7 @@ private:
   void attachPendingFrameEvents(SaLiveFrame &frame);
   SaEventTiming currentEventTiming();
   void recordTouch(CarWrapper car);
+  void recordReplicatedDodgeRefresh(CarWrapper car);
   void recordWheelDodgeRefresh(CarWrapper car, const SaPlayerFrame &player);
   // picker is the car the host's Pickup call names, or 0 when it names none.
   void recordBoostPadEvent(ActorWrapper pickup, SaBoostPadEventKind kind, uintptr_t picker = 0);

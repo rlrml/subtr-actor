@@ -274,6 +274,10 @@ fn checked_in_header_matches_abi_constants() {
         Ok(SA_WHEEL_CONTACT_BALL)
     );
     assert_eq!(
+        header_define("SA_WHEEL_CONTACT_UNKNOWN").parse::<u8>(),
+        Ok(SA_WHEEL_CONTACT_UNKNOWN)
+    );
+    assert_eq!(
         header_define("SA_WHEEL_CONTACT_CAR").parse::<u8>(),
         Ok(SA_WHEEL_CONTACT_CAR)
     );
@@ -841,6 +845,7 @@ fn checked_in_header_matches_event_abi_struct_field_types() {
                 ("uint8_t", "has_kickoff_countdown_time"),
                 ("uint8_t", "ball_has_been_hit"),
                 ("uint8_t", "has_ball_has_been_hit"),
+                ("uint8_t", "has_replicated_car_components"),
                 ("int32_t", "team_zero_score"),
                 ("uint8_t", "has_team_zero_score"),
                 ("int32_t", "team_one_score"),

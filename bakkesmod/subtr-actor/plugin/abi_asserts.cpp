@@ -164,6 +164,7 @@ static_assert(SA_OFFSETOF(SaLiveFrame, kickoff_countdown_time) == 32);
 static_assert(SA_OFFSETOF(SaLiveFrame, has_kickoff_countdown_time) == 36);
 static_assert(SA_OFFSETOF(SaLiveFrame, ball_has_been_hit) == 37);
 static_assert(SA_OFFSETOF(SaLiveFrame, has_ball_has_been_hit) == 38);
+static_assert(SA_OFFSETOF(SaLiveFrame, has_replicated_car_components) == 39);
 static_assert(SA_OFFSETOF(SaLiveFrame, team_zero_score) == 40);
 static_assert(SA_OFFSETOF(SaLiveFrame, has_team_zero_score) == 44);
 static_assert(SA_OFFSETOF(SaLiveFrame, team_one_score) == 48);

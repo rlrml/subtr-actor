@@ -17,6 +17,7 @@ namespace {
 struct Reader {
   std::istream &in;
   bool refreshContacts = false;
+  bool replicatedCarComponents = false;
   template <class T> void value(T &v) {
     if constexpr (std::is_arithmetic_v<T> || std::is_enum_v<T>) {
       in.read(reinterpret_cast<char *>(&v), sizeof(v));
@@ -126,6 +127,8 @@ void writeFrame(std::ostream &out, const SaLiveFrame &f,
     out << ",\"player\":" << d.player_index << ",\"counter\":" << d.counter_value;
     if (d.wheel_contact == SA_WHEEL_CONTACT_CAR)
       out << ",\"contact\":\"car\"";
+    else if (d.wheel_contact == SA_WHEEL_CONTACT_UNKNOWN)
+      out << ",\"contact\":\"unknown\"";
     out << '}';
   }
   out << "],\"goals\":[";
@@ -215,7 +218,7 @@ struct Options {
 
 void run(std::istream &in, const std::filesystem::path &outDir, const Options &options) {
   const auto format = live_capture::readFormat(in);
-  Reader reader{in, format.refreshContacts};
+  Reader reader{in, format.refreshContacts, format.replicatedCarComponents};
   if (format.client() && options.client) {
     throw std::runtime_error("--client requires a host capture");
   }

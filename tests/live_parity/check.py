@@ -50,10 +50,10 @@ def roster(directory):
         row = json.loads(line)
         remote_id = row.get("id", {"SplitScreen": row["index"]})
         names[player_key(remote_id)] = row["name"]
-    if not names or None in names.values() or len(set(names.values())) != len(names):
-        raise ValueError(f"expected uniquely named players in {directory}")
-
-    return names
+    if not names or None in names.values():
+        raise ValueError(f"missing player names in {directory}")
+    counts = collections.Counter(names.values())
+    return {key: name if counts[name] == 1 else f"{name} ({key})" for key, name in names.items()}
 
 
 def kickoff_participants(payload, player):

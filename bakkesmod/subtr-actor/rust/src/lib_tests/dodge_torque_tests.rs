@@ -1,7 +1,7 @@
 #[derive(Clone, Copy)]
 enum TorqueEntry {
     Host,
-    Client(u32),
+    Client { local: u32, replicated: bool },
     LegacyContact,
 }
 
@@ -65,7 +65,8 @@ fn run_dodge(entry: TorqueEntry, torques: &[SaPlayerDodgeTorque]) -> Vec<serde_j
                     sidecar.as_ptr(),
                     sidecar.len(),
                 ),
-                TorqueEntry::Client(local) => {
+                TorqueEntry::Client { local, replicated } => {
+                    frame.has_replicated_car_components = u8::from(replicated);
                     subtr_actor_bakkesmod_process_client_torque_contact_frame(
                         engine,
                         &frame,
@@ -126,11 +127,33 @@ fn reported_dodge_torque_reaches_the_dodge_in_replay_units() {
     }
     // The same dodge reported through the local car of a client session.
     let events = run_dodge(
-        TorqueEntry::Client(0),
+        TorqueEntry::Client {
+            local: 0,
+            replicated: false,
+        },
         &[torque_for(0, SIDE_DIAGONAL_TORQUE)],
     );
     assert_eq!(dodge_torques(&events).len(), 1);
     assert!(dodge_torques(&events)[0].is_array(), "{events:?}");
+}
+
+#[test]
+fn a_spectator_observes_remote_dodge_and_torque_only_with_replicated_components() {
+    let torques = [torque_for(0, SIDE_DIAGONAL_TORQUE)];
+    let spectator = |replicated| {
+        run_dodge(
+            TorqueEntry::Client {
+                local: SA_NO_PLAYER_INDEX,
+                replicated,
+            },
+            &torques,
+        )
+    };
+    assert_eq!(
+        dodge_torques(&spectator(true)),
+        dodge_torques(&run_dodge(TorqueEntry::Host, &torques))
+    );
+    assert!(spectator(false).is_empty());
 }
 
 #[test]
@@ -148,7 +171,7 @@ fn no_torque_is_reported_without_a_sidecar_entry() {
 }
 
 #[test]
-fn a_client_keeps_only_the_local_cars_torque() {
+fn a_legacy_client_keeps_only_the_local_cars_torque() {
     let mut frame = LiveFrame {
         players: vec![
             live_player_frame(&player_at_index(0, true, SaVec3::default())),
@@ -164,7 +187,7 @@ fn a_client_keeps_only_the_local_cars_torque() {
         ],
     )
     .unwrap();
-    client_sampling::ClientSample::default().derive(&mut frame, 1);
+    client_sampling::ClientSample::default().derive(&mut frame, Some(1));
     assert_eq!(frame.players[0].dodge_torque, None);
     assert_eq!(frame.players[1].dodge_torque, Some([2.53, 0.53, 0.0]));
 }

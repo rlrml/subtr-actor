@@ -1377,10 +1377,12 @@ fn recorded_touch_dodge_state(
     frames: &[RecordedTouchFrame],
     touch_frame: usize,
     dodge_active_lags_contact: bool,
+    locally_simulated: Option<PlayerId>,
 ) -> Option<String> {
     let player_id = boxcars::RemoteId::Steam(1);
     let mut calculator = TouchCalculator::new();
     calculator.set_dodge_active_lags_contact(dodge_active_lags_contact);
+    calculator.locally_simulated_dodge_player = locally_simulated;
     let mut previous_time = None;
     for &(frame_number, time, ball_position, ball_velocity, position, rotation, velocity, dodge) in
         frames
@@ -1435,7 +1437,7 @@ fn recorded_touch_dodge_state(
 #[test]
 fn lag_free_input_does_not_upgrade_a_touch_whose_dodge_starts_later() {
     assert_eq!(
-        recorded_touch_dodge_state(LIVE_JUMP_TOUCH_THEN_DODGE, 46497, false).as_deref(),
+        recorded_touch_dodge_state(LIVE_JUMP_TOUCH_THEN_DODGE, 46497, false, None).as_deref(),
         Some("no_dodge")
     );
 }
@@ -1443,7 +1445,7 @@ fn lag_free_input_does_not_upgrade_a_touch_whose_dodge_starts_later() {
 #[test]
 fn lagged_input_still_upgrades_a_touch_whose_dodge_byte_arrives_later() {
     assert_eq!(
-        recorded_touch_dodge_state(LIVE_JUMP_TOUCH_THEN_DODGE, 46497, true).as_deref(),
+        recorded_touch_dodge_state(LIVE_JUMP_TOUCH_THEN_DODGE, 46497, true, None).as_deref(),
         Some("dodge")
     );
 }
@@ -1451,7 +1453,21 @@ fn lagged_input_still_upgrades_a_touch_whose_dodge_byte_arrives_later() {
 #[test]
 fn lag_free_input_upgrades_a_dodge_within_two_ticks_while_in_contact() {
     assert_eq!(
-        recorded_touch_dodge_state(LIVE_TOUCH_WITH_DODGE_TWO_TICKS_LATER, 27550, false).as_deref(),
+        recorded_touch_dodge_state(LIVE_TOUCH_WITH_DODGE_TWO_TICKS_LATER, 27550, false, None)
+            .as_deref(),
         Some("dodge")
     );
+}
+
+#[test]
+fn only_the_local_car_uses_immediate_dodge_timing_on_a_client() {
+    for (local, expected) in [(1, "no_dodge"), (2, "dodge")] {
+        let state = recorded_touch_dodge_state(
+            LIVE_JUMP_TOUCH_THEN_DODGE,
+            46497,
+            true,
+            Some(boxcars::RemoteId::Steam(local)),
+        );
+        assert_eq!(state.as_deref(), Some(expected));
+    }
 }

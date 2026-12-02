@@ -197,9 +197,11 @@ pub struct DodgeResetCalculator {
 
 pub(crate) enum RefreshBallContact<'a> {
     Estimate(&'a BallFrameState),
-    /// The sampler verified each refresh's wheel contacts. `off_ball` lists the
-    /// (player, frame) refreshes whose wheels rested on another car, not the ball.
-    WheelVerified {
+    /// Wheel observations distinguish ball and car contacts. A replicated counter
+    /// without a surface uses the ball and car geometry from the same sample.
+    Reported {
+        ball: &'a BallFrameState,
+        unknown: &'a [(PlayerId, usize)],
         off_ball: &'a [(PlayerId, usize)],
     },
 }
@@ -733,13 +735,15 @@ impl DodgeResetCalculator {
         let ordered_touches = chronological_touch_events(&touch_state.touch_events);
         let mut consumed_touch_indices = vec![false; ordered_touches.len()];
         for event in &events.dodge_refreshed_events {
-            let on_ball = match ball_contact {
-                RefreshBallContact::WheelVerified { off_ball } => !off_ball
-                    .iter()
-                    .any(|(player, frame)| player == &event.player && *frame == event.frame),
-                RefreshBallContact::Estimate(ball) => {
-                    Self::on_ball_dodge_reset(ball, players, &event.player)
-                }
+            let key = (event.player.clone(), event.frame);
+            let (on_ball, wheel_verified) = match ball_contact {
+                RefreshBallContact::Reported {
+                    unknown, off_ball, ..
+                } if !unknown.contains(&key) => (!off_ball.contains(&key), true),
+                RefreshBallContact::Estimate(ball) | RefreshBallContact::Reported { ball, .. } => (
+                    Self::on_ball_dodge_reset(ball, players, &event.player),
+                    false,
+                ),
             };
             let reset_event = event.clone();
             let event = DodgeResetEvent {
@@ -755,8 +759,6 @@ impl DodgeResetCalculator {
                 time_to_use: None,
             };
             if on_ball {
-                let wheel_verified =
-                    matches!(ball_contact, RefreshBallContact::WheelVerified { .. });
                 if (!wheel_verified || self.pending_reset_dodge_onset.contains_key(&event.player))
                     && let Some(touch_index) = self.confirm_pending_with_same_frame_touch(
                         players,

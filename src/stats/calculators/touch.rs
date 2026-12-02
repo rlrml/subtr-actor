@@ -306,6 +306,7 @@ pub struct TouchCalculator {
     pending_fifty_fifty_movement: Option<PendingFiftyFiftyMovement>,
     pending_dodge_upgrades: Vec<PendingDodgeUpgrade>,
     dodge_active_lag_free: bool,
+    pub(crate) locally_simulated_dodge_player: Option<PlayerId>,
     intention_classifier: TouchIntentionClassifier,
     control_follow: ControlFollowTracker,
     shot_projection: ShotProjectionTracker,
@@ -770,9 +771,11 @@ impl TouchCalculator {
         if self.pending_dodge_upgrades.is_empty() {
             return;
         }
-        let lag_free = self.dodge_active_lag_free;
+
         let mut resolved = Vec::new();
         self.pending_dodge_upgrades.retain(|pending| {
+            let lag_free = self.dodge_active_lag_free
+                || self.locally_simulated_dodge_player.as_ref() == Some(&pending.player_id);
             let elapsed = frame.time - pending.touch_time;
             let in_window = if lag_free {
                 frame
