@@ -294,6 +294,39 @@ fn detects_touch_while_kickoff_waits_for_first_touch() {
 }
 
 #[test]
+fn first_motion_of_a_sleeping_ball_is_a_touch() {
+    let player_id = boxcars::RemoteId::Steam(1);
+    let players = players(player_id.clone());
+    let mut calculator = TouchStateCalculator::new();
+    let resting = BallFrameState::Present(BallSample {
+        rigid_body: boxcars::RigidBody {
+            sleeping: true,
+            linear_velocity: None,
+            angular_velocity: None,
+            ..rigid_body(glam::Vec3::new(0.0, 0.0, BALL_RADIUS_Z), glam::Vec3::ZERO)
+        },
+    });
+
+    calculator.update(
+        &frame(0),
+        &resting,
+        &players,
+        &FrameEventsState::default(),
+        &LivePlayState::active_play(),
+    );
+    let touch_state = calculator.update(
+        &frame(1),
+        &ball(glam::Vec3::new(300.0, 0.0, 0.0)),
+        &players,
+        &FrameEventsState::default(),
+        &LivePlayState::active_play(),
+    );
+
+    assert_eq!(touch_state.touch_events.len(), 1);
+    assert_eq!(touch_state.touch_events[0].player, Some(player_id));
+}
+
+#[test]
 fn team_only_explicit_touch_events_without_physics_candidate_are_ignored() {
     let player_id = boxcars::RemoteId::Steam(1);
     let players = players(player_id.clone());
