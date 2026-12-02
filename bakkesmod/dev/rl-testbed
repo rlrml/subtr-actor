@@ -199,7 +199,8 @@ case "$cmd" in
     if [[ "${1:-}" == "--all" ]]; then
       pid="$(sway_pid)"
       [[ -n "$pid" ]] && kill "$pid"
-      pactl unload-module module-null-sink 2>/dev/null
+      pactl list short modules | awk '/sink_name=rl_testbed_null/ {print $1}' |
+        xargs -r -n1 pactl unload-module 2>/dev/null
     fi
     ;;
   rcon)
