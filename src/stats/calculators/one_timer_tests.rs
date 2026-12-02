@@ -102,7 +102,21 @@ fn update_one_timer(
             &frame,
             &ball,
             pass_calculator,
+            &TouchState::default(),
             &LivePlayState::active_play(),
+        )
+        .unwrap();
+}
+
+/// Closes the post-touch impulse window so pending one-timers resolve.
+fn finish_one_timer(calculator: &mut OneTimerCalculator, pass_calculator: &PassCalculator) {
+    calculator
+        .update(
+            &frame(1000, 100.0),
+            &BallFrameState::Missing,
+            pass_calculator,
+            &TouchState::default(),
+            &LivePlayState::default(),
         )
         .unwrap();
 }
@@ -140,6 +154,7 @@ fn counts_goal_directed_fast_receiver_touch_after_completed_pass() {
         ball(800.0, glam::Vec3::new(0.0, 1600.0, 0.0)),
     );
 
+    finish_one_timer(&mut one_timer, &pass_calculator);
     let stats = one_timer.player_stats().get(&receiver).unwrap();
     assert_eq!(stats.count, 1);
     assert_eq!(one_timer.team_zero_stats().count, 1);
@@ -172,6 +187,7 @@ fn rejects_slow_receiver_touch_even_after_completed_pass() {
         ball(800.0, glam::Vec3::new(0.0, 400.0, 0.0)),
     );
 
+    finish_one_timer(&mut one_timer, &pass_calculator);
     assert!(one_timer.player_stats().get(&receiver).is_none());
     assert!(one_timer.events().is_empty());
 }
@@ -223,6 +239,7 @@ fn rejects_backboard_pass_double_tap() {
     );
 
     // The underlying pass is detected, but classified as a backboard pass...
+    finish_one_timer(&mut one_timer, &pass_calculator);
     assert_eq!(pass_calculator.events().len(), 1);
     assert_eq!(pass_calculator.events()[0].pass_kind, PassKind::Backboard);
     // ...so it must not be counted as a one-timer.
@@ -260,6 +277,7 @@ fn rejects_fast_goal_aligned_touch_that_sails_wide_of_net() {
         ball(800.0, velocity),
     );
 
+    finish_one_timer(&mut one_timer, &pass_calculator);
     assert!(one_timer.player_stats().get(&receiver).is_none());
     assert!(one_timer.events().is_empty());
 }
@@ -290,6 +308,7 @@ fn rejects_fast_touch_not_aimed_toward_goal() {
         ball(800.0, glam::Vec3::new(1600.0, 0.0, 0.0)),
     );
 
+    finish_one_timer(&mut one_timer, &pass_calculator);
     assert!(one_timer.player_stats().get(&receiver).is_none());
     assert!(one_timer.events().is_empty());
 }

@@ -672,7 +672,8 @@ ul.tight li { margin: .15rem 0; }
 <div class="section-label">Approach</div>
 <ul class="tight">
 <li>Consume newly completed pass events on the frame they are recorded.</li>
-<li>Require the current ball speed after the receiver&#39;s touch to exceed the one-timer speed threshold.</li>
+<li>Read the ball sample that follows the largest velocity change within a short window from the receiver&#39;s touch frame, since the impulse can land after the frame the touch is reported on.</li>
+<li>Require that ball speed to exceed the one-timer speed threshold.</li>
 <li>Require the post-touch ball velocity to align with the opponent goal center direction.</li>
 </ul>
 <div class="section-label">Limitations</div>
