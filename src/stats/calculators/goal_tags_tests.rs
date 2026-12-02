@@ -908,13 +908,10 @@ fn flick_goal_allows_opponent_touch_after_final_scoring_touch() {
 }
 
 #[test]
-fn one_timer_goal_tags_matching_one_timer_before_last_touch() {
+fn one_timer_goal_tags_one_timer_on_the_scorers_last_touch() {
     let goal = goal_with_touch(true, position(0.0, 2000.0, 120.0), Vec::new());
-    let events = OneTimerGoalCalculator::new().tag_goals(
-        &[goal],
-        &[one_timer_event(9.4, 94, player_id(1))],
-        &[],
-    );
+    let events =
+        OneTimerGoalCalculator::new().tag_goals(&[goal], &[one_timer_event(9.5, 95, player_id(1))]);
 
     assert_eq!(tag_kinds(&events), vec![GoalTagKind::OneTimerGoal]);
     assert_eq!(performer(&events[0]), Some(GoalTagPerformer::Scorer));
@@ -926,6 +923,26 @@ fn one_timer_goal_tags_matching_one_timer_before_last_touch() {
             .evidence
             .iter()
             .any(|evidence| evidence.kind == GoalTagEvidenceKind::OneTimer)
+    );
+}
+
+#[test]
+fn one_timer_goal_rejects_one_timer_that_is_not_the_scoring_touch() {
+    let goal = goal_with_touch(true, position(0.0, 2000.0, 120.0), Vec::new());
+    let calculator = OneTimerGoalCalculator::new();
+
+    assert!(
+        calculator
+            .tag_goals(
+                std::slice::from_ref(&goal),
+                &[one_timer_event(9.4, 94, player_id(1))]
+            )
+            .is_empty()
+    );
+    assert!(
+        calculator
+            .tag_goals(&[goal], &[one_timer_event(9.5, 95, player_id(2))])
+            .is_empty()
     );
 }
 

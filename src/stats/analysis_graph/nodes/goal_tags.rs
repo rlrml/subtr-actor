@@ -183,9 +183,7 @@ mechanic_goal_tag_node!(
     OneTimerGoalCalculator,
     "one_timer_goal",
     one_timer_dependency,
-    OneTimerCalculator,
-    touch_dependency,
-    TouchCalculator
+    OneTimerCalculator
 );
 mechanic_goal_tag_node!(
     PassingGoalNode,
