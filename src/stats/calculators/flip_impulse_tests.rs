@@ -261,3 +261,51 @@ fn clears_previous_dodge_active_on_non_live_stoppage() {
     assert!(calculator.previous_dodge_active.is_empty());
     assert!(calculator.last_ground_contacts.is_empty());
 }
+
+fn right_dodge_impulse(samples: &[(f32, glam::Vec3, bool)]) -> DodgeImpulse {
+    let mut calculator = FlipImpulseCalculator::new();
+    let live_play = LivePlayState::active_play();
+    let mut previous_time = samples[0].0;
+    for (index, (time, velocity, dodge_active)) in samples.iter().enumerate() {
+        calculator
+            .update_parts(
+                &frame(index, *time, time - previous_time),
+                &PlayerFrameState {
+                    players: vec![player(*velocity, *dodge_active, false)],
+                },
+                &live_play,
+            )
+            .unwrap();
+        previous_time = *time;
+    }
+    calculator.finalize_parts(&frame(samples.len(), previous_time + 1.0, 1.0));
+    calculator.events()[0]
+        .dodge_impulse
+        .clone()
+        .expect("expected dodge impulse")
+}
+
+#[test]
+fn measures_impulse_from_sample_before_dodge_regardless_of_phase() {
+    let before = glam::Vec3::new(1000.0, 0.0, 0.0);
+    let after = glam::Vec3::new(1000.0, 500.0, 0.0);
+    // The first dodge sample already carries the whole impulse, as in a replay.
+    let coarse = right_dodge_impulse(&[
+        (1.0, before, false),
+        (1.0333, after, true),
+        (1.0667, after, true),
+        (1.1, after, true),
+    ]);
+    // The first dodge sample carries only part of it.
+    let fine = right_dodge_impulse(&[
+        (1.0, before, false),
+        (1.0083, glam::Vec3::new(1000.0, 120.0, 0.0), true),
+        (1.0167, after, true),
+        (1.1, after, true),
+    ]);
+    for impulse in [&coarse, &fine] {
+        assert_eq!(impulse.direction_label, "right");
+        assert_eq!(impulse.raw_velocity_delta, [0.0, 500.0, 0.0]);
+        assert_eq!(impulse.start_speed, 1000.0);
+    }
+}

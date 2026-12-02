@@ -1,0 +1,17 @@
+{
+  "saf": "dodge-direction.saf",
+  "replay": "dodge-direction.json",
+  "resample": "period",
+  "offset": -0.0083,
+  "window": [254.5, 265],
+  "label_fields": {
+    "dodge": ["dodge_impulse.direction_label"]
+  },
+  "expect": {
+    "dodge": [
+      { "player": "Player", "onset": 256.05, "labels": ["forward_right"] },
+      { "player": "Sticks", "onset": 259.69, "labels": ["right"] },
+      { "player": "Sticks", "onset": 263.54, "labels": ["forward_down"] }
+    ]
+  }
+}
