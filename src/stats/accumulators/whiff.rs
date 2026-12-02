@@ -104,6 +104,11 @@ impl WhiffStatsAccumulator {
     }
 
     pub fn apply_event(&mut self, event: &WhiffEvent, frame: &FrameInfo) {
+        if matches!(event.kind, WhiffEventKind::Whiff) {
+            for stats in self.player_stats.values_mut() {
+                stats.is_last_whiff = false;
+            }
+        }
         let stats = self.player_stats.entry(event.player.clone()).or_default();
         match event.kind {
             WhiffEventKind::Whiff => {

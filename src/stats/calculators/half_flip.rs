@@ -334,6 +334,7 @@ impl HalfFlipCalculator {
         self.events.begin_update();
         if !live_play_state.is_live_play {
             self.active_candidates.clear();
+            self.previous_dodge_active.clear();
             return Ok(());
         }
 

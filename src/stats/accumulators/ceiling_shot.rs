@@ -93,6 +93,10 @@ impl CeilingShotStatsAccumulator {
     }
 
     pub fn apply_event(&mut self, event: &CeilingShotEvent, frame: &FrameInfo) {
+        for stats in self.player_stats.values_mut() {
+            stats.is_last_ceiling_shot = false;
+        }
+
         let stats = self.player_stats.entry(event.player.clone()).or_default();
         stats.record_event(event);
         stats.is_last_ceiling_shot = true;
@@ -100,12 +104,6 @@ impl CeilingShotStatsAccumulator {
         stats.frames_since_last_ceiling_shot = Some(frame.frame_number.saturating_sub(event.frame));
 
         self.current_last_ceiling_shot_player = Some(event.player.clone());
-
-        if let Some(player_id) = self.current_last_ceiling_shot_player.as_ref()
-            && let Some(stats) = self.player_stats.get_mut(player_id)
-        {
-            stats.is_last_ceiling_shot = true;
-        }
     }
 
     pub fn reset_current_last_event_marker(&mut self) {

@@ -700,3 +700,74 @@ fn rejects_backward_dodge_without_reorientation() {
     assert!(calculator.player_stats().get(&player_id).is_none());
     assert!(calculator.events().is_empty());
 }
+
+#[test]
+fn clears_previous_dodge_active_on_non_live_stoppage() {
+    let mut calculator = HalfFlipCalculator::new();
+
+    // End live play with dodge_active = true.
+    calculator
+        .update(
+            &frame(1, 1.00),
+            &players(player(1, glam::Vec3::new(-520.0, 0.0, 0.0), 0.0, 0.0, true)),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+    // Stoppage clears previous_dodge_active.
+    calculator
+        .update(
+            &frame(2, 1.05),
+            &players(player(1, glam::Vec3::new(-520.0, 0.0, 0.0), 0.0, 0.0, true)),
+            &LivePlayState {
+                gameplay_phase: GameplayPhase::PostGoal,
+                is_live_play: false,
+            },
+        )
+        .unwrap();
+    // Fresh half-flip starting on the first live frame with dodge_active = true.
+    calculator
+        .update(
+            &frame(10, 5.00),
+            &players(player_at_z(
+                1,
+                82.0,
+                glam::Vec3::new(-520.0, 0.0, 0.0),
+                0.0,
+                0.0,
+                true,
+            )),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+    calculator
+        .update(
+            &frame(17, 5.35),
+            &players(player_at_z(
+                1,
+                70.0,
+                glam::Vec3::new(-520.0, 0.0, 0.0),
+                0.0,
+                std::f32::consts::FRAC_PI_2,
+                true,
+            )),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+    calculator
+        .update(
+            &frame(24, 5.70),
+            &players(player_at_z(
+                1,
+                55.0,
+                glam::Vec3::new(-520.0, 0.0, 0.0),
+                std::f32::consts::PI,
+                0.0,
+                true,
+            )),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    assert_eq!(calculator.events().len(), 1);
+    assert_eq!(calculator.events()[0].frame, 24);
+}

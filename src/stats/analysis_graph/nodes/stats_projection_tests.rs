@@ -1,4 +1,5 @@
 use super::*;
+use crate::{GoalEvent, TouchEvent, default_car_hitbox};
 use boxcars::RemoteId;
 
 fn player(id: u32) -> PlayerId {
@@ -191,4 +192,438 @@ fn movement_projection_does_not_refold_unchanged_committed_events() {
         "committed events must not be re-folded when the committed stream is unchanged"
     );
     assert_eq!(second, full_rebuild(&committed, &pending));
+}
+
+fn touch_event(
+    player_id: PlayerId,
+    is_team_0: bool,
+    frame: usize,
+    time: f32,
+    action: Option<&str>,
+    travel_distance: Option<f32>,
+) -> TouchClassificationEvent {
+    let tags = TouchClassificationEvent::classification_tags(
+        "medium_hit",
+        "ground",
+        "ground",
+        "no_dodge",
+        action,
+        true,
+        false,
+    );
+    TouchClassificationEvent {
+        touch_id: Some(frame as u64),
+        time,
+        frame,
+        sample_time: time,
+        sample_frame: frame,
+        player: player_id,
+        player_position: None,
+        ball_position: None,
+        is_team_0,
+        tags,
+        role: RoleState::FirstMan,
+        play_depth: PlayDepthState::BehindPlay,
+        ball_speed_change: 500.0,
+        ball_movement: travel_distance.map(|travel| TouchBallMovement {
+            start_time: time,
+            start_frame: frame,
+            end_time: time + 0.1,
+            end_frame: frame + 1,
+            duration: 0.1,
+            travel_distance: travel,
+            advance_distance: travel,
+            retreat_distance: 0.0,
+            finalized: false,
+        }),
+    }
+}
+
+fn full_touch_rebuild(
+    events: &[TouchClassificationEvent],
+    sample_frame: &FrameInfo,
+) -> TouchStatsAccumulator {
+    let mut acc = TouchStatsAccumulator::default();
+    acc.begin_sample(sample_frame);
+    for event in events {
+        acc.apply_touch_event(event, sample_frame);
+    }
+    acc.restore_current_last_touch_marker();
+    acc
+}
+
+#[test]
+fn touch_projection_matches_full_rebuild_with_retroactive_updates_and_non_live_freeze() {
+    let p0 = player(0);
+    let p1 = player(1);
+    let mut projection = IncrementalTouchProjection::default();
+    let mut events = vec![
+        touch_event(p0.clone(), true, 1, 0.1, Some("clear"), Some(100.0)),
+        touch_event(p1.clone(), false, 2, 0.2, None, None),
+    ];
+
+    let f2 = FrameInfo {
+        frame_number: 2,
+        time: 0.2,
+        dt: 0.1,
+        seconds_remaining: Some(300),
+    };
+    let mutable = BTreeSet::from([0usize, 1usize]);
+    let mut actual = projection.project(&events, &mutable, &f2, true);
+    actual.restore_current_last_touch_marker();
+    assert_eq!(actual, full_touch_rebuild(&events, &f2));
+    assert!(actual.player_stats()[&p1].is_last_touch);
+    assert!(!actual.player_stats()[&p0].is_last_touch);
+    assert_eq!(projection.base_folds, 0);
+
+    // Retroactively mutate touch 0 (upgrade action + add ball movement) and push touch 2 for p0.
+    events[0].tags.push(TouchTag {
+        group: "possession".to_owned(),
+        value: "advance".to_owned(),
+    });
+    events[0].ball_movement.as_mut().unwrap().travel_distance += 250.0;
+    events.push(touch_event(p0.clone(), true, 3, 0.3, Some("shot"), None));
+
+    // Touch 0 is no longer mutable; touches 1 and 2 are active per-player.
+    let f3 = FrameInfo {
+        frame_number: 3,
+        time: 0.3,
+        dt: 0.1,
+        seconds_remaining: Some(300),
+    };
+    let mutable = BTreeSet::from([1usize, 2usize]);
+    let mut actual = projection.project(&events, &mutable, &f3, true);
+    actual.restore_current_last_touch_marker();
+    assert_eq!(actual, full_touch_rebuild(&events, &f3));
+    assert!(actual.player_stats()[&p0].is_last_touch);
+    assert!(!actual.player_stats()[&p1].is_last_touch);
+    assert_eq!(projection.base_folds, 1);
+
+    // Non-live stoppage freezes recency timers at the last live frame (f3) and
+    // preserves the last-touch marker while still folding finalized events.
+    let f4 = FrameInfo {
+        frame_number: 4,
+        time: 0.4,
+        dt: 0.1,
+        seconds_remaining: Some(300),
+    };
+    let mutable = BTreeSet::from([2usize]);
+    let mut actual = projection.project(&events, &mutable, &f4, false);
+    actual.restore_current_last_touch_marker();
+    assert_eq!(actual, full_touch_rebuild(&events, &f3));
+    assert!(actual.player_stats()[&p0].is_last_touch);
+    assert_eq!(actual.player_stats()[&p0].frames_since_last_touch, Some(0));
+    assert_eq!(projection.base_folds, 2);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn test_frame_input(
+    frame_number: usize,
+    time: f32,
+    dt: f32,
+    ball_y: f32,
+    game_state: Option<i32>,
+    ball_has_been_hit: Option<bool>,
+    kickoff_countdown_time: Option<i32>,
+    touches: Vec<TouchEvent>,
+    goal_events: Vec<GoalEvent>,
+) -> FrameInput {
+    let p0 = PlayerId::Steam(1);
+    let p1 = PlayerId::Steam(2);
+    FrameInput::from_parts(
+        FrameInfo {
+            frame_number,
+            time,
+            dt,
+            seconds_remaining: Some(300),
+        },
+        GameplayState {
+            game_state,
+            ball_has_been_hit,
+            kickoff_countdown_time,
+            team_zero_score: Some(0),
+            team_one_score: Some(0),
+            current_in_game_team_player_counts: [1, 1],
+            ..GameplayState::default()
+        },
+        BallFrameState::Present(BallSample {
+            rigid_body: boxcars::RigidBody {
+                sleeping: false,
+                location: boxcars::Vector3f {
+                    x: 0.0,
+                    y: ball_y,
+                    z: 93.0,
+                },
+                rotation: boxcars::Quaternion {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                    w: 1.0,
+                },
+                linear_velocity: Some(boxcars::Vector3f {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                }),
+                angular_velocity: Some(boxcars::Vector3f {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                }),
+            },
+        }),
+        PlayerFrameState {
+            players: vec![
+                PlayerSample {
+                    player_id: p0,
+                    is_team_0: true,
+                    hitbox: default_car_hitbox(),
+                    rigid_body: Some(boxcars::RigidBody {
+                        sleeping: false,
+                        location: boxcars::Vector3f {
+                            x: 0.0,
+                            y: -1000.0,
+                            z: 17.0,
+                        },
+                        rotation: boxcars::Quaternion {
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                            w: 1.0,
+                        },
+                        linear_velocity: Some(boxcars::Vector3f {
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                        }),
+                        angular_velocity: Some(boxcars::Vector3f {
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                        }),
+                    }),
+                    boost_amount: Some(33.0),
+                    last_boost_amount: Some(33.0),
+                    boost_active: false,
+                    dodge_active: false,
+                    dodge_torque: None,
+                    powerslide_active: false,
+                    match_goals: Some(0),
+                    match_assists: Some(0),
+                    match_saves: Some(0),
+                    match_shots: Some(0),
+                    match_score: Some(0),
+                },
+                PlayerSample {
+                    player_id: p1,
+                    is_team_0: false,
+                    hitbox: default_car_hitbox(),
+                    rigid_body: Some(boxcars::RigidBody {
+                        sleeping: false,
+                        location: boxcars::Vector3f {
+                            x: 0.0,
+                            y: 1000.0,
+                            z: 17.0,
+                        },
+                        rotation: boxcars::Quaternion {
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                            w: 1.0,
+                        },
+                        linear_velocity: Some(boxcars::Vector3f {
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                        }),
+                        angular_velocity: Some(boxcars::Vector3f {
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                        }),
+                    }),
+                    boost_amount: Some(33.0),
+                    last_boost_amount: Some(33.0),
+                    boost_active: false,
+                    dodge_active: false,
+                    dodge_torque: None,
+                    powerslide_active: false,
+                    match_goals: Some(0),
+                    match_assists: Some(0),
+                    match_saves: Some(0),
+                    match_shots: Some(0),
+                    match_score: Some(0),
+                },
+            ],
+        },
+        FrameEventsState {
+            touch_events: touches,
+            goal_events,
+            ..FrameEventsState::default()
+        },
+    )
+}
+
+#[test]
+fn live_ending_clip_does_not_double_count_pressure_time_and_matches_possession_backdating() {
+    let mut graph = AnalysisGraph::new()
+        .with_input_state_type::<FrameInput>()
+        .with_node(StatsProjectionNode::new());
+    let p0 = PlayerId::Steam(1);
+
+    // 10 live frames at 0.5s each (total live time = 5.0s, dt = 0.5s per frame).
+    // Team 0 touches at frame 2 (t=1.0) and frame 5 (t=2.5), then ball stays
+    // loose until live clip ends at frame 10 (t=5.0).
+    for frame_number in 1..=10usize {
+        let time = frame_number as f32 * 0.5;
+        let touches = if matches!(frame_number, 2 | 5) {
+            vec![TouchEvent {
+                touch_id: Some(frame_number as u64),
+                time,
+                frame: frame_number,
+                team_is_team_0: true,
+                player: Some(p0.clone()),
+                player_position: None,
+                closest_approach_distance: Some(50.0),
+                contact_local_ball_position: None,
+                contact_local_hitbox_point: None,
+                contact_world_hitbox_point: None,
+                dodge_contact: false,
+            }]
+        } else {
+            Vec::new()
+        };
+        let input = test_frame_input(
+            frame_number,
+            time,
+            0.5,
+            2500.0,
+            Some(1),
+            Some(true),
+            None,
+            touches,
+            Vec::new(),
+        );
+        graph.evaluate_with_state(&input).unwrap();
+    }
+    graph.finish().unwrap();
+
+    let projection = graph.state::<StatsProjectionState>().unwrap();
+    let possession_calc = graph.state::<PossessionCalculator>().unwrap();
+
+    // Territorial pressure tracked_time must NOT double-count the final frame's dt (0.5s).
+    assert!(
+        (projection.territorial_pressure.stats().tracked_time - 5.0).abs() < 1e-4,
+        "expected tracked_time=5.0, got {}",
+        projection.territorial_pressure.stats().tracked_time
+    );
+
+    // Possession timeline events and StatsProjectionState must agree on the
+    // backdated final stretch: [0.5..1.0] neutral, [1.0..2.5] team_zero, [2.5..5.0] neutral.
+    let timeline_team_zero: f32 = possession_calc
+        .events()
+        .iter()
+        .filter(|e| e.active && e.possession_state == "team_zero")
+        .map(|e| e.duration)
+        .sum();
+    let timeline_neutral: f32 = possession_calc
+        .events()
+        .iter()
+        .filter(|e| e.active && e.possession_state == "neutral")
+        .map(|e| e.duration)
+        .sum();
+    let acc_stats = projection.possession.stats();
+
+    assert!(
+        (timeline_team_zero - 1.5).abs() < 1e-4,
+        "expected backdated timeline team_zero=1.5s, got {timeline_team_zero}"
+    );
+    assert!(
+        (timeline_neutral - 3.0).abs() < 1e-4,
+        "expected backdated timeline neutral=3.0s, got {timeline_neutral}"
+    );
+    // Stats accumulator credits frame 1..=2 (1.0s) as neutral, frames 3..=5
+    // (1.5s, matching the backdated timeline interval [1.0..2.5]) as team_zero,
+    // and frames 6..=10 (2.5s) as neutral, for a total of 5.0s tracked time.
+    assert!(
+        (acc_stats.tracked_time - 5.0).abs() < 1e-4,
+        "expected possession tracked_time=5.0, got {}",
+        acc_stats.tracked_time
+    );
+    assert!(
+        (acc_stats.team_zero_time - 1.5).abs() < 1e-4,
+        "expected accumulator team_zero_time=1.5, got {}",
+        acc_stats.team_zero_time
+    );
+    assert!(
+        (acc_stats.neutral_time - 3.5).abs() < 1e-4,
+        "expected accumulator neutral_time=3.5, got {}",
+        acc_stats.neutral_time
+    );
+}
+
+#[test]
+fn incremental_touch_projection_freezes_timers_and_marker_during_non_live_frames() {
+    let p0 = PlayerId::Steam(1);
+    let mut projection = IncrementalTouchProjection::default();
+    let touch = TouchClassificationEvent {
+        touch_id: Some(10),
+        time: 1.0,
+        frame: 10,
+        sample_time: 1.0,
+        sample_frame: 10,
+        player: p0.clone(),
+        player_position: None,
+        ball_position: None,
+        is_team_0: true,
+        tags: TouchClassificationEvent::classification_tags(
+            "control", "ground", "ground", "no_dodge", None, true, false,
+        ),
+        role: RoleState::FirstMan,
+        play_depth: PlayDepthState::BehindPlay,
+        ball_speed_change: 500.0,
+        ball_movement: None,
+    };
+
+    let live_frame = FrameInfo {
+        frame_number: 20,
+        time: 2.0,
+        dt: 0.1,
+        seconds_remaining: Some(298),
+    };
+    let mut live_stats = projection.project(
+        std::slice::from_ref(&touch),
+        &BTreeSet::new(),
+        &live_frame,
+        true,
+    );
+    live_stats.restore_current_last_touch_marker();
+    let live_player = &live_stats.player_stats()[&p0];
+    assert!(live_player.is_last_touch);
+    assert_eq!(live_player.frames_since_last_touch, Some(10));
+    assert_eq!(live_player.time_since_last_touch, Some(1.0));
+
+    let non_live_frame = FrameInfo {
+        frame_number: 25,
+        time: 2.5,
+        dt: 0.1,
+        seconds_remaining: Some(298),
+    };
+    let mut frozen_stats = projection.project(&[touch], &BTreeSet::new(), &non_live_frame, false);
+    frozen_stats.restore_current_last_touch_marker();
+    let frozen_player = &frozen_stats.player_stats()[&p0];
+    assert!(
+        frozen_player.is_last_touch,
+        "non-live stoppage should preserve master's frozen is_last_touch marker"
+    );
+    assert_eq!(
+        frozen_player.frames_since_last_touch,
+        Some(10),
+        "non-live stoppage should freeze frames_since_last_touch at last live frame"
+    );
+    assert_eq!(
+        frozen_player.time_since_last_touch,
+        Some(1.0),
+        "non-live stoppage should freeze time_since_last_touch at last live frame"
+    );
 }

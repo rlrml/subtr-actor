@@ -331,6 +331,34 @@ impl TouchCalculator {
         self.events.new_events()
     }
 
+    /// Indices in [`Self::events`] that may still be mutated in place by
+    /// retroactive touch updates (dodge-lag upgrade, control-follow resolution,
+    /// shot-projection upgrade, outcome shot/save confirmation, or active
+    /// ball-movement credit). Once an index leaves this set it is immutable for
+    /// the remainder of the replay.
+    pub(crate) fn mutable_event_indices(&self) -> std::collections::BTreeSet<usize> {
+        let mut indices = std::collections::BTreeSet::new();
+        indices.extend(self.active_touch_index_by_player.values().copied());
+        indices.extend(
+            self.pending_dodge_upgrades
+                .iter()
+                .map(|pending| pending.touch_index),
+        );
+        indices.extend(
+            self.ball_movement
+                .in_flight()
+                .iter()
+                .map(|pending| pending.touch_index),
+        );
+        if let Some(index) = self.control_follow.window_touch_index() {
+            indices.insert(index);
+        }
+        if let Some(index) = self.shot_projection.window_touch_index() {
+            indices.insert(index);
+        }
+        indices
+    }
+
     pub fn flush_pending_ball_movement_credit(&mut self) {
         let finalized = self.ball_movement.finalize_all(FinalizeReason::Completed);
         self.write_finalized_ball_movement(finalized);
