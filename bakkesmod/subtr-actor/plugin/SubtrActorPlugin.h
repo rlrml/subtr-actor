@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <deque>
 #include <filesystem>
@@ -101,7 +102,9 @@ public:
   struct HudTimelineLane {
     std::string name;
     bool isTeam0 = true;
+    // The most recent marks; markTotal counts every shown event.
     std::vector<HudTimelineMark> marks;
+    size_t markTotal = 0;
   };
 
   struct HudTimelineKeyEntry {
@@ -282,6 +285,7 @@ private:
     ControllerInput input{};
     bool jumpWasDown = false;
     std::optional<std::array<float, 3>> follow;
+    uintptr_t gameEventAddress = 0;
   };
 
   struct ReplayAnnotationJob {
@@ -483,7 +487,6 @@ private:
   std::unordered_map<uint32_t, std::string> playerNamesByIndex;
   std::unordered_map<uint32_t, uint8_t> playerTeamsByIndex;
   std::unordered_map<uintptr_t, PlayerStatSnapshot> lastPlayerStats;
-  std::unordered_map<uint32_t, bool> lastDoubleJumped;
   std::unordered_map<uint32_t, bool> lastCanJump;
   std::unordered_map<uint32_t, uint64_t> lastBallTouchFrames;
   std::unordered_map<uint32_t, int32_t> dodgeRefreshCounters;
@@ -516,7 +519,11 @@ private:
   bool liveMatchEnded = false;
   bool liveMatchFinished = false;
   uintptr_t liveGameEventAddress = 0;
-  std::optional<bool> statsPanelScopeBeforeAutoShow;
+  struct StatsPanelView {
+    bool open = false;
+    bool fullMatch = false;
+  };
+  std::optional<StatsPanelView> statsPanelBeforeAutoShow;
   size_t statsPanelPage = 0;
   std::array<bool, 9> statsPanelKeysDown{};
   // Game-thread timeline key state: the kinds listed last frame and the
@@ -533,8 +540,9 @@ private:
   // Set once in onLoad, so the settings UI can read it from the render thread.
   std::filesystem::path hudPresetDirectory;
   std::array<char, 64> hudPresetNameInput{};
-  bool hudMenuOpen = false;
-  bool workbenchRequested = false;
+  // Written by menu callbacks and console commands, read on both threads.
+  std::atomic<bool> hudMenuOpen = false;
+  std::atomic<bool> workbenchRequested = false;
   SaReplayAnnotations *replayAnnotations = nullptr;
   std::string replayAnnotationPath;
   bool replayAnnotationLoadFailed = false;
@@ -800,6 +808,7 @@ private:
   void focusSingletonWindow(UiWindowPlacement &placement);
   void showLauncherWindow();
   void hideLauncherWindow();
+  void closeWorkbench();
   void applyWindowPlacement(
       UiWindowPlacement &placement,
       float x,
@@ -927,7 +936,10 @@ private:
   void runInputScriptCommand(std::vector<std::string> params);
   bool inputScriptAllowed();
   void tickPostGameStatsPanel();
+  bool processLiveSample();
+  bool liveHookEventsAccepted(bool goal);
   void stopInputScript();
+  bool inputScriptSessionChanged();
   void tickInputScript(CarWrapper car, ControllerInput *input);
   void logHudEventsCommand(std::vector<std::string> params);
   void playReplayCommand(std::vector<std::string> params);
@@ -939,8 +951,6 @@ private:
   void pushGoalContextEventMessage(const SaGoalContextEvent &event);
   void pushPlayerStatEventMessage(const SaPlayerStatEvent &event);
   std::optional<std::pair<int32_t, int32_t>> currentScoreboardScore() const;
-  bool overlayCategoryEnabled(std::string_view category);
-  bool overlayMechanicEnabled(SaMechanicKind kind);
   std::string playerLabel(uint32_t playerIndex, uint8_t isTeam0) const;
   std::string teamLabel(uint8_t isTeam0) const;
   bool finishAndDrainPendingEvents(std::string_view context);

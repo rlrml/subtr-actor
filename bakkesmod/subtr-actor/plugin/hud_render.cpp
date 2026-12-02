@@ -336,7 +336,7 @@ void hudDrawStatsTimeline(
       }
     }
 
-    const size_t shown = lane.marks.size();
+    const size_t shown = lane.markTotal;
     const std::string countText = std::format("{}", shown);
     const std::string suffixText = shown == 1 ? "event" : "events";
     const float suffixWidth = hudTextWidth(smallFont, suffixText);

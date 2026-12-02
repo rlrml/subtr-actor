@@ -2476,8 +2476,8 @@ def main() -> int:
     )
     require_contains(
         plugin_source,
-        'cvarString("subtr_actor_overlay_event_types", "all"),\n        "core",\n        mechanicToken(kind));\n  }\n  return overlayMechanicEnabled(kind);',
-        "plugin HUD routes core events through the core filter and mechanics through the mechanic filter",
+        'return hudGoalTagKind(kind) || hudRouteFor(kind) != HudRoute::Off;',
+        "plugin passive HUD visibility is decided by routing alone",
         errors,
     )
     require_contains(
