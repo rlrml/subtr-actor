@@ -204,17 +204,25 @@ function omitEventCounts<T extends object>(value: T): T {
   return rest as T;
 }
 
-// Labeled stat breakdowns that the legacy serializer exports but the
-// event-derived hydration does not reconstruct.
-const UNRECONSTRUCTED_LABELED_FIELDS: Record<string, readonly string[]> = {
+// Fields whose legacy values cannot be reconstructed from the compact event
+// stream even at the final frame:
+//   - boost.labeled_amounts / labeled_counts: legacy-only export detail
+//   - core.goals_conceded_while_last_defender: Rust's MatchStatsCalculator only
+//     updates this when both `team_zero_score` and `team_one_score` are `Some`
+//     (so shutout games leave it 0 in legacy while GoalContextEvent still
+//     identifies `defending_team_most_back_player`).
+const UNRECONSTRUCTED_FIELDS: Record<string, readonly string[]> = {
   boost: ["labeled_amounts", "labeled_counts"],
-  touch: ["labeled_intention_counts"],
+  core: ["goals_conceded_while_last_defender"],
 };
 
-function omitLabeledBoostStats<T extends object>(value: T): T {
+function omitModuleFields<T extends object>(
+  value: T,
+  fieldsByModule: Record<string, readonly string[]>,
+): T {
   const record = value as Record<string, unknown>;
   let result: Record<string, unknown> | null = null;
-  for (const [module, fields] of Object.entries(UNRECONSTRUCTED_LABELED_FIELDS)) {
+  for (const [module, fields] of Object.entries(fieldsByModule)) {
     const moduleStats = record[module];
     if (!moduleStats || typeof moduleStats !== "object") {
       continue;
@@ -229,37 +237,78 @@ function omitLabeledBoostStats<T extends object>(value: T): T {
   return (result ?? record) as T;
 }
 
-// Continuous positioning magnitudes (distance and possession-time sums) ship once
-// as a whole-match summary rather than as events, so the hydrated playhead view
-// reports the constant whole-match totals while legacy frames carry running
-// partial sums. They only converge at the final frame, where a dedicated check
-// below compares them.
-const POSITIONING_SUMMARY_FIELDS = [
-  "sum_distance_to_teammates",
-  "sum_distance_to_ball",
-  "sum_distance_to_ball_has_possession",
-  "time_has_possession",
-  "sum_distance_to_ball_no_possession",
-  "time_no_possession",
-] as const;
-
-function omitPositioningSummaryFields<T extends { positioning?: object }>(value: T): T {
-  if (!value.positioning) {
-    return value;
-  }
-  const positioning = { ...value.positioning } as Record<string, unknown>;
-  for (const field of POSITIONING_SUMMARY_FIELDS) {
-    delete positioning[field];
-  }
-  return { ...value, positioning };
+function omitUnreconstructedFields<T extends object>(value: T): T {
+  return omitModuleFields(value, UNRECONSTRUCTED_FIELDS);
 }
 
-// event_counts is derived client-side during hydration and is never part of the
-// legacy serialized payload; conversely the labeled boost sums are a legacy-only
-// export detail that the event-derived boost reconstruction does not rebuild.
-// Both are excluded so the comparison covers the shared stats surface.
-function comparablePlayer<T extends { positioning?: object; boost?: object }>(player: T): T {
-  return omitPositioningSummaryFields(omitLabeledBoostStats(omitEventCounts(player)));
+// Modules and fields whose intermediate per-frame snapshots diverge from legacy
+// `StatsProjectionNode` because the compact event stream ships finalized spans
+// or retroactively resolved labels (without per-frame intermediate state or
+// resolution timestamps), and therefore only converge bit-for-bit at the final
+// frame (verified strictly by `assertFinalFrameMatchesLegacy` below):
+//   - movement: coalesced spans only carry span-average speed & total distance
+//   - positioning: prorates active spans by elapsed time + whole-match summary
+//   - possession: Rust buffers live frames up to 3s until resolver finalizes
+//   - kickoff: Rust delays emission up to ~10s for advantage/goal follow-up
+//   - controlled_play: Rust emits on either end_frame or stale-expiry timeout
+//   - territorial_pressure: Rust active session uses raw `ball_y > 0` while the
+//     compact stream only carries `ball_half` (which has a neutral zone band)
+//   - touch retroactively updated fields: Rust mutates touch tags (action,
+//     possession, kind/control follow-ups) and `ball_movement` travel/advance/
+//     retreat distances on frames after the touch, while the compact
+//     TouchClassificationEvent carries finalized tags and finalized movement.
+const FINAL_FRAME_ONLY_TEAM_MODULES = [
+  "movement",
+  "positioning",
+  "possession",
+  "kickoff",
+  "controlled_play",
+  "territorial_pressure",
+] as const;
+
+const FINAL_FRAME_ONLY_PLAYER_MODULES = [
+  "movement",
+  "positioning",
+  "kickoff",
+  "controlled_play",
+] as const;
+
+const FINAL_FRAME_ONLY_PLAYER_FIELDS: Record<string, readonly string[]> = {
+  touch: [
+    "labeled_touch_counts",
+    "labeled_action_counts",
+    "labeled_possession_counts",
+    "total_ball_travel_distance",
+    "total_ball_advance_distance",
+    "total_ball_retreat_distance",
+  ],
+};
+
+function omitModules<T extends object>(value: T, modules: readonly string[]): T {
+  const record = { ...(value as Record<string, unknown>) };
+  for (const module of modules) {
+    delete record[module];
+  }
+  return record as T;
+}
+
+function comparableFinalTeam<T extends object>(team: T): T {
+  return omitUnreconstructedFields(omitEventCounts(team));
+}
+
+function comparableFinalPlayer<T extends object>(player: T): T {
+  return omitUnreconstructedFields(omitEventCounts(player));
+}
+
+function comparablePerFrameTeam<T extends object>(team: T): T {
+  return omitModules(comparableFinalTeam(team), FINAL_FRAME_ONLY_TEAM_MODULES);
+}
+
+function comparablePerFramePlayer<T extends object>(player: T): T {
+  return omitModuleFields(
+    omitModules(comparableFinalPlayer(player), FINAL_FRAME_ONLY_PLAYER_MODULES),
+    FINAL_FRAME_ONLY_PLAYER_FIELDS,
+  );
 }
 
 function comparableFrames(
@@ -267,13 +316,13 @@ function comparableFrames(
 ): MaterializedStatsTimeline["frames"] {
   return frames.map((frame) => ({
     ...frame,
-    team_zero: omitLabeledBoostStats(omitEventCounts(frame.team_zero)),
-    team_one: omitLabeledBoostStats(omitEventCounts(frame.team_one)),
-    players: frame.players.map((player) => comparablePlayer(player)),
+    team_zero: comparablePerFrameTeam(frame.team_zero),
+    team_one: comparablePerFrameTeam(frame.team_one),
+    players: frame.players.map((player) => comparablePerFramePlayer(player)),
   }));
 }
 
-function assertFinalFramePositioningSummariesMatch(
+function assertFinalFrameMatchesLegacy(
   legacyFrames: MaterializedStatsTimeline["frames"],
   frames: MaterializedStatsTimeline["frames"],
 ): void {
@@ -282,20 +331,27 @@ function assertFinalFramePositioningSummariesMatch(
   if (!legacyFinal || !hydratedFinal) {
     return;
   }
-  for (const [index, legacyPlayer] of legacyFinal.players.entries()) {
-    const hydratedPlayer = hydratedFinal.players[index];
-    if (!hydratedPlayer) {
-      throw new Error(`missing hydrated final-frame player ${index}`);
-    }
-    for (const field of POSITIONING_SUMMARY_FIELDS) {
-      const expected = (legacyPlayer.positioning as Record<string, number>)[field] ?? 0;
-      const actual = (hydratedPlayer.positioning as Record<string, number>)[field] ?? 0;
-      if (!numbersMatchLegacyStats(expected, actual)) {
-        throw new Error(
-          `final-frame positioning summary mismatch: players[${index}].${field}: expected ${expected}, got ${actual}`,
-        );
-      }
-    }
+  const comparableLegacyFinal = {
+    ...legacyFinal,
+    team_zero: comparableFinalTeam(legacyFinal.team_zero),
+    team_one: comparableFinalTeam(legacyFinal.team_one),
+    players: legacyFinal.players.map((player) => comparableFinalPlayer(player)),
+  };
+  const comparableHydratedFinal = {
+    ...hydratedFinal,
+    team_zero: comparableFinalTeam(hydratedFinal.team_zero),
+    team_one: comparableFinalTeam(hydratedFinal.team_one),
+    players: hydratedFinal.players.map((player) => comparableFinalPlayer(player)),
+  };
+  const mismatch = findFirstMismatch(
+    comparableLegacyFinal,
+    comparableHydratedFinal,
+    "$.finalFrame",
+  );
+  if (mismatch) {
+    throw new Error(
+      `final-frame event-derived stats did not match legacy serialized final frame: ${mismatch}`,
+    );
   }
 }
 
@@ -308,7 +364,7 @@ function assertHydratedStatsTimelineMatchesLegacy(
     decoder,
     get_legacy_stats_timeline_json(bytes),
   );
-  assertFinalFramePositioningSummariesMatch(legacyTimeline.frames, frames);
+  assertFinalFrameMatchesLegacy(legacyTimeline.frames, frames);
   const mismatch = findFirstMismatch(
     comparableFrames(legacyTimeline.frames),
     comparableFrames(frames),

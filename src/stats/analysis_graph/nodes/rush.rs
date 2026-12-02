@@ -35,6 +35,12 @@ impl_analysis_node! {
         live_play_dependency() => LivePlayState,
     ],
     project_events = |node| { projected_timeline_events(&node.calculator) },
+    project_new_events = |node, cursor| {
+        let events = node.calculator.events();
+        cursor.project_appended(&[events.len()], |assembler, from| {
+            push_timeline_events(assembler, &events[from[0]..])
+        })
+    },
     call = calculator.update_parts,
     finish = calculator.finish_calculation,
 }
@@ -44,9 +50,14 @@ impl_analysis_node! {
 /// interim lifecycle rule.
 fn projected_timeline_events(calculator: &RushCalculator) -> Vec<Event> {
     let mut assembler = EventAssembler::new();
+    push_timeline_events(&mut assembler, calculator.events());
+    assembler.into_events()
+}
+
+fn push_timeline_events(assembler: &mut EventAssembler, events: &[RushEvent]) {
     // Rushes commit (with a frozen end) once retained possession crosses the
     // counting threshold, and are not revised afterwards.
-    for event in calculator.events() {
+    for event in events {
         assembler.push(
             "rush",
             event.start_frame,
@@ -66,5 +77,4 @@ fn projected_timeline_events(calculator: &RushCalculator) -> Vec<Event> {
             None,
         );
     }
-    assembler.into_events()
 }

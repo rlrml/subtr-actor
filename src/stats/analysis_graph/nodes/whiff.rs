@@ -68,6 +68,17 @@ impl AnalysisNode for WhiffNode {
         Ok(projected_timeline_events(&self.calculator))
     }
 
+    fn project_new_events(
+        &self,
+        _ctx: &AnalysisStateContext<'_>,
+        cursor: &mut ProjectionCursor,
+    ) -> SubtrActorResult<Option<Vec<Event>>> {
+        let events = self.calculator.events();
+        Ok(cursor.project_appended(&[events.len()], |assembler, from| {
+            push_timeline_events(assembler, &events[from[0]..])
+        }))
+    }
+
     fn state(&self) -> &Self::State {
         &self.calculator
     }
@@ -78,12 +89,16 @@ impl AnalysisNode for WhiffNode {
 /// interim lifecycle rule.
 fn projected_timeline_events(calculator: &WhiffCalculator) -> Vec<Event> {
     let mut assembler = EventAssembler::new();
+    push_timeline_events(&mut assembler, calculator.events());
+    assembler.into_events()
+}
+
+fn push_timeline_events(assembler: &mut EventAssembler, events: &[WhiffEvent]) {
     // Whiffs and disrupted attempts commit once the classifier resolves the
     // closest approach, a bounded delay after it.
-    for event in calculator.events() {
-        push_projected_whiff(&mut assembler, event);
+    for event in events {
+        push_projected_whiff(assembler, event);
     }
-    assembler.into_events()
 }
 
 fn push_projected_whiff(assembler: &mut EventAssembler, event: &WhiffEvent) {

@@ -1,62 +1,40 @@
 use super::*;
 
 /// How often, in game time, the live engine publishes the events detected so
-/// far. Each projection re-scans every committed event, so this trades
-/// latency against per-frame cost.
+/// far. Only the nodes owning `LIVE_DRAINED_STREAMS` are projected, so this
+/// mostly sets HUD latency.
 const LIVE_PROJECTION_INTERVAL_SECONDS: f32 = 0.25;
 
 pub(crate) fn refresh_timeline_graph_state(engine: &mut SaEngine) {
     refresh_timeline_events(engine);
     if let Some(frame) = current_timeline_frame(&engine.graph) {
-        record_timeline_frame(&mut engine.timeline_frames, frame);
+        engine.timeline_frames.record(frame);
     }
 }
 
 fn refresh_timeline_events(engine: &mut SaEngine) {
-    let Some(events) = current_timeline_events(&engine.graph) else {
-        return;
-    };
-    let first_new_event = engine.pending_events.len();
-    push_drainable_events_from_timeline(
-        &mut engine.pending_events,
-        &mut engine.emitted_mechanic_ids,
-        &mut engine.pending_team_events,
-        &mut engine.emitted_team_event_ids,
-        &mut engine.pending_goal_context_events,
-        &mut engine.emitted_goal_context_ids,
-        &events,
-    );
-    if engine.pending_events.len() == first_new_event {
+    if engine.graph.state::<StatsTimelineEventsState>().is_none() {
         return;
     }
+    let first_new_event = engine.pending_events.len();
+    engine.drain_index.push_new_events(
+        engine.graph.event_transaction_log(),
+        DrainQueues {
+            events: &mut engine.pending_events,
+            emitted_mechanic_ids: &mut engine.emitted_mechanic_ids,
+            team_events: &mut engine.pending_team_events,
+            emitted_team_event_ids: &mut engine.emitted_team_event_ids,
+            goal_context_events: &mut engine.pending_goal_context_events,
+            emitted_goal_context_ids: &mut engine.emitted_goal_context_ids,
+        },
+    );
 
     // The drained mechanic events only carry a start; pair each new one with
     // the extent of the span it came from.
-    let span_ends = events
-        .events
-        .iter()
-        .filter_map(|event| {
-            let EventTiming::Span {
-                start_frame,
-                end_frame,
-                end_time,
-                ..
-            } = event.meta.timing
-            else {
-                return None;
-            };
-            let kind = event_mechanic_kind(event)?;
-            let player = player_index(event.meta.primary_player.as_ref()?);
-            Some((
-                (kind as u32, player, start_frame as u64),
-                (end_frame as u64, end_time),
-            ))
-        })
-        .collect::<HashMap<_, _>>();
     for event in &engine.pending_events[first_new_event..] {
-        let (end_frame, end_time) = span_ends
-            .get(&(event.kind as u32, event.player_index, event.frame_number))
-            .copied()
+        let (end_frame, end_time) = engine
+            .drain_index
+            .span_end(event.kind, event.player_index, event.frame_number)
             .unwrap_or((event.frame_number, event.time));
         engine.pending_annotations.push(SaReplayAnnotation {
             kind: event.kind,
@@ -158,7 +136,7 @@ pub extern "C" fn subtr_actor_bakkesmod_engine_create() -> *mut SaEngine {
     })
 }
 
-fn parse_replay_bytes(bytes: &[u8]) -> SubtrActorResult<boxcars::Replay> {
+pub(crate) fn parse_replay_bytes(bytes: &[u8]) -> SubtrActorResult<boxcars::Replay> {
     ParserBuilder::new(bytes)
         .must_parse_network_data()
         .on_error_check_crc()
@@ -600,14 +578,19 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_process_frame(
                     frame_time < last || frame_time - last >= LIVE_PROJECTION_INTERVAL_SECONDS
                 });
             let mut projected = false;
-            if projection_due && engine.graph.project_events_now().is_ok() {
+            if projection_due
+                && engine
+                    .graph
+                    .project_events_now_for_streams(LIVE_DRAINED_STREAMS)
+                    .is_ok()
+            {
                 engine.last_projection_time = Some(frame_time);
                 projected = true;
             }
 
             engine.live_graph_finished = false;
             if let Some(timeline_frame) = current_timeline_frame(&engine.graph) {
-                record_timeline_frame(&mut engine.timeline_frames, timeline_frame);
+                engine.timeline_frames.record(timeline_frame);
             }
             if projected {
                 refresh_timeline_events(engine);

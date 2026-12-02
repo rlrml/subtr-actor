@@ -99,27 +99,34 @@ function createBigBoostBase(radius: number): THREE.Group {
   group.renderOrder = 18;
   group.frustumCulled = false;
 
-  const darkMaterial = new THREE.MeshBasicMaterial({
-    color: 0x11110d,
-    transparent: true,
-    opacity: 0.86,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  configureOverlayMaterial(darkMaterial);
+  const createDarkMaterial = (): THREE.MeshBasicMaterial => {
+    const material = new THREE.MeshBasicMaterial({
+      color: 0x11110d,
+      transparent: true,
+      opacity: 0.86,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    configureOverlayMaterial(material);
+    return material;
+  };
 
-  const panelMaterial = new THREE.MeshBasicMaterial({
-    color: 0xffa000,
-    transparent: true,
-    opacity: 0.86,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  configureOverlayMaterial(panelMaterial);
+  const createPanelMaterial = (): THREE.MeshBasicMaterial => {
+    const material = new THREE.MeshBasicMaterial({
+      color: 0xffa000,
+      transparent: true,
+      opacity: 0.86,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    configureOverlayMaterial(material);
+    return material;
+  };
 
-  const center = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.55, 48), darkMaterial.clone());
-  center.userData.baseOpacity = darkMaterial.opacity;
+  const centerMaterial = createDarkMaterial();
+  const center = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.55, 48), centerMaterial);
+  center.userData.baseOpacity = centerMaterial.opacity;
   center.position.z = PAD_SURFACE_Z_OFFSET - 2.2;
   center.renderOrder = 18;
   center.frustumCulled = false;
@@ -168,20 +175,22 @@ function createBigBoostBase(radius: number): THREE.Group {
 
   for (let index = 0; index < 3; index += 1) {
     const rotation = (index * (Math.PI * 2)) / 3 + Math.PI / 2;
+    const armMaterial = createDarkMaterial();
     const arm = new THREE.Mesh(
       new THREE.ShapeGeometry(createArmShape(radius * 0.52, radius * 1.42, 0.33)),
-      darkMaterial.clone(),
+      armMaterial,
     );
-    arm.userData.baseOpacity = darkMaterial.opacity;
+    arm.userData.baseOpacity = armMaterial.opacity;
     arm.position.z = PAD_SURFACE_Z_OFFSET - 2;
     arm.rotation.z = rotation;
     arm.renderOrder = 18;
     arm.frustumCulled = false;
     group.add(arm);
 
+    const panelMaterial = createPanelMaterial();
     const panel = new THREE.Mesh(
       new THREE.ShapeGeometry(createArmShape(radius * 0.66, radius * 1.2, 0.21)),
-      panelMaterial.clone(),
+      panelMaterial,
     );
     panel.userData.baseOpacity = panelMaterial.opacity;
     panel.position.z = PAD_SURFACE_Z_OFFSET - 0.8;
@@ -541,6 +550,35 @@ function updatePadMeshes(
   }
 }
 
+function disposeObjectResources(root: THREE.Object3D): void {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) {
+      return;
+    }
+    if (mesh.geometry) {
+      geometries.add(mesh.geometry);
+    }
+    if (Array.isArray(mesh.material)) {
+      for (const material of mesh.material) {
+        materials.add(material);
+      }
+    } else if (mesh.material) {
+      materials.add(mesh.material);
+    }
+  });
+
+  for (const geometry of geometries) {
+    geometry.dispose();
+  }
+  for (const material of materials) {
+    material.dispose();
+  }
+}
+
 export function createBoostPadOverlayPlugin(
   options: BoostPadOverlayPluginOptions = {},
 ): ReplayPlayerPlugin {
@@ -589,7 +627,10 @@ export function createBoostPadOverlayPlugin(
       syncPads(context);
     },
     teardown(): void {
-      padRoot?.removeFromParent();
+      if (padRoot) {
+        disposeObjectResources(padRoot);
+        padRoot.removeFromParent();
+      }
       visualEnvironment?.dispose();
       visualEnvironment = null;
       padRoot = null;

@@ -8,3 +8,4 @@ include!("lib_tests/live_graph_json.rs");
 include!("lib_tests/live_graph_exports.rs");
 include!("lib_tests/live_processor_view.rs");
 include!("lib_tests/live_event_input.rs");
+include!("lib_tests/live_perf.rs");

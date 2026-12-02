@@ -13,13 +13,16 @@ function ensureWasmBindingsPlugin() {
   let rebuild = Promise.resolve();
 
   const queueRebuild = (force = false) => {
-    rebuild = rebuild.then(() =>
-      ensureWasmPackageFresh({
-        force,
-        log: (message: string) => console.log(message),
-      }),
-    );
-    return rebuild;
+    const next = rebuild
+      .catch(() => {})
+      .then(() =>
+        ensureWasmPackageFresh({
+          force,
+          log: (message: string) => console.log(message),
+        }),
+      );
+    rebuild = next.catch(() => {});
+    return next;
   };
 
   return {

@@ -96,3 +96,61 @@ test("touch event derivation uses sample frame for accumulation and touch frame 
   assert.equal(derived.frames[4]!.players[0]!.touch.is_last_touch, false);
   assertClose(derived.frames[4]!.players[0]!.touch.time_since_last_touch ?? undefined, 0.4);
 });
+
+test("touch event derivation tracks first_touch_count, complete action/possession grids, role, and play_depth", () => {
+  const timeline = createStatsTimeline({
+    events: {
+      touch: [
+        {
+          time: 1,
+          frame: 10,
+          sample_time: 1,
+          sample_frame: 10,
+          player: bluePlayer,
+          is_team_0: true,
+          tags: [
+            { group: "action", value: "shot" },
+            { group: "reception", value: "first_touch" },
+            { group: "possession", value: "control" },
+          ],
+          role: "first_man",
+          play_depth: "ahead_of_play",
+          ball_speed_change: 400,
+        },
+      ],
+    },
+    frames: [frameWithBlue(10, 1)],
+  });
+
+  const derived = applyTouchEventDerivedStats(timeline);
+  const stats = derived.frames[0]!.players[0]!.touch;
+
+  assert.equal(stats.first_touch_count, 1);
+  // Complete 5x2 action x reception grid = 10 entries, 2x2 possession x reception grid = 4 entries.
+  assert.equal(stats.labeled_action_counts?.entries.length, 10);
+  assert.equal(stats.labeled_possession_counts?.entries.length, 4);
+
+  const shotFirstTouch = stats.labeled_action_counts?.entries.find(
+    (entry) =>
+      entry.labels.some((l) => l.key === "action" && l.value === "shot") &&
+      entry.labels.some((l) => l.key === "reception" && l.value === "first_touch"),
+  );
+  assert.equal(shotFirstTouch?.count, 1);
+
+  const controlFirstTouch = stats.labeled_possession_counts?.entries.find(
+    (entry) =>
+      entry.labels.some((l) => l.key === "possession" && l.value === "control") &&
+      entry.labels.some((l) => l.key === "reception" && l.value === "first_touch"),
+  );
+  assert.equal(controlFirstTouch?.count, 1);
+
+  const roleEntry = stats.touch_counts_by_role?.entries.find((entry) =>
+    entry.labels.some((l) => l.key === "role" && l.value === "first_man"),
+  );
+  assert.equal(roleEntry?.count, 1);
+
+  const depthEntry = stats.touch_counts_by_play_depth?.entries.find((entry) =>
+    entry.labels.some((l) => l.key === "play_depth" && l.value === "ahead_of_play"),
+  );
+  assert.equal(depthEntry?.count, 1);
+});

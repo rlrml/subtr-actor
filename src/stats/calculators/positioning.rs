@@ -329,6 +329,34 @@ impl PositioningCalculator {
         &self.config
     }
 
+    pub(crate) fn activity_spans(&self) -> &PlayerSpanTracker<ActivityState> {
+        &self.activity
+    }
+
+    pub(crate) fn field_third_spans(&self) -> &PlayerSpanTracker<FieldThirdState> {
+        &self.field_third
+    }
+
+    pub(crate) fn field_half_spans(&self) -> &PlayerSpanTracker<FieldHalfState> {
+        &self.field_half
+    }
+
+    pub(crate) fn ball_depth_spans(&self) -> &PlayerSpanTracker<BallDepthState> {
+        &self.ball_depth
+    }
+
+    pub(crate) fn depth_role_spans(&self) -> &PlayerSpanTracker<DepthRoleState> {
+        &self.depth_role
+    }
+
+    pub(crate) fn ball_proximity_spans(&self) -> &PlayerSpanTracker<BallProximityState> {
+        &self.ball_proximity
+    }
+
+    pub(crate) fn shadow_defense_spans(&self) -> &PlayerSpanTracker<ShadowDefenseState> {
+        &self.shadow_defense
+    }
+
     pub fn activity_events(&self) -> Vec<PlayerActivityEvent> {
         self.activity.projected_events()
     }

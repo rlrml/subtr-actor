@@ -199,6 +199,10 @@ impl RotationCalculator {
         &self.config
     }
 
+    pub(crate) fn role_spans(&self) -> &PlayerSpanTracker<RoleState> {
+        &self.role_spans
+    }
+
     pub fn role_events(&self) -> Vec<RotationRoleEvent> {
         self.role_spans.projected_events()
     }

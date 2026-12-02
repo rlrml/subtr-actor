@@ -55,12 +55,6 @@ public:
   void RenderSettings() override;
   std::string GetPluginName() override;
 
-  enum class HudTier : uint8_t {
-    Minor,
-    Standard,
-    Highlight,
-  };
-
   enum class HudStatsStyle : uint8_t {
     Table,
     Bars,
@@ -87,25 +81,35 @@ public:
     std::vector<bool> best;
   };
 
+  // Callout-routed kinds are diamonds, other shown kinds ticks.
   enum class HudTimelineMarkKind : uint8_t {
-    Standard,
-    Highlight,
+    Tick,
+    Diamond,
     Goal,
   };
 
   struct HudTimelineMark {
-    HudTimelineMarkKind kind = HudTimelineMarkKind::Standard;
+    HudTimelineMarkKind kind = HudTimelineMarkKind::Tick;
     // Normalized [0, 1] along the lane track.
     float start = 0.0f;
     float end = 0.0f;
     bool hasSpan = false;
+    // Of the kind under the key cursor.
+    bool emphasis = false;
   };
 
   struct HudTimelineLane {
     std::string name;
     bool isTeam0 = true;
-    size_t highlights = 0;
     std::vector<HudTimelineMark> marks;
+  };
+
+  struct HudTimelineKeyEntry {
+    std::string label;
+    HudTimelineMarkKind kind = HudTimelineMarkKind::Tick;
+    size_t count = 0;
+    bool shown = true;
+    bool cursor = false;
   };
 
   struct HudStatsTimeline {
@@ -115,6 +119,8 @@ public:
     float durationSeconds = 0.0f;
     float nowSeconds = 0.0f;
     std::vector<HudTimelineLane> lanes;
+    // Every routable kind with an event so far, in settings order.
+    std::vector<HudTimelineKeyEntry> key;
   };
 
   // The browsable advanced-stats table, shown on demand.
@@ -209,7 +215,6 @@ private:
     std::string detail;
     std::string player;
     bool isTeam0 = true;
-    HudTier tier = HudTier::Standard;
     // Spans (ball carry, air dribble) carry their duration in `detail`;
     // `live` is set while the span is still in progress.
     bool span = false;
@@ -230,7 +235,6 @@ private:
     std::string label;
     std::string detail;
     bool isTeam0 = true;
-    HudTier tier = HudTier::Standard;
     bool span = false;
     bool live = false;
     float alpha = 1.0f;
@@ -517,11 +521,18 @@ private:
   uintptr_t liveGameEventAddress = 0;
   std::optional<bool> statsPanelScopeBeforeAutoShow;
   size_t statsPanelPage = 0;
-  std::array<bool, 4> statsPanelKeysDown{};
+  std::array<bool, 9> statsPanelKeysDown{};
+  // Game-thread timeline key state: the kinds listed last frame and the
+  // selected one, kept by kind so it survives entries appearing.
+  std::vector<SaMechanicKind> statsTimelineKeyKinds;
+  std::optional<SaMechanicKind> statsTimelineCursor;
   int hudFontPixelHeight = 0;
   // Game-thread cache of subtr_actor_hud_routes, indexed by SaMechanicKind.
   std::optional<std::string> hudRoutesSource;
   std::array<HudRoute, 64> hudRoutes{};
+  // Game-thread cache of subtr_actor_stats_timeline_events overrides.
+  std::optional<std::string> hudTimelineEventsSource;
+  std::array<std::optional<bool>, 64> hudTimelineOverrides{};
   // Set once in onLoad, so the settings UI can read it from the render thread.
   std::filesystem::path hudPresetDirectory;
   std::array<char, 64> hudPresetNameInput{};
@@ -671,6 +682,13 @@ private:
   void registerHudRouting();
   void refreshHudRoutes();
   HudRoute hudRouteFor(SaMechanicKind kind) const;
+  void refreshHudTimelineEvents();
+  bool hudTimelineShows(SaMechanicKind kind) const;
+  void setHudTimelineEvent(SaMechanicKind kind, std::optional<bool> shown);
+  void setHudTimelineEventCommand(std::vector<std::string> params);
+  std::optional<SaMechanicKind> statsTimelineCursorKind() const;
+  void stepStatsTimelineCursor(int direction);
+  void toggleStatsTimelineCursor();
   void setHudRoutes(const std::string &routes, const std::string &presetName);
   void setHudRouteCommand(std::vector<std::string> params);
   void logHudRoutes();

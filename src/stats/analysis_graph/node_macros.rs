@@ -7,6 +7,7 @@ macro_rules! impl_analysis_node {
         dependencies = [$($dependency:expr_2021 => $dependency_ty:ty),* $(,)?],
         $(on_replay_meta = |$meta_self:ident, $meta:ident| $on_replay_meta:block,)?
         $(project_events = |$project_self:ident| $project_events:block,)?
+        $(project_new_events = |$new_self:ident, $new_cursor:ident| $project_new_events:block,)?
         call = $field:ident.$method:ident
         $(, finish = $finish_field:ident.$finish_method:ident)?
         $(,)?
@@ -56,6 +57,17 @@ macro_rules! impl_analysis_node {
                 }
             )?
 
+            $(
+                fn project_new_events(
+                    &self,
+                    _ctx: &AnalysisStateContext<'_>,
+                    $new_cursor: &mut $crate::stats::analysis_graph::ProjectionCursor,
+                ) -> SubtrActorResult<Option<Vec<$crate::Event>>> {
+                    let $new_self = self;
+                    Ok($project_new_events)
+                }
+            )?
+
             fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
                 let _ = ctx;
                 self.$field.$method($(ctx.get::<$dependency_ty>()?),*)
@@ -89,6 +101,7 @@ macro_rules! impl_analysis_node {
         dependencies = [$($dependency:expr_2021 => $dependency_ty:ty),* $(,)?],
         $(on_replay_meta = |$meta_self:ident, $meta:ident| $on_replay_meta:block,)?
         $(project_events = |$project_self:ident| $project_events:block,)?
+        $(project_new_events = |$new_self:ident, $new_cursor:ident| $project_new_events:block,)?
         update_state = $field:ident.$method:ident
         $(, finish = $finish_field:ident.$finish_method:ident)?
         $(,)?
@@ -138,6 +151,17 @@ macro_rules! impl_analysis_node {
                 }
             )?
 
+            $(
+                fn project_new_events(
+                    &self,
+                    _ctx: &AnalysisStateContext<'_>,
+                    $new_cursor: &mut $crate::stats::analysis_graph::ProjectionCursor,
+                ) -> SubtrActorResult<Option<Vec<$crate::Event>>> {
+                    let $new_self = self;
+                    Ok($project_new_events)
+                }
+            )?
+
             fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
                 let _ = ctx;
                 self.state = self.$field.$method($(ctx.get::<$dependency_ty>()?),*);
@@ -173,6 +197,7 @@ macro_rules! impl_analysis_node {
         inputs = {$($binding:ident : $binding_ty:ty),* $(,)?},
         $(on_replay_meta = |$meta_self:ident, $meta:ident| $on_replay_meta:block,)?
         $(project_events = |$project_self:ident| $project_events:block,)?
+        $(project_new_events = |$new_self:ident, $new_cursor:ident| $project_new_events:block,)?
         evaluate = |$eval_self:ident| $evaluate:block,
         $(finish = |$finish_self:ident| $finish:block,)?
         state_ref = |$state_self:ident| $state_ref:expr_2021 $(,)?
@@ -219,6 +244,17 @@ macro_rules! impl_analysis_node {
                 ) -> SubtrActorResult<Vec<$crate::Event>> {
                     let $project_self = self;
                     Ok($project_events)
+                }
+            )?
+
+            $(
+                fn project_new_events(
+                    &self,
+                    _ctx: &AnalysisStateContext<'_>,
+                    $new_cursor: &mut $crate::stats::analysis_graph::ProjectionCursor,
+                ) -> SubtrActorResult<Option<Vec<$crate::Event>>> {
+                    let $new_self = self;
+                    Ok($project_new_events)
                 }
             )?
 

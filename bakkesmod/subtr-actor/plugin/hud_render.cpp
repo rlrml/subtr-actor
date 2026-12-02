@@ -90,9 +90,100 @@ std::string hudClockText(float seconds) {
   return std::format("{}:{:02d}", total / 60, total % 60);
 }
 
+// Wrapped rows of key entries, laid out from (0, 0) within `width`.
+struct HudTimelineKeyLayout {
+  std::vector<ImVec2> cellMin;
+  std::vector<ImVec2> cellMax;
+  float height = 0.0f;
+};
+
+struct HudTimelineKeyMetrics {
+  float cellHeight;
+  float padX;
+  float iconSlot;
+  float gap;
+  float cellGapX;
+  float cellGapY;
+
+  explicit HudTimelineKeyMetrics(float scale)
+      : cellHeight(26.0f * scale),
+        padX(8.0f * scale),
+        iconSlot(14.0f * scale),
+        gap(6.0f * scale),
+        cellGapX(6.0f * scale),
+        cellGapY(5.0f * scale) {}
+};
+
+HudTimelineKeyLayout hudLayoutTimelineKey(
+    const std::vector<SubtrActorPlugin::HudTimelineKeyEntry> &key,
+    float width,
+    float scale,
+    const HudFont &smallFont,
+    const HudFont &monoFont) {
+  const HudTimelineKeyMetrics metrics(scale);
+  HudTimelineKeyLayout layout;
+  float x = 0.0f;
+  float y = 0.0f;
+  for (const SubtrActorPlugin::HudTimelineKeyEntry &entry : key) {
+    const float cellWidth = std::min(
+        width,
+        metrics.padX * 2.0f + metrics.iconSlot + metrics.gap * 2.0f +
+            hudTextWidth(smallFont, entry.label) +
+            hudTextWidth(monoFont, std::format("{}", entry.count)));
+    if (x > 0.0f && x + cellWidth > width) {
+      x = 0.0f;
+      y += metrics.cellHeight + metrics.cellGapY;
+    }
+    layout.cellMin.push_back(ImVec2{x, y});
+    layout.cellMax.push_back(ImVec2{x + cellWidth, y + metrics.cellHeight});
+    x += cellWidth + metrics.cellGapX;
+  }
+  layout.height = key.empty() ? 0.0f : y + metrics.cellHeight;
+  return layout;
+}
+
+// One timeline mark shape centred at `center`; `size` scales it up for
+// emphasis.
+void hudDrawTimelineMark(
+    ImDrawList *drawList,
+    SubtrActorPlugin::HudTimelineMarkKind kind,
+    ImVec2 center,
+    float scale,
+    float size,
+    float alpha,
+    bool emphasis) {
+  switch (kind) {
+  case SubtrActorPlugin::HudTimelineMarkKind::Tick: {
+    const float halfW = std::max(0.75f, 1.0f * scale) * size;
+    const float halfH = 8.0f * scale * size;
+    drawList->AddRectFilled(
+        ImVec2{center.x - halfW, center.y - halfH},
+        ImVec2{center.x + halfW, center.y + halfH},
+        hudColor(HUD_TEXT, (emphasis ? 1.0f : 0.75f) * alpha));
+    break;
+  }
+  case SubtrActorPlugin::HudTimelineMarkKind::Diamond:
+    hudDrawDiamond(
+        drawList,
+        center,
+        6.0f * scale * size,
+        hudColor(emphasis ? HUD_GOLD_TEXT : HUD_GOLD, alpha));
+    break;
+  case SubtrActorPlugin::HudTimelineMarkKind::Goal:
+    drawList->AddCircle(
+        center,
+        5.5f * scale * size,
+        hudColor(HUD_TEXT, (emphasis ? 1.0f : 0.95f) * alpha),
+        16,
+        std::max(1.5f, 2.0f * scale) * (emphasis ? 1.4f : 1.0f));
+    break;
+  }
+}
+
 void hudDrawStatsTimeline(
     ImDrawList *drawList,
     const SubtrActorPlugin::HudStatsTimeline &timeline,
+    const HudTimelineKeyLayout &keyLayout,
     ImVec2 min,
     ImVec2 max,
     float bodyTop,
@@ -100,27 +191,25 @@ void hudDrawStatsTimeline(
     float legendHeight,
     float laneHeight,
     float laneGap,
+    float axisHeight,
+    float keyGap,
     float rowHeight,
     float scale,
     const HudFont &nameFont,
     const HudFont &smallFont,
     const HudFont &valueFont,
     const HudFont &monoFont) {
-  enum class HudLegendShape : uint8_t {
-    Highlight,
-    Standard,
-    Goal,
-    Span,
-  };
+  using MarkKind = SubtrActorPlugin::HudTimelineMarkKind;
   struct HudLegendItem {
-    HudLegendShape shape;
+    // No mark: the span bar.
+    std::optional<MarkKind> mark;
     const char *label;
   };
-  constexpr auto legendItems = std::to_array<HudLegendItem>({
-      {HudLegendShape::Highlight, "Highlight mechanic"},
-      {HudLegendShape::Standard, "Other mechanic"},
-      {HudLegendShape::Goal, "Goal"},
-      {HudLegendShape::Span, "Duration"},
+  const auto legendItems = std::to_array<HudLegendItem>({
+      {MarkKind::Diamond, "Callout event"},
+      {MarkKind::Tick, "Other event"},
+      {MarkKind::Goal, "Goal"},
+      {std::nullopt, "Duration"},
   });
 
   float legendX = min.x + padding;
@@ -128,48 +217,25 @@ void hudDrawStatsTimeline(
   const float legendTextY = bodyTop + (legendHeight - smallFont.pixels) * 0.5f - scale * 0.5f;
   const float legendIconGap = 7.0f * scale;
   const float legendItemGap = 22.0f * scale;
-  const float ringThickness = std::max(1.5f, 2.0f * scale);
   for (const HudLegendItem &item : legendItems) {
     float iconWidth = 0.0f;
-    switch (item.shape) {
-    case HudLegendShape::Highlight: {
-      const float radius = 5.0f * scale;
-      hudDrawDiamond(
-          drawList, ImVec2{legendX + radius, legendCenterY}, radius, hudColor(HUD_GOLD, 1.0f));
-      iconWidth = radius * 2.0f;
-      break;
-    }
-    case HudLegendShape::Standard: {
-      const float halfW = std::max(0.75f, 1.0f * scale);
-      const float halfH = 6.5f * scale;
-      drawList->AddRectFilled(
-          ImVec2{legendX, legendCenterY - halfH},
-          ImVec2{legendX + halfW * 2.0f, legendCenterY + halfH},
-          hudColor(HUD_TEXT, 0.75f));
-      iconWidth = halfW * 2.0f;
-      break;
-    }
-    case HudLegendShape::Goal: {
-      const float radius = 4.5f * scale;
-      drawList->AddCircle(
-          ImVec2{legendX + radius + ringThickness * 0.5f, legendCenterY},
-          radius,
-          hudColor(HUD_TEXT, 0.95f),
-          16,
-          ringThickness);
-      iconWidth = radius * 2.0f + ringThickness;
-      break;
-    }
-    case HudLegendShape::Span: {
-      const float width = 24.0f * scale;
+    if (item.mark) {
+      iconWidth = 12.0f * scale;
+      hudDrawTimelineMark(
+          drawList,
+          *item.mark,
+          ImVec2{legendX + iconWidth * 0.5f, legendCenterY},
+          scale,
+          0.8f,
+          1.0f,
+          false);
+    } else {
+      iconWidth = 24.0f * scale;
       const float halfH = std::max(1.5f, 3.0f * scale);
       drawList->AddRectFilled(
           ImVec2{legendX, legendCenterY - halfH},
-          ImVec2{legendX + width, legendCenterY + halfH},
+          ImVec2{legendX + iconWidth, legendCenterY + halfH},
           hudColor(HUD_GOLD, 0.55f));
-      iconWidth = width;
-      break;
-    }
     }
     const std::string label = item.label;
     hudDrawText(
@@ -208,10 +274,7 @@ void hudDrawStatsTimeline(
   const float markWidth = std::max(1.0f, trackRight - trackLeft - trackInset * 2.0f);
   const float borderWidth = std::max(2.0f, 3.0f * scale);
   const float spanHalfH = std::max(1.5f, 3.5f * scale);
-  const float tickHalfW = std::max(0.75f, 1.0f * scale);
-  const float tickHalfH = 8.0f * scale;
-  const float diamondRadius = 6.0f * scale;
-  const float goalRadius = 5.5f * scale;
+  constexpr float emphasisSize = 1.35f;
 
   for (size_t laneIndex = 0; laneIndex < timeline.lanes.size(); laneIndex += 1) {
     const SubtrActorPlugin::HudTimelineLane &lane = timeline.lanes[laneIndex];
@@ -238,47 +301,44 @@ void hudDrawStatsTimeline(
         ImVec2{trackLeft + borderWidth, laneBottom},
         hudColor(team.accent, 1.0f));
 
-    for (const SubtrActorPlugin::HudTimelineMark &mark : lane.marks) {
-      if (!mark.hasSpan) {
-        continue;
+    // Spans under shapes, goals over other shapes, and the key cursor's kind
+    // over everything.
+    for (const bool emphasis : {false, true}) {
+      for (const SubtrActorPlugin::HudTimelineMark &mark : lane.marks) {
+        if (!mark.hasSpan || mark.emphasis != emphasis) {
+          continue;
+        }
+        const float barStart = markLeft + std::clamp(mark.start, 0.0f, 1.0f) * markWidth;
+        const float rawBarEnd = markLeft + std::clamp(mark.end, 0.0f, 1.0f) * markWidth;
+        const float barEnd =
+            std::min(trackRight - 2.0f * scale, std::max(rawBarEnd, barStart + 6.0f * scale));
+        const float halfH = emphasis ? spanHalfH * emphasisSize : spanHalfH;
+        drawList->AddRectFilled(
+            ImVec2{barStart, centerY - halfH},
+            ImVec2{barEnd, centerY + halfH},
+            hudColor(HUD_GOLD, emphasis ? 0.85f : 0.55f));
       }
-      const float barStart = markLeft + std::clamp(mark.start, 0.0f, 1.0f) * markWidth;
-      const float rawBarEnd = markLeft + std::clamp(mark.end, 0.0f, 1.0f) * markWidth;
-      const float barEnd =
-          std::min(trackRight - 2.0f * scale, std::max(rawBarEnd, barStart + 6.0f * scale));
-      drawList->AddRectFilled(
-          ImVec2{barStart, centerY - spanHalfH},
-          ImVec2{barEnd, centerY + spanHalfH},
-          hudColor(HUD_GOLD, 0.55f));
-    }
-    for (const SubtrActorPlugin::HudTimelineMark &mark : lane.marks) {
-      if (mark.kind != SubtrActorPlugin::HudTimelineMarkKind::Standard) {
-        continue;
+      for (const auto kind :
+           {MarkKind::Tick, MarkKind::Diamond, MarkKind::Goal}) {
+        for (const SubtrActorPlugin::HudTimelineMark &mark : lane.marks) {
+          if (mark.kind != kind || mark.emphasis != emphasis) {
+            continue;
+          }
+          hudDrawTimelineMark(
+              drawList,
+              kind,
+              ImVec2{markLeft + std::clamp(mark.start, 0.0f, 1.0f) * markWidth, centerY},
+              scale,
+              emphasis ? emphasisSize : 1.0f,
+              1.0f,
+              emphasis);
+        }
       }
-      const float x = markLeft + std::clamp(mark.start, 0.0f, 1.0f) * markWidth;
-      drawList->AddRectFilled(
-          ImVec2{x - tickHalfW, centerY - tickHalfH},
-          ImVec2{x + tickHalfW, centerY + tickHalfH},
-          hudColor(HUD_TEXT, 0.75f));
-    }
-    for (const SubtrActorPlugin::HudTimelineMark &mark : lane.marks) {
-      if (mark.kind != SubtrActorPlugin::HudTimelineMarkKind::Highlight) {
-        continue;
-      }
-      const float x = markLeft + std::clamp(mark.start, 0.0f, 1.0f) * markWidth;
-      hudDrawDiamond(drawList, ImVec2{x, centerY}, diamondRadius, hudColor(HUD_GOLD, 1.0f));
-    }
-    for (const SubtrActorPlugin::HudTimelineMark &mark : lane.marks) {
-      if (mark.kind != SubtrActorPlugin::HudTimelineMarkKind::Goal) {
-        continue;
-      }
-      const float x = markLeft + std::clamp(mark.start, 0.0f, 1.0f) * markWidth;
-      drawList->AddCircle(
-          ImVec2{x, centerY}, goalRadius, hudColor(HUD_TEXT, 0.95f), 16, ringThickness);
     }
 
-    const std::string countText = std::format("{}", lane.highlights);
-    const std::string suffixText = lane.highlights == 1 ? "highlight" : "highlights";
+    const size_t shown = lane.marks.size();
+    const std::string countText = std::format("{}", shown);
+    const std::string suffixText = shown == 1 ? "event" : "events";
     const float suffixWidth = hudTextWidth(smallFont, suffixText);
     const float countWidth = hudTextWidth(monoFont, countText);
     const float suffixX = summaryRight - suffixWidth;
@@ -287,8 +347,8 @@ void hudDrawStatsTimeline(
         drawList,
         monoFont,
         ImVec2{countX, laneTop + (laneHeight - monoFont.pixels) * 0.5f},
-        lane.highlights > 0 ? HUD_GOLD : HUD_TEXT,
-        lane.highlights > 0 ? 1.0f : 0.35f,
+        HUD_TEXT,
+        shown > 0 ? 0.95f : 0.35f,
         countText);
     hudDrawText(
         drawList,
@@ -326,6 +386,66 @@ void hudDrawStatsTimeline(
     if (nowLeft > startRight + 10.0f * scale && nowLeft + nowWidth < endLeft - 10.0f * scale) {
       hudDrawText(drawList, monoFont, ImVec2{nowLeft, axisY}, HUD_TEXT, 0.7f, nowLabel);
     }
+  }
+
+  const HudTimelineKeyMetrics metrics(scale);
+  const ImVec2 keyOrigin{min.x + padding, lanesBottom + axisHeight + keyGap};
+  drawList->AddRectFilled(
+      ImVec2{min.x + padding, keyOrigin.y - keyGap * 0.5f},
+      ImVec2{max.x - padding, keyOrigin.y - keyGap * 0.5f + std::max(1.0f, scale)},
+      IM_COL32(255, 255, 255, 22));
+  for (size_t index = 0; index < timeline.key.size() && index < keyLayout.cellMin.size();
+       index += 1) {
+    const SubtrActorPlugin::HudTimelineKeyEntry &entry = timeline.key[index];
+    const ImVec2 cellMin{
+        keyOrigin.x + keyLayout.cellMin[index].x, keyOrigin.y + keyLayout.cellMin[index].y};
+    const ImVec2 cellMax{
+        keyOrigin.x + keyLayout.cellMax[index].x, keyOrigin.y + keyLayout.cellMax[index].y};
+    const float rounding = 3.0f * scale;
+    if (entry.shown) {
+      drawList->AddRectFilled(cellMin, cellMax, hudColor(HUD_TEXT, 0.07f), rounding);
+    }
+    if (entry.cursor) {
+      drawList->AddRect(
+          cellMin,
+          cellMax,
+          hudColor(HUD_GOLD, 1.0f),
+          rounding,
+          ImDrawCornerFlags_All,
+          std::max(1.5f, 2.0f * scale));
+    }
+    const float centerY = (cellMin.y + cellMax.y) * 0.5f;
+    const float iconAlpha = entry.shown ? 1.0f : 0.25f;
+    float x = cellMin.x + metrics.padX;
+    hudDrawTimelineMark(
+        drawList,
+        entry.kind,
+        ImVec2{x + metrics.iconSlot * 0.5f, centerY},
+        scale,
+        entry.kind == MarkKind::Tick ? 0.8f : 0.9f,
+        iconAlpha,
+        false);
+    x += metrics.iconSlot + metrics.gap;
+    const std::string countText = std::format("{}", entry.count);
+    const float labelSpace = cellMax.x - metrics.padX - hudTextWidth(monoFont, countText) -
+                             metrics.gap - x;
+    hudDrawText(
+        drawList,
+        smallFont,
+        ImVec2{x, centerY - smallFont.pixels * 0.5f - scale * 0.5f},
+        HUD_TEXT,
+        entry.shown ? 0.92f : 0.32f,
+        hudFitText(smallFont, entry.label, labelSpace));
+    hudDrawText(
+        drawList,
+        monoFont,
+        ImVec2{
+            cellMax.x - metrics.padX - hudTextWidth(monoFont, countText),
+            centerY - monoFont.pixels * 0.5f,
+        },
+        HUD_TEXT,
+        entry.shown ? 0.7f : 0.25f,
+        countText);
   }
 }
 
@@ -365,24 +485,38 @@ void hudDrawStatsPanel(
   const float tabsHeight = 40.0f * scale;
   const float columnHeaderHeight = 44.0f * scale;
   const float rowHeight = 34.0f * scale;
-  const float footerHeight = 36.0f * scale;
+  const float footerBaseHeight = 36.0f * scale;
   const float legendHeight = 36.0f * scale;
   const float laneHeight = 38.0f * scale;
   const float laneGap = 5.0f * scale;
   const float axisHeight = 24.0f * scale;
+  const float keyGap = 12.0f * scale;
   const size_t rowCount = std::max<size_t>(panel.rows.size(), 1);
   float bodyHeight = 0.0f;
+  HudTimelineKeyLayout keyLayout;
   if (panel.isTimeline) {
     if (!panel.timeline.lanes.empty() && panel.timeline.hasEvents) {
       const size_t laneCount = panel.timeline.lanes.size();
+      keyLayout = hudLayoutTimelineKey(
+          panel.timeline.key, width - padding * 2.0f, scale, smallFont, monoFont);
       bodyHeight = legendHeight + static_cast<float>(laneCount) * laneHeight +
-                   static_cast<float>(laneCount - 1) * laneGap + axisHeight;
+                   static_cast<float>(laneCount - 1) * laneGap + axisHeight + keyGap +
+                   keyLayout.height;
     } else {
       bodyHeight = legendHeight + rowHeight;
     }
   } else {
     bodyHeight = columnHeaderHeight + rowHeight * static_cast<float>(rowCount);
   }
+  std::vector<std::string> hints;
+  if (panel.isTimeline) {
+    hints.emplace_back(
+        "UP / DOWN  \xC2\xB7  D-PAD UP / DOWN  SELECT EVENT  \xC2\xB7  ENTER  SHOW / HIDE");
+  }
+  hints.emplace_back("PAGE UP / PAGE DOWN  \xC2\xB7  D-PAD LEFT / RIGHT");
+  const float hintLineHeight = smallFont.pixels + 4.0f * scale;
+  const float footerHeight =
+      footerBaseHeight + static_cast<float>(hints.size() - 1) * hintLineHeight;
   const float height = titleHeight + tabsHeight + bodyHeight + footerHeight;
   const ImVec2 min{
       std::round((display.x - width) * 0.5f),
@@ -453,6 +587,7 @@ void hudDrawStatsPanel(
     hudDrawStatsTimeline(
         drawList,
         panel.timeline,
+        keyLayout,
         min,
         max,
         bodyTop,
@@ -460,6 +595,8 @@ void hudDrawStatsPanel(
         legendHeight,
         laneHeight,
         laneGap,
+        axisHeight,
+        keyGap,
         rowHeight,
         scale,
         nameFont,
@@ -586,17 +723,21 @@ void hudDrawStatsPanel(
     }
   }
 
-  const std::string hint = "PAGE UP / PAGE DOWN  \xC2\xB7  D-PAD LEFT / RIGHT";
-  hudDrawText(
-      drawList,
-      smallFont,
-      ImVec2{
-          max.x - padding - hudTextWidth(smallFont, hint),
-          bodyBottom + (footerHeight - smallFont.pixels) * 0.5f,
-      },
-      HUD_TEXT,
-      0.5f,
-      hint);
+  const float hintsHeight =
+      static_cast<float>(hints.size() - 1) * hintLineHeight + smallFont.pixels;
+  const float hintsTop = bodyBottom + (footerHeight - hintsHeight) * 0.5f;
+  for (size_t index = 0; index < hints.size(); index += 1) {
+    hudDrawText(
+        drawList,
+        smallFont,
+        ImVec2{
+            max.x - padding - hudTextWidth(smallFont, hints[index]),
+            hintsTop + static_cast<float>(index) * hintLineHeight,
+        },
+        HUD_TEXT,
+        0.5f,
+        hints[index]);
+  }
 }
 
 float hudLivePulse() {
@@ -694,7 +835,6 @@ void SubtrActorPlugin::renderHud() {
       continue;
     }
     const HudTeamColors &team = hudTeamColors(tag.isTeam0);
-    const bool highlight = tag.tier == HudTier::Highlight;
     const float paddingX = 7.0f * scale;
     const float paddingY = 3.0f * scale;
     const float gap = 6.0f * scale;
@@ -717,14 +857,14 @@ void SubtrActorPlugin::renderHud() {
     drawList->AddRectFilled(
         ImVec2{min.x, max.y - 2.0f * scale},
         max,
-        hudColor(highlight ? HUD_GOLD : team.accent, tag.alpha),
+        hudColor(team.accent, tag.alpha),
         rounding,
         ImDrawCornerFlags_Bot);
     hudDrawText(
         drawList,
         smallFont,
         ImVec2{min.x + paddingX, min.y + paddingY - scale},
-        highlight ? HUD_GOLD_TEXT : HUD_TEXT,
+        HUD_TEXT,
         tag.alpha,
         tag.label);
     if (!tag.detail.empty()) {
@@ -781,8 +921,7 @@ void SubtrActorPlugin::renderHud() {
 
   for (const HudToast &toast : frame.toasts) {
     const float alpha = std::clamp(toast.presence, 0.0f, 1.0f);
-    const bool highlight = toast.tier == HudTier::Highlight;
-    const float height = std::round((highlight ? 36.0f : 32.0f) * scale);
+    const float height = std::round(32.0f * scale);
     const float rowGap = 5.0f * scale;
     if (alpha > 0.01f) {
       const HudTeamColors &team = hudTeamColors(toast.isTeam0);
@@ -790,7 +929,6 @@ void SubtrActorPlugin::renderHud() {
       const float accentWidth = 5.0f * scale;
       const float paddingX = 11.0f * scale;
       const float gap = 9.0f * scale;
-      const float markerWidth = highlight ? 15.0f * scale : 0.0f;
       const float liveDotWidth = toast.span ? 11.0f * scale : 0.0f;
       const HudFont &detailFont = toast.span ? nameFont : smallFont;
       const float labelWidth = hudTextWidth(labelFont, toast.label);
@@ -798,7 +936,7 @@ void SubtrActorPlugin::renderHud() {
       const float nameWidth = hudTextWidth(nameFont, toast.player);
       const float detailBlock =
           toast.detail.empty() ? 0.0f : gap + liveDotWidth + detailWidth;
-      const float width = accentWidth + paddingX + markerWidth + labelWidth + detailBlock +
+      const float width = accentWidth + paddingX + labelWidth + detailBlock +
                           gap * 1.6f + nameWidth + paddingX;
 
       const float slide = (1.0f - toast.enter) * 46.0f * scale;
@@ -822,41 +960,12 @@ void SubtrActorPlugin::renderHud() {
           ImVec2{left, bottom},
       };
       drawList->AddConvexPolyFilled(accent, 4, hudColor(team.accent, alpha));
-      if (highlight) {
-        const float lineHeight = std::max(1.0f, std::round(2.0f * scale));
-        const float lineSkew = skew * lineHeight / height;
-        const ImVec2 line[4] = {
-            ImVec2{left + skew + accentWidth, top},
-            ImVec2{right + skew, top},
-            ImVec2{right + skew - lineSkew, top + lineHeight},
-            ImVec2{left + skew + accentWidth - lineSkew, top + lineHeight},
-        };
-        drawList->AddConvexPolyFilled(line, 4, hudColor(HUD_GOLD, 0.95f * alpha));
-      }
 
       // Text sits on the parallelogram's centre line, so shift it by half
       // the skew to stay optically centred between the slanted edges.
       float textX = left + skew * 0.5f + accentWidth + paddingX;
       const float labelY = top + (height - labelFont.pixels) * 0.5f - scale;
-      if (highlight) {
-        const float radius = 4.5f * scale;
-        const ImVec2 center{textX + radius, top + height * 0.5f};
-        const ImVec2 diamond[4] = {
-            ImVec2{center.x, center.y - radius},
-            ImVec2{center.x + radius, center.y},
-            ImVec2{center.x, center.y + radius},
-            ImVec2{center.x - radius, center.y},
-        };
-        drawList->AddConvexPolyFilled(diamond, 4, hudColor(HUD_GOLD, alpha));
-        textX += markerWidth;
-      }
-      hudDrawText(
-          drawList,
-          labelFont,
-          ImVec2{textX, labelY},
-          highlight ? HUD_GOLD_TEXT : HUD_TEXT,
-          alpha,
-          toast.label);
+      hudDrawText(drawList, labelFont, ImVec2{textX, labelY}, HUD_TEXT, alpha, toast.label);
       textX += labelWidth;
 
       if (!toast.detail.empty()) {

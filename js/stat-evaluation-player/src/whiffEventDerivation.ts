@@ -3,21 +3,15 @@ import type { WhiffEvent } from "./generated/WhiffEvent.ts";
 import type { WhiffStats } from "./generated/WhiffStats.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import {
+  addF32,
+  cloneLabeledCounts,
+  incrementLabeledCounts,
+  remoteIdKey,
+  subF32,
+} from "./derivationUtils.ts";
 
-type WhiffAccumulator = Omit<WhiffStats, "labeled_whiff_counts">;
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
-
-function defaultWhiffStats(): WhiffAccumulator {
+function defaultWhiffStats(): WhiffStats {
   return {
     whiff_count: 0,
     beaten_to_ball_count: 0,
@@ -37,8 +31,14 @@ function defaultWhiffStats(): WhiffAccumulator {
   };
 }
 
-function copyWhiffStats(stats: WhiffAccumulator): WhiffAccumulator {
-  return { ...stats };
+function copyWhiffStats(stats: WhiffStats): WhiffStats {
+  const copy: WhiffStats = { ...stats };
+  if (stats.labeled_whiff_counts && stats.labeled_whiff_counts.entries.length > 0) {
+    copy.labeled_whiff_counts = cloneLabeledCounts(stats.labeled_whiff_counts);
+  } else {
+    delete copy.labeled_whiff_counts;
+  }
+  return copy;
 }
 
 function sortWhiffEvents(events: readonly WhiffEvent[]): WhiffEvent[] {
@@ -56,16 +56,16 @@ function sortWhiffEvents(events: readonly WhiffEvent[]): WhiffEvent[] {
     .map(({ event }) => event);
 }
 
-function advanceWhiffFrame(stats: WhiffAccumulator, frameNumber: number, frameTime: number): void {
+function advanceWhiffFrame(stats: WhiffStats, frameNumber: number, frameTime: number): void {
   stats.is_last_whiff = false;
   stats.time_since_last_whiff =
-    stats.last_whiff_time == null ? null : Math.max(0, frameTime - stats.last_whiff_time);
+    stats.last_whiff_time == null ? null : Math.max(0, subF32(frameTime, stats.last_whiff_time));
   stats.frames_since_last_whiff =
     stats.last_whiff_frame == null ? null : Math.max(0, frameNumber - stats.last_whiff_frame);
 }
 
 function applyWhiffEvent(
-  stats: WhiffAccumulator,
+  stats: WhiffStats,
   event: WhiffEvent,
   frameNumber: number,
   frameTime: number,
@@ -82,6 +82,11 @@ function applyWhiffEvent(
     return;
   }
 
+  stats.labeled_whiff_counts ??= { entries: [] };
+  incrementLabeledCounts(stats.labeled_whiff_counts, [
+    { key: "vertical_state", value: event.aerial ? "aerial" : "grounded" },
+    { key: "dodge_state", value: event.dodge_active ? "dodge" : "no_dodge" },
+  ]);
   stats.whiff_count += 1;
   if (event.aerial) {
     stats.aerial_whiff_count += 1;
@@ -91,21 +96,28 @@ function applyWhiffEvent(
   if (event.dodge_active) {
     stats.dodge_whiff_count += 1;
   }
-  stats.is_last_whiff = true;
   stats.last_whiff_time = event.time;
   stats.last_whiff_frame = event.frame;
-  stats.time_since_last_whiff = Math.max(0, frameTime - event.time);
+  stats.time_since_last_whiff = Math.max(0, subF32(frameTime, event.time));
   stats.frames_since_last_whiff = Math.max(0, frameNumber - event.frame);
   stats.last_closest_approach_distance = event.closest_approach_distance;
   stats.best_closest_approach_distance =
     stats.best_closest_approach_distance == null
       ? event.closest_approach_distance
       : Math.min(stats.best_closest_approach_distance, event.closest_approach_distance);
-  stats.cumulative_closest_approach_distance += event.closest_approach_distance;
+  stats.cumulative_closest_approach_distance = addF32(
+    stats.cumulative_closest_approach_distance,
+    event.closest_approach_distance,
+  );
 }
 
-function assignWhiffStats(target: WhiffStats, source: WhiffAccumulator | undefined): void {
+function assignWhiffStats(target: WhiffStats, source: WhiffStats | undefined): void {
   Object.assign(target, source ?? defaultWhiffStats());
+  if (source?.labeled_whiff_counts && source.labeled_whiff_counts.entries.length > 0) {
+    target.labeled_whiff_counts = cloneLabeledCounts(source.labeled_whiff_counts);
+  } else {
+    delete target.labeled_whiff_counts;
+  }
 }
 
 export function applyWhiffEventDerivedStats(
@@ -131,8 +143,8 @@ export function createWhiffEventDerivedStatsAccumulator(timeline: MaterializedSt
   let eventIndex = 0;
   let beatenToBallEventIndex = 0;
   let lastWhiffPlayer: string | null = null;
-  const players = new Map<string, WhiffAccumulator>();
-  const frozenPlayers = new Map<string, WhiffAccumulator>();
+  const players = new Map<string, WhiffStats>();
+  const frozenPlayers = new Map<string, WhiffStats>();
 
   return {
     applyFrame(frame: StatsFrame): void {

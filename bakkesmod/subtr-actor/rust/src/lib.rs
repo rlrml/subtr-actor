@@ -29,13 +29,14 @@ use subtr_actor::ReplayFrameInputBuilder;
 use subtr_actor::default_stats_module_names;
 use subtr_actor::{
     BackboardBounceEvent, BoostPickupEvent, BumpEvent, DemolitionEvent, Event, EventPayload,
-    EventTiming, FiftyFiftyEvent, FrameInput, GoalBuildupKind, GoalContextEvent, GoalTagKind,
-    ReplayMeta, ReplayStatsFrame, ReplayStatsTimeline, ReplayStatsTimelineEvents, RushEvent,
-    StatsTimelineCollector, StatsTimelineEventCollector, SubtrActorError, SubtrActorErrorVariant,
-    SubtrActorResult, TimelineEvent, TimelineEventKind, WhiffEvent, WhiffEventKind,
-    builtin_analysis_node_json, builtin_stats_graph_snapshot_json,
-    builtin_stats_module_config_json, builtin_stats_module_frame_json, builtin_stats_module_json,
-    builtin_stats_module_names, default_stats_timeline_config,
+    EventTiming, EventTransaction, FiftyFiftyEvent, FrameInput, GoalBuildupKind, GoalContextEvent,
+    GoalTagKind, ReplayMeta, ReplayStatsFrame, ReplayStatsTimeline, ReplayStatsTimelineEvents,
+    RushEvent, StatsTimelineCollector, StatsTimelineEventCollector, SubtrActorError,
+    SubtrActorErrorVariant, SubtrActorResult, TimelineEvent, TimelineEventKind,
+    TimelineTransactionLog, WhiffEvent, WhiffEventKind, builtin_analysis_node_json,
+    builtin_stats_graph_snapshot_json, builtin_stats_module_config_json,
+    builtin_stats_module_frame_json, builtin_stats_module_json, builtin_stats_module_names,
+    default_stats_timeline_config,
     stats::analysis_graph::{
         AnalysisGraph, StatsTimelineEventsState, StatsTimelineFrameState,
         builtin_analysis_node_names, graph_with_all_analysis_nodes,
@@ -58,6 +59,7 @@ use subtr_actor_live::{
 
 mod abi;
 mod abi_convert;
+mod drain_index;
 mod ffi;
 mod ffi_graph_output;
 mod ffi_raw;
@@ -68,6 +70,7 @@ mod timeline_drain;
 
 pub use abi::*;
 pub(crate) use abi_convert::*;
+pub(crate) use drain_index::*;
 pub use ffi::*;
 pub use ffi_graph_output::*;
 pub(crate) use ffi_raw::*;
@@ -87,8 +90,9 @@ pub struct SaEngine {
     emitted_mechanic_ids: HashSet<String>,
     emitted_team_event_ids: HashSet<String>,
     emitted_goal_context_ids: HashSet<String>,
+    drain_index: DrainIndex,
     graph_info_json: Vec<u8>,
-    timeline_frames: Vec<ReplayStatsFrame>,
+    timeline_frames: TimelineFrames,
     pending_events: Vec<SaMechanicEvent>,
     pending_annotations: Vec<SaReplayAnnotation>,
     last_projection_time: Option<f32>,
@@ -177,8 +181,9 @@ impl Default for SaEngine {
             emitted_mechanic_ids: HashSet::new(),
             emitted_team_event_ids: HashSet::new(),
             emitted_goal_context_ids: HashSet::new(),
+            drain_index: DrainIndex::default(),
             graph_info_json,
-            timeline_frames: Vec::new(),
+            timeline_frames: TimelineFrames::default(),
             pending_events: Vec::new(),
             pending_annotations: Vec::new(),
             last_projection_time: None,

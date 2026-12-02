@@ -119,3 +119,89 @@ test("wall-aerial event derivation can populate compacted player stats", () => {
   assert.equal(timeline.frames[2]?.players[1]?.wall_aerial.is_last_wall_aerial, true);
   assert.equal(timeline.frames[2]?.players[1]?.wall_aerial.cumulative_setup_duration, 0.5);
 });
+
+test("wall-aerial event derivation clears prior player is_last_wall_aerial during continuous live play", () => {
+  const timeline = createStatsTimeline({
+    events: {
+      wall_aerial: [
+        {
+          time: 1,
+          frame: 10,
+          sample_time: 1,
+          sample_frame: 10,
+          player: bluePlayer,
+          is_team_0: true,
+          wall: "right",
+          wall_contact_time: 0.4,
+          wall_contact_frame: 4,
+          takeoff_time: 0.6,
+          takeoff_frame: 6,
+          time_since_takeoff: 0.4,
+          wall_contact_position: [4096, 0, 180],
+          takeoff_position: [3900, 0, 240],
+          player_position: [1200, 500, 420],
+          ball_position: [1250, 520, 500],
+          setup_start_time: 0.3,
+          setup_start_frame: 3,
+          setup_duration: 0.3,
+          ball_speed: 1600,
+          ball_speed_change: 200,
+          goal_alignment: 0.5,
+          confidence: 0.8,
+        },
+        {
+          time: 2,
+          frame: 20,
+          sample_time: 2,
+          sample_frame: 20,
+          player: orangePlayer,
+          is_team_0: false,
+          wall: "left",
+          wall_contact_time: 1.4,
+          wall_contact_frame: 14,
+          takeoff_time: 1.6,
+          takeoff_frame: 16,
+          time_since_takeoff: 0.4,
+          wall_contact_position: [-4096, 0, 180],
+          takeoff_position: [-3900, 0, 240],
+          player_position: [-1200, -500, 420],
+          ball_position: [-1250, -520, 500],
+          setup_start_time: 1.3,
+          setup_start_frame: 13,
+          setup_duration: 0.3,
+          ball_speed: 1500,
+          ball_speed_change: 180,
+          goal_alignment: 0.4,
+          confidence: 0.75,
+        },
+      ],
+    },
+    frames: [
+      createStatsFrame({
+        frame_number: 10,
+        time: 1,
+        is_live_play: true,
+        players: [
+          { player_id: bluePlayer, is_team_0: true },
+          { player_id: orangePlayer, is_team_0: false },
+        ],
+      }),
+      createStatsFrame({
+        frame_number: 20,
+        time: 2,
+        is_live_play: true,
+        players: [
+          { player_id: bluePlayer, is_team_0: true },
+          { player_id: orangePlayer, is_team_0: false },
+        ],
+      }),
+    ],
+  });
+
+  applyWallAerialEventDerivedStats(timeline);
+
+  assert.equal(timeline.frames[0]?.players[0]?.wall_aerial.is_last_wall_aerial, true);
+  assert.equal(timeline.frames[0]?.players[1]?.wall_aerial.is_last_wall_aerial, false);
+  assert.equal(timeline.frames[1]?.players[0]?.wall_aerial.is_last_wall_aerial, false);
+  assert.equal(timeline.frames[1]?.players[1]?.wall_aerial.is_last_wall_aerial, true);
+});

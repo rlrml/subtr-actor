@@ -1,10 +1,15 @@
 import os
+import sys
 from collections.abc import Sequence
 from typing import Any, Literal
 
 import numpy as np
 import numpy.typing as npt
-from typing_extensions import TypeAlias
+
+if sys.version_info >= (3, 10):
+    from typing import TypeAlias
+else:
+    from typing_extensions import TypeAlias
 
 _Path: TypeAlias = str | os.PathLike[str]
 _JsonDict: TypeAlias = dict[str, Any]

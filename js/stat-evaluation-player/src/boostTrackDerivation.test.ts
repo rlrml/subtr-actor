@@ -221,3 +221,53 @@ test("boost track derivation can populate boost partial sums for player renderin
   assert.equal(timeline.frames[2]?.players[0]?.boost.amount_used_while_grounded, 5);
   assert.equal(timeline.frames[2]?.team_zero.boost.amount_used, 5);
 });
+
+test("boost track derivation tracks kickoff_waiting_for_touch and resets previous boost on resume", () => {
+  const timeline = createStatsTimeline({
+    frames: [
+      createStatsFrame({
+        frame_number: 1,
+        time: 1,
+        dt: 0.1,
+        gameplay_phase: "active_play",
+        is_live_play: true,
+        players: [{ player_id: playerId, is_team_0: true }],
+      }),
+      createStatsFrame({
+        frame_number: 2,
+        time: 2,
+        dt: 0.5,
+        gameplay_phase: "kickoff_countdown",
+        is_live_play: false,
+        players: [{ player_id: playerId, is_team_0: true }],
+      }),
+      createStatsFrame({
+        frame_number: 3,
+        time: 3,
+        dt: 0.2,
+        gameplay_phase: "kickoff_waiting_for_touch",
+        is_live_play: false,
+        players: [{ player_id: playerId, is_team_0: true }],
+      }),
+    ],
+  });
+  (timeline as { accumulation_tracks?: AccumulationTrack[] }).accumulation_tracks = [
+    {
+      player_id: playerId as never,
+      is_team_0: true,
+      quantity: "boost_amount",
+      points: [
+        { frame: 1, value: 0 },
+        { frame: 3, value: 100 },
+      ],
+    },
+  ];
+
+  applyBoostTrackDerivedStats(timeline);
+
+  // Countdown is skipped; kickoff_waiting_for_touch counts toward tracked_time
+  // and resumes with previous=100 (not averaging 0..100).
+  assertClose(timeline.frames[1]?.players[0]?.boost.tracked_time, 0.1);
+  assertClose(timeline.frames[2]?.players[0]?.boost.tracked_time, 0.3);
+  assertClose(timeline.frames[2]?.players[0]?.boost.boost_integral, 20);
+});

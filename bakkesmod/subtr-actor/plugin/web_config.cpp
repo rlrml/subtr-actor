@@ -484,6 +484,33 @@ void SubtrActorPlugin::onLoad() {
       "table",
       "Advanced stats panel style: table or bars.",
       true);
+  cvarManager->registerCvar(
+      "subtr_actor_stats_timeline_events",
+      "",
+      "Events shown on the stats timeline, as event=on|off pairs separated by commas. "
+      "Unlisted events are shown unless they are routed off.",
+      true);
+  cvarManager->registerNotifier(
+      "subtr_actor_stats_timeline_next",
+      [this](std::vector<std::string>) { stepStatsTimelineCursor(1); },
+      "Stats timeline: select the next event in the key (also Down / D-pad down while open).",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_stats_timeline_prev",
+      [this](std::vector<std::string>) { stepStatsTimelineCursor(-1); },
+      "Stats timeline: select the previous event in the key (also Up / D-pad up while open).",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_stats_timeline_toggle",
+      [this](std::vector<std::string>) { toggleStatsTimelineCursor(); },
+      "Stats timeline: show or hide the selected event (also Enter while open).",
+      PERMISSION_ALL);
+  cvarManager->registerNotifier(
+      "subtr_actor_stats_timeline_event",
+      [this](std::vector<std::string> params) { setHudTimelineEventCommand(std::move(params)); },
+      "Shows or hides one event on the stats timeline. "
+      "Usage: subtr_actor_stats_timeline_event <event> <on|off|default>",
+      PERMISSION_ALL);
   cvarManager->registerNotifier(
       "subtr_actor_run_script",
       [this](std::vector<std::string> params) { runInputScriptCommand(std::move(params)); },

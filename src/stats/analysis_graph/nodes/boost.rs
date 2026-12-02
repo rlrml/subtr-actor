@@ -42,6 +42,13 @@ impl_analysis_node! {
         live_play_state: LivePlayState,
     },
     project_events = |node| { projected_timeline_events(&node.calculator) },
+    project_new_events = |node, cursor| {
+        let pickups = node.calculator.pickup_events();
+        let respawns = node.calculator.respawn_events();
+        cursor.project_appended(&[pickups.len(), respawns.len()], |assembler, from| {
+            push_timeline_events(assembler, &pickups[from[0]..], &respawns[from[1]..])
+        })
+    },
     evaluate = |node| {
         node.calculator.update_parts(
             frame_info,
@@ -63,7 +70,20 @@ impl_analysis_node! {
 /// interim lifecycle rule.
 fn projected_timeline_events(calculator: &BoostCalculator) -> Vec<Event> {
     let mut assembler = EventAssembler::new();
-    for event in calculator.pickup_events() {
+    push_timeline_events(
+        &mut assembler,
+        calculator.pickup_events(),
+        calculator.respawn_events(),
+    );
+    assembler.into_events()
+}
+
+fn push_timeline_events(
+    assembler: &mut EventAssembler,
+    pickups: &[BoostPickupEvent],
+    respawns: &[RespawnEvent],
+) {
+    for event in pickups {
         assembler.push(
             "boost_pickups",
             event.frame,
@@ -79,7 +99,7 @@ fn projected_timeline_events(calculator: &BoostCalculator) -> Vec<Event> {
         );
     }
 
-    for event in calculator.respawn_events() {
+    for event in respawns {
         assembler.push(
             "boost_respawn",
             event.frame,
@@ -94,5 +114,4 @@ fn projected_timeline_events(calculator: &BoostCalculator) -> Vec<Event> {
             None,
         );
     }
-    assembler.into_events()
 }
