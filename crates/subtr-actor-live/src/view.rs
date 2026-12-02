@@ -487,6 +487,10 @@ impl ProcessorView for LiveProcessorView<'_> {
         false
     }
 
+    fn dodge_active_lags_contact(&self) -> bool {
+        false
+    }
+
     // Live paths do not derive coalesced camera-toggle changes.
     fn player_camera_events(&self) -> &[(PlayerId, PlayerCameraStateChange)] {
         &[]

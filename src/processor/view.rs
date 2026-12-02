@@ -91,6 +91,12 @@ pub trait ProcessorView {
     fn touch_events(&self) -> &[TouchEvent];
     fn dodge_refreshed_events(&self) -> &[DodgeRefreshedEvent];
     fn dodge_refreshed_counter_available(&self) -> bool;
+    /// Whether a car's dodge-active flag can reach the input after the ball
+    /// contact it powered. Replays replicate the dodge component's active byte
+    /// up to ~0.25s late; sources that sample it directly each tick do not.
+    fn dodge_active_lags_contact(&self) -> bool {
+        true
+    }
     fn player_camera_events(&self) -> &[(PlayerId, PlayerCameraStateChange)];
     fn player_stat_events(&self) -> &[PlayerStatEvent];
     fn goal_events(&self) -> &[GoalEvent];

@@ -1238,3 +1238,220 @@ fn off_target_free_flight_leaves_touch_unchanged() {
 
     assert_ne!(calculator.events()[0].tag("action"), Some("shot"));
 }
+
+type RecordedTouchFrame = (
+    usize,
+    f32,
+    [f32; 3],
+    [f32; 3],
+    [f32; 3],
+    [f32; 4],
+    [f32; 3],
+    bool,
+);
+
+// Live capture final-3 at 120 Hz: car 2 hits the ball on frame 46497 during a
+// jump; the ball has its full impulse a frame later and the dodge begins on
+// frame 46501, 34 ms after the touch.
+#[allow(clippy::excessive_precision)]
+const LIVE_JUMP_TOUCH_THEN_DODGE: &[RecordedTouchFrame] = &[
+    (
+        46496,
+        395.073100,
+        [-2255.131, -1054.398, 92.670],
+        [563.035, -1168.891, 0.000],
+        [-2330.928, -898.055, 40.886],
+        [0.002, 0.004, -0.565, 0.825],
+        [865.761, -2090.151, 304.210],
+        false,
+    ),
+    (
+        46497,
+        395.081400,
+        [-2249.483, -1066.716, 92.924],
+        [665.554, -1447.167, 25.467],
+        [-2323.868, -915.044, 43.333],
+        [-0.000, 0.001, -0.566, 0.824],
+        [848.562, -2043.540, 294.207],
+        false,
+    ),
+    (
+        46498,
+        395.089800,
+        [-2241.372, -1084.868, 93.868],
+        [1139.483, -2462.986, 168.714],
+        [-2317.066, -931.342, 45.662],
+        [-0.008, -0.007, -0.565, 0.825],
+        [819.641, -1965.161, 281.079],
+        false,
+    ),
+    (
+        46499,
+        395.098100,
+        [-2231.850, -1105.465, 95.236],
+        [1139.193, -2462.356, 163.254],
+        [-2310.242, -947.710, 47.957],
+        [-0.015, -0.015, -0.564, 0.825],
+        [819.641, -1965.161, 275.659],
+        false,
+    ),
+    (
+        46500,
+        395.106500,
+        [-2222.359, -1125.983, 96.551],
+        [1138.903, -2461.726, 157.794],
+        [-2303.412, -964.092, 50.208],
+        [-0.022, -0.022, -0.563, 0.826],
+        [819.641, -1965.161, 270.239],
+        false,
+    ),
+    (
+        46501,
+        395.114900,
+        [-2212.868, -1146.494, 97.823],
+        [1138.613, -2461.096, 152.333],
+        [-2296.055, -980.779, 52.305],
+        [-0.027, -0.027, -0.562, 0.826],
+        [882.767, -2001.885, 251.907],
+        true,
+    ),
+    (
+        46502,
+        395.123200,
+        [-2203.382, -1167.000, 99.048],
+        [1138.323, -2460.466, 146.873],
+        [-2287.815, -997.979, 54.180],
+        [-0.030, -0.025, -0.561, 0.827],
+        [988.831, -2063.649, 224.806],
+        true,
+    ),
+];
+
+// Live capture soak-3 at 120 Hz: car 5 touches on frame 27550 and its dodge is
+// active two frames later with the car still against the ball.
+#[allow(clippy::excessive_precision)]
+const LIVE_TOUCH_WITH_DODGE_TWO_TICKS_LATER: &[RecordedTouchFrame] = &[
+    (
+        27549,
+        235.136800,
+        [2898.128, 3372.940, 102.075],
+        [967.236, -387.879, -92.590],
+        [2900.737, 3536.930, 51.187],
+        [0.002, 0.004, -0.299, 0.954],
+        [1087.501, -777.321, 311.791],
+        false,
+    ),
+    (
+        27550,
+        235.145100,
+        [2906.198, 3369.670, 101.275],
+        [968.020, -392.652, -95.397],
+        [2909.796, 3530.457, 53.733],
+        [0.002, 0.004, -0.297, 0.955],
+        [1087.329, -776.509, 305.940],
+        false,
+    ),
+    (
+        27551,
+        235.153400,
+        [2914.707, 3364.183, 101.581],
+        [949.606, -1012.256, 79.050],
+        [2918.777, 3524.346, 56.042],
+        [0.002, 0.006, -0.293, 0.956],
+        [1078.181, -733.411, 277.660],
+        false,
+    ),
+    (
+        27552,
+        235.161800,
+        [2922.617, 3355.753, 102.191],
+        [949.356, -1011.996, 73.610],
+        [2927.718, 3518.129, 58.311],
+        [0.001, 0.008, -0.288, 0.958],
+        [1073.486, -746.190, 272.240],
+        true,
+    ),
+];
+
+fn recorded_touch_dodge_state(
+    frames: &[RecordedTouchFrame],
+    touch_frame: usize,
+    dodge_active_lags_contact: bool,
+) -> Option<String> {
+    let player_id = boxcars::RemoteId::Steam(1);
+    let mut calculator = TouchCalculator::new();
+    calculator.set_dodge_active_lags_contact(dodge_active_lags_contact);
+    let mut previous_time = None;
+    for &(frame_number, time, ball_position, ball_velocity, position, rotation, velocity, dodge) in
+        frames
+    {
+        let mut players = player_frame_state_with_dodge_active(
+            &player_id,
+            glam::Vec3::from_array(position),
+            dodge,
+        );
+        let body = players.players[0].rigid_body.as_mut().unwrap();
+        body.rotation = boxcars::Quaternion {
+            x: rotation[0],
+            y: rotation[1],
+            z: rotation[2],
+            w: rotation[3],
+        };
+        body.linear_velocity = Some(glam_to_vec(&glam::Vec3::from_array(velocity)));
+        let touches = if frame_number == touch_frame {
+            let mut state = touch_state(frame_number, &player_id);
+            state.touch_events[0].time = time;
+            state
+        } else {
+            TouchState::default()
+        };
+        calculator
+            .update(
+                &FrameInfo {
+                    frame_number,
+                    time,
+                    dt: previous_time.map_or(0.0, |previous| time - previous),
+                    seconds_remaining: None,
+                },
+                &ball_with_position_and_velocity(
+                    glam::Vec3::from_array(ball_position),
+                    glam::Vec3::from_array(ball_velocity),
+                ),
+                &players,
+                &vertical_state(&player_id, position[2]),
+                &RotationCalculator::default(),
+                &touches,
+                &PossessionState::default(),
+                &FiftyFiftyState::default(),
+                &FrameEventsState::default(),
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+        previous_time = Some(time);
+    }
+    calculator.events()[0].tag("dodge_state").map(str::to_owned)
+}
+
+#[test]
+fn lag_free_input_does_not_upgrade_a_touch_whose_dodge_starts_later() {
+    assert_eq!(
+        recorded_touch_dodge_state(LIVE_JUMP_TOUCH_THEN_DODGE, 46497, false).as_deref(),
+        Some("no_dodge")
+    );
+}
+
+#[test]
+fn lagged_input_still_upgrades_a_touch_whose_dodge_byte_arrives_later() {
+    assert_eq!(
+        recorded_touch_dodge_state(LIVE_JUMP_TOUCH_THEN_DODGE, 46497, true).as_deref(),
+        Some("dodge")
+    );
+}
+
+#[test]
+fn lag_free_input_upgrades_a_dodge_within_two_ticks_while_in_contact() {
+    assert_eq!(
+        recorded_touch_dodge_state(LIVE_TOUCH_WITH_DODGE_TWO_TICKS_LATER, 27550, false).as_deref(),
+        Some("dodge")
+    );
+}
