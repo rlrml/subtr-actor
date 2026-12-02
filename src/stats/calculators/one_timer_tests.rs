@@ -56,6 +56,7 @@ fn update_pass(
         .update(
             &frame,
             &ball,
+            &PlayerFrameState::default(),
             &TouchState {
                 touch_events,
                 ..TouchState::default()
@@ -78,6 +79,7 @@ fn update_pass_with_backboard(
         .update(
             &frame,
             &ball,
+            &PlayerFrameState::default(),
             &TouchState {
                 touch_events,
                 ..TouchState::default()
