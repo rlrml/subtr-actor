@@ -1,0 +1,257 @@
+// Build with the live ABI library; see README.md.
+#include "../subtr-actor/plugin/live_capture.h"
+
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+struct Reader {
+  std::istream &in;
+  template <class T> void value(T &v) {
+    if constexpr (std::is_arithmetic_v<T> || std::is_enum_v<T>) {
+      in.read(reinterpret_cast<char *>(&v), sizeof(v));
+    } else {
+      live_capture::fields(*this, v);
+    }
+  }
+  template <class... T> void operator()(T &...v) { (value(v), ...); }
+
+  size_t size(size_t limit) {
+    uint64_t n{};
+    value(n);
+    if (n > limit) {
+      throw std::runtime_error("invalid capture length");
+    }
+    return static_cast<size_t>(n);
+  }
+  template <class T> std::vector<T> array(const T *&ptr, size_t &count) {
+    count = size(65536);
+    std::vector<T> items(count);
+    for (T &item : items) {
+      value(item);
+    }
+    ptr = items.data();
+    return items;
+  }
+};
+
+std::string jsonString(const std::string &text) {
+  std::string out = "\"";
+  for (char c : text) {
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += c;
+    } else if (static_cast<unsigned char>(c) < 0x20) {
+      char buffer[8];
+      std::snprintf(buffer, sizeof(buffer), "\\u%04x", c);
+      out += buffer;
+    } else {
+      out += c;
+    }
+  }
+  return out + "\"";
+}
+
+std::ostream &vec(std::ostream &out, const SaVec3 &v) {
+  return out << '[' << v.x << ',' << v.y << ',' << v.z << ']';
+}
+
+void body(std::ostream &out, const SaRigidBody &b) {
+  out << "\"loc\":";
+  vec(out, b.location);
+  out << ",\"rot\":[" << b.rotation.x << ',' << b.rotation.y << ',' << b.rotation.z << ','
+      << b.rotation.w << "],\"vel\":";
+  vec(out, b.linear_velocity);
+  out << ",\"angvel\":";
+  vec(out, b.angular_velocity);
+}
+
+void timing(std::ostream &out, const SaEventTiming &t) {
+  out << "\"frame\":" << t.frame_number << ",\"time\":" << t.time;
+}
+
+void writeFrame(std::ostream &out, const SaLiveFrame &f) {
+  out << "{\"frame\":" << f.frame_number << ",\"time\":" << f.time << ",\"dt\":" << f.dt;
+  if (f.has_seconds_remaining)
+    out << ",\"seconds_remaining\":" << f.seconds_remaining;
+  if (f.has_game_state)
+    out << ",\"game_state\":" << f.game_state;
+  if (f.has_live_play)
+    out << ",\"live_play\":" << int(f.live_play);
+  if (f.has_ball_has_been_hit)
+    out << ",\"ball_has_been_hit\":" << int(f.ball_has_been_hit);
+  if (f.has_ball) {
+    out << ",\"ball\":{";
+    body(out, f.ball);
+    out << '}';
+  }
+  out << ",\"players\":[";
+  for (size_t i = 0; i < f.player_count; ++i) {
+    const auto &p = f.players[i];
+    out << (i ? "," : "") << "{\"index\":" << p.player_index << ",\"team0\":" << int(p.is_team_0);
+    if (p.has_rigid_body) {
+      out << ',';
+      body(out, p.rigid_body);
+    }
+    out << ",\"boost\":" << p.boost_amount << ",\"boosting\":" << int(p.boost_active)
+        << ",\"jump\":" << int(p.jump_active) << ",\"double_jump\":" << int(p.double_jump_active)
+        << ",\"dodge\":" << int(p.dodge_active) << ",\"powerslide\":" << int(p.powerslide_active)
+        << '}';
+  }
+  out << "],\"touches\":[";
+  for (size_t i = 0; i < f.touch_count; ++i) {
+    const auto &t = f.touches[i];
+    out << (i ? "," : "") << '{';
+    timing(out, t.timing);
+    out << ",\"player\":" << (t.has_player ? int64_t(t.player_index) : -1)
+        << ",\"team0\":" << int(t.is_team_0) << '}';
+  }
+  out << "],\"dodge_refreshes\":[";
+  for (size_t i = 0; i < f.dodge_refresh_count; ++i) {
+    const auto &d = f.dodge_refreshes[i];
+    out << (i ? "," : "") << '{';
+    timing(out, d.timing);
+    out << ",\"player\":" << d.player_index << ",\"counter\":" << d.counter_value << '}';
+  }
+  out << "],\"goals\":[";
+  for (size_t i = 0; i < f.goal_count; ++i) {
+    const auto &g = f.goals[i];
+    out << (i ? "," : "") << '{';
+    timing(out, g.timing);
+    out << ",\"player\":" << (g.has_player ? int64_t(g.player_index) : -1)
+        << ",\"scoring_team0\":" << int(g.scoring_team_is_team_0) << '}';
+  }
+  out << "],\"stat_events\":[";
+  for (size_t i = 0; i < f.player_stat_event_count; ++i) {
+    const auto &s = f.player_stat_events[i];
+    out << (i ? "," : "") << '{';
+    timing(out, s.timing);
+    out << ",\"player\":" << s.player_index << ",\"kind\":" << int(s.kind) << '}';
+  }
+  out << "],\"demolishes\":[";
+  for (size_t i = 0; i < f.demolish_count; ++i) {
+    const auto &d = f.demolishes[i];
+    out << (i ? "," : "") << '{';
+    timing(out, d.timing);
+    out << ",\"attacker\":" << d.attacker_index << ",\"victim\":" << d.victim_index << '}';
+  }
+  out << "]}\n";
+}
+
+void drainEvents(SaEngine *engine, std::ostream &out) {
+  std::vector<SaMechanicEvent> batch(64);
+  size_t n;
+  do {
+    n = subtr_actor_bakkesmod_drain_events(engine, batch.data(), batch.size());
+    for (size_t i = 0; i < n; ++i) {
+      const auto &e = batch[i];
+      out << "{\"kind\":" << int(e.kind) << ",\"player\":"
+          << (e.player_index == SA_NO_PLAYER_INDEX ? int64_t(-1) : int64_t(e.player_index))
+          << ",\"team0\":" << int(e.is_team_0) << ",\"frame\":" << e.frame_number
+          << ",\"time\":" << e.time << ",\"confidence\":" << e.confidence << "}\n";
+    }
+  } while (n == batch.size());
+  std::vector<SaReplayAnnotation> annotations(64);
+  do {
+    n = subtr_actor_bakkesmod_drain_annotations(engine, annotations.data(), annotations.size());
+  } while (n == annotations.size());
+  std::vector<SaTeamEvent> team(64);
+  do {
+    n = subtr_actor_bakkesmod_drain_team_events(engine, team.data(), team.size());
+  } while (n == team.size());
+  std::vector<SaGoalContextEvent> goals(64);
+  do {
+    n = subtr_actor_bakkesmod_drain_goal_context_events(engine, goals.data(), goals.size());
+  } while (n == goals.size());
+}
+
+void run(std::istream &in, const std::filesystem::path &outDir) {
+  Reader reader{in};
+  std::array<char, sizeof(live_capture::magic) - 1> header;
+  in.read(header.data(), header.size());
+  const std::string_view format(header.data(), header.size());
+  if (format != live_capture::magic && format != live_capture::legacyMagic) {
+    throw std::runtime_error("unknown capture format");
+  }
+  std::unique_ptr<SaEngine, decltype(&subtr_actor_bakkesmod_engine_destroy)> engine(
+      subtr_actor_bakkesmod_engine_create(), subtr_actor_bakkesmod_engine_destroy);
+  const auto process = format == live_capture::magic
+                           ? subtr_actor_bakkesmod_process_wheel_contact_frame
+                           : subtr_actor_bakkesmod_process_frame;
+  std::filesystem::create_directories(outDir);
+  std::ofstream frames(outDir / "frames.jsonl");
+  std::ofstream drained(outDir / "drained.jsonl");
+  std::ofstream players(outDir / "players.jsonl");
+  frames << std::setprecision(7);
+  drained << std::setprecision(9);
+  std::vector<std::string> knownNames;
+  while (in.peek() != EOF) {
+    SaLiveFrame frame{};
+    reader.value(frame);
+    std::vector<SaPlayerFrame> playerFrames(reader.size(1024));
+    std::vector<std::string> names(playerFrames.size());
+    for (size_t i = 0; i < playerFrames.size(); ++i) {
+      reader.value(playerFrames[i]);
+      uint8_t hasName{};
+      reader.value(hasName);
+      if (hasName) {
+        names[i].resize(reader.size(1 << 20));
+        in.read(names[i].data(), names[i].size());
+        playerFrames[i].player_name = names[i].c_str();
+        const auto index = playerFrames[i].player_index;
+        if (knownNames.size() <= index) {
+          knownNames.resize(index + 1);
+        }
+        if (knownNames[index] != names[i]) {
+          knownNames[index] = names[i];
+          players << "{\"frame\":" << frame.frame_number << ",\"index\":" << index
+                  << ",\"team0\":" << int(playerFrames[i].is_team_0)
+                  << ",\"name\":" << jsonString(names[i]) << "}\n";
+        }
+      }
+    }
+    frame.players = playerFrames.data();
+    frame.player_count = playerFrames.size();
+    auto touches = reader.array(frame.touches, frame.touch_count);
+    auto dodges = reader.array(frame.dodge_refreshes, frame.dodge_refresh_count);
+    auto pads = reader.array(frame.boost_pad_events, frame.boost_pad_event_count);
+    auto goals = reader.array(frame.goals, frame.goal_count);
+    auto stats = reader.array(frame.player_stat_events, frame.player_stat_event_count);
+    auto demos = reader.array(frame.demolishes, frame.demolish_count);
+    writeFrame(frames, frame);
+    if (process(engine.get(), &frame) < 0) {
+      throw std::runtime_error("frame rejected at " + std::to_string(frame.frame_number));
+    }
+    drainEvents(engine.get(), drained);
+  }
+  if (subtr_actor_bakkesmod_finish(engine.get()) != 0) {
+    throw std::runtime_error("finish failed");
+  }
+  drainEvents(engine.get(), drained);
+  std::vector<uint8_t> bytes(subtr_actor_bakkesmod_events_json_len(engine.get()));
+  bytes.resize(subtr_actor_bakkesmod_write_events_json(engine.get(), bytes.data(), bytes.size()));
+  std::ofstream(outDir / "events.json", std::ios::binary)
+      .write(reinterpret_cast<const char *>(bytes.data()), std::streamsize(bytes.size()));
+}
+} // namespace
+
+int main(int argc, char **argv) {
+  try {
+    if (argc != 3) {
+      throw std::runtime_error("usage: dump-capture <frames.saf> <out-dir>");
+    }
+    std::ifstream in(argv[1], std::ios::binary);
+    in.exceptions(std::ios::badbit | std::ios::failbit);
+    run(in, argv[2]);
+  } catch (const std::exception &error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}

@@ -138,6 +138,28 @@ The default uses elapsed server time. For a Windows measurement, build the
 same C++ runner against the Rust DLL's import library and place the DLL beside
 the executable.
 
+## Dumping detector output from a capture
+
+`dump-capture.cpp` feeds a capture through the same FFI entry points and
+writes what the engine produced next to the input it saw:
+
+```sh
+cargo build --release -p subtr-actor-bakkesmod
+c++ -std=c++20 -O2 -I bakkesmod/subtr-actor/rust/include \
+  bakkesmod/dev/dump-capture.cpp -Ltarget/release -lsubtr_actor_bakkesmod \
+  -Wl,-rpath,"$PWD/target/release" -o /tmp/dump-capture
+/tmp/dump-capture /path/to/frames.saf /tmp/match-dump
+```
+
+The output directory holds `events.json` (the finished stats-timeline events,
+in the schema `timeline_events_dump` prints for replays), `drained.jsonl` (the
+`SaMechanicEvent` queue the HUD receives), `players.jsonl` (index to name), and
+`frames.jsonl` (every submitted frame: ball and car rigid bodies, car flags,
+and the explicit touch, dodge refresh, goal, stat and demolition events). For a
+replay, `cargo run --release -p subtr-actor-tools --example audit_dump --
+<replay> <out-dir>` writes the same files, with frame numbers that are replay
+frame indices.
+
 ## Why it is built this way
 
 These are the non-obvious failures the script works around:
