@@ -25,8 +25,6 @@ const PASSER_STATIONARY_MAX_SPEED: f32 = 200.0;
 pub enum PassKind {
     Direct,
     Backboard,
-    FiftyFifty,
-    FiftyFiftyBackboard,
 }
 
 /// A same-team touch sequence where one player sends the ball to a different teammate.
@@ -163,7 +161,8 @@ impl PassCalculator {
         if previous.player == *receiver || previous.is_team_0 != touch.team_is_team_0 {
             return None;
         }
-        if !previous.contact.moved_ball() {
+        // A ball that pops out of a 50/50 was not passed.
+        if previous.from_fifty_fifty || !previous.contact.moved_ball() {
             return None;
         }
 
@@ -201,17 +200,12 @@ impl PassCalculator {
             duration,
             ball_travel_distance,
             ball_advance_distance: ball_delta.y * team_forward_sign,
-            pass_kind: Self::pass_kind(previous.from_fifty_fifty, went_off_backboard),
+            pass_kind: if went_off_backboard {
+                PassKind::Backboard
+            } else {
+                PassKind::Direct
+            },
         })
-    }
-
-    fn pass_kind(from_fifty_fifty: bool, went_off_backboard: bool) -> PassKind {
-        match (from_fifty_fifty, went_off_backboard) {
-            (true, true) => PassKind::FiftyFiftyBackboard,
-            (true, false) => PassKind::FiftyFifty,
-            (false, true) => PassKind::Backboard,
-            (false, false) => PassKind::Direct,
-        }
     }
 
     fn has_backboard_bounce_between(

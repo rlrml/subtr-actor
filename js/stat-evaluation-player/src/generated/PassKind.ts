@@ -3,4 +3,4 @@
 /**
  * The kind of pass.
  */
-export type PassKind = "direct" | "backboard" | "fifty_fifty" | "fifty_fifty_backboard";
+export type PassKind = "direct" | "backboard";

@@ -63,10 +63,7 @@ impl OneTimerCalculator {
         // bounced off the backboard between the passer's touch and the
         // receiver's finish, that is a double tap / backboard play, not a
         // one-timer, so exclude the backboard pass kinds here.
-        if matches!(
-            pass.pass_kind,
-            PassKind::Backboard | PassKind::FiftyFiftyBackboard
-        ) {
+        if pass.pass_kind == PassKind::Backboard {
             return None;
         }
 
