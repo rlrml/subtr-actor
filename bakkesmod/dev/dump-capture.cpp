@@ -244,19 +244,27 @@ void run(std::istream &in, const std::filesystem::path &outDir, size_t stride) {
     auto goals = reader.array(frame.goals, frame.goal_count);
     auto stats = reader.array(frame.player_stat_events, frame.player_stat_event_count);
     auto demos = reader.array(frame.demolishes, frame.demolish_count);
-    keep(pendingTouches, frame.touches, frame.touch_count);
-    keep(pendingDodges, frame.dodge_refreshes, frame.dodge_refresh_count);
-    keep(pendingPads, frame.boost_pad_events, frame.boost_pad_event_count);
-    keep(pendingGoals, frame.goals, frame.goal_count);
-    keep(pendingStats, frame.player_stat_events, frame.player_stat_event_count);
-    keep(pendingDemos, frame.demolishes, frame.demolish_count);
-    pendingDt += frame.dt;
-    if (++inputFrames % stride != 0) {
-      continue;
-    }
+    ++inputFrames;
     if (stride > 1) {
+      keep(pendingTouches, frame.touches, frame.touch_count);
+      keep(pendingDodges, frame.dodge_refreshes, frame.dodge_refresh_count);
+      keep(pendingPads, frame.boost_pad_events, frame.boost_pad_event_count);
+      keep(pendingGoals, frame.goals, frame.goal_count);
+      keep(pendingStats, frame.player_stat_events, frame.player_stat_event_count);
+      keep(pendingDemos, frame.demolishes, frame.demolish_count);
+      pendingDt += frame.dt;
+      if (inputFrames % stride != 0 && in.rdbuf()->sgetc() != std::char_traits<char>::eof()) {
+        continue;
+      }
       frame.frame_number = outputFrames;
       frame.dt = pendingDt;
+      flush(pendingTouches, frame.touches, frame.touch_count, frame.frame_number);
+      flush(pendingDodges, frame.dodge_refreshes, frame.dodge_refresh_count, frame.frame_number);
+      flush(pendingPads, frame.boost_pad_events, frame.boost_pad_event_count, frame.frame_number);
+      flush(pendingGoals, frame.goals, frame.goal_count, frame.frame_number);
+      flush(pendingStats, frame.player_stat_events, frame.player_stat_event_count,
+            frame.frame_number);
+      flush(pendingDemos, frame.demolishes, frame.demolish_count, frame.frame_number);
     }
     for (size_t i = 0; i < playerFrames.size(); ++i) {
       const auto index = playerFrames[i].player_index;
@@ -264,13 +272,6 @@ void run(std::istream &in, const std::filesystem::path &outDir, size_t stride) {
                                         ? knownNames[index].c_str()
                                         : nullptr;
     }
-    flush(pendingTouches, frame.touches, frame.touch_count, frame.frame_number);
-    flush(pendingDodges, frame.dodge_refreshes, frame.dodge_refresh_count, frame.frame_number);
-    flush(pendingPads, frame.boost_pad_events, frame.boost_pad_event_count, frame.frame_number);
-    flush(pendingGoals, frame.goals, frame.goal_count, frame.frame_number);
-    flush(pendingStats, frame.player_stat_events, frame.player_stat_event_count,
-          frame.frame_number);
-    flush(pendingDemos, frame.demolishes, frame.demolish_count, frame.frame_number);
     ++outputFrames;
     writeFrame(frames, frame);
     const int status = format.client()

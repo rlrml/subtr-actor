@@ -88,6 +88,9 @@ jobs:
           --skip stats_collector_and_timeline_collector_match_at_sampled_resolution \
           --skip test_stats_timeline_value_serializes_for_rlcs_replay
 
+    - name: Compare paired live and replay events
+      run: python3 tests/live_parity/check.py
+
   python-bindings:
     name: Python bindings
     runs-on: ubuntu-24.04

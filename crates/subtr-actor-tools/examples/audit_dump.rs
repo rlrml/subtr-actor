@@ -1,10 +1,11 @@
 //! Dumps a replay's stats-timeline events and per-frame ball and car state.
-//! Usage: audit_dump <replay> <out-dir>
+//! Usage: audit_dump <replay> <out-dir> [--until SECONDS]
 //!
 //! Writes `events.json`, `players.jsonl` and `frames.jsonl` in the layout of
 //! `bakkesmod/dev/dump-capture.cpp`, with player indices into `players.jsonl`.
 use std::io::Write;
 
+use anyhow::Context;
 use serde_json::json;
 use subtr_actor::{BallFrame, PlayerFrame, ReplayDataCollector, StatsTimelineEventCollector};
 
@@ -23,12 +24,30 @@ fn main() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
     let path = args.next().expect("replay path");
     let out_dir = std::path::PathBuf::from(args.next().expect("output directory"));
+    let until = match args.next().as_deref() {
+        Some("--until") => {
+            let time: f32 = args.next().context("missing --until time")?.parse()?;
+            anyhow::ensure!(time.is_finite() && time >= 0.0, "invalid end time");
+            Some(time)
+        }
+        None => None,
+        Some(arg) => anyhow::bail!("unknown argument {arg}"),
+    };
+    anyhow::ensure!(args.next().is_none(), "unexpected trailing argument");
     std::fs::create_dir_all(&out_dir)?;
     let bytes = std::fs::read(&path)?;
-    let replay = boxcars::ParserBuilder::new(&bytes)
+    let mut replay = boxcars::ParserBuilder::new(&bytes)
         .must_parse_network_data()
         .on_error_check_crc()
         .parse()?;
+    if let Some(time) = until {
+        let frames = &mut replay
+            .network_frames
+            .as_mut()
+            .context("missing network frames")?
+            .frames;
+        frames.truncate(frames.partition_point(|frame| frame.time <= time));
+    }
     let timeline = StatsTimelineEventCollector::new()
         .get_replay_stats_timeline_scaffold(&replay)
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
