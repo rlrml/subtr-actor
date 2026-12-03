@@ -221,7 +221,7 @@ void SubtrActorPlugin::registerHudRouting() {
       "subtr_actor_hud_routes",
       "",
       "Where each HUD event is shown, as event=feed|callout|off pairs separated by commas. "
-      "Unlisted events use the standard preset.",
+      "Callout events also appear in the feed. Unlisted events use the standard preset.",
       true);
   cvarManager->registerCvar(
       "subtr_actor_hud_preset_name",
@@ -530,7 +530,7 @@ void SubtrActorPlugin::renderHudRouteSettings() {
     ImGui::NextColumn();
     for (const HudRoute route : {HudRoute::Feed, HudRoute::Callout, HudRoute::Off}) {
       const char *label = route == HudRoute::Feed      ? "Feed"
-                          : route == HudRoute::Callout ? "Callout"
+                          : route == HudRoute::Callout ? "Callout + feed"
                                                        : "Off";
       if (ImGui::RadioButton(label, current == route) && current != route) {
         setHudRouteCommand({"subtr_actor_hud_route", mechanicToken(kind), hudRouteName(route)});

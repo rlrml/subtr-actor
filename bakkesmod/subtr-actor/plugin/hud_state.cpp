@@ -560,8 +560,10 @@ void SubtrActorPlugin::publishHudFrame(HudFrame frame) {
   hudFramePublishedAt = std::chrono::steady_clock::now();
 }
 
-void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now, bool showAirDribblePreview) {
+void SubtrActorPlugin::buildHudToasts(
+    HudFrame &frame, float now, bool showAirDribblePreview, const HudEvent *highlight) {
   const float holdSeconds = overlayMessageSeconds();
+  std::optional<size_t> highlightIndex;
 
   const auto windowBegin = std::lower_bound(
       hudEvents.begin(),
@@ -575,11 +577,13 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now, bool showAirDr
       [](float time, const HudEvent &event) { return time < event.shownStart; });
 
   for (auto event = windowBegin; event != windowEnd; ++event) {
-    if (hudGoalTagKind(event->kind) || !hudKindEnabled(event->kind) ||
-        hudRouteFor(event->kind) == HudRoute::Callout) {
+    if (hudGoalTagKind(event->kind) || !hudKindEnabled(event->kind)) {
       continue;
     }
-    const float visibleUntil = event->shownEnd + holdSeconds;
+    const float eventHold = hudRouteFor(event->kind) == HudRoute::Callout
+                                ? std::max(holdSeconds, HUD_CALLOUT_HOLD_SECONDS)
+                                : holdSeconds;
+    const float visibleUntil = event->shownEnd + eventHold;
     if (now >= visibleUntil) {
       continue;
     }
@@ -603,11 +607,14 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now, bool showAirDr
     } else if (event->kind == SaMechanicKindGoal) {
       toast.detail = hudGoalDetail(*event, windowBegin, windowEnd);
     }
+    if (&*event == highlight) {
+      highlightIndex = frame.toasts.size();
+    }
     frame.toasts.push_back(std::move(toast));
   }
 
   if (showAirDribblePreview && liveAirDribblePreview.active &&
-      hudRouteFor(SaMechanicKindAirDribble) == HudRoute::Feed) {
+      hudKindEnabled(SaMechanicKindAirDribble)) {
     const hud_air_dribble::ActivePreview &preview = *liveAirDribblePreview.active;
     HudToast toast;
     toast.label = hudLabel(SaMechanicKindAirDribble);
@@ -624,11 +631,19 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now, bool showAirDr
 
   const size_t maxToasts = static_cast<size_t>(overlayMaxMessages());
   if (frame.toasts.size() > maxToasts) {
-    frame.toasts.erase(frame.toasts.begin(), frame.toasts.end() - maxToasts);
+    const size_t overflow = frame.toasts.size() - maxToasts;
+    auto firstKept = frame.toasts.begin() + overflow;
+    if (highlightIndex && *highlightIndex < overflow) {
+      // A timed highlight can finish after its feed slot would be trimmed.
+      auto highlighted = frame.toasts.begin() + *highlightIndex;
+      std::rotate(highlighted, highlighted + 1, firstKept + 1);
+    }
+    frame.toasts.erase(frame.toasts.begin(), firstKept);
   }
 }
 
-void SubtrActorPlugin::buildHudCallout(HudFrame &frame, float now, bool showAirDribblePreview) {
+const SubtrActorPlugin::HudEvent *SubtrActorPlugin::buildHudCallout(
+    HudFrame &frame, float now, bool showAirDribblePreview) {
   const auto windowBegin = std::lower_bound(
       hudEvents.begin(),
       hudEvents.end(),
@@ -671,11 +686,11 @@ void SubtrActorPlugin::buildHudCallout(HudFrame &frame, float now, bool showAirD
     callout.rule = hud_air_dribble::previewCalloutRule(activePreview->snapshot);
     callout.detail = hud_air_dribble::formatDetail(
         hud_air_dribble::metricsFromSnapshot(activePreview->snapshot, activePreview->freeplay));
-    return;
+    return nullptr;
   }
 
   if (selection.source != hud_air_dribble::CalloutSource::Event) {
-    return;
+    return nullptr;
   }
 
   const HudEvent &event = *selection.event;
@@ -702,6 +717,7 @@ void SubtrActorPlugin::buildHudCallout(HudFrame &frame, float now, bool showAirD
   } else if (event.kind == SaMechanicKindGoal) {
     callout.detail = hudGoalDetail(event, windowBegin, windowEnd);
   }
+  return &event;
 }
 
 void SubtrActorPlugin::buildHudWorldTags(
@@ -1632,8 +1648,8 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
         clearLiveAirDribblePreview();
       }
       if (const std::optional<HudClock> now = hudNowSeconds()) {
-        buildHudToasts(frame, now->shown, showAirDribblePreview);
-        buildHudCallout(frame, now->shown, showAirDribblePreview);
+        const HudEvent *highlight = buildHudCallout(frame, now->shown, showAirDribblePreview);
+        buildHudToasts(frame, now->shown, showAirDribblePreview, highlight);
         buildHudWorldTags(frame, now->shown, canvas, showAirDribblePreview);
         buildHudStatsPanel(frame, now->match);
       }
