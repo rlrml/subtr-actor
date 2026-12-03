@@ -271,6 +271,7 @@ impl ActivePlayerPossession {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PlayerPossessionCalculator {
     arena: ArenaGeometry,
+    ball: BallShape,
     events: EventStream<PlayerPossessionEvent>,
     completed_totals: HashMap<PlayerId, (u32, f32)>,
     active: Option<ActivePlayerPossession>,
@@ -281,6 +282,10 @@ pub struct PlayerPossessionCalculator {
 impl PlayerPossessionCalculator {
     pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
         self.arena = arena;
+    }
+
+    pub fn set_ball_shape(&mut self, ball: BallShape) {
+        self.ball = ball;
     }
 
     pub fn new() -> Self {
@@ -386,13 +391,15 @@ impl PlayerPossessionCalculator {
 
     fn carry_sample_kind(
         arena: &ArenaGeometry,
+        ball_shape: &BallShape,
         player_id: &PlayerId,
         ball: &BallFrameState,
         players: &PlayerFrameState,
     ) -> Option<BallCarryKind> {
         let ball = ball.sample()?;
         let player = players.player(player_id)?;
-        BallCarryCalculator::carry_frame_sample(arena, player, ball).map(|sample| sample.kind)
+        BallCarryCalculator::carry_frame_sample(arena, ball_shape, player, ball)
+            .map(|sample| sample.kind)
     }
 
     pub fn update(
@@ -472,7 +479,8 @@ impl PlayerPossessionCalculator {
         if let (Some(previous_ball_y), Some(ball_y)) = (self.previous_ball_y, ball_y) {
             active.record_ball_movement(previous_ball_y, ball_y);
         }
-        let carry_kind = Self::carry_sample_kind(&self.arena, &active.player_id, ball, players);
+        let carry_kind =
+            Self::carry_sample_kind(&self.arena, &self.ball, &active.player_id, ball, players);
         active.record_carry_sample(frame, carry_kind);
         // Touches last: a touch snapshots the running possessed totals, which
         // must already include this frame's samples.

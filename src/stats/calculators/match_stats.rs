@@ -9,7 +9,7 @@ const SUSTAINED_PRESSURE_MIN_ATTACK_SECONDS: f32 = 6.0;
 const SUSTAINED_PRESSURE_MIN_OFFENSIVE_HALF_SECONDS: f32 = 7.0;
 const SUSTAINED_PRESSURE_MIN_OFFENSIVE_THIRD_SECONDS: f32 = 3.5;
 const GOAL_CONTEXT_BOOST_LEADUP_SECONDS: f32 = 5.0;
-const BALL_GROUND_CONTACT_MAX_Z: f32 = BALL_RADIUS_Z + 5.0;
+const BALL_GROUND_CONTACT_MAX_HEIGHT_ABOVE_REST: f32 = 5.0;
 // A defender is "caught ahead of play" on a conceded goal when the ball is deep in their
 // defensive end while they are stranded well up the field, far in front of the ball.
 // Caught-ahead zones on the standard Soccar field; scaled to the arena.
@@ -285,6 +285,7 @@ pub struct MatchStatsCalculator {
     last_ball_ground_contact_time: Option<f32>,
     last_ball_velocity: Option<glam::Vec3>,
     arena: ArenaGeometry,
+    ball: BallShape,
 }
 
 impl MatchStatsCalculator {
@@ -294,6 +295,10 @@ impl MatchStatsCalculator {
 
     pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
         self.arena = arena;
+    }
+
+    pub fn set_ball_shape(&mut self, ball: BallShape) {
+        self.ball = ball;
     }
 
     /// The arena the goals were scored in.
@@ -715,10 +720,9 @@ impl MatchStatsCalculator {
     }
 
     fn update_ball_ground_contact(&mut self, frame: &FrameInfo, ball: &BallFrameState) {
-        if ball
-            .position()
-            .is_some_and(|position| position.z <= BALL_GROUND_CONTACT_MAX_Z)
-        {
+        if ball.position().is_some_and(|position| {
+            position.z <= self.ball.resting_height() + BALL_GROUND_CONTACT_MAX_HEIGHT_ABOVE_REST
+        }) {
             self.last_ball_ground_contact_time = Some(frame.time);
         }
     }

@@ -6,15 +6,15 @@ pub(crate) const AIR_DRIBBLE_MIN_DURATION: f32 = 0.65;
 const AIR_DRIBBLE_MIN_TOUCHES: u32 = 3;
 const AIR_DRIBBLE_MIN_AIR_TOUCHES: u32 = 2;
 const AIR_DRIBBLE_TOUCH_MAX_GAP_SECONDS: f32 = 3.0;
-/// A resting ball's center sits at ~93uu (ball radius ≈ 92.75uu), so a ball
-/// whose center descends to this height between touches has effectively
-/// returned to the ground and any active dribble must not bridge across it;
-/// the small margin above resting height absorbs physics/sampling jitter.
+/// A ball whose center descends to this height above its resting height
+/// between touches has effectively returned to the ground and any active
+/// dribble must not bridge across it; the margin absorbs physics/sampling
+/// jitter.
 /// The gate deliberately keys on genuine ground-level height rather than wall
 /// proximity: a ball hugging a wall at ~100uu is sitting in the ground corner,
 /// where breaking the dribble is correct, while a true wall dribble keeps the
 /// ball well above resting height.
-const AIR_DRIBBLE_BALL_GROUND_RETURN_MAX_Z: f32 = 110.0;
+const AIR_DRIBBLE_BALL_GROUND_RETURN_MAX_HEIGHT_ABOVE_REST: f32 = 110.0 - BALL_RADIUS_Z;
 /// Ball clearance from a wall or the ceiling at which the ball is touching it.
 const AIR_DRIBBLE_BALL_SURFACE_CONTACT_MAX_GAP: f32 = 15.0;
 /// A sampled frame can miss the contact itself, so within this clearance a
@@ -184,8 +184,9 @@ impl ActiveAirDribble {
         self.current_ball_position = ball_position;
     }
 
-    fn ball_left_the_dribble_since_last_touch(&self) -> bool {
-        self.min_ball_z_since_last_touch <= AIR_DRIBBLE_BALL_GROUND_RETURN_MAX_Z
+    fn ball_left_the_dribble_since_last_touch(&self, ball: &BallShape) -> bool {
+        self.min_ball_z_since_last_touch
+            <= ball.resting_height() + AIR_DRIBBLE_BALL_GROUND_RETURN_MAX_HEIGHT_ABOVE_REST
     }
 
     fn is_qualified(&self) -> bool {
@@ -271,19 +272,22 @@ fn touch_gaps(player_position: glam::Vec3, ball_position: glam::Vec3) -> (f32, f
 /// ceiling (goal mouths are openings, not walls).
 fn ball_contacts_wall_or_ceiling(
     arena: &ArenaGeometry,
+    ball: &BallShape,
     position: glam::Vec3,
     velocity: glam::Vec3,
     previous_velocity: Option<glam::Vec3>,
 ) -> bool {
     let (wall, outward, wall_distance) = arena.nearest_wall(position);
     let in_goal_mouth =
-        wall == ArenaWall::Back && arena.is_in_goal_mouth_opening(position, BALL_RADIUS_Z);
-    let ceiling = (glam::Vec3::Z, arena.ceiling_z - position.z);
-    let wall = (!in_goal_mouth).then_some((outward, wall_distance));
+        wall == ArenaWall::Back && arena.is_in_goal_mouth_opening(position, ball.contact_radius());
+    let ceiling = (
+        glam::Vec3::Z,
+        arena.ceiling_z - position.z - ball.resting_height(),
+    );
+    let wall = (!in_goal_mouth).then_some((outward, wall_distance - ball.contact_radius()));
     std::iter::once(ceiling)
         .chain(wall)
-        .any(|(normal, distance)| {
-            let clearance = distance - BALL_RADIUS_Z;
+        .any(|(normal, clearance)| {
             clearance <= AIR_DRIBBLE_BALL_SURFACE_CONTACT_MAX_GAP
                 || (clearance <= AIR_DRIBBLE_BALL_SURFACE_REBOUND_MAX_GAP
                     && previous_velocity.is_some_and(|previous| {
@@ -315,6 +319,7 @@ fn is_qualifying_air_dribble_touch(touch: &TouchClassificationEvent) -> bool {
 #[derive(Debug, Clone, Default)]
 pub struct AirDribbleCalculator {
     arena: ArenaGeometry,
+    ball: BallShape,
     events: EventStream<BallCarryEvent>,
     completed_metrics: HashMap<usize, (usize, AirDribbleBallMetrics)>,
     active: Option<ActiveAirDribble>,
@@ -327,6 +332,10 @@ pub struct AirDribbleCalculator {
 impl AirDribbleCalculator {
     pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
         self.arena = arena;
+    }
+
+    pub fn set_ball_shape(&mut self, ball: BallShape) {
+        self.ball = ball;
     }
 
     pub fn new() -> Self {
@@ -350,7 +359,7 @@ impl AirDribbleCalculator {
     pub fn active_preview(&self, current_time: f32) -> Option<AirDribbleSnapshot> {
         let active = self.active.as_ref()?;
         if active.air_touch_count < AIR_DRIBBLE_MIN_AIR_TOUCHES
-            || active.ball_left_the_dribble_since_last_touch()
+            || active.ball_left_the_dribble_since_last_touch(&self.ball)
             || !current_time.is_finite()
             || current_time < active.end_time
             || self
@@ -409,7 +418,7 @@ impl AirDribbleCalculator {
             active.player_id == touch.player
                 && active.is_team_0 == touch.is_team_0
                 && touch.time - active.end_time <= AIR_DRIBBLE_TOUCH_MAX_GAP_SECONDS
-                && !active.ball_left_the_dribble_since_last_touch()
+                && !active.ball_left_the_dribble_since_last_touch(&self.ball)
         });
         if same_sequence {
             if self
@@ -495,6 +504,7 @@ impl AirDribbleCalculator {
                     && !touched_this_frame
                     && ball_contacts_wall_or_ceiling(
                         &self.arena,
+                        &self.ball,
                         ball_position,
                         sample.velocity(),
                         previous_ball_velocity,

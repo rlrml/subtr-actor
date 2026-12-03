@@ -1,5 +1,7 @@
 use super::*;
 
+const BALL_GROUND_CONTACT_MAX_Z: f32 = BALL_RADIUS_Z + BALL_GROUND_CONTACT_MAX_HEIGHT_ABOVE_REST;
+
 fn rigid_body(position: glam::Vec3) -> boxcars::RigidBody {
     rigid_body_with_velocity(position, glam::Vec3::ZERO)
 }
