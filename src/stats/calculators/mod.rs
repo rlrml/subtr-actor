@@ -244,11 +244,12 @@ fn player_sample_is_touching_surface(arena: &ArenaGeometry, player: &PlayerSampl
         return false;
     };
 
+    let floor_z = arena.floor_z_at(position.x, position.y);
     player
         .rigid_body
         .as_ref()
-        .is_some_and(|body| car_hitbox_touches_floor(body, player.hitbox))
-        || PlayerVerticalBand::from_height(position.z).is_grounded()
+        .is_some_and(|body| car_hitbox_touches_floor_at(body, player.hitbox, floor_z))
+        || PlayerVerticalBand::from_height(position.z - floor_z).is_grounded()
         || arena.is_on_wall(position)
         || arena.is_on_ceiling(position)
 }

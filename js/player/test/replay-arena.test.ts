@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import {
   STANDARD_SOCCAR_ARENA,
   arenaFloorOutline,
+  arenaFloorZAt,
+  arenaPillarOutlines,
   arenaWallCorners,
   arenaWallOutline,
   arenaWallProfile,
@@ -26,9 +28,10 @@ const DROPSHOT: ReplayArena = {
   corner_cut_y: 4591.65,
   side_joint_radius: 1482,
   end_joint_radius: 1482,
-  floor_ramp_radius: 256,
-  ceiling_ramp_radius: 512,
+  floor_ramp_radius: 298,
+  ceiling_ramp_radius: 552,
   goal: "Floor",
+  floor: "Flat",
 };
 
 function polygonArea(points: ReadonlyArray<readonly [number, number]>): number {
@@ -98,11 +101,11 @@ test("the floor outline follows the walls with rounded joints", () => {
 test("walls curve out of the floor and into the ceiling", () => {
   const profile = arenaWallProfile(DROPSHOT);
   const close = (actual: number, expected: number) => Math.abs(actual - expected) < 1e-9;
-  assert.ok(close(profile[0]!.inset, 256) && close(profile[0]!.z, DROPSHOT.floor_z));
-  assert.ok(close(profile.at(-1)!.inset, 512) && close(profile.at(-1)!.z, DROPSHOT.ceiling_z));
+  assert.ok(close(profile[0]!.inset, 298) && close(profile[0]!.z, DROPSHOT.floor_z));
+  assert.ok(close(profile.at(-1)!.inset, 552) && close(profile.at(-1)!.z, DROPSHOT.ceiling_z));
   const flat = profile.filter(({ inset }) => Math.abs(inset) < 1e-9);
-  assert.ok(close(flat[0]!.z, DROPSHOT.floor_z + 256));
-  assert.ok(close(flat.at(-1)!.z, DROPSHOT.ceiling_z - 512));
+  assert.ok(close(flat[0]!.z, DROPSHOT.floor_z + 298));
+  assert.ok(close(flat.at(-1)!.z, DROPSHOT.ceiling_z - 552));
   for (let index = 1; index < profile.length; index += 1) {
     assert.ok(profile[index]!.z >= profile[index - 1]!.z);
   }
@@ -135,4 +138,47 @@ test("ground height is where upright cars spend their time", () => {
   const ground = estimateGroundHeight([{ frames }]);
   assert.ok(Math.abs(ground - 1024) < 16, `ground estimated at ${ground}`);
   assert.equal(estimateGroundHeight([]), 0);
+});
+
+test("contoured floors and interior pillars are evaluated and rejected as standard", () => {
+  const badlands: ReplayArena = {
+    ...STANDARD_SOCCAR_ARENA,
+    floor: {
+      Banked: {
+        center_flat_half_width_x: 1000,
+        end_narrowing_per_y2: 2.5e-5,
+        curvature: 2.77e-5,
+      },
+    },
+  };
+  assert.equal(isStandardSoccarArena(badlands), false);
+  assert.equal(arenaFloorZAt(badlands, 0, 0), 0);
+  assert.ok(Math.abs(arenaFloorZAt(badlands, 4000, 0) - 249.3) < 1);
+
+  const tokyo: ReplayArena = {
+    ...STANDARD_SOCCAR_ARENA,
+    floor: {
+      SideShelves: {
+        ramp_start_x: 2500,
+        ramp_end_x: 2960,
+        shelf_base_z: 307,
+        shelf_slope_x: 0.04424,
+        corner_rise_start_y: 3800,
+        corner_rise_slope_y: 0.112,
+      },
+    },
+  };
+  assert.equal(isStandardSoccarArena(tokyo), false);
+  assert.equal(arenaFloorZAt(tokyo, 2000, 0), 0);
+  assert.ok(Math.abs(arenaFloorZAt(tokyo, 3800, 1000) - 344.2) < 1);
+
+  const pillars: ReplayArena = {
+    ...STANDARD_SOCCAR_ARENA,
+    pillars: { inner_x: 1604, outer_x: 2840, half_length_y: 1500 },
+  };
+  assert.equal(isStandardSoccarArena(pillars), false);
+  const outlines = arenaPillarOutlines(pillars);
+  assert.equal(outlines.length, 2);
+  assert.ok(polygonArea(outlines[0]!) > 0);
+  assert.ok(polygonArea(outlines[1]!) > 0);
 });

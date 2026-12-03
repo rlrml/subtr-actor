@@ -282,12 +282,17 @@ pub struct TouchStateCalculator {
     last_touch_times: HashMap<TouchCooldownKey, LastCooldownTouch>,
     recent_team_touches: Vec<RecentTeamTouch>,
     next_touch_id: u64,
+    arena: ArenaGeometry,
     ball: BallShape,
 }
 
 impl TouchStateCalculator {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
     }
 
     pub fn set_ball_shape(&mut self, ball: BallShape) {
@@ -326,8 +331,14 @@ impl TouchStateCalculator {
         // neither explains is a contact.
         let floor_support_max_z =
             self.ball.resting_height() + BALL_FLOOR_SUPPORT_MAX_HEIGHT_ABOVE_REST;
-        let supported = if previous_ball.location.z <= floor_support_max_z
-            && current_ball.rigid_body.location.z <= floor_support_max_z
+        let supported = if self
+            .arena
+            .height_above_floor(vec_to_glam(&previous_ball.location))
+            <= floor_support_max_z
+            && self
+                .arena
+                .height_above_floor(vec_to_glam(&current_ball.rigid_body.location))
+                <= floor_support_max_z
         {
             deviation(0.0)
         } else {

@@ -14,6 +14,7 @@ export const STANDARD_SOCCAR_ARENA: ReplayArena = {
   floor_ramp_radius: 256,
   ceiling_ramp_radius: 512,
   goal: { Mouth: { line_y: 5120, half_width_x: 892.755, height_z: 642.775 } },
+  floor: "Flat",
 };
 
 const STANDARD_MATCH_TOLERANCE = 1;
@@ -29,6 +30,9 @@ export function resolveReplayArena(raw: Pick<RawReplayFramesData, "arena">): Rep
 
 export function isStandardSoccarArena(arena: ReplayArena | null): boolean {
   if (!arena || typeof arena.goal !== "object" || !("Mouth" in arena.goal)) {
+    return false;
+  }
+  if ((arena.floor ?? "Flat") !== "Flat" || arena.pillars != null) {
     return false;
   }
   const standard = STANDARD_SOCCAR_ARENA;
@@ -48,6 +52,63 @@ export function isStandardSoccarArena(arena: ReplayArena | null): boolean {
 }
 
 export type ArenaPoint = readonly [x: number, y: number];
+
+/** Height of the arena floor surface directly beneath `(x, y)`. */
+export function arenaFloorZAt(arena: ReplayArena, x: number, y: number): number {
+  const floor = arena.floor ?? "Flat";
+  if (floor === "Flat") {
+    return arena.floor_z;
+  }
+  if ("Banked" in floor) {
+    const { center_flat_half_width_x, end_narrowing_per_y2, curvature } = floor.Banked;
+    const flatHalfX = Math.max(0, center_flat_half_width_x - end_narrowing_per_y2 * y * y);
+    const bankDx = Math.max(0, Math.abs(x) - flatHalfX);
+    return arena.floor_z + curvature * bankDx * bankDx;
+  }
+  const {
+    ramp_start_x,
+    ramp_end_x,
+    shelf_base_z,
+    shelf_slope_x,
+    corner_rise_start_y,
+    corner_rise_slope_y,
+  } = floor.SideShelves;
+  const absX = Math.abs(x);
+  if (absX <= ramp_start_x) {
+    return arena.floor_z;
+  }
+  const shelfZ =
+    shelf_base_z +
+    shelf_slope_x * Math.max(0, absX - ramp_end_x) +
+    corner_rise_slope_y * Math.max(0, Math.abs(y) - corner_rise_start_y);
+  if (absX >= ramp_end_x || ramp_end_x <= ramp_start_x) {
+    return arena.floor_z + shelfZ;
+  }
+  const t = (absX - ramp_start_x) / (ramp_end_x - ramp_start_x);
+  const smooth = t * t * (3 - 2 * t);
+  return arena.floor_z + shelfZ * smooth;
+}
+
+/** Counter-clockwise footprints of an arena's interior pillars, if any. */
+export function arenaPillarOutlines(arena: ReplayArena): ArenaPoint[][] {
+  const pillars = arena.pillars;
+  if (!pillars) {
+    return [];
+  }
+  const { inner_x, outer_x, half_length_y } = pillars;
+  return [
+    [
+      [inner_x, -half_length_y],
+      [outer_x, 0],
+      [inner_x, half_length_y],
+    ],
+    [
+      [-inner_x, half_length_y],
+      [-outer_x, 0],
+      [-inner_x, -half_length_y],
+    ],
+  ];
+}
 
 /**
  * The corners where the arena's flat walls would meet, counter-clockwise from

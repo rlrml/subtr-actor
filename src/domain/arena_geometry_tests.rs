@@ -211,3 +211,120 @@ fn badlands_wall_rides_sit_on_its_bowed_side_walls() {
         assert!(arena.is_on_wall(position), "{position}");
     }
 }
+
+#[test]
+fn badlands_banked_floor_matches_recorded_drives() {
+    let arena = ArenaGeometry::BADLANDS;
+    // Flat down the center strip at any y.
+    assert_eq!(arena.floor_z_at(0.0, 0.0), 0.0);
+    assert_eq!(arena.floor_z_at(800.0, 0.0), 0.0);
+    assert_eq!(arena.floor_z_at(0.0, 4500.0), 0.0);
+
+    // Recorded Badlands ground contact heights (car pivot minus 17uu).
+    let samples = [
+        (2000.0, 0.0, 28.0),
+        (3000.0, 0.0, 111.0),
+        (4000.0, 0.0, 250.0),
+        (2500.0, 2500.0, 77.0),
+        (3500.0, 4000.0, 232.0),
+    ];
+    for (x, y, expected_z) in samples {
+        let z = arena.floor_z_at(x, y);
+        assert!(
+            (z - expected_z).abs() < 12.0,
+            "({x}, {y}): got {z}, expected ~{expected_z}"
+        );
+    }
+
+    // Driving flat on the banked side is floor, not wall.
+    let banked_floor_car = glam::Vec3::new(4100.0, 0.0, arena.floor_z_at(4100.0, 0.0) + 17.0);
+    assert!(!arena.is_on_wall(banked_floor_car));
+    assert!((arena.height_above_floor(banked_floor_car) - 17.0).abs() < 1e-3);
+}
+
+#[test]
+fn tokyo_underpass_side_shelves_are_treated_as_floor_not_wall() {
+    let arena = ArenaGeometry::TOKYO_UNDERPASS;
+    assert_eq!(arena.floor_z_at(0.0, 0.0), 0.0);
+    assert_eq!(arena.floor_z_at(2400.0, 1000.0), 0.0);
+
+    // Ramp climbs smoothly from |x|=2500 to |x|=2960.
+    let mid_ramp = arena.floor_z_at(2730.0, 0.0);
+    assert!((mid_ramp - 153.5).abs() < 5.0, "{mid_ramp}");
+
+    // Raised shelf at |x|=3400..3900 sits around z=327..349.
+    let shelf_z = arena.floor_z_at(3800.0, 1000.0);
+    assert!((shelf_z - 344.0).abs() < 5.0, "{shelf_z}");
+
+    // A car driving flat on the outer edge of the shelf is grounded, not on the wall.
+    let on_shelf = glam::Vec3::new(3800.0, 1000.0, shelf_z + 17.0);
+    assert!(!arena.is_on_wall(on_shelf));
+    assert!((arena.height_above_floor(on_shelf) - 17.0).abs() < 1e-3);
+
+    // Climbing the side wall above the shelf still counts as riding the wall.
+    let above_shelf_wall = glam::Vec3::new(4139.0, 1000.0, shelf_z + 200.0);
+    assert!(arena.is_on_wall(above_shelf_wall));
+}
+
+#[test]
+fn throwback_back_wall_behind_free_standing_goal_is_solid() {
+    let arena = ArenaGeometry::THROWBACK_STADIUM;
+    let behind_goal_back_wall = glam::Vec3::new(0.0, arena.back_wall_y - 17.0, 350.0);
+    assert!(arena.goal_mouth_in_back_wall().is_none());
+    assert!(!arena.is_in_goal_mouth_opening(behind_goal_back_wall, 0.0));
+    assert!(arena.is_on_wall(behind_goal_back_wall));
+}
+
+#[test]
+fn rocket_labs_maps_resolve_and_pillars_walls_match_recorded_rides() {
+    assert_eq!(
+        ArenaGeometry::from_headers(&map_name_headers("labs_underpass_p")),
+        ArenaGeometry::TOKYO_UNDERPASS
+    );
+    assert_eq!(
+        ArenaGeometry::from_headers(&map_name_headers("labs_Octagon_P")),
+        ArenaGeometry::OCTAGON
+    );
+    assert_eq!(
+        ArenaGeometry::from_headers(&map_name_headers("Labs_CirclePillars_P")),
+        ArenaGeometry::PILLARS
+    );
+    assert_eq!(
+        ArenaGeometry::from_headers(&map_name_headers("labs_doublegoal_p")),
+        ArenaGeometry::DOUBLE_GOAL
+    );
+
+    let pillars = ArenaGeometry::PILLARS;
+    // Outer stadium arc at 45° and 0° (car pivot ~17uu inside).
+    let diag = std::f32::consts::FRAC_1_SQRT_2;
+    let outer_samples = [
+        (glam::Vec3::new(4933.0, 0.0, 500.0), glam::Vec3::X),
+        (
+            glam::Vec3::new(890.0 + 4043.0 * diag, 4043.0 * diag, 600.0),
+            glam::Vec3::new(diag, diag, 0.0),
+        ),
+    ];
+    for (pos, expected_normal) in outer_samples {
+        let (_, normal, distance) = pillars.nearest_wall(pos);
+        assert!((distance - 17.0).abs() < 5.0, "{pos}: {distance}");
+        assert!(
+            (normal - expected_normal).length() < 0.05,
+            "{pos}: {normal}"
+        );
+        assert!(pillars.is_on_wall(pos));
+    }
+
+    // Inner flat face of +x pillar (car in center lane at x=1587, outward normal +x into pillar).
+    let inner_face = glam::Vec3::new(1587.0, 300.0, 600.0);
+    let (_, normal, distance) = pillars.nearest_wall(inner_face);
+    assert!((distance - 17.0).abs() < 2.0, "{distance}");
+    assert!((normal - glam::Vec3::X).length() < 1e-3, "{normal}");
+    assert!(pillars.is_on_wall(inner_face));
+
+    // Slanted outer face of +x pillar (car in side lane, outward normal points into pillar).
+    let slant_out = glam::Vec3::new(2240.0, 740.0, 600.0);
+    let (_, normal, distance) = pillars.nearest_wall(slant_out);
+    assert!((distance - 17.0).abs() < 15.0, "{distance}");
+    assert!(normal.x < -0.7 && normal.y < -0.6, "{normal}");
+    assert!(pillars.is_on_wall(slant_out));
+}

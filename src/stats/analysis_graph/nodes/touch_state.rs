@@ -29,6 +29,7 @@ impl_analysis_node! {
         frame_events_state_dependency() => FrameEventsState,
         live_play_dependency() => LivePlayState,
     ],
+    arena_geometry = calculator,
     ball_shape = calculator,
     update_state = calculator.update_from_input,
 }

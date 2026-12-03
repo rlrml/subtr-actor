@@ -41,6 +41,10 @@ impl AnalysisNode for WavedashNode {
         ]
     }
 
+    fn on_arena_geometry(&mut self, arena: &ArenaGeometry) {
+        self.calculator.set_arena_geometry(*arena);
+    }
+
     fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
         self.calculator.update(
             ctx.get::<FrameInfo>()?,

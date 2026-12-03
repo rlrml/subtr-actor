@@ -169,6 +169,7 @@ struct SlotScan {
 /// every pending candidate on any touch.
 #[derive(Debug, Clone)]
 pub struct WhiffCalculator {
+    arena: ArenaGeometry,
     history: WhiffHistory,
     scans: Vec<SlotScan>,
     pending: Vec<PendingCandidate>,
@@ -194,6 +195,7 @@ impl WhiffCalculator {
 
     pub fn with_classifier(classifier: WhiffClassifier) -> Self {
         Self {
+            arena: ArenaGeometry::default(),
             history: WhiffHistory::default(),
             scans: Vec::new(),
             pending: Vec::new(),
@@ -206,6 +208,7 @@ impl WhiffCalculator {
     }
 
     pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
         self.history.set_arena_geometry(arena);
     }
 
@@ -385,7 +388,8 @@ impl WhiffCalculator {
             local_ball_position_at_closest: Some(sample.local_ball.as_vec3().to_array()),
             resolved_distance: resolved_distance.map(|d| d as f32),
             dodge_active: feature("dodge_recent") > 0.5,
-            aerial: sample.position.z > f64::from(POWERSLIDE_MAX_Z_THRESHOLD),
+            aerial: f64::from(self.arena.height_above_floor(sample.position.as_vec3()))
+                > f64::from(POWERSLIDE_MAX_Z_THRESHOLD),
             confidence: Some(classification.probability() as f32),
             disrupted_by,
         });

@@ -87,13 +87,19 @@ impl PlayerVerticalState {
     }
 }
 
-/// Tracks per-player airborne/vertical state.
+/// Tracks per-player airborne/vertical state relative to the arena floor.
 #[derive(Default)]
-pub struct PlayerVerticalStateCalculator;
+pub struct PlayerVerticalStateCalculator {
+    arena: ArenaGeometry,
+}
 
 impl PlayerVerticalStateCalculator {
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
     }
 
     pub fn update(&mut self, players: &PlayerFrameState) -> PlayerVerticalState {
@@ -101,7 +107,7 @@ impl PlayerVerticalStateCalculator {
             .players
             .iter()
             .filter_map(|player| {
-                let height = player.position()?.z;
+                let height = self.arena.height_above_floor(player.position()?);
                 Some((
                     player.player_id.clone(),
                     PlayerVerticalSample::from_height(height),
@@ -112,3 +118,7 @@ impl PlayerVerticalStateCalculator {
         PlayerVerticalState { players }
     }
 }
+
+#[cfg(test)]
+#[path = "player_vertical_state_tests.rs"]
+mod tests;

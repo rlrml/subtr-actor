@@ -23,9 +23,6 @@ use crate::{
 const GOAL_MOUTH_X_MARGIN: f32 = 893.0 - STANDARD_GOAL_MOUTH_HALF_WIDTH_X;
 const GOAL_MOUTH_Z_MARGIN: f32 = 642.0 - STANDARD_GOAL_MOUTH_HEIGHT_Z;
 const GOAL_DEPTH_Y: f32 = 6000.0 - STANDARD_GOAL_LINE_Y;
-/// How far in front of the end wall a goal line can sit and still be a mouth
-/// set into that wall.
-const GOAL_MOUTH_IN_END_WALL_TOLERANCE: f32 = 100.0;
 const WALL_SURFACE_PROXIMITY_MAX: f32 = 82.0;
 const WALL_RAMP_PROXIMITY_MAX: f32 = 135.0;
 const CEILING_SURFACE_PROXIMITY_MAX: f32 = 80.0;
@@ -623,9 +620,10 @@ pub(super) fn subtract_arena_surface_bounce(
     mut dv: glam::Vec3,
 ) -> glam::Vec3 {
     // 1. Floor landing reaction.
+    let floor_z = arena.floor_z_at(post_pos.x, post_pos.y);
     let post_min_z = car_hitbox_min_world_z(post_body, hitbox).unwrap_or(post_pos.z);
     if pre_vel.z < -120.0
-        && (post_pos.z <= CAR_FLOOR_LANDING_MAX_Z || post_min_z <= 10.0)
+        && (post_pos.z - floor_z <= CAR_FLOOR_LANDING_MAX_Z || post_min_z - floor_z <= 10.0)
         && dv.z > 100.0
     {
         let max_floor_z = (-pre_vel.z) + 45.0;
@@ -693,9 +691,7 @@ pub(super) fn subtract_arena_surface_bounce(
         };
         let is_back_surface = outward.y.abs() > outward.x.abs();
         // A goal standing in front of the end wall (Throwback) leaves it solid.
-        let mouth_in_back_wall = goal_mouth.is_some_and(|mouth| {
-            mouth.line_y >= arena.back_wall_y - GOAL_MOUTH_IN_END_WALL_TOLERANCE
-        });
+        let mouth_in_back_wall = arena.goal_mouth_in_back_wall().is_some();
         let excluded_by_goal_mouth = is_back_surface && in_goal_mouth && mouth_in_back_wall;
         if !excluded_by_goal_mouth && min_wall_dist <= WALL_RAMP_PROXIMITY_MAX {
             push_surface(-outward, dist_pre, dist_post);

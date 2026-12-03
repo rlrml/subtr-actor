@@ -41,6 +41,7 @@ struct ActiveWavedashCandidate {
 /// Detects wavedashes from player frame state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct WavedashCalculator {
+    arena: ArenaGeometry,
     events: EventStream<WavedashEvent>,
     active_candidates: HashMap<PlayerId, ActiveWavedashCandidate>,
     previous_dodge_active: HashMap<PlayerId, bool>,
@@ -49,6 +50,10 @@ pub struct WavedashCalculator {
 impl WavedashCalculator {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
     }
 
     pub fn events(&self) -> &[WavedashEvent] {
@@ -91,7 +96,8 @@ impl WavedashCalculator {
         let Some(position) = player.position() else {
             return;
         };
-        if !(WAVEDASH_MIN_DODGE_START_Z..=WAVEDASH_MAX_DODGE_START_Z).contains(&position.z) {
+        let height = self.arena.height_above_floor(position);
+        if !(WAVEDASH_MIN_DODGE_START_Z..=WAVEDASH_MAX_DODGE_START_Z).contains(&height) {
             return;
         }
 
@@ -103,19 +109,20 @@ impl WavedashCalculator {
                 dodge_frame: frame.frame_number,
                 dodge_position: position.to_array(),
                 start_horizontal_speed: Self::horizontal_speed(player),
-                start_height: position.z,
+                start_height: height,
             },
         );
     }
 
     fn candidate_event(
+        arena: &ArenaGeometry,
         player_id: &PlayerId,
         candidate: ActiveWavedashCandidate,
         frame: &FrameInfo,
         player: &PlayerSample,
     ) -> Option<WavedashEvent> {
         let landing_position = player.position()?;
-        if landing_position.z > PLAYER_GROUND_Z_THRESHOLD {
+        if arena.height_above_floor(landing_position) > PLAYER_GROUND_Z_THRESHOLD {
             return None;
         }
 
@@ -186,7 +193,8 @@ impl WavedashCalculator {
                 finished.push((player.player_id.clone(), None));
                 continue;
             }
-            if let Some(event) = Self::candidate_event(&player.player_id, candidate, frame, player)
+            if let Some(event) =
+                Self::candidate_event(&self.arena, &player.player_id, candidate, frame, player)
             {
                 finished.push((player.player_id.clone(), Some(event)));
             }

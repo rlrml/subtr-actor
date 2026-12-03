@@ -267,6 +267,192 @@ fn build_tokyo_underpass_boost_pad_layout() -> Vec<(glam::Vec3, BoostPadSize)> {
 static TOKYO_UNDERPASS_BOOST_PAD_LAYOUT: LazyLock<Vec<(glam::Vec3, BoostPadSize)>> =
     LazyLock::new(build_tokyo_underpass_boost_pad_layout);
 
+// Badlands (original Wasteland) shares the standard Soccar 34-pad footprint,
+// elevated onto its banked floor surface.
+fn build_badlands_boost_pad_layout() -> Vec<(glam::Vec3, BoostPadSize)> {
+    build_standard_soccar_boost_pad_layout()
+        .into_iter()
+        .map(|(position, size)| {
+            let floor_z = ArenaGeometry::BADLANDS.floor_z_at(position.x, position.y);
+            (
+                glam::Vec3::new(position.x, position.y, floor_z + position.z),
+                size,
+            )
+        })
+        .collect()
+}
+
+static BADLANDS_BOOST_PAD_LAYOUT: LazyLock<Vec<(glam::Vec3, BoostPadSize)>> =
+    LazyLock::new(build_badlands_boost_pad_layout);
+
+// ARCtagon and Rocket Labs Octagon pads, clustered from pickup car positions in
+// `ARC_P` replays `NEGATIVE_WASTED_COLLECTION.replay` and `6320.replay` (all 34
+// pads observed directly): the 24 interior small pads match standard Soccar,
+// while the 10 outer pads follow the octagonal walls.
+fn build_arctagon_boost_pad_layout() -> Vec<(glam::Vec3, BoostPadSize)> {
+    let mut pads = Vec::with_capacity(34);
+    let small = BoostPadSize::Small;
+    let big = BoostPadSize::Big;
+
+    // 24 interior small pads (same as standard Soccar).
+    push_mirror_y(
+        &mut pads,
+        0.0,
+        BOOST_PAD_GOAL_LINE_Y,
+        BOOST_PAD_SMALL_Z,
+        small,
+    );
+    push_mirror_xy(
+        &mut pads,
+        BOOST_PAD_BACK_LANE_X,
+        BOOST_PAD_BACK_LANE_Y,
+        BOOST_PAD_SMALL_Z,
+        small,
+    );
+    push_mirror_xy(
+        &mut pads,
+        BOOST_PAD_BACK_MID_X,
+        BOOST_PAD_BACK_MID_Y,
+        BOOST_PAD_SMALL_Z,
+        small,
+    );
+    push_mirror_y(
+        &mut pads,
+        0.0,
+        BOOST_PAD_CENTER_BACK_Y,
+        BOOST_PAD_SMALL_Z,
+        small,
+    );
+    push_mirror_xy(
+        &mut pads,
+        BOOST_PAD_SIDE_LANE_X,
+        BOOST_PAD_SIDE_LANE_Y,
+        BOOST_PAD_SMALL_Z,
+        small,
+    );
+    push_mirror_xy(
+        &mut pads,
+        BOOST_PAD_FRONT_LANE_X,
+        BOOST_PAD_FRONT_LANE_Y,
+        BOOST_PAD_SMALL_Z,
+        small,
+    );
+    push_mirror_y(
+        &mut pads,
+        0.0,
+        BOOST_PAD_CENTER_MID_Y,
+        BOOST_PAD_SMALL_Z,
+        small,
+    );
+    push_mirror_x(&mut pads, BOOST_PAD_CENTER_X, 0.0, BOOST_PAD_SMALL_Z, small);
+
+    // 4 outer side small pads and 6 big pads following the octagonal walls.
+    push_mirror_xy(&mut pads, 4184.0, 1728.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 3136.0, 3136.0, BOOST_PAD_BIG_Z, big);
+    push_mirror_x(&mut pads, 4320.0, 0.0, BOOST_PAD_BIG_Z, big);
+
+    pads
+}
+
+static ARCTAGON_BOOST_PAD_LAYOUT: LazyLock<Vec<(glam::Vec3, BoostPadSize)>> =
+    LazyLock::new(build_arctagon_boost_pad_layout);
+
+// Rocket Labs Pillars pads, clustered from pickup car positions across
+// `possession_rumble.replay` and `6210.replay` (all 36 pads observed directly).
+fn build_pillars_boost_pad_layout() -> Vec<(glam::Vec3, BoostPadSize)> {
+    let mut pads = Vec::with_capacity(36);
+    let small = BoostPadSize::Small;
+    let big = BoostPadSize::Big;
+
+    // 30 small pads.
+    push_mirror_y(&mut pads, 0.0, 3730.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_y(&mut pads, 0.0, 2484.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 712.0, 1416.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 948.0, 3272.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_x(&mut pads, 1090.0, 0.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 1678.0, 2298.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 2592.0, 1670.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 3284.0, 860.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 3520.0, 2308.0, BOOST_PAD_SMALL_Z, small);
+
+    // 6 big pads.
+    push_mirror_xy(&mut pads, 1936.0, 3356.0, BOOST_PAD_BIG_Z, big);
+    push_mirror_x(&mut pads, 4288.0, 0.0, BOOST_PAD_BIG_Z, big);
+
+    pads
+}
+
+static PILLARS_BOOST_PAD_LAYOUT: LazyLock<Vec<(glam::Vec3, BoostPadSize)>> =
+    LazyLock::new(build_pillars_boost_pad_layout);
+
+// Rocket Labs Double Goal pads, clustered from pickup car positions in
+// `3d07e.replay` (all 32 pads observed directly): standard Soccar except the
+// goal-line and back-lane small pads are replaced by four pads in front of the
+// paired goals.
+fn build_double_goal_boost_pad_layout() -> Vec<(glam::Vec3, BoostPadSize)> {
+    let mut pads = Vec::with_capacity(32);
+    let small = BoostPadSize::Small;
+    let big = BoostPadSize::Big;
+
+    push_mirror_xy(&mut pads, 896.0, 4312.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(
+        &mut pads,
+        BOOST_PAD_BACK_CORNER_X,
+        BOOST_PAD_BACK_CORNER_Y,
+        BOOST_PAD_BIG_Z,
+        big,
+    );
+    push_mirror_xy(
+        &mut pads,
+        BOOST_PAD_BACK_MID_X,
+        BOOST_PAD_BACK_MID_Y,
+        BOOST_PAD_SMALL_Z,
+        small,
+    );
+    push_mirror_y(
+        &mut pads,
+        0.0,
+        BOOST_PAD_CENTER_BACK_Y,
+        BOOST_PAD_SMALL_Z,
+        small,
+    );
+    push_mirror_xy(
+        &mut pads,
+        BOOST_PAD_SIDE_WALL_X,
+        BOOST_PAD_SIDE_WALL_Y,
+        BOOST_PAD_SMALL_Z,
+        small,
+    );
+    push_mirror_xy(
+        &mut pads,
+        BOOST_PAD_SIDE_LANE_X,
+        BOOST_PAD_SIDE_LANE_Y,
+        BOOST_PAD_SMALL_Z,
+        small,
+    );
+    push_mirror_xy(
+        &mut pads,
+        BOOST_PAD_FRONT_LANE_X,
+        BOOST_PAD_FRONT_LANE_Y,
+        BOOST_PAD_SMALL_Z,
+        small,
+    );
+    push_mirror_y(
+        &mut pads,
+        0.0,
+        BOOST_PAD_CENTER_MID_Y,
+        BOOST_PAD_SMALL_Z,
+        small,
+    );
+    push_mirror_x(&mut pads, BOOST_PAD_SIDE_WALL_X, 0.0, BOOST_PAD_BIG_Z, big);
+    push_mirror_x(&mut pads, BOOST_PAD_CENTER_X, 0.0, BOOST_PAD_SMALL_Z, small);
+
+    pads
+}
+
+static DOUBLE_GOAL_BOOST_PAD_LAYOUT: LazyLock<Vec<(glam::Vec3, BoostPadSize)>> =
+    LazyLock::new(build_double_goal_boost_pad_layout);
+
 /// The boost pads of the arena a replay was played in. Dropshot arenas and
 /// arenas with no described geometry have none.
 pub fn boost_pad_layout_for_arena(
@@ -280,6 +466,18 @@ pub fn boost_pad_layout_for_arena(
     }
     if *arena == ArenaGeometry::TOKYO_UNDERPASS {
         return TOKYO_UNDERPASS_BOOST_PAD_LAYOUT.as_slice();
+    }
+    if *arena == ArenaGeometry::BADLANDS {
+        return BADLANDS_BOOST_PAD_LAYOUT.as_slice();
+    }
+    if *arena == ArenaGeometry::ARCTAGON || *arena == ArenaGeometry::OCTAGON {
+        return ARCTAGON_BOOST_PAD_LAYOUT.as_slice();
+    }
+    if *arena == ArenaGeometry::PILLARS {
+        return PILLARS_BOOST_PAD_LAYOUT.as_slice();
+    }
+    if *arena == ArenaGeometry::DOUBLE_GOAL {
+        return DOUBLE_GOAL_BOOST_PAD_LAYOUT.as_slice();
     }
     match arena.goal {
         ArenaGoal::Mouth(_) => STANDARD_SOCCAR_BOOST_PAD_LAYOUT.as_slice(),

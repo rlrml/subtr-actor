@@ -22,5 +22,6 @@ impl_analysis_node! {
     state = PlayerVerticalState,
     name = "player_vertical_state",
     dependencies = [player_frame_state_dependency() => PlayerFrameState],
+    arena_geometry = calculator,
     update_state = calculator.update,
 }

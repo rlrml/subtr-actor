@@ -155,13 +155,18 @@ hands it to every node through `AnalysisNode::on_arena_geometry`. A calculator
 that tests position against the arena keeps an `arena` field, defaulting to
 standard Soccar, that its node sets from that hook.
 
-The walls are flat planes with rounded joints. Each arena also carries the
-radii of its curves (`side_joint_radius` and `end_joint_radius` at either end
-of a corner wall, `floor_ramp_radius`, `ceiling_ramp_radius`), taken from the
-map's collision mesh or fitted to recorded wall rides.
-`nearest_wall` rounds joints by the arena's own radius; the floor and ceiling
-ramps are not part of any wall test yet, so `is_on_wall` and `is_on_ceiling`
-still use contact margins tuned on standard Soccar.
+The walls are flat planes with rounded joints, plus optional symmetric interior
+pillars (`ArenaPillars`, used by Rocket Labs Pillars). Each arena also carries
+the radii of its curves (`side_joint_radius` and `end_joint_radius` at either
+end of a corner wall, `floor_ramp_radius`, `ceiling_ramp_radius`), taken from
+the map's collision mesh or fitted to recorded wall rides, and a floor profile
+(`ArenaFloor`: flat, Badlands' banked floor, or Tokyo Underpass's raised side
+shelves). `nearest_wall` rounds joints by the arena's own radius and checks
+interior pillars; `floor_z_at` and `height_above_floor` measure heights above
+the local floor surface so grounded, airborne, wall-contact, and ball-support
+checks work on sloped and multi-tiered floors. The floor and ceiling ramps are
+not part of any wall test yet, so `is_on_wall` and `is_on_ceiling` still use
+contact margins tuned on standard Soccar.
 
 `estimate_arena_geometry` (`src/domain/arena_geometry_estimate.rs`) measures an
 arena from a replay's car and ball motion. It is how the listed dimensions were

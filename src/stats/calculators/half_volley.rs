@@ -369,10 +369,9 @@ impl HalfVolleyCalculator {
 
     fn update_player_movement_state(&mut self, frame: &FrameInfo, players: &PlayerFrameState) {
         for player in &players.players {
-            if player
-                .position()
-                .is_some_and(|position| position.z <= PLAYER_GROUND_Z_THRESHOLD)
-            {
+            if player.position().is_some_and(|position| {
+                self.arena.height_above_floor(position) <= PLAYER_GROUND_Z_THRESHOLD
+            }) {
                 self.last_ground_contacts
                     .insert(player.player_id.clone(), GroundContact { time: frame.time });
             }

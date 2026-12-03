@@ -537,8 +537,18 @@ impl FlipResetTracker {
         }
     }
 
-    fn player_is_grounded_for_wall_sequence(player_rigid_body: &boxcars::RigidBody) -> bool {
-        player_rigid_body.location.z * Self::wall_sequence_scale_factor(player_rigid_body) <= 80.0
+    fn player_is_grounded_for_wall_sequence(
+        arena: &ArenaGeometry,
+        player_rigid_body: &boxcars::RigidBody,
+    ) -> bool {
+        let scale_factor = Self::wall_sequence_scale_factor(player_rigid_body);
+        let location = &player_rigid_body.location;
+        let position = glam::Vec3::new(
+            location.x * scale_factor,
+            location.y * scale_factor,
+            location.z * scale_factor,
+        );
+        arena.height_above_floor(position) <= 80.0
     }
 
     fn player_is_touching_wall(
@@ -550,10 +560,11 @@ impl FlipResetTracker {
         let x = location.x.abs() * scale_factor;
         let y = location.y.abs() * scale_factor;
         let z = location.z * scale_factor;
-        z >= arena.floor_z + WALL_SEQUENCE_MIN_WALL_Z
+        let position = glam::Vec3::new(x, y, z);
+        arena.height_above_floor(position) >= WALL_SEQUENCE_MIN_WALL_Z
             && (x >= arena.side_wall_x - WALL_SEQUENCE_SIDE_WALL_MARGIN
                 || y >= arena.back_wall_y - WALL_SEQUENCE_BACK_WALL_MARGIN
-                || arena.is_in_corner_wall_band(glam::Vec3::new(x, y, z)))
+                || arena.is_in_corner_wall_band(position))
     }
 
     fn update_post_wall_dodge_events(
@@ -582,7 +593,8 @@ impl FlipResetTracker {
                 continue;
             };
 
-            let is_grounded = Self::player_is_grounded_for_wall_sequence(&player_rigid_body);
+            let is_grounded =
+                Self::player_is_grounded_for_wall_sequence(&arena, &player_rigid_body);
             if is_grounded {
                 self.recent_wall_contact_time.remove(player_id);
             } else if Self::player_is_touching_wall(&arena, &player_rigid_body) {
@@ -596,7 +608,8 @@ impl FlipResetTracker {
             else {
                 continue;
             };
-            let is_grounded = Self::player_is_grounded_for_wall_sequence(&player_rigid_body);
+            let is_grounded =
+                Self::player_is_grounded_for_wall_sequence(&arena, &player_rigid_body);
             if is_grounded {
                 continue;
             }
@@ -643,6 +656,12 @@ impl FlipResetTracker {
         const MAX_DELAY_AFTER_CANDIDATE_TOUCH_SECONDS: f32 = 1.75;
 
         self.current_frame_flip_reset_followup_dodge_events.clear();
+        let arena = *self.arena.get_or_insert_with(|| {
+            processor
+                .get_replay_meta()
+                .map(|meta| ArenaGeometry::from_replay_meta(&meta))
+                .unwrap_or_default()
+        });
         let current_time = frame.time;
         let player_ids: Vec<_> = processor.iter_player_ids_in_order().cloned().collect();
 
@@ -652,7 +671,7 @@ impl FlipResetTracker {
                 self.recent_flip_reset_candidates.remove(player_id);
                 continue;
             };
-            if Self::player_is_grounded_for_wall_sequence(&player_rigid_body) {
+            if Self::player_is_grounded_for_wall_sequence(&arena, &player_rigid_body) {
                 self.recent_flip_reset_candidates.remove(player_id);
             }
         }
@@ -672,7 +691,7 @@ impl FlipResetTracker {
             else {
                 continue;
             };
-            if Self::player_is_grounded_for_wall_sequence(&player_rigid_body) {
+            if Self::player_is_grounded_for_wall_sequence(&arena, &player_rigid_body) {
                 continue;
             }
 

@@ -172,6 +172,7 @@ pub struct FlipResetEvent {
 /// Detects flip/dodge resets and resolves their outcomes.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DodgeResetCalculator {
+    arena: ArenaGeometry,
     events: EventStream<DodgeResetEvent>,
     confirmed_flip_reset_events: EventStream<FlipResetEvent>,
     flip_reset_outcome_events: EventStream<FlipResetOutcomeEvent>,
@@ -211,6 +212,10 @@ impl DodgeResetCalculator {
         Self::default()
     }
 
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     pub fn events(&self) -> &[DodgeResetEvent] {
         self.events.all()
     }
@@ -242,10 +247,12 @@ impl DodgeResetCalculator {
             .find(|player| &player.player_id == player_id)
     }
 
-    fn player_is_grounded(players: &PlayerFrameState, player_id: &PlayerId) -> bool {
+    fn player_is_grounded(&self, players: &PlayerFrameState, player_id: &PlayerId) -> bool {
         Self::player(players, player_id)
             .and_then(PlayerSample::position)
-            .is_some_and(|position| position.z <= FLIP_RESET_GROUNDED_Z)
+            .is_some_and(|position| {
+                self.arena.height_above_floor(position) <= FLIP_RESET_GROUNDED_Z
+            })
     }
 
     fn player_dodge_active(players: &PlayerFrameState, player_id: &PlayerId) -> bool {
@@ -253,6 +260,7 @@ impl DodgeResetCalculator {
     }
 
     fn on_ball_dodge_reset(
+        arena: &ArenaGeometry,
         ball: &BallFrameState,
         players: &PlayerFrameState,
         player_id: &PlayerId,
@@ -274,7 +282,9 @@ impl DodgeResetCalculator {
 
         let ball_position = vec_to_glam(&ball.rigid_body.location);
         let player_position = vec_to_glam(&player_rigid_body.location);
-        if player_position.z < MIN_PLAYER_HEIGHT || ball_position.z < MIN_BALL_HEIGHT {
+        if arena.height_above_floor(player_position) < MIN_PLAYER_HEIGHT
+            || arena.height_above_floor(ball_position) < MIN_BALL_HEIGHT
+        {
             return false;
         }
 
@@ -355,7 +365,7 @@ impl DodgeResetCalculator {
         let grounded_players = self
             .pending_on_ball_resets
             .keys()
-            .filter(|player_id| Self::player_is_grounded(players, player_id))
+            .filter(|player_id| self.player_is_grounded(players, player_id))
             .cloned()
             .collect::<Vec<_>>();
         for player_id in grounded_players {
@@ -375,7 +385,7 @@ impl DodgeResetCalculator {
         self.recent_confirmable_touch.remove(player_id);
     }
 
-    fn fallback_on_ball_reset(touch_event: &TouchEvent) -> bool {
+    fn fallback_on_ball_reset(&self, touch_event: &TouchEvent) -> bool {
         if touch_event.player.is_none() || touch_event.dodge_contact {
             return false;
         }
@@ -385,10 +395,9 @@ impl DodgeResetCalculator {
         {
             return false;
         }
-        if touch_event
-            .player_position
-            .is_none_or(|position| position.z < FALLBACK_RESET_MIN_PLAYER_HEIGHT)
-        {
+        if touch_event.player_position.is_none_or(|position| {
+            self.arena.height_above_floor(vec_to_glam(&position)) < FALLBACK_RESET_MIN_PLAYER_HEIGHT
+        }) {
             return false;
         }
         let Some(local_ball_position) = touch_event.contact_local_ball_position else {
@@ -407,7 +416,7 @@ impl DodgeResetCalculator {
         if self.pending_on_ball_resets.contains(player_id) {
             return;
         }
-        if !Self::fallback_on_ball_reset(touch_event) {
+        if !self.fallback_on_ball_reset(touch_event) {
             return;
         }
 
@@ -741,7 +750,7 @@ impl DodgeResetCalculator {
                     unknown, off_ball, ..
                 } if !unknown.contains(&key) => (!off_ball.contains(&key), true),
                 RefreshBallContact::Estimate(ball) | RefreshBallContact::Reported { ball, .. } => (
-                    Self::on_ball_dodge_reset(ball, players, &event.player),
+                    Self::on_ball_dodge_reset(&self.arena, ball, players, &event.player),
                     false,
                 ),
             };

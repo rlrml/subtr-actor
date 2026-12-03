@@ -44,6 +44,10 @@ impl AnalysisNode for DodgeResetNode {
         ]
     }
 
+    fn on_arena_geometry(&mut self, arena: &ArenaGeometry) {
+        self.calculator.set_arena_geometry(*arena);
+    }
+
     fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
         let contact = match ctx.maybe_get::<FrameInput>() {
             Some(input) if input.wheel_verified_dodge_refreshes => RefreshBallContact::Reported {

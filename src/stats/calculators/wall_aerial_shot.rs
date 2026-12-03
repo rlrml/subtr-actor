@@ -108,7 +108,7 @@ impl WallAerialShotCalculator {
             let Some(position) = player.position() else {
                 continue;
             };
-            if position.z <= WALL_AERIAL_SHOT_GROUND_CONTACT_MAX_PLAYER_Z {
+            if arena.height_above_floor(position) <= WALL_AERIAL_SHOT_GROUND_CONTACT_MAX_PLAYER_Z {
                 self.recent_wall_contacts.remove(&player.player_id);
                 self.armed_shots.remove(&player.player_id);
                 continue;
@@ -136,7 +136,7 @@ impl WallAerialShotCalculator {
                 continue;
             }
 
-            if position.z < WALL_AERIAL_MIN_TOUCH_PLAYER_Z {
+            if arena.height_above_floor(position) < WALL_AERIAL_MIN_TOUCH_PLAYER_Z {
                 self.armed_shots.remove(&player.player_id);
                 continue;
             }
@@ -192,13 +192,13 @@ impl WallAerialShotCalculator {
             .and_then(PlayerSample::position)
             .or_else(|| touch.player_position.as_ref().map(vec_to_glam))?;
         if player_is_on_wall_surface(&self.arena, player_rigid_body, Some(player_position))
-            || player_position.z < WALL_AERIAL_MIN_TOUCH_PLAYER_Z
+            || self.arena.height_above_floor(player_position) < WALL_AERIAL_MIN_TOUCH_PLAYER_Z
         {
             return None;
         }
         let ball = ball.sample()?;
         let ball_position = ball.position();
-        if ball_position.z < WALL_AERIAL_MIN_TOUCH_BALL_Z {
+        if self.arena.height_above_floor(ball_position) < WALL_AERIAL_MIN_TOUCH_BALL_Z {
             return None;
         }
         Some(WallAerialShotTouch {

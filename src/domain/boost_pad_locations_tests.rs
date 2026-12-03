@@ -27,7 +27,12 @@ fn each_arena_kind_has_its_own_pad_layout() {
                 wall_distance > 0.0,
                 "pad {position:?} should sit inside arena walls (distance={wall_distance})"
             );
-            assert!(position.z >= arena.floor_z && position.z < arena.ceiling_z);
+            assert!(
+                position.z >= arena.floor_z_at(position.x, position.y)
+                    && position.z < arena.ceiling_z,
+                "pad {position:?} should sit above local floor {}",
+                arena.floor_z_at(position.x, position.y)
+            );
         }
     };
 
@@ -35,11 +40,22 @@ fn each_arena_kind_has_its_own_pad_layout() {
         ArenaGeometry::STANDARD_SOCCAR,
         ArenaGeometry::BADLANDS,
         ArenaGeometry::ARCTAGON,
+        ArenaGeometry::OCTAGON,
     ] {
         assert_eq!(count(Some(&standard), BoostPadSize::Small), 28);
         assert_eq!(count(Some(&standard), BoostPadSize::Big), 6);
         assert_inside_arena(&standard);
     }
+
+    let pillars = ArenaGeometry::PILLARS;
+    assert_eq!(count(Some(&pillars), BoostPadSize::Small), 30);
+    assert_eq!(count(Some(&pillars), BoostPadSize::Big), 6);
+    assert_inside_arena(&pillars);
+
+    let double_goal = ArenaGeometry::DOUBLE_GOAL;
+    assert_eq!(count(Some(&double_goal), BoostPadSize::Small), 26);
+    assert_eq!(count(Some(&double_goal), BoostPadSize::Big), 6);
+    assert_inside_arena(&double_goal);
 
     let throwback = ArenaGeometry::THROWBACK_STADIUM;
     assert_eq!(count(Some(&throwback), BoostPadSize::Small), 36);
