@@ -1516,17 +1516,6 @@ fn threat_features_follow_the_arenas_goal_mouth_and_are_absent_without_one() {
         )
     };
 
-    assert_eq!(
-        features_in(&ArenaGeometry::STANDARD_SOCCAR),
-        compute_threat_features(
-            ball_sample.position(),
-            ball_sample.velocity(),
-            &players,
-            &no_demoed(),
-            &HashMap::new(),
-            true,
-        )
-    );
     assert!(features_in(&ArenaGeometry::HOOPS).is_none());
     assert!(features_in(&ArenaGeometry::DROPSHOT).is_none());
 

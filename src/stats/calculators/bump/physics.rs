@@ -23,6 +23,9 @@ use crate::{
 const GOAL_MOUTH_X_MARGIN: f32 = 893.0 - STANDARD_GOAL_MOUTH_HALF_WIDTH_X;
 const GOAL_MOUTH_Z_MARGIN: f32 = 642.0 - STANDARD_GOAL_MOUTH_HEIGHT_Z;
 const GOAL_DEPTH_Y: f32 = 6000.0 - STANDARD_GOAL_LINE_Y;
+/// How far in front of the end wall a goal line can sit and still be a mouth
+/// set into that wall.
+const GOAL_MOUTH_IN_END_WALL_TOLERANCE: f32 = 100.0;
 const WALL_SURFACE_PROXIMITY_MAX: f32 = 82.0;
 const WALL_RAMP_PROXIMITY_MAX: f32 = 135.0;
 const CEILING_SURFACE_PROXIMITY_MAX: f32 = 80.0;
@@ -608,7 +611,7 @@ fn measure_car_impulse_at(
 /// and ceiling). Tightly gated on surface proximity so mid-field collisions
 /// ~150 uu from a wall are never falsely subtracted.
 #[allow(clippy::too_many_arguments)]
-fn subtract_arena_surface_bounce(
+pub(super) fn subtract_arena_surface_bounce(
     arena: &ArenaGeometry,
     pre_body: &boxcars::RigidBody,
     post_body: &boxcars::RigidBody,
@@ -689,7 +692,11 @@ fn subtract_arena_surface_bounce(
             outward_pre
         };
         let is_back_surface = outward.y.abs() > outward.x.abs();
-        let excluded_by_goal_mouth = is_back_surface && in_goal_mouth;
+        // A goal standing in front of the end wall (Throwback) leaves it solid.
+        let mouth_in_back_wall = goal_mouth.is_some_and(|mouth| {
+            mouth.line_y >= arena.back_wall_y - GOAL_MOUTH_IN_END_WALL_TOLERANCE
+        });
+        let excluded_by_goal_mouth = is_back_surface && in_goal_mouth && mouth_in_back_wall;
         if !excluded_by_goal_mouth && min_wall_dist <= WALL_RAMP_PROXIMITY_MAX {
             push_surface(-outward, dist_pre, dist_post);
         }
