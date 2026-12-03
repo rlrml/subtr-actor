@@ -234,6 +234,7 @@ export type {
   ReplayPreloadContext,
   ReplayPreloadPolicy,
   PlayerSample,
+  RawReplayGameMode,
   RawReplayGameType,
   RawReplayGameTypeDetails,
   RawReplayFramesData,

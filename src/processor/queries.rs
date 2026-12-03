@@ -149,8 +149,7 @@ impl<'a> ReplayProcessor<'a> {
 
     /// Inspects current actor state to infer which demolish attribute format is present.
     pub fn detect_demolish_format(&self) -> Option<DemolishFormat> {
-        let actors = self.iter_actors_by_type_err(CAR_TYPE).ok()?;
-        for (_actor_id, state) in actors {
+        for (_actor_id, state) in self.iter_car_actors_of_kind(CarActorKind::Car) {
             if get_attribute_errors_expected!(
                 self,
                 &state.attributes,
@@ -180,7 +179,7 @@ impl<'a> ReplayProcessor<'a> {
         &self,
     ) -> SubtrActorResult<impl Iterator<Item = DemolishAttribute> + '_> {
         let format = self.demolish_format;
-        let actors: Vec<_> = self.iter_actors_by_type_err(CAR_TYPE)?.collect();
+        let actors: Vec<_> = self.iter_car_actors_of_kind(CarActorKind::Car).collect();
         Ok(actors
             .into_iter()
             .filter_map(move |(_actor_id, state)| match format {
@@ -482,21 +481,29 @@ impl<'a> ReplayProcessor<'a> {
         })
     }
 
-    /// Scans the actor graph for the first actor whose archetype lives under
-    /// `Archetypes.Ball.`. Matching the prefix rather than an explicit whitelist
+    /// Finds the ball in play: the first actor whose archetype lives under
+    /// `Archetypes.Ball.`, preferring real balls over the props some modes
+    /// spawn beside them. Matching the prefix rather than an explicit whitelist
     /// means ball archetypes introduced by new or limited-time game modes are
     /// recognized automatically.
     pub(crate) fn find_ball_actor(&self) -> Option<boxcars::ActorId> {
-        self.actor_state
-            .actor_ids_by_type
+        self.cached_object_ids
+            .ball_types
             .iter()
-            .filter(|(object_id, _)| {
-                self.object_id_to_name
-                    .get(object_id)
-                    .is_some_and(|name| name.starts_with(BALL_TYPE_PREFIX))
-            })
-            .flat_map(|(_, actor_ids)| actor_ids.iter().copied())
-            .next()
+            .find_map(|object_id| self.get_actor_ids_by_object_id(object_id).first().copied())
+    }
+
+    /// Iterates over the cars, or the car components of one kind, whatever
+    /// archetype the mode spawns them from.
+    pub(crate) fn iter_car_actors_of_kind(
+        &self,
+        kind: CarActorKind,
+    ) -> impl Iterator<Item = (&boxcars::ActorId, &ActorState)> + '_ {
+        self.cached_object_ids
+            .car_actor_kinds
+            .iter()
+            .filter(move |(_, object_kind)| *object_kind == kind)
+            .flat_map(|(object_id, _)| self.iter_actors_by_object_id(object_id))
     }
 
     /// Returns the tracked actor id for the replay ball.

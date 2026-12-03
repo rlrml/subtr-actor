@@ -31,6 +31,16 @@ Arena fixtures cover maps whose geometry differs from standard Soccar, for
 | `arena-hoops-dunk-house.replay` | `HoopsStadium_P` | `boxcars/assets/replays/good/d044.replay` |
 | `arena-throwback-stadium.replay` | `throwbackstadium_P` | `boxcars/assets/replays/good/9e35b.replay` |
 
+Game-mode fixtures cover rule sets other than Soccar, for
+`tests/game_mode_fixture_test.rs`. The Hoops and Dropshot cases reuse
+`arena-hoops-dunk-house.replay` and the Dropshot replay-format fixtures.
+
+| Game-mode fixture | Mode | Original source |
+| --- | --- | --- |
+| `game-mode-knockout.replay` | Knockout (`KO_Quadron_P`, no ball, cars spawned from `GameEvent_Knockout:CarArchetype`) | `boxcars/assets/replays/good/029d.replay` |
+| `game-mode-snow-day.replay` | Snow Day (`Ball_Puck`) | `boxcars/assets/replays/good/d1d5.replay` |
+| `no-network-frames.replay` | none: a replay whose network stream has no frames | `boxcars/assets/replays/good/no-frames.replay` |
+
 These fixtures were downloaded from the Ballchasing API on 2026-03-10.
 
 - `recent-ranked-doubles-2026-03-10`

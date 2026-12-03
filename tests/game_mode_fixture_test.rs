@@ -1,0 +1,112 @@
+mod common;
+
+use subtr_actor::{ReplayGameMode, ReplayProcessor, StatsTimelineCollector};
+
+struct GameModeFixture {
+    path: &'static str,
+    game_mode: ReplayGameMode,
+    game_info_class: Option<&'static str>,
+    ball_archetype: Option<&'static str>,
+}
+
+const GAME_MODE_FIXTURES: &[GameModeFixture] = &[
+    GameModeFixture {
+        path: "assets/post-eac-ranked-standard-2026-04-28.replay",
+        game_mode: ReplayGameMode::Soccar,
+        game_info_class: Some("GameInfo_Soccar"),
+        ball_archetype: Some("Ball_Default"),
+    },
+    GameModeFixture {
+        path: "assets/replay-format-2026-06-02-v868-32-net11-worldcup-ball.replay",
+        game_mode: ReplayGameMode::Soccar,
+        game_info_class: Some("GameInfo_Soccar"),
+        ball_archetype: Some("Ball_WorldCup"),
+    },
+    GameModeFixture {
+        path: "assets/arena-hoops-dunk-house.replay",
+        game_mode: ReplayGameMode::Hoops,
+        game_info_class: Some("GameInfo_Basketball"),
+        ball_archetype: Some("Ball_BasketBall_Mutator"),
+    },
+    GameModeFixture {
+        path: "assets/replay-format-2017-03-16-v868-17-net-none-online.replay",
+        game_mode: ReplayGameMode::Dropshot,
+        game_info_class: Some("GameInfo_Breakout"),
+        ball_archetype: Some("Ball_Breakout"),
+    },
+    GameModeFixture {
+        path: "assets/replay-format-2026-06-19-v868-32-net11-dropshot-breakout.replay",
+        game_mode: ReplayGameMode::Dropshot,
+        game_info_class: Some("GameInfo_Breakout"),
+        ball_archetype: Some("Ball_Breakout"),
+    },
+    GameModeFixture {
+        path: "assets/game-mode-snow-day.replay",
+        game_mode: ReplayGameMode::SnowDay,
+        game_info_class: Some("Gameinfo_Hockey"),
+        ball_archetype: Some("Ball_Puck"),
+    },
+    GameModeFixture {
+        path: "assets/game-mode-knockout.replay",
+        game_mode: ReplayGameMode::Knockout,
+        game_info_class: Some("GameInfo_KnockOut"),
+        ball_archetype: None,
+    },
+];
+
+#[test]
+fn replay_meta_names_the_rule_set_being_played() {
+    for fixture in GAME_MODE_FIXTURES {
+        let replay = common::parse_replay(fixture.path);
+        let mut processor = ReplayProcessor::new(&replay)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", fixture.path));
+        let meta = processor
+            .process_and_get_replay_meta()
+            .unwrap_or_else(|error| panic!("{}: {error:?}", fixture.path));
+        let details = &meta.game_type;
+
+        assert_eq!(details.game_mode, fixture.game_mode, "{}", fixture.path);
+        assert_eq!(
+            details.game_info_class.as_deref(),
+            fixture.game_info_class,
+            "{}",
+            fixture.path
+        );
+        assert_eq!(
+            details.ball_archetype.as_deref(),
+            fixture.ball_archetype,
+            "{}",
+            fixture.path
+        );
+    }
+}
+
+#[test]
+fn knockout_cars_are_linked_to_their_players() {
+    let replay = common::parse_replay("assets/game-mode-knockout.replay");
+    let timeline = StatsTimelineCollector::new()
+        .get_legacy_replay_stats_timeline(&replay)
+        .expect("knockout timeline");
+
+    assert_eq!(timeline.replay_meta.player_count(), 8);
+    let moving_players = timeline
+        .frames
+        .last()
+        .expect("timeline frames")
+        .players
+        .iter()
+        .filter(|player| player.movement.tracked_time > 0.0)
+        .count();
+    assert_eq!(moving_players, 8);
+}
+
+#[test]
+fn replay_without_network_frames_still_yields_a_timeline() {
+    let replay = common::parse_replay("assets/no-network-frames.replay");
+    let timeline = StatsTimelineCollector::new()
+        .get_legacy_replay_stats_timeline(&replay)
+        .expect("frameless timeline");
+
+    assert_eq!(timeline.replay_meta.player_count(), 0);
+    assert!(timeline.events.events.is_empty());
+}

@@ -1,11 +1,6 @@
 use super::*;
 
 struct MappingUpdateContext {
-    car_type_object_id: boxcars::ObjectId,
-    boost_type_object_id: boxcars::ObjectId,
-    dodge_type_object_id: boxcars::ObjectId,
-    jump_type_object_id: boxcars::ObjectId,
-    double_jump_type_object_id: boxcars::ObjectId,
     unique_id_object_id: boxcars::ObjectId,
     team_object_id: boxcars::ObjectId,
     bot_object_id: Option<boxcars::ObjectId>,
@@ -29,12 +24,6 @@ impl<'a> ReplayProcessor<'a> {
                 name: PLAYER_TYPE,
             });
         }
-        let car_type_object_id = self.required_cached_object_id(cached.car_type, CAR_TYPE)?;
-        let boost_type_object_id = self.required_cached_object_id(cached.boost_type, BOOST_TYPE)?;
-        let dodge_type_object_id = self.required_cached_object_id(cached.dodge_type, DODGE_TYPE)?;
-        let jump_type_object_id = self.required_cached_object_id(cached.jump_type, JUMP_TYPE)?;
-        let double_jump_type_object_id =
-            self.required_cached_object_id(cached.double_jump_type, DOUBLE_JUMP_TYPE)?;
         let unique_id_object_id =
             self.required_cached_object_id(cached.unique_id, UNIQUE_ID_KEY)?;
         let team_object_id = self.required_cached_object_id(cached.team, TEAM_KEY)?;
@@ -43,11 +32,6 @@ impl<'a> ReplayProcessor<'a> {
         let vehicle_object_id = self.required_cached_object_id(cached.vehicle, VEHICLE_KEY)?;
 
         Ok(MappingUpdateContext {
-            car_type_object_id,
-            boost_type_object_id,
-            dodge_type_object_id,
-            jump_type_object_id,
-            double_jump_type_object_id,
             unique_id_object_id,
             team_object_id,
             bot_object_id: cached.bot,
@@ -138,6 +122,9 @@ impl<'a> ReplayProcessor<'a> {
                 .map(|state| state.object_id);
             let is_player_actor = actor_object_id
                 .is_some_and(|oid| self.cached_object_ids.player_types.contains(&oid));
+            let car_actor_kind = |processor: &Self| {
+                actor_object_id.and_then(|oid| processor.cached_object_ids.car_actor_kind(oid))
+            };
 
             match update.object_id {
                 object_id if object_id == ctx.unique_id_object_id && is_player_actor => {
@@ -169,7 +156,7 @@ impl<'a> ReplayProcessor<'a> {
                 }
                 object_id
                     if object_id == ctx.player_replication_object_id
-                        && actor_object_id == Some(ctx.car_type_object_id) =>
+                        && car_actor_kind(self) == Some(CarActorKind::Car) =>
                 {
                     let active_actor =
                         attribute_match!(&update.attribute, boxcars::Attribute::ActiveActor)?;
@@ -233,16 +220,12 @@ impl<'a> ReplayProcessor<'a> {
                     }
                 }
                 object_id if object_id == ctx.vehicle_object_id => {
-                    let links = if actor_object_id == Some(ctx.boost_type_object_id) {
-                        Some(&mut self.car_to_boost)
-                    } else if actor_object_id == Some(ctx.dodge_type_object_id) {
-                        Some(&mut self.car_to_dodge)
-                    } else if actor_object_id == Some(ctx.jump_type_object_id) {
-                        Some(&mut self.car_to_jump)
-                    } else if actor_object_id == Some(ctx.double_jump_type_object_id) {
-                        Some(&mut self.car_to_double_jump)
-                    } else {
-                        None
+                    let links = match car_actor_kind(self) {
+                        Some(CarActorKind::Boost) => Some(&mut self.car_to_boost),
+                        Some(CarActorKind::Dodge) => Some(&mut self.car_to_dodge),
+                        Some(CarActorKind::Jump) => Some(&mut self.car_to_jump),
+                        Some(CarActorKind::DoubleJump) => Some(&mut self.car_to_double_jump),
+                        Some(CarActorKind::Car) | None => None,
                     };
                     if let Some(links) = links {
                         let active_actor =

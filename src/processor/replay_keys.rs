@@ -5,12 +5,17 @@
 /// automatically instead of silently disabling touch detection match-wide.
 pub(crate) static BALL_TYPE_PREFIX: &str = "Archetypes.Ball.";
 
-pub(crate) static BOOST_TYPE: &str = "Archetypes.CarComponents.CarComponent_Boost";
 pub(crate) static CAR_TYPE: &str = "Archetypes.Car.Car_Default";
-pub(crate) static DODGE_TYPE: &str = "Archetypes.CarComponents.CarComponent_Dodge";
-pub(crate) static DOUBLE_JUMP_TYPE: &str = "Archetypes.CarComponents.CarComponent_DoubleJump";
+/// Modes that customize the car (Knockout, offline Season, online freeplay)
+/// spawn it from an archetype nested under their game event or mutator.
+static NESTED_CAR_TYPE_SUFFIX: &str = ":CarArchetype";
+static CAR_COMPONENT_TYPE_PREFIX: &str = "Archetypes.CarComponents.CarComponent_";
+static NESTED_CAR_COMPONENT_TYPE_MARKER: &str = ":CarArchetype.";
+static MUTATOR_TYPE_PREFIX: &str = "Archetypes.Mutators.";
 pub(crate) static GAME_TYPE: &str = "Archetypes.GameEvent.GameEvent_Soccar";
-pub(crate) static JUMP_TYPE: &str = "Archetypes.CarComponents.CarComponent_Jump";
+/// Suffix of the game replication info archetype, whose package names the
+/// rule set being played (`GameInfo_Basketball.GameInfo.GameInfo_Basketball:...`).
+pub(crate) static GAME_INFO_TYPE_SUFFIX: &str = ":GameReplicationInfoArchetype";
 pub(crate) static PLAYER_REPLICATION_KEY: &str = "Engine.Pawn:PlayerReplicationInfo";
 pub(crate) static PLAYER_TYPE: &str = "TAGame.Default__PRI_TA";
 pub(crate) static PLAYER_TYPE_PREFIX: &str = "TAGame.Default__PRI";
@@ -84,3 +89,63 @@ pub(crate) static MAX_DEMOLISH_KNOWN_FRAMES_PASSED: usize = 150;
 pub(crate) fn is_player_type_object_name(name: &str) -> bool {
     name.starts_with(PLAYER_TYPE_PREFIX) && name.ends_with("_TA")
 }
+
+/// The car, or one of the car components the processor links to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CarActorKind {
+    Car,
+    Boost,
+    Dodge,
+    Jump,
+    DoubleJump,
+}
+
+/// Classifies the archetype of a car or car component. Components are named
+/// `CarComponent_<Kind>` by default, `<car archetype>.<Kind>` when the mode
+/// customizes the car, and `Mutator_<Name>:<Kind>` when a mutator replaces one.
+pub(crate) fn car_actor_kind(name: &str) -> Option<CarActorKind> {
+    if name == CAR_TYPE || name.ends_with(NESTED_CAR_TYPE_SUFFIX) {
+        return Some(CarActorKind::Car);
+    }
+    let component = name
+        .strip_prefix(CAR_COMPONENT_TYPE_PREFIX)
+        .or_else(|| {
+            name.rsplit_once(NESTED_CAR_COMPONENT_TYPE_MARKER)
+                .map(|(_, component)| component)
+        })
+        .or_else(|| {
+            name.strip_prefix(MUTATOR_TYPE_PREFIX)?
+                .split_once(':')
+                .map(|(_, component)| component)
+        })?;
+    match component {
+        "Boost" => Some(CarActorKind::Boost),
+        "Dodge" => Some(CarActorKind::Dodge),
+        "Jump" => Some(CarActorKind::Jump),
+        "DoubleJump" => Some(CarActorKind::DoubleJump),
+        _ => None,
+    }
+}
+
+/// The class named by a game replication info archetype, such as
+/// `GameInfo_Basketball`.
+pub(crate) fn game_info_class_name(name: &str) -> Option<&str> {
+    let path = name.strip_suffix(GAME_INFO_TYPE_SUFFIX)?;
+    Some(path.rsplit_once('.').map_or(path, |(_, class)| class))
+}
+
+/// Whether a ball-prefixed archetype is a prop some modes spawn alongside the
+/// ball in play (trajectory previews, obstacles, spawners, attached components).
+pub(crate) fn is_auxiliary_ball_type_object_name(name: &str) -> bool {
+    let Some(name) = name.strip_prefix(BALL_TYPE_PREFIX) else {
+        return false;
+    };
+    name.starts_with("BallComponent")
+        || ["Trajectory", "Obstacle", "Spawner"]
+            .iter()
+            .any(|marker| name.contains(marker))
+}
+
+#[cfg(test)]
+#[path = "replay_keys_tests.rs"]
+mod tests;

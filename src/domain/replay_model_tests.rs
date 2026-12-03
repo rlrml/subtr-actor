@@ -412,3 +412,77 @@ fn season_from_headers_resolves_from_date() {
     );
     assert_eq!(season_from_headers(&[]), None);
 }
+
+fn game_mode(
+    game_info_class: Option<&str>,
+    ball_archetype: Option<&str>,
+    playlist_id: Option<i32>,
+) -> ReplayGameMode {
+    ReplayGameTypeDetails::from_signals(None, playlist_id, None)
+        .with_game_mode_signals(
+            game_info_class.map(ToOwned::to_owned),
+            ball_archetype.map(ToOwned::to_owned),
+        )
+        .game_mode
+}
+
+#[test]
+fn game_info_class_names_the_game_mode_whatever_its_casing() {
+    assert_eq!(
+        game_mode(Some("gameinfo_godball"), Some("Ball_God"), Some(38)),
+        ReplayGameMode::Heatseeker
+    );
+    assert_eq!(
+        game_mode(Some("GameInfo_FootBall"), Some("Ball_Football"), None),
+        ReplayGameMode::Gridiron
+    );
+    assert_eq!(
+        game_mode(Some("GameInfo_Season"), Some("Ball_Default"), Some(7)),
+        ReplayGameMode::Soccar
+    );
+}
+
+#[test]
+fn playlist_refines_the_soccar_game_info_older_rumble_replays_ran_on() {
+    assert_eq!(
+        game_mode(Some("GameInfo_Soccar"), Some("Ball_Default"), Some(18)),
+        ReplayGameMode::Rumble
+    );
+    assert_eq!(
+        game_mode(Some("GameInfo_Soccar"), Some("Ball_Default"), Some(6)),
+        ReplayGameMode::Soccar
+    );
+}
+
+#[test]
+fn limited_time_game_info_is_not_mistaken_for_the_mode_its_ball_comes_from() {
+    assert_eq!(
+        game_mode(Some("GameInfo_Possession"), Some("Ball_Breakout"), Some(84)),
+        ReplayGameMode::Other
+    );
+}
+
+#[test]
+fn ball_and_playlist_identify_the_mode_without_a_game_info_class() {
+    assert_eq!(
+        game_mode(None, Some("Ball_Basketball"), Some(8)),
+        ReplayGameMode::Hoops
+    );
+    assert_eq!(
+        game_mode(None, Some("Ball_Default"), Some(30)),
+        ReplayGameMode::SnowDay
+    );
+    assert_eq!(
+        game_mode(None, Some("Ball_Default"), Some(6)),
+        ReplayGameMode::Unknown
+    );
+}
+
+#[test]
+fn network_signals_keep_the_game_mode_signals() {
+    let details = ReplayGameTypeDetails::default()
+        .with_game_mode_signals(Some("GameInfo_Basketball".to_owned()), None)
+        .with_network_signals(Some(27), None);
+    assert_eq!(details.game_mode, ReplayGameMode::Hoops);
+    assert_eq!(details.game_type, ReplayGameType::Ranked);
+}

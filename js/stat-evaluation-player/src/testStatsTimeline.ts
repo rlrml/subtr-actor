@@ -381,6 +381,9 @@ export function createStatsTimeline(
         season: null,
         game_type: {
           game_type: "Unknown",
+          game_mode: "Unknown",
+          game_info_class: null,
+          ball_archetype: null,
           header_match_type: null,
           playlist_id: null,
           match_type_class: null,

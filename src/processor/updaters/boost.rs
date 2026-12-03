@@ -15,16 +15,13 @@ impl<'a> ReplayProcessor<'a> {
         let kickoff_phase_active = self.kickoff_phase_active();
         let kickoff_phase_started = kickoff_phase_active && !self.kickoff_phase_active_last_frame;
         let cached = &self.cached_object_ids;
-        let boost_type_object_id = self.required_cached_object_id(cached.boost_type, BOOST_TYPE)?;
         let boost_replicated_object_id = cached.boost_replicated;
         let boost_amount_object_id = cached.boost_amount;
         let component_active_object_id = cached.component_active;
-        let boost_actor_ids = self
-            .actor_state
-            .actor_ids_by_type
-            .get(&boost_type_object_id)
-            .cloned()
-            .unwrap_or_default();
+        let boost_actor_ids: Vec<_> = self
+            .iter_car_actors_of_kind(CarActorKind::Boost)
+            .map(|(actor_id, _)| *actor_id)
+            .collect();
         let updates: Vec<_> = boost_actor_ids
             .into_iter()
             .map(|actor_id| {

@@ -9,7 +9,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
-use subtr_actor::{ReplayDataCollector, ReplayProcessor, StatsTimelineCollector};
+use subtr_actor::{ReplayDataCollector, ReplayGameMode, ReplayProcessor, StatsTimelineCollector};
 
 const DEFAULT_DIR: &str = "/tmp/replay-sweep";
 
@@ -55,17 +55,20 @@ fn parse_replay(data: &[u8]) -> Result<boxcars::Replay, String> {
         .map_err(|e| format!("{e}"))
 }
 
-/// Run all stages for one replay, returning the first failing stage + message.
-fn sweep_one(path: &Path) -> Result<(), (Stage, String)> {
+/// Run all stages for one replay, returning its game mode or the first failing
+/// stage + message.
+fn sweep_one(path: &Path) -> Result<ReplayGameMode, (Stage, String)> {
     let data = std::fs::read(path).map_err(|e| (Stage::Parse, format!("read error: {e}")))?;
 
     let replay = guarded(|| parse_replay(&data)).map_err(|m| (Stage::Parse, m))?;
 
-    guarded(|| {
+    let game_mode = guarded(|| {
         #[allow(clippy::result_large_err)] // SubtrActorError is large; boxing it is out of scope
-        fn process_meta(replay: &boxcars::Replay) -> subtr_actor::SubtrActorResult<()> {
-            ReplayProcessor::new(replay)
-                .and_then(|mut p| p.process_and_get_replay_meta().map(|_| ()))
+        fn process_meta(replay: &boxcars::Replay) -> subtr_actor::SubtrActorResult<ReplayGameMode> {
+            ReplayProcessor::new(replay).and_then(|mut p| {
+                p.process_and_get_replay_meta()
+                    .map(|meta| meta.game_type.game_mode)
+            })
         }
         process_meta(&replay).map_err(|e| format!("{e:?}"))
     })
@@ -87,7 +90,7 @@ fn sweep_one(path: &Path) -> Result<(), (Stage, String)> {
     })
     .map_err(|m| (Stage::Timeline, m))?;
 
-    Ok(())
+    Ok(game_mode)
 }
 
 /// Collapse a message to a coarse signature for aggregation (drop digits and
@@ -146,9 +149,9 @@ fn main() {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         match sweep_one(path) {
-            Ok(()) => {
+            Ok(game_mode) => {
                 pass += 1;
-                println!("PASS  {name}");
+                println!("PASS  [{game_mode:?}] {name}");
             }
             Err((stage, msg)) => {
                 fail += 1;
