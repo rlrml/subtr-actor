@@ -234,7 +234,7 @@ void SubtrActorPlugin::onLoad() {
       1);
   cvarManager->registerCvar(
       "subtr_actor_hud_y",
-      "0.15",
+      "0.24",
       "Vertical HUD anchor (top of the event feed) as a fraction of the screen.",
       true,
       true,

@@ -230,7 +230,7 @@ void SubtrActorPlugin::registerHudRouting() {
       true);
   cvarManager->registerCvar(
       "subtr_actor_hud_callout_y",
-      "0.104",
+      "0.090",
       "Top edge of the HUD callout as a fraction of the screen height.",
       true,
       true,

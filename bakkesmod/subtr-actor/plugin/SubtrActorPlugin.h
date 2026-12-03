@@ -273,11 +273,11 @@ private:
     bool visible = false;
     float scale = 1.0f;
     float anchorX = 0.985f;
-    float anchorY = 0.15f;
+    float anchorY = 0.24f;
     std::vector<HudToast> toasts;
     std::vector<HudWorldTag> tags;
     HudCallout callout;
-    float calloutY = 0.104f;
+    float calloutY = 0.090f;
     std::string calloutFont;
     std::string calloutSubFont;
     std::string status;

@@ -469,14 +469,15 @@ void SubtrActorPlugin::ensureHudFonts(HudFrame &frame, float pixelScale) {
       "subtr-actor/BarlowCondensed-Medium.ttf",
       static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.78f)));
   gui.LoadFont(frame.valueFont, "subtr-actor/BarlowCondensed-SemiBold.ttf", labelPixels);
+  // Floors keep the smallest text legible at 720p.
   gui.LoadFont(
       frame.smallFont,
       "subtr-actor/BarlowCondensed-SemiBold.ttf",
-      static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.65f)));
+      std::max(11, static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.65f))));
   gui.LoadFont(
       frame.monoFont,
       "subtr-actor/JetBrainsMono-Medium.ttf",
-      static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.60f)));
+      std::max(11, static_cast<int>(std::lround(static_cast<float>(labelPixels) * 0.60f))));
   gui.LoadFont(
       frame.calloutFont,
       "subtr-actor/BarlowCondensed-SemiBoldItalic.ttf",
@@ -1241,10 +1242,10 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
       frame.anchorX =
           std::clamp(static_cast<bool>(xCvar) ? xCvar.getFloatValue() : 0.985f, 0.0f, 1.0f);
       frame.anchorY =
-          std::clamp(static_cast<bool>(yCvar) ? yCvar.getFloatValue() : 0.15f, 0.0f, 1.0f);
+          std::clamp(static_cast<bool>(yCvar) ? yCvar.getFloatValue() : 0.24f, 0.0f, 1.0f);
       auto calloutYCvar = cvarManager->getCvar("subtr_actor_hud_callout_y");
       frame.calloutY = std::clamp(
-          static_cast<bool>(calloutYCvar) ? calloutYCvar.getFloatValue() : 0.104f, 0.0f, 1.0f);
+          static_cast<bool>(calloutYCvar) ? calloutYCvar.getFloatValue() : 0.090f, 0.0f, 1.0f);
       ensureHudFonts(frame, frame.scale * static_cast<float>(canvasSize.Y) / 1080.0f);
       refreshHudRoutes();
       refreshHudTimelineEvents();
