@@ -152,6 +152,20 @@ fn followup_touch_accepts_trajectory_projecting_inside_goal_mouth() {
 }
 
 #[test]
+fn followup_touch_accepts_ball_skimming_across_goal_face() {
+    // Follow-up redirected the ball almost parallel to the goal line; it
+    // dropped into the mouth and hit the far post.
+    let state = ball(
+        glam::Vec3::new(1097.0, 4931.0, 532.0),
+        glam::Vec3::new(-2869.0, 182.0, -371.0),
+    );
+
+    assert!(DoubleTapCalculator::followup_touch_projects_on_goal_mouth(
+        &state, true
+    ));
+}
+
+#[test]
 fn followup_touch_rejects_trajectory_projecting_wide_of_goal_mouth() {
     let state = ball(
         glam::Vec3::new(1200.0, 4200.0, 400.0),
