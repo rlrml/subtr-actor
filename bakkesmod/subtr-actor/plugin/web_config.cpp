@@ -321,6 +321,11 @@ void SubtrActorPlugin::onLoad() {
       true,
       1);
   cvarManager->registerCvar(
+      "subtr_actor_stats_replace_scoreboard",
+      "1",
+      "Show the advanced stats panel while holding the in-match scoreboard binding.",
+      true, true, 0, true, 1);
+  cvarManager->registerCvar(
       "subtr_actor_client_soccar", "0", "Confirm standard soccar rules in a private or unclassified client match.",
       true, true, 0, true, 1);
   cvarManager->registerCvar(
@@ -692,7 +697,23 @@ void SubtrActorPlugin::closeWorkbench() {
   saveUiConfig();
 }
 
+namespace {
+
+constexpr char SCOREBOARD_OPEN_EVENT[] = "Function TAGame.GFxData_GameEvent_TA.OnOpenScoreboard";
+constexpr char SCOREBOARD_CLOSE_EVENT[] = "Function TAGame.GFxHUD_TA.CloseScoreboard";
+
+}  // namespace
+
 void SubtrActorPlugin::hookGameEvents() {
+  gameWrapper->HookEvent(SCOREBOARD_OPEN_EVENT, [this](std::string) {
+    std::lock_guard lock(stateMutex);
+    auto game = liveMatch().game;
+    statsScoreboardGame = statsScoreboardAvailable(game) ? game.memory_address : 0;
+  });
+  gameWrapper->HookEvent(SCOREBOARD_CLOSE_EVENT, [this](std::string) {
+    std::lock_guard lock(stateMutex);
+    statsScoreboardGame = 0;
+  });
   // A frame hook rather than a SetTimeout loop: a pending timeout would call
   // into this DLL after `plugin unload` has unmapped it.
   gameWrapper->HookEventWithCaller<ActorWrapper>(
@@ -935,6 +956,8 @@ void SubtrActorPlugin::hookGameEvents() {
 }
 
 void SubtrActorPlugin::unhookGameEvents() {
+  gameWrapper->UnhookEvent(SCOREBOARD_OPEN_EVENT);
+  gameWrapper->UnhookEvent(SCOREBOARD_CLOSE_EVENT);
   stopInputScript();
   gameWrapper->UnhookEvent("Function TAGame.GameViewportClient_TA.HandleKeyPress");
   gameWrapper->UnhookEvent(VIEWPORT_TICK_EVENT);

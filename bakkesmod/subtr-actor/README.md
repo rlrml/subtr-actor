@@ -102,10 +102,19 @@ cvars:
 | `subtr_actor_overlay_message_seconds` | `3` | How long an event stays in the feed |
 | `subtr_actor_overlay_max_messages` | `8` | Most feed lines at once |
 | `subtr_actor_overlay_event_types` | `all` | Comma-separated filter for the workbench windows (see `subtr_actor_overlay_options`) |
+| `subtr_actor_stats_replace_scoreboard` | `1` | Show advanced stats while holding the in-match scoreboard binding |
 | `subtr_actor_stats_style` | `table` | Stats panel view: `table` or `bars` |
 | `subtr_actor_stats_timeline_events` | (empty) | Per-event timeline filter, see [Timeline](#timeline) |
 
 ## Advanced stats panel
+
+With live analysis and the HUD enabled, hold Rocket League's scoreboard binding
+to open the advanced stats panel and release it to close. The panel uses the
+binding from the game's keyboard or controller settings. Each player header shows
+their ping in milliseconds from the game's player record. In **Mechanics HUD**,
+clear **Replace in-match scoreboard** to use the native board again, or set
+`subtr_actor_stats_replace_scoreboard 0`. The corresponding web config field is
+`overlays.pluginReplaceScoreboard`.
 
 `subtr_actor_stats_toggle` opens a table of per-player totals built from the
 same detections, one column per player. Bind it to a key or controller button,

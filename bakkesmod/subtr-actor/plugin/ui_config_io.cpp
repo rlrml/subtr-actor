@@ -178,6 +178,8 @@ std::string SubtrActorPlugin::uiConfigJson() {
   writeOverlayId("goal_context", cvarBool("subtr_actor_overlay_goal_context_enabled", true));
   file << "],\n";
   file << "    \"pluginHudOverlay\": " << (hudOverlayEnabled ? "true" : "false") << ",\n";
+  file << "    \"pluginReplaceScoreboard\": "
+       << (cvarBool("subtr_actor_stats_replace_scoreboard", true) ? "true" : "false") << ",\n";
   file << "    \"followedPlayerHud\": false,\n";
   file << "    \"boostPads\": "
        << (boostPickupPadBig || boostPickupPadSmall || boostPickupPadAmbiguous ? "true" : "false")

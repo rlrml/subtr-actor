@@ -79,6 +79,7 @@ public:
   struct HudStatsColumn {
     std::string name;
     bool isTeam0 = true;
+    std::optional<int> pingMs;
   };
 
   struct HudStatsRow {
@@ -119,6 +120,7 @@ public:
     // The most recent marks; markTotal counts every shown event.
     std::vector<HudTimelineMark> marks;
     size_t markTotal = 0;
+    std::optional<int> pingMs;
   };
 
   struct HudTimelineKeyEntry {
@@ -145,6 +147,7 @@ public:
   struct HudStatsPanel {
     // Replaces the game's post-game scoreboard.
     bool postGame = false;
+    bool replacingScoreboard = false;
     std::optional<std::pair<int, int>> finalScore;
     bool open = false;
     bool clickable = false;
@@ -644,6 +647,7 @@ private:
   };
   std::optional<StatsPanelView> statsPanelBeforeAutoShow;
   size_t statsPanelPage = 0;
+  uintptr_t statsScoreboardGame = 0;
   // Keys whose press the panel took, so their release and repeats are taken too.
   std::map<std::string, std::chrono::steady_clock::time_point, std::less<>> statsPanelHeldKeys;
   std::optional<HudStatsAction> hudStatsMousePress;
@@ -816,15 +820,17 @@ private:
       HudFrame &frame, float now, CanvasWrapper canvas, bool showAirDribblePreview);
   void ensureHudFonts(HudFrame &frame, float pixelScale);
   void ensureHudMenuOpen();
-  void buildHudStatsPanel(HudFrame &frame, float now);
+  void buildHudStatsPanel(HudFrame &frame, float now, ServerWrapper game);
   void buildLiveBoostRows(HudStatsPanel &panel, const std::vector<uint32_t> &players);
   void buildLiveActivityRows(
       HudStatsPanel &panel, const std::vector<uint32_t> &players, HudStatsPageData data);
   bool routeStatsClick(HWND window, UINT message, LPARAM position);
   void handleStatsPanelKey(void *params);
+  bool statsScoreboardAvailable(ServerWrapper game);
+  bool statsScoreboardReplacing(ServerWrapper game);
   bool routeStatsKey(std::string_view key, unsigned type);
   enum class StatsPanelKeys { None, PagingOnly, All };
-  StatsPanelKeys statsPanelKeysAccepted();
+  StatsPanelKeys statsPanelKeysAccepted(bool open);
   void syncStatsKeyWindow(bool wanted);
   void detachStatsKeyWindow();
   static LRESULT CALLBACK statsKeyMessage(HWND window, UINT message, WPARAM key, LPARAM flags,

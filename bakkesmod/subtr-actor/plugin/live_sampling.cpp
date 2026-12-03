@@ -292,6 +292,7 @@ SaPlayerFrame SubtrActorPlugin::samplePlayer(CarWrapper car, uint32_t playerInde
 
 void SubtrActorPlugin::resetLiveState() {
   statsPanelHeldKeys.clear();
+  statsScoreboardGame = 0;
   activeMode = LiveMode::None;
   clientFeeds = {};
   reportedFeeds.clear();
