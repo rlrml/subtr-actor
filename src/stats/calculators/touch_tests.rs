@@ -485,12 +485,16 @@ fn controlled_ground_carry_touch_counts_as_control_despite_medium_impulse() {
 fn touch_on_wall_gets_wall_surface_classification() {
     let player_id = boxcars::RemoteId::Steam(1);
     let mut calculator = TouchCalculator::new();
+    let mut players = player_frame_state(&player_id, glam::Vec3::new(4079.0, 0.0, 360.0));
+    players.players[0].rigid_body.as_mut().unwrap().rotation = glam_to_quat(
+        &glam::Quat::from_rotation_arc(glam::Vec3::Z, -glam::Vec3::X),
+    );
 
     calculator
         .update(
             &frame(1),
-            &ball_with_position_and_velocity(glam::Vec3::new(3720.0, 0.0, 520.0), glam::Vec3::ZERO),
-            &player_frame_state(&player_id, glam::Vec3::new(3650.0, 0.0, 360.0)),
+            &ball_with_position_and_velocity(glam::Vec3::new(3975.0, 0.0, 360.0), glam::Vec3::ZERO),
+            &players,
             &vertical_state(&player_id, 360.0),
             &RotationCalculator::default(),
             &touch_state(1, &player_id),

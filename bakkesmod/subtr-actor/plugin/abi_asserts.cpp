@@ -15,6 +15,10 @@ static_assert(std::is_same_v<decltype(&subtr_actor_bakkesmod_process_client_fram
                              int32_t (*)(SaEngine *, const SaLiveFrame *, uint32_t)>);
 static_assert(std::is_same_v<decltype(&subtr_actor_bakkesmod_process_client_contact_frame),
                              decltype(&subtr_actor_bakkesmod_process_client_frame)>);
+static_assert(std::is_same_v<decltype(&subtr_actor_bakkesmod_read_active_air_dribble),
+                             uint8_t (*)(const SaEngine *, SaAirDribbleSnapshot *)>);
+static_assert(std::is_same_v<decltype(&subtr_actor_bakkesmod_read_completed_air_dribble),
+                             uint8_t (*)(const SaEngine *, uint64_t, SaAirDribbleSnapshot *)>);
 static_assert(sizeof(SaBoostPadEventKind) == 4);
 static_assert(sizeof(SaPlayerStatEventKind) == 4);
 
@@ -259,6 +263,18 @@ static_assert(SA_OFFSETOF(SaGoalContextEvent, ball_position) == 40);
 static_assert(SA_OFFSETOF(SaGoalContextEvent, has_ball_air_time_before_goal) == 52);
 static_assert(SA_OFFSETOF(SaGoalContextEvent, ball_air_time_before_goal) == 56);
 static_assert(SA_OFFSETOF(SaGoalContextEvent, goal_buildup) == 60);
+
+static_assert(std::is_standard_layout_v<SaAirDribbleSnapshot>);
+static_assert(sizeof(SaAirDribbleSnapshot) == 32);
+static_assert(alignof(SaAirDribbleSnapshot) == 8);
+static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, start_frame) == 0);
+static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, player_index) == 8);
+static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, touch_count) == 12);
+static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, duration) == 16);
+static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, ball_advance) == 20);
+static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, ball_distance) == 24);
+static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, is_team_0) == 28);
+static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, qualified) == 29);
 
 
 } // namespace

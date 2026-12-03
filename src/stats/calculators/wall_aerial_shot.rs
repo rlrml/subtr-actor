@@ -1,6 +1,7 @@
 use super::wall_aerial::{
-    WALL_AERIAL_MIN_TOUCH_BALL_Z, WALL_AERIAL_MIN_TOUCH_PLAYER_Z, wall_aerial_goal_alignment,
-    wall_aerial_normalize_score, wall_aerial_surface_contact, wall_aerial_wall_classification,
+    WALL_AERIAL_MIN_TOUCH_BALL_Z, WALL_AERIAL_MIN_TOUCH_PLAYER_Z, player_is_on_wall_surface,
+    wall_aerial_goal_alignment, wall_aerial_normalize_score, wall_aerial_surface_contact,
+    wall_aerial_wall_classification,
 };
 use super::*;
 
@@ -166,14 +167,6 @@ impl WallAerialShotCalculator {
         });
     }
 
-    fn player_position(players: &PlayerFrameState, player_id: &PlayerId) -> Option<glam::Vec3> {
-        players
-            .players
-            .iter()
-            .find(|player| &player.player_id == player_id)
-            .and_then(PlayerSample::position)
-    }
-
     fn shooting_touch(
         &self,
         ball: &BallFrameState,
@@ -186,8 +179,13 @@ impl WallAerialShotCalculator {
         if !(0.0..=WALL_AERIAL_SHOT_MAX_TAKEOFF_TO_SHOT_SECONDS).contains(&time_since_takeoff) {
             return None;
         }
-        let player_position = Self::player_position(players, player_id)?;
-        if player_is_on_wall(player_position) || player_position.z < WALL_AERIAL_MIN_TOUCH_PLAYER_Z
+        let player = players.player(player_id);
+        let player_rigid_body = player.and_then(|sample| sample.rigid_body.as_ref());
+        let player_position = player
+            .and_then(PlayerSample::position)
+            .or_else(|| touch.player_position.as_ref().map(vec_to_glam))?;
+        if player_is_on_wall_surface(player_rigid_body, Some(player_position))
+            || player_position.z < WALL_AERIAL_MIN_TOUCH_PLAYER_Z
         {
             return None;
         }

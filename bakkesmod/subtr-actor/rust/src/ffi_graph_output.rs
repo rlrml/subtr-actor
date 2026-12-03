@@ -609,3 +609,91 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_drain_goal_context_events(
         }
     })
 }
+
+#[unsafe(no_mangle)]
+/// Reads the currently active air-dribble preview snapshot, if available and
+/// not stale at the latest processed frame time.
+///
+/// Writes into `out_snapshot` and returns `1` on success, or returns `0`
+/// without writing if `engine` or `out_snapshot` is null, the engine is
+/// poisoned or finished, no frame has been processed, or no active preview is
+/// available.
+///
+/// # Safety
+///
+/// `engine` must either be null or a valid pointer returned by
+/// `subtr_actor_bakkesmod_engine_create`. `out_snapshot` must either be null
+/// or point to writable storage for one `SaAirDribbleSnapshot`.
+pub unsafe extern "C" fn subtr_actor_bakkesmod_read_active_air_dribble(
+    engine: *const SaEngine,
+    out_snapshot: *mut SaAirDribbleSnapshot,
+) -> u8 {
+    crate::ffi_guard(0, || {
+        let Some(engine) = (unsafe { raw_ref(engine) }) else {
+            return 0;
+        };
+        if out_snapshot.is_null() || engine.poisoned || engine.live_graph_finished {
+            return 0;
+        }
+        let Some(current_time) = engine.last_frame_time.filter(|time| time.is_finite()) else {
+            return 0;
+        };
+        let Some(snapshot) = engine
+            .graph
+            .state::<AirDribbleCalculator>()
+            .and_then(|calculator| calculator.active_preview(current_time))
+        else {
+            return 0;
+        };
+        u8::from(unsafe {
+            write_one(
+                out_snapshot,
+                sa_air_dribble_snapshot(&snapshot, current_time),
+            )
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+/// Reads the completed air-dribble snapshot matching `start_frame`.
+///
+/// Writes into `out_snapshot` and returns `1` when a completed air dribble
+/// with `start_frame` exists, or returns `0` without writing if `engine` or
+/// `out_snapshot` is null, the engine is poisoned, or no matching completed
+/// air dribble exists. Remains readable after `subtr_actor_bakkesmod_finish`.
+///
+/// # Safety
+///
+/// `engine` must either be null or a valid pointer returned by
+/// `subtr_actor_bakkesmod_engine_create`. `out_snapshot` must either be null
+/// or point to writable storage for one `SaAirDribbleSnapshot`.
+pub unsafe extern "C" fn subtr_actor_bakkesmod_read_completed_air_dribble(
+    engine: *const SaEngine,
+    start_frame: u64,
+    out_snapshot: *mut SaAirDribbleSnapshot,
+) -> u8 {
+    crate::ffi_guard(0, || {
+        let Some(engine) = (unsafe { raw_ref(engine) }) else {
+            return 0;
+        };
+        if out_snapshot.is_null() || engine.poisoned {
+            return 0;
+        }
+        let Ok(start_frame) = usize::try_from(start_frame) else {
+            return 0;
+        };
+        let Some(snapshot) = engine
+            .graph
+            .state::<AirDribbleCalculator>()
+            .and_then(|calculator| calculator.completed_preview(start_frame))
+        else {
+            return 0;
+        };
+        u8::from(unsafe {
+            write_one(
+                out_snapshot,
+                sa_air_dribble_snapshot(&snapshot, snapshot.last_touch_time),
+            )
+        })
+    })
+}

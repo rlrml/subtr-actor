@@ -322,6 +322,17 @@ typedef struct SaGoalContextEvent {
   SaGoalBuildupKind goal_buildup;
 } SaGoalContextEvent;
 
+typedef struct SaAirDribbleSnapshot {
+  uint64_t start_frame;
+  uint32_t player_index;
+  uint32_t touch_count;
+  float duration;
+  float ball_advance;
+  float ball_distance;
+  uint8_t is_team_0;
+  uint8_t qualified;
+} SaAirDribbleSnapshot;
+
 SaEngine *subtr_actor_bakkesmod_engine_create(void);
 SaReplayAnnotations *subtr_actor_bakkesmod_replay_annotations_create(
     const char *replay_path);
@@ -510,6 +521,13 @@ size_t subtr_actor_bakkesmod_drain_goal_context_events(
     SaEngine *engine,
     SaGoalContextEvent *out_events,
     size_t max_events);
+uint8_t subtr_actor_bakkesmod_read_active_air_dribble(
+    const SaEngine *engine,
+    SaAirDribbleSnapshot *out_snapshot);
+uint8_t subtr_actor_bakkesmod_read_completed_air_dribble(
+    const SaEngine *engine,
+    uint64_t start_frame,
+    SaAirDribbleSnapshot *out_snapshot);
 
 #ifdef __cplusplus
 }

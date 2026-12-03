@@ -292,6 +292,22 @@ pub(crate) fn live_frame_from_abi(
     })
 }
 
+pub(crate) fn sa_air_dribble_snapshot(
+    snapshot: &AirDribbleSnapshot,
+    duration_end_time: f32,
+) -> SaAirDribbleSnapshot {
+    SaAirDribbleSnapshot {
+        start_frame: snapshot.start_frame as u64,
+        player_index: player_index(&snapshot.player_id),
+        touch_count: snapshot.touch_count,
+        duration: (duration_end_time - snapshot.start_time).max(0.0),
+        ball_advance: snapshot.ball_advance,
+        ball_distance: snapshot.ball_distance,
+        is_team_0: snapshot.is_team_0 as u8,
+        qualified: snapshot.qualified as u8,
+    }
+}
+
 #[cfg(test)]
 #[path = "abi_convert_tests.rs"]
 mod tests;

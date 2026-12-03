@@ -32,11 +32,12 @@ void SubtrActorPlugin::drainPendingEvents() {
     }
   } while (count == 16);
 
+  const float now = hudLiveSeconds();
   SaReplayAnnotation annotations[16];
   do {
     count = drainAnnotations(engine, annotations, 16);
     for (size_t i = 0; i < count; i += 1) {
-      appendLiveHudEvent(annotations[i]);
+      appendLiveHudEvent(annotations[i], now);
     }
   } while (count == 16);
 
@@ -55,6 +56,8 @@ void SubtrActorPlugin::drainPendingEvents() {
       pushGoalContextEventMessage(goalContextEvents[i]);
     }
   } while (count == 16);
+
+  refreshLiveAirDribblePreview(now);
 }
 
 std::string SubtrActorPlugin::teamLabel(uint8_t isTeam0) const {

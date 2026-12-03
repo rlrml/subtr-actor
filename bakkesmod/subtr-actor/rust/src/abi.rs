@@ -410,3 +410,17 @@ pub struct SaGoalContextEvent {
     pub ball_air_time_before_goal: f32,
     pub goal_buildup: SaGoalBuildupKind,
 }
+
+/// Snapshot of an in-progress or completed air dribble for live HUD display.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SaAirDribbleSnapshot {
+    pub start_frame: u64,
+    pub player_index: u32,
+    pub touch_count: u32,
+    pub duration: f32,
+    pub ball_advance: f32,
+    pub ball_distance: f32,
+    pub is_team_0: u8,
+    pub qualified: u8,
+}

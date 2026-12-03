@@ -1,3 +1,4 @@
+use super::wall_aerial::player_is_on_wall_surface;
 use super::*;
 
 const SOFT_TOUCH_BALL_SPEED_CHANGE_THRESHOLD: f32 = 320.0;
@@ -470,10 +471,11 @@ impl TouchCalculator {
     }
 
     fn surface_for_touch(
-        player_position: Option<glam::Vec3>,
+        player_rigid_body: Option<&boxcars::RigidBody>,
+        fallback_position: Option<glam::Vec3>,
         height_band: PlayerVerticalBand,
     ) -> TouchSurface {
-        if player_position.is_some_and(player_is_on_wall) {
+        if player_is_on_wall_surface(player_rigid_body, fallback_position) {
             TouchSurface::Wall
         } else if height_band.is_grounded() {
             TouchSurface::Ground
@@ -497,12 +499,17 @@ impl TouchCalculator {
             })
     }
 
-    fn player_position(players: &PlayerFrameState, player_id: &PlayerId) -> Option<glam::Vec3> {
+    fn player_rigid_body<'a>(
+        players: &'a PlayerFrameState,
+        player_id: &PlayerId,
+    ) -> Option<&'a boxcars::RigidBody> {
         players
-            .players
-            .iter()
-            .find(|player| &player.player_id == player_id)
-            .and_then(PlayerSample::position)
+            .player(player_id)
+            .and_then(|player| player.rigid_body.as_ref())
+    }
+
+    fn player_position(players: &PlayerFrameState, player_id: &PlayerId) -> Option<glam::Vec3> {
+        players.player(player_id).and_then(PlayerSample::position)
     }
 
     fn player_dodge_active(players: &PlayerFrameState, player_id: &PlayerId) -> bool {
@@ -546,8 +553,11 @@ impl TouchCalculator {
                 continue;
             };
             let height_band = Self::height_band_for_touch(vertical_state.sample(player_id));
-            let surface =
-                Self::surface_for_touch(Self::player_position(players, player_id), height_band);
+            let surface = Self::surface_for_touch(
+                Self::player_rigid_body(players, player_id),
+                touch_event.player_position.as_ref().map(vec_to_glam),
+                height_band,
+            );
             let dodge_state = TouchDodgeState::from_dodge_active(
                 touch_event.dodge_contact || Self::player_dodge_active(players, player_id),
             );
