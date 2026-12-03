@@ -1,4 +1,4 @@
-import { HalfFieldOverlay } from "../overlays.ts";
+import { fieldExtentForReplay, HalfFieldOverlay } from "../overlays.ts";
 import type { ReplayModel } from "@rlrml/player";
 import { renderPlayerFiftyFiftyStats, renderFiftyFiftySummary } from "../fiftyFiftyFormatting.ts";
 import { renderPossessionStats } from "../possessionFormatting.ts";
@@ -312,7 +312,11 @@ export function createBallHalfModule(): StatModule {
 
     setup(ctx) {
       replay = ctx.replay;
-      halfFieldOverlay = new HalfFieldOverlay(ctx.player.sceneState.replayRoot, ctx.fieldScale);
+      halfFieldOverlay = new HalfFieldOverlay(
+        ctx.player.sceneState.replayRoot,
+        ctx.fieldScale,
+        fieldExtentForReplay(ctx.replay),
+      );
     },
 
     teardown() {

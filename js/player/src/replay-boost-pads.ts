@@ -103,6 +103,14 @@ function buildStandardSoccarBoostPads(): ReplayBoostPad[] {
   return pads;
 }
 
+/**
+ * Whether the replay data carries no pad layout of its own. Data that names
+ * its arena is trusted when it lists no pads: Dropshot arenas have none.
+ */
+export function usesFallbackBoostPads(raw: RawReplayFramesData): boolean {
+  return raw.arena === undefined && !raw.boost_pads?.length;
+}
+
 function parseBoostPadAvailability(kind: unknown): boolean | null {
   if (kind === "Available") {
     return true;
@@ -176,7 +184,7 @@ export function buildBoostPads(
   }
 
   const rawPads = raw.boost_pads;
-  if (!rawPads || rawPads.length === 0) {
+  if (usesFallbackBoostPads(raw)) {
     progressTracker?.advance(STANDARD_SOCCAR_BOOST_PAD_COUNT);
     return buildStandardSoccarBoostPads();
   }
@@ -250,7 +258,7 @@ export async function buildBoostPadsAsync(
   }
 
   const rawPads = raw.boost_pads;
-  if (!rawPads || rawPads.length === 0) {
+  if (usesFallbackBoostPads(raw)) {
     if (progressTracker.advance(STANDARD_SOCCAR_BOOST_PAD_COUNT)) {
       await progressTracker.yieldToMainThread();
     }

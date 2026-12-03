@@ -1,3 +1,4 @@
+import type { ArenaGeometry as GeneratedArenaGeometry } from "./generated/ArenaGeometry.ts";
 import type { BallData as GeneratedBallData } from "./generated/BallData.ts";
 import type { BallFrame as GeneratedBallFrame } from "./generated/BallFrame.ts";
 import type { BoostPadEvent as GeneratedBoostPadEvent } from "./generated/BoostPadEvent.ts";
@@ -21,6 +22,7 @@ import type { RigidBodyTs as GeneratedRigidBodyTs } from "./generated/RigidBodyT
 import type { ShotEventMetadata as GeneratedShotEventMetadata } from "./generated/ShotEventMetadata.ts";
 import type { Vector3fTs as GeneratedVector3fTs } from "./generated/Vector3fTs.ts";
 
+export type RawArenaGeometry = GeneratedArenaGeometry;
 export type RawVec3 = GeneratedVector3fTs;
 export type RawRotation = GeneratedQuaternionTs;
 export type RawRigidBody = GeneratedRigidBodyTs;

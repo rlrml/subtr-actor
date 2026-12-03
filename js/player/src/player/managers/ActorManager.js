@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { getCarHitboxInfo } from "../data/hitboxes.js";
 import { resolvePlayerAssetUrl } from "../asset-url.js";
+import { STANDARD_BALL_RENDER_RADIUS } from "../../replay-arena";
 import { CarModelLoader } from "./CarModelLoader.js";
 
 // Seconds to hide the ball after a goal so it vanishes inside the explosion
@@ -132,6 +133,8 @@ export class ActorManager {
     // Adaptive smooth state - tracks velocity to adjust smoothing dynamically
     this._adaptiveState = new Map(); // entityId -> { buffer: [], lastPos, lastTime, derivedVel }
 
+    this.ballShape = { kind: "sphere", radius: STANDARD_BALL_RENDER_RADIUS };
+
     // Load ball GLTF model - store promise so we can await it before shader compilation
     this.ballModel = null;
     this._ballModelReplaced = false; // Track if ball model has been replaced
@@ -158,9 +161,21 @@ export class ActorManager {
     return success;
   }
 
+  /**
+   * Set the shape of the ball the next replay is played with. Takes effect
+   * when its actors are created.
+   * @param {import("../../replay-arena").ReplayBallShape | null | undefined} shape
+   */
+  setBallShape(shape) {
+    this.ballShape =
+      shape === undefined ? { kind: "sphere", radius: STANDARD_BALL_RENDER_RADIUS } : shape;
+  }
+
   replaceBallWithModel(actorId) {
     const oldMesh = this.actors[actorId];
     if (!oldMesh || !this.ballModel) return;
+    // The ball model is a sphere; other shapes keep their primitive mesh.
+    if (this.ballShape?.kind !== "sphere") return;
 
     // Clone the model
     const newMesh = this.ballModel.clone();
@@ -173,9 +188,7 @@ export class ActorManager {
     newMesh.quaternion.copy(oldMesh.quaternion);
     newMesh.scale.copy(oldMesh.scale);
 
-    // Scale to match ball size (92.75 units radius - official Rocket League size)
-    // Adjust this scaling factor if needed based on the model's original size
-    const ballScale = 92.75;
+    const ballScale = this.ballShape.radius;
     newMesh.scale.set(ballScale, ballScale, ballScale);
 
     // Enable shadow casting and receiving on all meshes
@@ -2703,11 +2716,21 @@ export class ActorManager {
   _createBallMesh() {
     const actorId = "ball"; // Use string ID since we don't have real actor IDs
 
-    const geometry = new THREE.SphereGeometry(92.75, 16, 16);
-    const material = new THREE.MeshStandardMaterial({ color: 0xffffff });
+    const shape = this.ballShape;
+    const ballRadius = shape?.radius ?? STANDARD_BALL_RENDER_RADIUS;
+    const isPuck = shape?.kind === "puck";
+    const geometry = isPuck
+      ? new THREE.CylinderGeometry(shape.radius, shape.radius, shape.height, 40)
+      : new THREE.SphereGeometry(ballRadius, 16, 16);
+    const material = new THREE.MeshStandardMaterial({
+      color: isPuck ? 0x20242b : 0xffffff,
+      roughness: isPuck ? 0.55 : 1,
+    });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    // A mode with no ball keeps the actor, so playback code has one to drive.
+    mesh.visible = shape !== null;
 
     mesh.userData = {
       location: new THREE.Vector3(),
@@ -2732,7 +2755,7 @@ export class ActorManager {
     }
 
     // Create Ball Indicator
-    const radius = 92.75;
+    const radius = ballRadius;
     const indicatorGeo = new THREE.RingGeometry(radius * 0.95, radius, 32);
     const indicatorMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
     this.ballIndicator = new THREE.Mesh(indicatorGeo, indicatorMat);
@@ -2875,7 +2898,10 @@ export class ActorManager {
       // Ball should be visible as long as framework says visible=true
       // Hide ball when position is invalid (after goal explosion)
       ball.visible =
-        ballPositionValid && ballState.visible !== false && !ball.userData.isHiddenByGoal;
+        this.ballShape !== null &&
+        ballPositionValid &&
+        ballState.visible !== false &&
+        !ball.userData.isHiddenByGoal;
 
       // Update ball indicator
       if (this.ballIndicator) {

@@ -1,5 +1,6 @@
 import type { Group, Object3D } from "three";
 import type { RawReplayFramesData, RawShotEventMetadata } from "./raw-types";
+import type { ReplayArena, ReplayBallShape } from "./replay-arena";
 import type { ReplayScene } from "./scene";
 import type { PlaybackBound } from "./generated/PlaybackBound";
 import type { PlaylistAdvanceMode } from "./generated/PlaylistAdvanceMode";
@@ -280,6 +281,10 @@ export interface ReplayModel {
   frames: PlaybackFrame[];
   ballFrames: BallSample[];
   boostPads: ReplayBoostPad[];
+  /** `null` is an arena with no described shape; absent is standard Soccar. */
+  arena?: ReplayArena | null;
+  /** `null` is a mode with no ball; absent is the standard ball. */
+  ballShape?: ReplayBallShape | null;
   players: ReplayPlayerTrack[];
   tickMarks: ReplayTickMark[];
   timelineEvents: ReplayTimelineEvent[];

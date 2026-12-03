@@ -63,6 +63,16 @@ export {
 } from "./ballchasing-overlay";
 export type { BallchasingOverlayPluginOptions } from "./ballchasing-overlay";
 export { BOOST_RAW_MAX, boostAmountToPercent, boostPercentToAmount } from "./boost-units";
+export {
+  ARENA_WALL_FILLET_RADIUS,
+  STANDARD_SOCCAR_ARENA,
+  arenaFloorOutline,
+  arenaWallCorners,
+  isStandardSoccarArena,
+  resolveReplayArena,
+  resolveReplayBallShape,
+} from "./replay-arena";
+export type { ArenaPoint, ReplayArena, ReplayBallShape } from "./replay-arena";
 export { createBoostPadOverlayPlugin } from "./boost-pad-overlay";
 export type { BoostPadOverlayPluginOptions } from "./boost-pad-overlay";
 export { createBoostPickupAnimationPlugin } from "./boost-pickup-animation";
