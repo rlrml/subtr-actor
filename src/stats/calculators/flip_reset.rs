@@ -275,6 +275,7 @@ pub struct FlipResetTracker {
     touch_state_calculator: TouchStateCalculator,
     last_sample_time: Option<f32>,
     arena: Option<ArenaGeometry>,
+    ball: Option<BallShape>,
 }
 
 /// Distances inside a wall at which a car counts as touching it.
@@ -293,6 +294,14 @@ impl FlipResetTracker {
         frame: &boxcars::Frame,
         frame_index: usize,
     ) -> SubtrActorResult<()> {
+        if self.ball.is_none() {
+            let ball = processor
+                .get_replay_meta()
+                .map(|meta| BallShape::from_replay_meta(&meta))
+                .unwrap_or_default();
+            self.ball = Some(ball);
+            self.touch_state_calculator.set_ball_shape(ball);
+        }
         let current_time = frame.time;
         let dt = self
             .last_sample_time
@@ -425,7 +434,8 @@ impl FlipResetTracker {
     ) -> Option<FlipResetCandidateEvent> {
         let ball_rigid_body = processor.get_normalized_ball_rigid_body().ok()?;
         let player_rigid_body = processor.get_normalized_player_rigid_body(player).ok()?;
-        let contact_gap = car_hitbox_ball_contact_gap(
+        let contact_gap = car_hitbox_ball_shape_contact_gap(
+            &self.ball.unwrap_or_default(),
             vec_to_glam(&ball_rigid_body.location),
             &player_rigid_body,
             processor.get_player_car_hitbox(player),

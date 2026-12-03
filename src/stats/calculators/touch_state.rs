@@ -82,7 +82,8 @@ pub(super) fn carrying_car(
         (local.z > hitbox.height / 2.0
             && local.x.abs() <= hitbox.length / 2.0
             && local.y.abs() <= hitbox.width / 2.0
-            && ball_shape.surface_gap(local - estimate.local_contact_point) <= CARRIED_BALL_MAX_GAP)
+            && contact_estimate_ball_shape_gap(ball_shape, &estimate, body, hitbox)
+                <= CARRIED_BALL_MAX_GAP)
             .then(|| (player.player_id.clone(), *body))
     })
 }

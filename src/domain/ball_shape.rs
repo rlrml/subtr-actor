@@ -92,8 +92,8 @@ impl BallShape {
     }
 
     /// Gap between the ball's surface and a car's hitbox, from the offset of
-    /// the ball's center to the nearest point of the hitbox in the hitbox's
-    /// frame. The puck is taken to lie flat on the hitbox's floor plane.
+    /// the ball's center to the nearest point of the hitbox. For the puck the
+    /// offset is in world axes: it lies flat on the floor.
     pub fn surface_gap(&self, center_offset: glam::Vec3) -> f32 {
         if self.is_sphere() {
             return center_offset.length() - self.contact_radius();

@@ -695,9 +695,24 @@ pub fn car_hitbox_ball_shape_gap(
     player_body: &boxcars::RigidBody,
     hitbox: CarHitbox,
 ) -> Option<f32> {
-    car_hitbox_contact_estimate(ball_position, player_body, hitbox).map(|estimate| {
-        ball.surface_gap(estimate.local_ball_position - estimate.local_contact_point)
-    })
+    car_hitbox_contact_estimate(ball_position, player_body, hitbox)
+        .map(|estimate| contact_estimate_ball_shape_gap(ball, &estimate, player_body, hitbox))
+}
+
+/// Gap between `ball`'s surface and the hitbox of a contact estimate. The
+/// puck lies flat in the world whatever the car's rotation.
+pub(crate) fn contact_estimate_ball_shape_gap(
+    ball: &BallShape,
+    estimate: &CarHitboxContactEstimate,
+    player_body: &boxcars::RigidBody,
+    hitbox: CarHitbox,
+) -> f32 {
+    let offset = estimate.local_ball_position - estimate.local_contact_point;
+    if ball.is_sphere() {
+        return ball.surface_gap(offset);
+    }
+    let hitbox_rotation = glam::Quat::from_rotation_y(hitbox.angle.to_radians());
+    ball.surface_gap(quat_to_glam(&player_body.rotation) * (hitbox_rotation * offset))
 }
 
 /// [`car_hitbox_ball_contact_gap`] for a ball of the given shape.
