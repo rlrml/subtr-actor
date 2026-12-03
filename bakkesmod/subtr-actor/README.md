@@ -486,6 +486,45 @@ acceptance check for live graph callability and event-generation parity.
    cumulative raw event-family counts, or rerun `subtr_actor_verify_graph` and
    inspect the cumulative `event_history` counts in the console.
 
+## Playing on Linux
+
+Use the **Rocket League** Epic library entry in Heroic Games Launcher with
+GE-Proton. Rocket League's `-noeac` launch option allows BakkesMod in Free
+Play, offline matches, LAN matches, and replays. Online matches require Easy
+Anti-Cheat. [Rocket League's community mods announcement](https://www.rocketleague.com/news/easy-anti-cheat-comes-to-rocket-league-on-pc-today/)
+
+1. Install Rocket League through Heroic and launch it once. Close the game.
+2. Under the game's **Settings → Wine**, use **Run EXE in Prefix** to install
+   BakkesMod if it is missing from the Rocket League prefix. Install the
+   production SubtrActorPlugin files in that prefix's
+   `drive_c/users/steamuser/AppData/Roaming/bakkesmod/bakkesmod` directory.
+   Add `plugin load SubtrActorPlugin` to `cfg/plugins.cfg` if needed. If
+   StateExportPlugin is installed and crashes in Free Play, remove its
+   `plugin load StateExportPlugin` line from that file.
+3. Create `run_with_bakkesmod.bat` in the game install directory, next to
+   `Binaries`. Use the BakkesMod installation path in your prefix.
+
+   ```batch
+   cd /d "C:\Program Files\BakkesMod"
+   start "" BakkesMod.exe
+   cd /d "%~dp0Binaries\Win64"
+   @Launcher.exe -noeac %*
+   ```
+
+4. Under **Settings → Advanced**, set **Alternative EXE** to that batch file.
+   Wait for Heroic to connect to Epic, install any pending Rocket League update,
+   and click **Play** on the Epic entry. Heroic passes the Epic sign-in
+   arguments through the batch file. The `@` keeps the command with those
+   arguments out of the Windows console.
+5. Press Enter at the title screen and choose **No** if the game offers to
+   show instructions for enabling Easy Anti-Cheat. Use **Play → Training →
+   Free Play** or **Play → Play Offline → Exhibition**. If prompted by
+   BakkesMod, allow injection for this offline launch.
+   [Heroic Rocket League setup](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/wiki/Rocket-League#bakkesmod)
+
+Clear **Alternative EXE** and select the default launch option to play online
+with Easy Anti-Cheat. Close BakkesMod before starting that session.
+
 ## Linux/Nix support
 
 The flake can build the Windows plugin artifacts from Linux:
