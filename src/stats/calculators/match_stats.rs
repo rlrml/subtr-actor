@@ -9,9 +9,10 @@ const SUSTAINED_PRESSURE_MIN_ATTACK_SECONDS: f32 = 6.0;
 const SUSTAINED_PRESSURE_MIN_OFFENSIVE_HALF_SECONDS: f32 = 7.0;
 const SUSTAINED_PRESSURE_MIN_OFFENSIVE_THIRD_SECONDS: f32 = 3.5;
 const GOAL_CONTEXT_BOOST_LEADUP_SECONDS: f32 = 5.0;
-const BALL_GROUND_CONTACT_MAX_Z: f32 = BALL_RADIUS_Z + 5.0;
+const BALL_GROUND_CONTACT_MAX_HEIGHT_ABOVE_REST: f32 = 5.0;
 // A defender is "caught ahead of play" on a conceded goal when the ball is deep in their
 // defensive end while they are stranded well up the field, far in front of the ball.
+// Caught-ahead zones on the standard Soccar field; scaled to the arena.
 const GOAL_CAUGHT_AHEAD_MAX_BALL_Y: f32 = -1200.0;
 const GOAL_CAUGHT_AHEAD_MIN_PLAYER_Y: f32 = -250.0;
 const GOAL_CAUGHT_AHEAD_MIN_BALL_DELTA_Y: f32 = 2200.0;
@@ -283,11 +284,26 @@ pub struct MatchStatsCalculator {
     boost_leadup_samples_by_player: HashMap<PlayerId, VecDeque<BoostLeadupSample>>,
     last_ball_ground_contact_time: Option<f32>,
     last_ball_velocity: Option<glam::Vec3>,
+    arena: ArenaGeometry,
+    ball: BallShape,
 }
 
 impl MatchStatsCalculator {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
+    pub fn set_ball_shape(&mut self, ball: BallShape) {
+        self.ball = ball;
+    }
+
+    /// The arena the goals were scored in.
+    pub fn arena(&self) -> &ArenaGeometry {
+        &self.arena
     }
 
     pub fn timeline(&self) -> &[TimelineEvent] {
@@ -704,10 +720,9 @@ impl MatchStatsCalculator {
     }
 
     fn update_ball_ground_contact(&mut self, frame: &FrameInfo, ball: &BallFrameState) {
-        if ball
-            .position()
-            .is_some_and(|position| position.z <= BALL_GROUND_CONTACT_MAX_Z)
-        {
+        if ball.position().is_some_and(|position| {
+            position.z <= self.ball.resting_height() + BALL_GROUND_CONTACT_MAX_HEIGHT_ABOVE_REST
+        }) {
             self.last_ball_ground_contact_time = Some(frame.time);
         }
     }
@@ -787,6 +802,7 @@ impl MatchStatsCalculator {
     /// A defender is "caught ahead of play" on a conceded goal when the ball is deep in their
     /// defensive end while they are stranded well up the field, far in front of the ball.
     fn caught_ahead_of_play_on_conceded_goal(
+        arena: &ArenaGeometry,
         scoring_team_is_team_0: bool,
         ball_position: Option<glam::Vec3>,
         player_position: Option<glam::Vec3>,
@@ -796,14 +812,15 @@ impl MatchStatsCalculator {
         };
         let defending_team_is_team_0 = !scoring_team_is_team_0;
         let normalized_ball_y = normalized_y(defending_team_is_team_0, ball_position);
-        if normalized_ball_y > GOAL_CAUGHT_AHEAD_MAX_BALL_Y {
+        if normalized_ball_y > arena.scale_field_y(GOAL_CAUGHT_AHEAD_MAX_BALL_Y) {
             return false;
         }
         let normalized_player_y = normalized_y(defending_team_is_team_0, player_position);
-        if normalized_player_y < GOAL_CAUGHT_AHEAD_MIN_PLAYER_Y {
+        if normalized_player_y < arena.scale_field_y(GOAL_CAUGHT_AHEAD_MIN_PLAYER_Y) {
             return false;
         }
-        normalized_player_y - normalized_ball_y >= GOAL_CAUGHT_AHEAD_MIN_BALL_DELTA_Y
+        normalized_player_y - normalized_ball_y
+            >= arena.scale_field_y(GOAL_CAUGHT_AHEAD_MIN_BALL_DELTA_Y)
     }
 
     fn record_goal_context_stats(
@@ -867,6 +884,7 @@ impl MatchStatsCalculator {
                 .boost_leadup_for_player(&player.player_id)
                 .map(|stats| (stats.average_boost, stats.min_boost));
             let caught_ahead = Self::caught_ahead_of_play_on_conceded_goal(
+                &self.arena,
                 goal_event.scoring_team_is_team_0,
                 ball_position,
                 player.position(),
@@ -1049,6 +1067,7 @@ impl MatchStatsCalculator {
         let mut offensive_half_time = 0.0;
         let mut offensive_third_time = 0.0;
         let mut current_attack_time = 0.0;
+        let third_boundary_y = self.arena.field_third_boundary_y();
 
         for entry in &relevant_samples {
             let normalized_ball_y = if scoring_team_is_team_0 {
@@ -1061,10 +1080,10 @@ impl MatchStatsCalculator {
             } else {
                 offensive_half_time += entry.dt;
             }
-            if normalized_ball_y < -FIELD_ZONE_BOUNDARY_Y {
+            if normalized_ball_y < -third_boundary_y {
                 defensive_third_time += entry.dt;
             }
-            if normalized_ball_y > FIELD_ZONE_BOUNDARY_Y {
+            if normalized_ball_y > third_boundary_y {
                 offensive_third_time += entry.dt;
             }
         }

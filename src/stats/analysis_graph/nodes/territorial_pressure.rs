@@ -31,6 +31,7 @@ impl_analysis_node! {
         possession_state_dependency() => PossessionState,
         live_play_dependency() => LivePlayState,
     ],
+    arena_geometry = calculator,
     project_events = |node| { projected_timeline_events(&node.calculator) },
     call = calculator.update,
     finish = calculator.finish,

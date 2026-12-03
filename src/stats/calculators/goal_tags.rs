@@ -1120,14 +1120,17 @@ impl LongDistanceGoalCalculator {
         match_stats: &MatchStatsCalculator,
         touches: &TouchCalculator,
     ) -> SubtrActorResult<()> {
-        self.events.replace_all_assuming_append_only(
-            self.tag_goals(match_stats.goal_context_events(), touches.events()),
-        );
+        self.events.replace_all_assuming_append_only(self.tag_goals(
+            match_stats.arena(),
+            match_stats.goal_context_events(),
+            touches.events(),
+        ));
         Ok(())
     }
 
     fn tag_goals(
         &self,
+        arena: &ArenaGeometry,
         goals: &[GoalContextEvent],
         touch_events: &[TouchClassificationEvent],
     ) -> Vec<GoalTagAssignment> {
@@ -1135,7 +1138,7 @@ impl LongDistanceGoalCalculator {
             goals,
             touch_events,
             GoalTagKind::LongDistanceGoal,
-            self.config.max_attacking_y,
+            arena.scale_field_y(self.config.max_attacking_y),
             DISTANCE_GOAL_MAX_TOUCH_TO_GOAL_SECONDS,
         )
     }
@@ -1147,14 +1150,17 @@ impl OwnHalfGoalCalculator {
         match_stats: &MatchStatsCalculator,
         touches: &TouchCalculator,
     ) -> SubtrActorResult<()> {
-        self.events.replace_all_assuming_append_only(
-            self.tag_goals(match_stats.goal_context_events(), touches.events()),
-        );
+        self.events.replace_all_assuming_append_only(self.tag_goals(
+            match_stats.arena(),
+            match_stats.goal_context_events(),
+            touches.events(),
+        ));
         Ok(())
     }
 
     fn tag_goals(
         &self,
+        arena: &ArenaGeometry,
         goals: &[GoalContextEvent],
         touch_events: &[TouchClassificationEvent],
     ) -> Vec<GoalTagAssignment> {
@@ -1162,7 +1168,7 @@ impl OwnHalfGoalCalculator {
             goals,
             touch_events,
             GoalTagKind::OwnHalfGoal,
-            self.config.max_attacking_y,
+            arena.scale_field_y(self.config.max_attacking_y),
             DISTANCE_GOAL_MAX_TOUCH_TO_GOAL_SECONDS,
         )
     }
@@ -1170,12 +1176,18 @@ impl OwnHalfGoalCalculator {
 
 impl EmptyNetGoalCalculator {
     pub fn update(&mut self, match_stats: &MatchStatsCalculator) -> SubtrActorResult<()> {
-        self.events
-            .replace_all_assuming_append_only(self.tag_goals(match_stats.goal_context_events()));
+        self.events.replace_all_assuming_append_only(
+            self.tag_goals(match_stats.arena(), match_stats.goal_context_events()),
+        );
         Ok(())
     }
 
-    fn tag_goals(&self, goals: &[GoalContextEvent]) -> Vec<GoalTagAssignment> {
+    fn tag_goals(
+        &self,
+        arena: &ArenaGeometry,
+        goals: &[GoalContextEvent],
+    ) -> Vec<GoalTagAssignment> {
+        let max_touch_attacking_y = arena.scale_field_y(self.config.max_touch_attacking_y);
         let mut tags = Vec::new();
         for (goal_index, goal) in goals.iter().enumerate() {
             let ctx = GoalTaggingContext { goal_index };
@@ -1187,7 +1199,7 @@ impl EmptyNetGoalCalculator {
             };
             let ball = position_to_vec(ball_position);
             let touch_attacking_y = normalized_y(goal.scoring_team_is_team_0, ball);
-            if touch_attacking_y > self.config.max_touch_attacking_y {
+            if touch_attacking_y > max_touch_attacking_y {
                 continue;
             }
 
@@ -1723,14 +1735,17 @@ impl BumpGoalCalculator {
         match_stats: &MatchStatsCalculator,
         bump: &BumpCalculator,
     ) -> SubtrActorResult<()> {
-        self.events.replace_all_assuming_append_only(
-            self.tag_goals(match_stats.goal_context_events(), bump.events()),
-        );
+        self.events.replace_all_assuming_append_only(self.tag_goals(
+            match_stats.arena(),
+            match_stats.goal_context_events(),
+            bump.events(),
+        ));
         Ok(())
     }
 
     fn tag_goals(
         &self,
+        arena: &ArenaGeometry,
         goals: &[GoalContextEvent],
         bump_events: &[BumpEvent],
     ) -> Vec<GoalTagAssignment> {
@@ -1740,7 +1755,7 @@ impl BumpGoalCalculator {
             let Some((event_index, event)) = bump_events
                 .iter()
                 .enumerate()
-                .filter(|(_, event)| bump_event_matches_goal(event, goal))
+                .filter(|(_, event)| bump_event_matches_goal(arena, event, goal))
                 .filter(|(_, event)| {
                     goal.time - event.time <= self.config.max_event_to_goal_seconds
                 })

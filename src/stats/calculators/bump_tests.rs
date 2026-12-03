@@ -1557,7 +1557,11 @@ fn bump_detector_preserves_contact_time_and_matches_goal_when_confirmed_after_go
         tags: Vec::new(),
     };
     assert!(
-        crate::stats::calculators::goal_tags::bump_event_matches_goal(event, &goal),
+        crate::stats::calculators::goal_tags::bump_event_matches_goal(
+            &ArenaGeometry::STANDARD_SOCCAR,
+            event,
+            &goal
+        ),
         "pre-goal bump confirmed after goal must still match goal tagging"
     );
 }

@@ -71,6 +71,7 @@ impl InFlightItem for PendingBackboardBounce {
 #[derive(Debug, Clone, Default)]
 pub struct DoubleTapCalculator {
     arena: ArenaGeometry,
+    ball: BallShape,
     events: EventStream<DoubleTapEvent>,
     pending_backboard_bounces: KeyedInFlightLedger<PlayerId, PendingBackboardBounce>,
 }
@@ -78,6 +79,10 @@ pub struct DoubleTapCalculator {
 impl DoubleTapCalculator {
     pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
         self.arena = arena;
+    }
+
+    pub fn set_ball_shape(&mut self, ball: BallShape) {
+        self.ball = ball;
     }
 
     pub fn new() -> Self {
@@ -143,6 +148,7 @@ impl DoubleTapCalculator {
         }
 
         let arena = self.arena;
+        let ball_shape = self.ball;
         let touch = touch_state.primary_touch_event();
         let resolved = self
             .pending_backboard_bounces
@@ -167,7 +173,12 @@ impl DoubleTapCalculator {
                 let Some(followup) = &pending.followup else {
                     return Disposition::Keep;
                 };
-                if Self::followup_touch_projects_on_goal_mouth(&arena, ball, pending.is_team_0) {
+                if Self::followup_touch_projects_on_goal_mouth(
+                    &arena,
+                    &ball_shape,
+                    ball,
+                    pending.is_team_0,
+                ) {
                     Disposition::Finalize(FinalizeReason::Completed)
                 } else if frame.time - followup.time < FOLLOWUP_IMPULSE_WINDOW_SECONDS {
                     Disposition::Keep
@@ -209,6 +220,7 @@ impl DoubleTapCalculator {
     /// the double-tap label.
     fn followup_touch_projects_on_goal_mouth(
         arena: &ArenaGeometry,
+        ball_shape: &BallShape,
         ball: &BallFrameState,
         is_team_0: bool,
     ) -> bool {
@@ -227,7 +239,7 @@ impl DoubleTapCalculator {
             return false;
         }
 
-        let surface_plane_y = mouth.line_y - BALL_RADIUS_Z;
+        let surface_plane_y = mouth.line_y - ball_shape.contact_radius();
         let time = ((surface_plane_y - position.y * direction) / goalward_speed).max(0.0);
         if !time.is_finite() {
             return false;

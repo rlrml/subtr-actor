@@ -33,6 +33,14 @@ impl AnalysisNode for MatchStatsNode {
         crate::stats::calculators::MATCH_STATS_EMITTED_EVENTS
     }
 
+    fn on_arena_geometry(&mut self, arena: &ArenaGeometry) {
+        self.calculator.set_arena_geometry(*arena);
+    }
+
+    fn on_ball_shape(&mut self, ball: &BallShape) {
+        self.calculator.set_ball_shape(*ball);
+    }
+
     fn dependencies(&self) -> Vec<AnalysisDependency> {
         vec![
             frame_info_dependency(),

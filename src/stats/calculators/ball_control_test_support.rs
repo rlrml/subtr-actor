@@ -76,6 +76,7 @@ impl BallCarryHarness {
         let candidate = if frame.dt > 0.0 {
             BallCarryCalculator::control_candidate(
                 &ArenaGeometry::STANDARD_SOCCAR,
+                &BallShape::STANDARD,
                 ball,
                 players,
                 live_play_state,

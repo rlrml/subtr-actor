@@ -63,6 +63,7 @@ pub struct TerritorialPressureCalculator {
     candidate: Option<CandidateTerritorialPressureSession>,
     active: Option<ActiveTerritorialPressureSession>,
     last_frame: Option<TerritorialPressureFrameMarker>,
+    arena: ArenaGeometry,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -114,6 +115,10 @@ impl TerritorialPressureCalculator {
         }
     }
 
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     pub fn events(&self) -> &[TerritorialPressureEvent] {
         self.events.all()
     }
@@ -157,10 +162,15 @@ impl TerritorialPressureCalculator {
         Ok(())
     }
 
+    fn neutral_zone_half_width_y(&self) -> f32 {
+        self.config.neutral_zone_half_width_y
+    }
+
     fn pressure_team_for_ball_y(&self, ball_y: f32) -> Option<bool> {
-        if ball_y > self.config.neutral_zone_half_width_y {
+        let neutral_zone_half_width_y = self.neutral_zone_half_width_y();
+        if ball_y > neutral_zone_half_width_y {
             Some(true)
-        } else if ball_y < -self.config.neutral_zone_half_width_y {
+        } else if ball_y < -neutral_zone_half_width_y {
             Some(false)
         } else {
             None
@@ -172,6 +182,7 @@ impl TerritorialPressureCalculator {
     }
 
     fn candidate_sample(
+        &self,
         team_is_team_0: bool,
         frame: &FrameInfo,
         normalized_ball_y: f32,
@@ -186,7 +197,7 @@ impl TerritorialPressureCalculator {
             } else {
                 0.0
             },
-            offensive_third_time: if normalized_ball_y > FIELD_ZONE_BOUNDARY_Y {
+            offensive_third_time: if normalized_ball_y > self.arena.field_third_boundary_y() {
                 frame.dt
             } else {
                 0.0
@@ -200,23 +211,20 @@ impl TerritorialPressureCalculator {
             return;
         };
         let normalized_ball_y = Self::normalized_ball_y(team_is_team_0, ball_y);
+        let third_boundary_y = self.arena.field_third_boundary_y();
 
         if self
             .candidate
             .as_ref()
             .is_none_or(|candidate| candidate.team_is_team_0 != team_is_team_0)
         {
-            self.candidate = Some(Self::candidate_sample(
-                team_is_team_0,
-                frame,
-                normalized_ball_y,
-            ));
+            self.candidate = Some(self.candidate_sample(team_is_team_0, frame, normalized_ball_y));
         } else if let Some(candidate) = &mut self.candidate {
             candidate.duration += frame.dt;
             if normalized_ball_y > 0.0 {
                 candidate.offensive_half_time += frame.dt;
             }
-            if normalized_ball_y > FIELD_ZONE_BOUNDARY_Y {
+            if normalized_ball_y > third_boundary_y {
                 candidate.offensive_third_time += frame.dt;
             }
         }
@@ -266,11 +274,11 @@ impl TerritorialPressureCalculator {
         if normalized_ball_y > 0.0 {
             active.offensive_half_time += frame.dt;
         }
-        if normalized_ball_y > FIELD_ZONE_BOUNDARY_Y {
+        if normalized_ball_y > self.arena.field_third_boundary_y() {
             active.offensive_third_time += frame.dt;
         }
 
-        if normalized_ball_y > self.config.neutral_zone_half_width_y {
+        if normalized_ball_y > self.neutral_zone_half_width_y() {
             active.relief_time = 0.0;
             active.confirmed_relief_time = 0.0;
         } else {

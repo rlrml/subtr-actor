@@ -10,6 +10,9 @@ use std::collections::HashSet;
 pub struct ThreatFeaturesNode {
     state: ThreatFeaturesState,
     is_doubles: bool,
+    /// The model was trained on standard Soccar with the standard ball; with
+    /// another ball the features mean something else, so none are produced.
+    is_standard_ball: bool,
     dodge_trackers: HashMap<PlayerId, DodgeAvailabilityTracker>,
 }
 
@@ -30,6 +33,7 @@ impl ThreatFeaturesNode {
         Self {
             state: ThreatFeaturesState::default(),
             is_doubles: false,
+            is_standard_ball: true,
             dodge_trackers: HashMap::new(),
         }
     }
@@ -129,8 +133,16 @@ impl AnalysisNode for ThreatFeaturesNode {
         Ok(())
     }
 
+    fn on_arena_geometry(&mut self, arena: &ArenaGeometry) {
+        self.state.set_arena_geometry(*arena);
+    }
+
+    fn on_ball_shape(&mut self, ball: &BallShape) {
+        self.is_standard_ball = *ball == BallShape::STANDARD;
+    }
+
     fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-        if !self.is_doubles {
+        if !self.is_doubles || !self.is_standard_ball {
             self.state.clear();
             return Ok(());
         }

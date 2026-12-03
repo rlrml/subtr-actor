@@ -176,6 +176,9 @@ pub struct WhiffCalculator {
     record_candidates: bool,
     candidates: Vec<WhiffCandidateRecord>,
     events: EventStream<WhiffEvent>,
+    /// The classifier was trained with the standard ball; with another ball
+    /// no whiffs are produced.
+    is_standard_ball: bool,
 }
 
 impl Default for WhiffCalculator {
@@ -198,7 +201,16 @@ impl WhiffCalculator {
             record_candidates: false,
             candidates: Vec::new(),
             events: EventStream::default(),
+            is_standard_ball: true,
         }
+    }
+
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.history.set_arena_geometry(arena);
+    }
+
+    pub fn set_ball_shape(&mut self, ball: BallShape) {
+        self.is_standard_ball = ball == BallShape::STANDARD;
     }
 
     /// Record every resolved candidate with its features and classification.
@@ -390,6 +402,9 @@ impl WhiffCalculator {
         live_play_state: &LivePlayState,
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
+        if !self.is_standard_ball {
+            return Ok(());
+        }
         if self
             .history
             .last_seq()

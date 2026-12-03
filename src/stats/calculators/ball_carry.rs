@@ -57,6 +57,7 @@ impl BallCarryCalculator {
 
     pub(crate) fn carry_frame_sample(
         arena: &ArenaGeometry,
+        ball_shape: &BallShape,
         player: &PlayerSample,
         ball: &BallSample,
     ) -> Option<ContinuousBallControlSample<BallCarryKind>> {
@@ -71,11 +72,11 @@ impl BallCarryCalculator {
             return None;
         }
 
-        if !(BALL_CARRY_MIN_BALL_Z..=BALL_CARRY_MAX_BALL_Z).contains(&ball_position.z) {
+        if !(ball_carry_min_ball_z(ball_shape)..=BALL_CARRY_MAX_BALL_Z).contains(&ball_position.z) {
             return None;
         }
 
-        if horizontal_gap > BALL_CARRY_MAX_HORIZONTAL_GAP {
+        if horizontal_gap > ball_shape.contact_radius() * BALL_CARRY_MAX_HORIZONTAL_GAP_RADII {
             return None;
         }
 
@@ -143,6 +144,7 @@ impl BallCarryCalculator {
 
     pub(crate) fn control_candidate(
         arena: &ArenaGeometry,
+        ball_shape: &BallShape,
         ball: &BallFrameState,
         players: &PlayerFrameState,
         live_play_state: &LivePlayState,
@@ -163,7 +165,7 @@ impl BallCarryCalculator {
             .iter()
             .find(|player| &player.player_id == player_id)
             .and_then(|player| {
-                Self::carry_frame_sample(arena, player, ball).map(|sample| {
+                Self::carry_frame_sample(arena, ball_shape, player, ball).map(|sample| {
                     ContinuousBallControlCandidate {
                         player_id: player.player_id.clone(),
                         is_team_0: player.is_team_0,
