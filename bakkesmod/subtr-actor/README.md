@@ -12,7 +12,7 @@ The mechanic feed is passive. The advanced stats panel has its own navigation sh
   running duration; a flip reset shows how long the player held it before
   using it. A goal lists how it was scored (aerial, counter attack, double
   tap, ...).
-- **Callout** (top centre, under the scoreboard): one large announcement at a
+- **Callout** (upper left of the scoreboard): one large announcement at a
   time, for the most recent event routed to it, with the player and the
   detail (a goal's tags, a span's duration). The bar under it is a clock: it
   fills while a ball carry, air dribble, or held flip reset is in progress,
