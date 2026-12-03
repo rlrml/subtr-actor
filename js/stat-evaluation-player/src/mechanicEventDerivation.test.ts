@@ -206,3 +206,60 @@ test("mechanic event derivation aggregates speed flip quality diagnostics", () =
   assert.equal(stats?.last_dodge_angle_degrees, 33);
   assert.equal(stats?.last_primary_flaw, "clean");
 });
+
+test("mechanic event derivation advances half-flip stats during kickoff_waiting_for_touch", () => {
+  const timeline = createStatsTimeline({
+    events: {
+      half_flip: [
+        {
+          time: 1.5,
+          frame: 15,
+          player: playerId,
+          is_team_0: true,
+          start_position: [0, 0, 70],
+          end_position: [400, 400, 90],
+          start_speed: 800,
+          end_speed: 1300,
+          start_backward_alignment: 0.99,
+          best_reorientation_alignment: 0.99,
+          best_forward_reversal: 0.99,
+          max_forward_vertical: 0.99,
+          confidence: 1.0,
+        },
+      ],
+    },
+    frames: [
+      createStatsFrame({
+        frame_number: 10,
+        time: 1.0,
+        gameplay_phase: "kickoff_countdown",
+        is_live_play: false,
+        players: [{ player_id: playerId, is_team_0: true }],
+      }),
+      createStatsFrame({
+        frame_number: 15,
+        time: 1.5,
+        gameplay_phase: "kickoff_waiting_for_touch",
+        is_live_play: false,
+        players: [{ player_id: playerId, is_team_0: true }],
+      }),
+      createStatsFrame({
+        frame_number: 25,
+        time: 2.5,
+        gameplay_phase: "active_play",
+        is_live_play: true,
+        players: [{ player_id: playerId, is_team_0: true }],
+      }),
+    ],
+  });
+
+  applyMechanicEventDerivedStats(timeline);
+
+  assert.equal(timeline.frames[0]?.players[0]?.half_flip.count, 0);
+  assert.equal(timeline.frames[1]?.players[0]?.half_flip.count, 1);
+  assert.equal(timeline.frames[1]?.players[0]?.half_flip.is_last_half_flip, true);
+  assert.equal(timeline.frames[1]?.players[0]?.half_flip.frames_since_last_half_flip, 0);
+  assert.equal(timeline.frames[2]?.players[0]?.half_flip.count, 1);
+  assert.equal(timeline.frames[2]?.players[0]?.half_flip.is_last_half_flip, true);
+  assert.equal(timeline.frames[2]?.players[0]?.half_flip.frames_since_last_half_flip, 10);
+});

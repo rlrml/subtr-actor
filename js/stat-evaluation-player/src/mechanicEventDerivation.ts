@@ -508,6 +508,15 @@ function frameAdvancesSpeedFlipStats(frame: StatsFrame): boolean {
   return frame.is_live_play || frame.ball_has_been_hit === false;
 }
 
+function frameAdvancesHalfFlipStats(frame: StatsFrame): boolean {
+  if (frame.gameplay_phase != null) {
+    return (
+      frame.gameplay_phase === "active_play" || frame.gameplay_phase === "kickoff_waiting_for_touch"
+    );
+  }
+  return frame.is_live_play;
+}
+
 export function applyMechanicEventDerivedStats(
   timeline: MaterializedStatsTimeline,
 ): MaterializedStatsTimeline {
@@ -573,7 +582,7 @@ export function createMechanicEventDerivedStatsAccumulator(timeline: Materialize
         }
       }
 
-      if (frame.is_live_play) {
+      if (frameAdvancesHalfFlipStats(frame)) {
         while (
           halfFlipIndex < halfFlipEvents.length &&
           halfFlipEvents[halfFlipIndex]!.frame <= frame.frame_number
@@ -593,6 +602,25 @@ export function createMechanicEventDerivedStatsAccumulator(timeline: Materialize
           halfFlipIndex += 1;
         }
 
+        for (const player of frame.players) {
+          const playerKey = remoteIdKey(player.player_id);
+          applyHalfFlipStats(
+            player.half_flip,
+            halfFlipPlayers.get(playerKey),
+            frame,
+            playerKey === lastHalfFlipPlayer,
+          );
+          halfFlipFrameStats.set(playerKey, copyHalfFlipStats(player.half_flip));
+        }
+      } else {
+        for (const player of frame.players) {
+          const playerKey = remoteIdKey(player.player_id);
+          restoreFrozenHalfFlipStats(player.half_flip, halfFlipFrameStats.get(playerKey));
+        }
+        lastHalfFlipPlayer = null;
+      }
+
+      if (frame.is_live_play) {
         while (
           wavedashIndex < wavedashEvents.length &&
           wavedashEvents[wavedashIndex]!.frame <= frame.frame_number
@@ -614,14 +642,6 @@ export function createMechanicEventDerivedStatsAccumulator(timeline: Materialize
 
         for (const player of frame.players) {
           const playerKey = remoteIdKey(player.player_id);
-          applyHalfFlipStats(
-            player.half_flip,
-            halfFlipPlayers.get(playerKey),
-            frame,
-            playerKey === lastHalfFlipPlayer,
-          );
-          halfFlipFrameStats.set(playerKey, copyHalfFlipStats(player.half_flip));
-
           applyWavedashStats(
             player.wavedash,
             wavedashPlayers.get(playerKey),
@@ -633,10 +653,8 @@ export function createMechanicEventDerivedStatsAccumulator(timeline: Materialize
       } else {
         for (const player of frame.players) {
           const playerKey = remoteIdKey(player.player_id);
-          restoreFrozenHalfFlipStats(player.half_flip, halfFlipFrameStats.get(playerKey));
           restoreFrozenWavedashStats(player.wavedash, wavedashFrameStats.get(playerKey));
         }
-        lastHalfFlipPlayer = null;
         lastWavedashPlayer = null;
       }
     },

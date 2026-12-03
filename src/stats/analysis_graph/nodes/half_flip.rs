@@ -3,7 +3,8 @@ use crate::stats::calculators::*;
 use crate::stats::timeline::projection::{EventAssembler, moment};
 use crate::*;
 
-/// Detects half-flips from player frame state during live play.
+/// Detects half-flips from player frame state during active player motion
+/// (live play and kickoff approach before first touch).
 pub struct HalfFlipNode {
     calculator: HalfFlipCalculator,
 }
