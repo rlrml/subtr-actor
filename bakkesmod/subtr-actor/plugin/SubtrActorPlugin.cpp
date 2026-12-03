@@ -35,6 +35,11 @@ BAKKESMOD_PLUGIN(
 #include "bakkesmod/wrappers/GameObject/Stats/StatEventWrapper.h"
 #include "bakkesmod/wrappers/Engine/WorldInfoWrapper.h"
 #include "bakkesmod/wrappers/MatchmakingWrapper.h"
+#ifdef SUBTR_ACTOR_TESTBED
+#include "bakkesmod/wrappers/GameObject/CameraWrapper.h"
+#include "bakkesmod/wrappers/PlayerControllerWrapper.h"
+#include "bakkesmod/wrappers/SpectatorHUDWrapper.h"
+#endif
 
 #include "ui_constants.cpp"
 #include "json_helpers.cpp"
@@ -51,6 +56,7 @@ BAKKESMOD_PLUGIN(
 #include "graph_dump_commands.cpp"
 #include "graph_verify.cpp"
 #include "replay_commands.cpp"
+#include "replay_director.cpp"
 #include "input_script.cpp"
 #include "event_messages.cpp"
 #include "hud_routes.cpp"

@@ -1124,6 +1124,34 @@ private:
   void verifyGraphRuntime(std::vector<std::string> params);
   void selfTestGraphRuntime(std::vector<std::string> params);
   void runInputScriptCommand(std::vector<std::string> params);
+#ifdef SUBTR_ACTOR_TESTBED
+  struct DirectorCue {
+    int frame = 0;
+    std::string key;
+    std::string value;
+    float rampFrames = 0.0f;
+  };
+  struct DirectorState {
+    std::vector<DirectorCue> cues;
+    size_t nextCue = 0;
+    float slomoRampFrom = 1.0f;
+    float slomoRampTo = 1.0f;
+    float slomoRampFrames = 0.0f;
+    int slomoRampStartFrame = 0;
+    bool cameraLocked = false;
+    Vector cameraLocation{};
+    Rotator cameraRotation{};
+    float cameraFov = 0.0f;
+    bool sync = false;
+    // Read by the render thread; negative hides the sync strip.
+    std::atomic<int> syncFrame = -1;
+  };
+  DirectorState director;
+  void directorCommand(std::vector<std::string> params);
+  void directorApply(const std::string &key, const std::string &value, float rampFrames);
+  void directorTick();
+  void renderDirectorSync();
+#endif
   void offlineJoinCommand(std::vector<std::string> params);
   void logHudStatus();
   enum class LiveMode { None, Waiting, Host, Client, SimulatedClient };

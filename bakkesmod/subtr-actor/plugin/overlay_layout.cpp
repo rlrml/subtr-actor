@@ -6,6 +6,9 @@ void SubtrActorPlugin::Render() {
 
   const auto hudStarted = std::chrono::steady_clock::now();
   renderHud();
+#ifdef SUBTR_ACTOR_TESTBED
+  renderDirectorSync();
+#endif
   hudProfileDrawNanos += static_cast<uint64_t>(
       std::chrono::duration_cast<std::chrono::nanoseconds>(
           std::chrono::steady_clock::now() - hudStarted)

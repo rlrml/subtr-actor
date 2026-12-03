@@ -591,6 +591,14 @@ void SubtrActorPlugin::onLoad() {
       "Freeplay or an offline match: places the car and ball and plays scripted controller inputs. "
       "Usage: subtr_actor_run_script <script_path>",
       PERMISSION_ALL);
+#ifdef SUBTR_ACTOR_TESTBED
+  cvarManager->registerNotifier(
+      "subtr_actor_director",
+      [this](std::vector<std::string> params) { directorCommand(std::move(params)); },
+      "Replay playback: scripted camera, speed and viewer HUD control for captures. "
+      "Usage: subtr_actor_director status | clear | set <key> <value> | cue <frame> <key> <value>",
+      PERMISSION_ALL);
+#endif
   cvarManager->registerNotifier(
       "subtr_actor_hud_events",
       [this](std::vector<std::string> params) { logHudEventsCommand(std::move(params)); },
@@ -1264,6 +1272,9 @@ void SubtrActorPlugin::unloadRustLibrary() {
 }
 
 void SubtrActorPlugin::frameTick() {
+#ifdef SUBTR_ACTOR_TESTBED
+  directorTick();
+#endif
   const auto now = std::chrono::steady_clock::now();
   if (now < nextFrameTickAt) {
     return;
