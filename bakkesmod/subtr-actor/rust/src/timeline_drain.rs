@@ -655,6 +655,30 @@ pub(crate) fn replay_annotations_from_timeline(
     annotations
 }
 
+/// Extracts detailed per-flick metadata from a replay's timeline events,
+/// pairing each `SaFlickDetail` with its `setup_start_frame` so callers can
+/// look up by either launch frame or annotation start frame.
+pub(crate) fn replay_flick_details_from_timeline(
+    replay_meta: &ReplayMeta,
+    timeline: &ReplayStatsTimelineEvents,
+) -> Vec<(u64, SaFlickDetail)> {
+    let index_map = replay_player_index_map(replay_meta);
+    timeline
+        .events
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::Flick(flick) => {
+                let player_index = replay_player_index(&index_map, &flick.player);
+                Some((
+                    flick.setup_start_frame as u64,
+                    sa_flick_detail(flick, player_index),
+                ))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// Pushes every drainable event of a full event view, as `DrainIndex` does
 /// incrementally.
 pub(crate) fn push_drainable_events_from_timeline(

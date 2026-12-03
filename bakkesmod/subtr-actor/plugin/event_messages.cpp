@@ -126,24 +126,46 @@ void SubtrActorPlugin::pushGoalEventMessage(const SaGoalEvent &event) {
 void SubtrActorPlugin::pushEventMessage(const SaMechanicEvent &event) {
   const bool isBlue = event.is_team_0 != 0;
   const bool isCorePlayerStat = corePlayerStatMechanicKind(event.kind);
+  std::optional<hud_flick::Metrics> flickMetrics;
+  if (event.kind == SaMechanicKindFlick) {
+    SaFlickDetail detail{};
+    const bool found =
+        (hudEventsAreReplay && replayAnnotations && readReplayFlickDetail &&
+         readReplayFlickDetail(replayAnnotations, event.frame_number, event.player_index, &detail) !=
+             0) ||
+        (!hudEventsAreReplay && engine && readFlickDetail &&
+         readFlickDetail(engine, event.frame_number, event.player_index, &detail) != 0);
+    if (found) {
+      flickMetrics = hud_flick::metricsFromDetail(detail);
+    }
+  }
+  const std::string baseLabel =
+      flickMetrics ? hud_flick::formatTitleLabel(*flickMetrics) : mechanicLabel(event.kind);
   const std::string action = event.confidence < 0.999f
                                  ? std::format(
                                        "{} ({:.0f}%)",
-                                       mechanicLabel(event.kind),
+                                       baseLabel,
                                        event.confidence * 100.0f)
-                                 : mechanicLabel(event.kind);
+                                 : baseLabel;
   const std::string label =
       std::format("{} {}", playerLabel(event.player_index, event.is_team_0), action);
+  std::string details = isCorePlayerStat
+                            ? "Shots, saves, assists"
+                            : event.confidence < 0.999f
+                                  ? std::format("{:.0f}% confidence", event.confidence * 100.0f)
+                                  : "high confidence";
+  if (flickMetrics) {
+    const std::string flickDetail = hud_flick::formatDetail(*flickMetrics);
+    if (!flickDetail.empty()) {
+      details = std::format("{} \xC2\xB7 {}", flickDetail, details);
+    }
+  }
   appendUiEvent(UiEventRecord{
       isCorePlayerStat ? "core" : "mechanics",
       mechanicToken(event.kind),
       playerLabel(event.player_index, event.is_team_0),
       label,
-      isCorePlayerStat
-          ? "Shots, saves, assists"
-          : event.confidence < 0.999f
-                ? std::format("{:.0f}% confidence", event.confidence * 100.0f)
-                : "high confidence",
+      std::move(details),
       isBlue ? LinearColor{80, 190, 255, 255} : LinearColor{255, 175, 80, 255},
       event.frame_number,
       event.time,

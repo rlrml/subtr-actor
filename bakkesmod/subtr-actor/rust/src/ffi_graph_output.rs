@@ -1,7 +1,7 @@
 use super::*;
 use subtr_actor::{
-    BoostCalculator, PlayerId, PlayerPossessionCalculator, StatLabel, boost_amount_to_percent,
-    stats::analysis_graph::StatsProjectionState,
+    BoostCalculator, FlickCalculator, FlickEvent, PlayerId, PlayerPossessionCalculator, StatLabel,
+    boost_amount_to_percent, stats::analysis_graph::StatsProjectionState,
 };
 
 /// Copies a live player's cumulative boost stats, including after match finish.
@@ -170,6 +170,146 @@ pub(crate) fn team_activity_snapshot(projection: &StatsProjectionState) -> SaTea
             ball.team_one_third_time,
         ],
     }
+}
+
+pub(crate) fn sa_flick_kind(kind: &str) -> SaFlickKind {
+    match kind {
+        "forward" => SaFlickKind::Forward,
+        "reverse" => SaFlickKind::Reverse,
+        "side" => SaFlickKind::Side,
+        _ => SaFlickKind::Other,
+    }
+}
+
+pub(crate) fn sa_flick_direction(direction: &str) -> SaFlickDirection {
+    match direction {
+        "left" => SaFlickDirection::Left,
+        "right" => SaFlickDirection::Right,
+        _ => SaFlickDirection::Center,
+    }
+}
+
+pub(crate) fn sa_flick_detail(event: &FlickEvent, player_index: u32) -> SaFlickDetail {
+    SaFlickDetail {
+        frame_number: event.frame as u64,
+        player_index,
+        kind: sa_flick_kind(&event.kind),
+        direction: sa_flick_direction(&event.direction),
+        ball_speed_change: event.ball_speed_change,
+        setup_duration: event.setup_duration,
+        confidence: event.confidence,
+    }
+}
+
+pub(crate) fn flick_stats_snapshot(
+    projection: &StatsProjectionState,
+    calculator: Option<&FlickCalculator>,
+    player: &PlayerId,
+) -> SaFlickStats {
+    let mut snapshot = SaFlickStats::default();
+    if let Some(stats) = projection.flick.player_stats().get(player) {
+        snapshot.count = stats.count;
+        snapshot.forward_count =
+            stats.event_count_with_labels(&[StatLabel::new("kind", "forward")]);
+        snapshot.reverse_count =
+            stats.event_count_with_labels(&[StatLabel::new("kind", "reverse")]);
+        snapshot.side_count = stats.event_count_with_labels(&[StatLabel::new("kind", "side")]);
+        snapshot.other_count = stats.event_count_with_labels(&[StatLabel::new("kind", "other")]);
+        snapshot.left_count = stats.event_count_with_labels(&[StatLabel::new("direction", "left")]);
+        snapshot.right_count =
+            stats.event_count_with_labels(&[StatLabel::new("direction", "right")]);
+        snapshot.center_count =
+            stats.event_count_with_labels(&[StatLabel::new("direction", "center")]);
+        snapshot.average_ball_speed_change = stats.average_ball_speed_change();
+        snapshot.average_setup_duration = stats.average_setup_duration();
+    }
+    if let Some(calculator) = calculator {
+        snapshot.best_ball_speed_change = calculator
+            .events()
+            .iter()
+            .filter(|event| &event.player == player)
+            .map(|event| event.ball_speed_change)
+            .fold(0.0_f32, f32::max);
+    }
+    snapshot
+}
+
+/// Reads detailed classification and launch metrics for a live flick matching
+/// `frame_number` (either the launch touch frame or setup start frame) and
+/// `player_index`. Remains readable after `subtr_actor_bakkesmod_finish`.
+///
+/// # Safety
+/// `engine` must be null or a valid engine pointer. `out_detail` must be null
+/// or point to writable storage for one `SaFlickDetail`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn subtr_actor_bakkesmod_read_flick_detail(
+    engine: *const SaEngine,
+    frame_number: u64,
+    player_index: u32,
+    out_detail: *mut SaFlickDetail,
+) -> u8 {
+    crate::ffi_guard(0, || {
+        let Some(engine) = (unsafe { raw_ref(engine) }) else {
+            return 0;
+        };
+        if out_detail.is_null() || engine.poisoned {
+            return 0;
+        }
+        let Ok(frame_number) = usize::try_from(frame_number) else {
+            return 0;
+        };
+        let player = player_id(player_index);
+        let Some(calculator) = engine.graph.state::<FlickCalculator>() else {
+            return 0;
+        };
+        let event =
+            calculator
+                .events()
+                .iter()
+                .rev()
+                .find(|event| event.player == player && event.frame == frame_number)
+                .or_else(|| {
+                    calculator.events().iter().rev().find(|event| {
+                        event.player == player && event.setup_start_frame == frame_number
+                    })
+                });
+        let Some(event) = event else {
+            return 0;
+        };
+        u8::from(unsafe { write_one(out_detail, sa_flick_detail(event, player_index)) })
+    })
+}
+
+/// Copies cumulative flick stats for a live player, including after match finish.
+///
+/// # Safety
+/// `engine` must be null or a valid engine pointer. `out_stats` must be null or
+/// point to writable storage for one `SaFlickStats`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn subtr_actor_bakkesmod_read_flick_stats(
+    engine: *const SaEngine,
+    player_index: u32,
+    out_stats: *mut SaFlickStats,
+) -> u8 {
+    crate::ffi_guard(0, || {
+        let Some(engine) = (unsafe { raw_ref(engine) }) else {
+            return 0;
+        };
+        let Some(projection) = activity_projection(engine) else {
+            return 0;
+        };
+        let player = player_id(player_index);
+        if !engine
+            .live_replay_meta
+            .as_ref()
+            .is_some_and(|meta| meta.player_order().any(|entry| entry.remote_id == player))
+        {
+            return 0;
+        }
+        let snapshot =
+            flick_stats_snapshot(projection, engine.graph.state::<FlickCalculator>(), &player);
+        u8::from(unsafe { write_one(out_stats, snapshot) })
+    })
 }
 
 unsafe fn live_graph_output_len(engine: *const SaEngine, output_name: &str) -> usize {

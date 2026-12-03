@@ -221,6 +221,7 @@ const std::vector<HudStatPageSpec> &hudStatPages() {
            {"Air dribble time", SaMechanicKindAirDribble, HudStatMetric::TotalSeconds},
            {"Longest air dribble", SaMechanicKindAirDribble, HudStatMetric::LongestSeconds},
        }},
+      {"FLICKS", {}, HudStatsPageData::Flicks},
       {"TOUCHES", {}, HudStatsPageData::Touches},
       {"POSSESSION", {}, HudStatsPageData::Possession},
       {"POSITIONING", {}, HudStatsPageData::Positioning},
@@ -363,6 +364,12 @@ void SubtrActorPlugin::appendLiveHudEvent(
           now - HUD_EVENT_LOOKBACK_SECONDS,
           std::min(event.shownStart, *handoff.handoffShownStart));
     }
+  } else if (annotation.kind == SaMechanicKindFlick) {
+    SaFlickDetail detail{};
+    if (engine && readFlickDetail &&
+        readFlickDetail(engine, annotation.end_frame, annotation.player_index, &detail) != 0) {
+      event.flick = hud_flick::metricsFromDetail(detail);
+    }
   }
   hudEvents.insert(
       std::upper_bound(
@@ -461,6 +468,18 @@ void SubtrActorPlugin::finishReplayAnnotationJob() {
   annotations.resize(
       writeReplayAnnotations(replayAnnotations, annotations.data(), annotations.size()));
   hudEvents = hudReplayEvents(annotations);
+  if (readReplayFlickDetail) {
+    for (HudEvent &event : hudEvents) {
+      if (event.kind != SaMechanicKindFlick) {
+        continue;
+      }
+      SaFlickDetail detail{};
+      if (readReplayFlickDetail(replayAnnotations, event.end_frame, event.player_index, &detail) !=
+          0) {
+        event.flick = hud_flick::metricsFromDetail(detail);
+      }
+    }
+  }
   hudEventsAreReplay = true;
   clearLiveAirDribblePreview();
 
@@ -624,7 +643,7 @@ void SubtrActorPlugin::buildHudToasts(
     }
 
     HudToast toast;
-    toast.label = hudLabel(event->kind);
+    toast.label = event->flick ? hud_flick::formatLabel(*event->flick) : hudLabel(event->kind);
     toast.player = playerLabel(event->player_index, event->is_team_0);
     toast.isTeam0 = event->is_team_0 != 0;
     toast.enter = hudEaseOut((now - event->shownStart) / HUD_ENTER_SECONDS);
@@ -635,6 +654,8 @@ void SubtrActorPlugin::buildHudToasts(
       toast.span = true;
       toast.live = false;
       toast.detail = hud_air_dribble::formatDetail(*event->airDribble);
+    } else if (event->flick) {
+      toast.detail = hud_flick::formatDetail(*event->flick);
     } else if (hudShownIsSpan(*event)) {
       toast.span = true;
       toast.live = now < event->shownEnd;
@@ -732,7 +753,7 @@ const SubtrActorPlugin::HudEvent *SubtrActorPlugin::buildHudCallout(
   const float visibleUntil = event.shownEnd + HUD_CALLOUT_HOLD_SECONDS;
   HudCallout &callout = frame.callout;
   callout.visible = true;
-  callout.label = hudLabel(event.kind);
+  callout.label = event.flick ? hud_flick::formatLabel(*event.flick) : hudLabel(event.kind);
   callout.player = playerLabel(event.player_index, event.is_team_0);
   callout.isTeam0 = event.is_team_0 != 0;
   callout.enter = hudEaseOut((now - event.shownStart) / HUD_ENTER_SECONDS);
@@ -747,6 +768,8 @@ const SubtrActorPlugin::HudEvent *SubtrActorPlugin::buildHudCallout(
   callout.rule = std::clamp(callout.rule, 0.0f, 1.0f);
   if (event.airDribble) {
     callout.detail = hud_air_dribble::formatDetail(*event.airDribble);
+  } else if (event.flick) {
+    callout.detail = hud_flick::formatDetail(*event.flick);
   } else if (hudShownIsSpan(event)) {
     callout.detail = hudSpanDetail(event, now);
   } else if (event.kind == SaMechanicKindGoal) {
@@ -876,6 +899,7 @@ void SubtrActorPlugin::buildHudWorldTags(
     const float enter = hudEaseOut((now - event->shownStart) / HUD_ENTER_SECONDS);
     const float alpha =
         enter * (1.0f - hudEaseIn(1.0f - (visibleUntil - now) / HUD_EXIT_SECONDS));
+    std::string label = event->flick ? hud_flick::formatLabel(*event->flick) : hudLabel(event->kind);
     std::string detail;
     bool span = false;
     bool live = false;
@@ -883,6 +907,8 @@ void SubtrActorPlugin::buildHudWorldTags(
       span = true;
       live = false;
       detail = hud_air_dribble::formatDetail(*event->airDribble);
+    } else if (event->flick) {
+      detail = hud_flick::formatTagDetail(*event->flick);
     } else if (hudShownIsSpan(*event)) {
       span = true;
       live = now < event->shownEnd;
@@ -891,7 +917,7 @@ void SubtrActorPlugin::buildHudWorldTags(
     pushWorldTag(
         player,
         event->is_team_0 != 0,
-        hudLabel(event->kind),
+        std::move(label),
         std::move(detail),
         span,
         live,
@@ -1460,6 +1486,8 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now, ServerWrap
     }
     if (data == HudStatsPageData::Boost) {
       buildBoostRows(panel, playerIndices, replayTime);
+    } else if (data == HudStatsPageData::Flicks) {
+      buildFlickRows(panel, playerIndices, replayTime);
     } else {
       buildActivityRows(panel, playerIndices, data, replayTime);
     }
@@ -1633,6 +1661,74 @@ void SubtrActorPlugin::buildBoostRows(
   addRow("Large pads stolen", &SaBoostStats::large_steals, "{:.0f}", false);
   addRow("Time empty", &SaBoostStats::empty_seconds, "{:.1f}s", true);
   addRow("Time full", &SaBoostStats::full_seconds, "{:.1f}s", true);
+}
+
+void SubtrActorPlugin::buildFlickRows(
+    HudStatsPanel &panel, const std::vector<uint32_t> &players, std::optional<float> replayTime) {
+  std::vector<std::optional<SaFlickStats>> snapshots;
+  snapshots.reserve(players.size());
+  for (const uint32_t player : players) {
+    if (!replayTime && clientSampling() && (!clientMechanics || player != localSampleIndex)) {
+      snapshots.push_back(std::nullopt);
+      continue;
+    }
+    SaFlickStats stats{};
+    const bool read = replayTime
+                          ? (replayStats && readReplayFlickStats &&
+                             readReplayFlickStats(replayStats, *replayTime, player, &stats) != 0)
+                          : (engine && readFlickStats &&
+                             readFlickStats(engine, player, &stats) != 0);
+    snapshots.push_back(read ? std::optional{stats} : std::nullopt);
+  }
+
+  auto addRow = [&](const char *label, auto field, const char *format, bool requireCount) {
+    float best = 0.0f;
+    std::vector<std::optional<float>> values;
+    values.reserve(snapshots.size());
+    for (const auto &stats : snapshots) {
+      if (!stats) {
+        values.push_back(std::nullopt);
+      } else if (requireCount && stats->count == 0) {
+        values.push_back(0.0f);
+      } else {
+        const float value = static_cast<float>((*stats).*field);
+        best = std::max(best, value);
+        values.push_back(value);
+      }
+    }
+    HudStatsRow row;
+    row.label = label;
+    for (size_t index = 0; index < values.size(); ++index) {
+      const auto &stats = snapshots[index];
+      const auto value = values[index];
+      if (!stats || !value) {
+        row.values.emplace_back("N/A");
+        row.fractions.push_back(0.0f);
+        row.best.push_back(false);
+        continue;
+      }
+      if (*value <= 0.0f || (requireCount && stats->count == 0)) {
+        row.values.emplace_back("-");
+        row.fractions.push_back(0.0f);
+        row.best.push_back(false);
+        continue;
+      }
+      row.values.push_back(std::vformat(format, std::make_format_args(*value)));
+      row.fractions.push_back(best > 0.0f ? std::clamp(*value / best, 0.0f, 1.0f) : 0.0f);
+      row.best.push_back(best > 0.0f && *value >= best);
+    }
+    panel.rows.push_back(std::move(row));
+  };
+
+  addRow("Flicks", &SaFlickStats::count, "{:.0f}", false);
+  addRow("Forward", &SaFlickStats::forward_count, "{:.0f}", false);
+  addRow("Reverse", &SaFlickStats::reverse_count, "{:.0f}", false);
+  addRow("Side", &SaFlickStats::side_count, "{:.0f}", false);
+  addRow("Left", &SaFlickStats::left_count, "{:.0f}", false);
+  addRow("Right", &SaFlickStats::right_count, "{:.0f}", false);
+  addRow("Avg. impulse", &SaFlickStats::average_ball_speed_change, "{:.0f}uu/s", true);
+  addRow("Best impulse", &SaFlickStats::best_ball_speed_change, "{:.0f}uu/s", true);
+  addRow("Avg. setup", &SaFlickStats::average_setup_duration, "{:.1f}s", true);
 }
 
 void SubtrActorPlugin::buildActivityRows(
