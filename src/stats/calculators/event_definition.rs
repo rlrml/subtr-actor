@@ -785,6 +785,7 @@ define_stats_event!(
     approach = [
         "Use continuous ball-control tracking to build player-owned sequences while live play is active.",
         "Sample grounded carries from close horizontal/vertical ball gaps over the car, excluding wall contact.",
+        "Bridge brief runs of non-qualifying frames (up to 0.3s, with no other player touching) so the ball sliding past the car's footprint does not split one carry in two.",
         "Sample air dribbles with the air-dribble policy, then emit completed sequences that meet the duration and validity rules for their carry kind.",
     ],
     scope = EventScope::Player
@@ -1364,9 +1365,10 @@ pub(crate) const PASS_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
 )];
 
 pub(crate) const BALL_CARRY_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
+    // A carry commits once its gap tolerance runs out without a resuming frame.
     &BALL_CARRY_EVENT_DEFINITION,
     "ball_carry",
-    FinalizationHorizon::EndPlus(0.0),
+    FinalizationHorizon::EndPlus(super::BALL_CARRY_MAX_GAP_SECONDS),
     "ball_carry",
     "BallCarryNode",
     "BallCarryCalculator",
