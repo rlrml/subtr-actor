@@ -214,6 +214,21 @@ void hudDrawTimelineMark(
   }
 }
 
+bool hudStatsButton(
+    std::vector<SubtrActorPlugin::HudStatsControl> *controls,
+    SubtrActorPlugin::HudStatsAction action,
+    ImVec2 min,
+    ImVec2 max) {
+  if (!controls) {
+    return false;
+  }
+  const ImVec2 display = ImGui::GetIO().DisplaySize;
+  controls->push_back({action, min.x / display.x, min.y / display.y,
+                              max.x / display.x, max.y / display.y});
+  const ImVec2 mouse = ImGui::GetMousePos();
+  return mouse.x >= min.x && mouse.x < max.x && mouse.y >= min.y && mouse.y < max.y;
+}
+
 void hudDrawStatsTimeline(
     ImDrawList *drawList,
     const SubtrActorPlugin::HudStatsTimeline &timeline,
@@ -232,7 +247,8 @@ void hudDrawStatsTimeline(
     const HudFont &nameFont,
     const HudFont &smallFont,
     const HudFont &valueFont,
-    const HudFont &monoFont) {
+    const HudFont &monoFont,
+    std::vector<SubtrActorPlugin::HudStatsControl> *controls) {
   using MarkKind = SubtrActorPlugin::HudTimelineMarkKind;
   struct HudLegendItem {
     // No mark: the span bar.
@@ -436,8 +452,11 @@ void hudDrawStatsTimeline(
     const ImVec2 cellMax{
         keyOrigin.x + keyLayout.cellMax[index].x, keyOrigin.y + keyLayout.cellMax[index].y};
     const float rounding = 3.0f * scale;
-    if (entry.shown) {
-      drawList->AddRectFilled(cellMin, cellMax, hudColor(HUD_TEXT, 0.07f), rounding);
+    const bool hovered = hudStatsButton(
+        controls, {SubtrActorPlugin::HudStatsAction::Kind::TimelineEvent,
+                   static_cast<size_t>(entry.mechanic)}, cellMin, cellMax);
+    if (entry.shown || hovered) {
+      drawList->AddRectFilled(cellMin, cellMax, hudColor(HUD_TEXT, hovered ? 0.16f : 0.07f), rounding);
     }
     if (entry.cursor) {
       drawList->AddRect(
@@ -493,7 +512,8 @@ ImVec2 hudDrawStatsPanel(
     const HudFont &nameFont,
     const HudFont &smallFont,
     const HudFont &valueFont,
-    const HudFont &monoFont) {
+    const HudFont &monoFont,
+    std::vector<SubtrActorPlugin::HudStatsControl> *controls) {
   const size_t columnCount = panel.columns.size();
   const float padding = 22.0f * scale;
   const float labelColumnWidth = 270.0f * scale;
@@ -599,6 +619,18 @@ ImVec2 hudDrawStatsPanel(
       ImVec2{max.x, min.y + titleHeight},
       hudColor(HUD_GOLD, 0.9f));
   const float titleY = min.y + (titleHeight - labelFont.pixels) * 0.5f - scale;
+  float scopeRight = max.x - padding;
+  if (panel.clickable) {
+    const float closeWidth = hudTextWidth(smallFont, "CLOSE");
+    const float closeX = scopeRight - closeWidth;
+    const bool hovered = hudStatsButton(
+        controls, {SubtrActorPlugin::HudStatsAction::Kind::Close},
+        {closeX - 9.0f * scale, min.y}, {max.x, min.y + titleHeight});
+    hudDrawText(drawList, smallFont,
+        ImVec2{closeX, min.y + (titleHeight - smallFont.pixels) * 0.5f},
+        hovered ? HUD_GOLD_TEXT : HUD_TEXT, 1.0f, "CLOSE");
+    scopeRight = closeX - 20.0f * scale;
+  }
   hudDrawText(
       drawList,
       labelFont,
@@ -623,7 +655,7 @@ ImVec2 hudDrawStatsPanel(
       drawList,
       smallFont,
       ImVec2{
-          max.x - padding - hudTextWidth(smallFont, panel.scope),
+          scopeRight - hudTextWidth(smallFont, panel.scope),
           min.y + (titleHeight - smallFont.pixels) * 0.5f,
       },
       HUD_GOLD,
@@ -636,12 +668,16 @@ ImVec2 hudDrawStatsPanel(
     const bool active = index == panel.page;
     const float tabWidth = hudTextWidth(nameFont, panel.pages[index]);
     const float textY = tabsTop + (tabsHeight - nameFont.pixels) * 0.5f;
+    const bool hovered = hudStatsButton(
+        controls, {SubtrActorPlugin::HudStatsAction::Kind::Page, index},
+        {tabX - 8.0f * scale, tabsTop},
+        {tabX + tabWidth + 8.0f * scale, tabsTop + tabsHeight});
     hudDrawText(
         drawList,
         nameFont,
         ImVec2{tabX, textY},
         active ? HUD_GOLD_TEXT : HUD_TEXT,
-        active ? 1.0f : 0.5f,
+        active || hovered ? 1.0f : 0.5f,
         panel.pages[index]);
     if (active) {
       drawList->AddRectFilled(
@@ -673,7 +709,8 @@ ImVec2 hudDrawStatsPanel(
         nameFont,
         smallFont,
         valueFont,
-        monoFont);
+        monoFont,
+        controls);
   } else {
     const float columnsLeft = min.x + padding + labelColumnWidth;
     const float headerTop = bodyTop;
@@ -1087,6 +1124,7 @@ void SubtrActorPlugin::renderHud() {
   if (frame.stats.open) {
     const HudFont valueFont = resolveFont(frame.valueFont, 23.0f * scale);
     const HudFont monoFont = resolveFont(frame.monoFont, 14.0f * scale);
+    std::vector<HudStatsControl> controls;
     auto drawPanel = [&](ImDrawList *target, float factor) {
       auto resize = [factor](HudFont font) {
         font.pixels *= factor;
@@ -1101,15 +1139,18 @@ void SubtrActorPlugin::renderHud() {
           resize(nameFont),
           resize(smallFont),
           resize(valueFont),
-          resize(monoFont));
+          resize(monoFont),
+          target && frame.stats.clickable ? &controls : nullptr);
     };
-    float factor = 1.0f;
-    if (frame.stats.postGame) {
-      // Its top is pinned over the game's scoreboard; long pages shrink to fit.
-      const ImVec2 size = drawPanel(nullptr, 1.0f);
-      factor = std::clamp(
-          std::min(display.y * 0.805f / size.y, display.x * 0.735f / size.x), 0.5f, 1.0f);
-    }
+    const ImVec2 size = drawPanel(nullptr, 1.0f);
+    const float heightLimit = frame.stats.postGame ? 0.805f : 0.94f;
+    const float widthLimit = frame.stats.postGame ? 0.735f : 0.96f;
+    const float factor = std::clamp(
+        std::min(display.y * heightLimit / size.y, display.x * widthLimit / size.x), 0.5f, 1.0f);
     drawPanel(drawList, factor);
+    std::lock_guard lock(hudMutex);
+    hudStatsControls = std::move(controls);
+    hudStatsControlsPage = frame.stats.page;
+    hudStatsControlsRenderedAt = std::chrono::steady_clock::now();
   }
 }

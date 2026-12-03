@@ -333,6 +333,22 @@ typedef struct SaAirDribbleSnapshot {
   uint8_t qualified;
 } SaAirDribbleSnapshot;
 
+typedef struct SaBoostStats {
+  float tracked_seconds;
+  float average_boost;
+  float collected;
+  float stolen;
+  float used;
+  float wasted;
+  float collected_per_minute;
+  float empty_seconds;
+  float full_seconds;
+  uint32_t small_pads;
+  uint32_t large_pads;
+  uint32_t small_steals;
+  uint32_t large_steals;
+} SaBoostStats;
+
 SaEngine *subtr_actor_bakkesmod_engine_create(void);
 SaReplayAnnotations *subtr_actor_bakkesmod_replay_annotations_create(
     const char *replay_path);
@@ -528,6 +544,8 @@ uint8_t subtr_actor_bakkesmod_read_completed_air_dribble(
     const SaEngine *engine,
     uint64_t start_frame,
     SaAirDribbleSnapshot *out_snapshot);
+uint8_t subtr_actor_bakkesmod_read_boost_stats(
+    const SaEngine *engine, uint32_t player_index, SaBoostStats *out_stats);
 
 #ifdef __cplusplus
 }

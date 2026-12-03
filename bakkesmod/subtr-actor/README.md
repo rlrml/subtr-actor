@@ -5,7 +5,7 @@ advanced stats table for the match.
 
 ## Mechanics HUD
 
-The HUD is passive: it never takes mouse or keyboard input.
+The mechanic feed is passive. The advanced stats panel has its own navigation shortcuts.
 
 - **Event feed** (top right by default): one line per detected mechanic with
   the player's name and team colour. Ball carries and air dribbles show a
@@ -112,10 +112,20 @@ same detections, one column per player. Bind it to a key or controller button,
 for example `bind F7 subtr_actor_stats_toggle`. During live play, Page Up or
 Page Down opens the panel with totals so far, and Esc closes it. While it is
 open, Page Up / Page Down or D-pad left / right change the page (Mechanics, Ball control,
-Playmaking, Physical, Scoring, Timeline); `subtr_actor_stats_next` and
+Playmaking, Physical, Boost, Scoring, Timeline); `subtr_actor_stats_next` and
 `subtr_actor_stats_prev` do the same. In a replay the totals cover the match up
 to the current playback time; `subtr_actor_stats_scope` switches to full-match
 totals.
+
+When Rocket League shows a mouse cursor, click a tab to change pages, a
+Timeline filter to show or hide it, or **Close** to dismiss the panel. To use
+the mouse mid-match, pause the game and open the panel with Page Up or Page Down.
+
+The **Boost** page shows each player's average tank level, boost used,
+collected, stolen and wasted, small and large pad pickups and steals, and time
+at empty or full. In a live match it shows totals so far and marks unavailable
+client stats `N/A`. Replay playback shows the pickup count through the selected
+time, or across the full match when that scope is selected.
 
 When a live match ends, the panel takes the place of the game's post-game
 scoreboard: it appears after the winners' podium, sits over the scoreboard,

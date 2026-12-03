@@ -1,4 +1,54 @@
 use super::*;
+use subtr_actor::{BoostCalculator, boost_amount_to_percent};
+
+/// Copies a live player's cumulative boost stats, including after match finish.
+/// Returns zero without writing when no stats are available.
+///
+/// # Safety
+/// `engine` must be null or a valid engine pointer. `out_stats` must be null or
+/// point to writable storage for one `SaBoostStats`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn subtr_actor_bakkesmod_read_boost_stats(
+    engine: *const SaEngine,
+    player_index: u32,
+    out_stats: *mut SaBoostStats,
+) -> u8 {
+    crate::ffi_guard(0, || {
+        let Some(engine) = (unsafe { raw_ref(engine) }) else {
+            return 0;
+        };
+        if out_stats.is_null() || engine.poisoned {
+            return 0;
+        }
+        let Some(stats) = engine
+            .graph
+            .state::<BoostCalculator>()
+            .and_then(|calculator| {
+                calculator
+                    .player_boost_stats()
+                    .get(&player_id(player_index))
+            })
+        else {
+            return 0;
+        };
+        let snapshot = SaBoostStats {
+            tracked_seconds: stats.tracked_time,
+            average_boost: boost_amount_to_percent(stats.average_boost_amount()),
+            collected: boost_amount_to_percent(stats.amount_collected),
+            stolen: boost_amount_to_percent(stats.amount_stolen),
+            used: boost_amount_to_percent(stats.amount_used),
+            wasted: boost_amount_to_percent(stats.overfill_total),
+            collected_per_minute: boost_amount_to_percent(stats.bpm()),
+            empty_seconds: stats.time_zero_boost,
+            full_seconds: stats.time_hundred_boost,
+            small_pads: stats.small_pads_collected,
+            large_pads: stats.big_pads_collected,
+            small_steals: stats.small_pads_stolen,
+            large_steals: stats.big_pads_stolen,
+        };
+        u8::from(unsafe { write_one(out_stats, snapshot) })
+    })
+}
 
 unsafe fn live_graph_output_len(engine: *const SaEngine, output_name: &str) -> usize {
     unsafe { raw_ref(engine) }
