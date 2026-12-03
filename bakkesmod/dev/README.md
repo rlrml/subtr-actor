@@ -2,9 +2,8 @@
 
 `rl-testbed` runs the real game with BakkesMod and this repository's plugins
 from a Heroic Games Launcher install, so plugin changes can be built, loaded,
-driven, and looked at without Windows. By default everything runs on a headless
-`sway` compositor with audio routed to a null sink: nothing appears on the
-desktop.
+driven, and looked at without Windows. The game runs on a headless `sway`
+compositor with private Xwayland sockets and audio routed to a null sink.
 
 It reads the wine prefix, Proton build, and install path from Heroic's config
 (`~/.config/heroic`, app `Sugar`), launches the game offline with `-noeac`, and
@@ -14,7 +13,8 @@ controls it through BakkesMod's RCON plugin.
 
 - Rocket League installed through Heroic, and BakkesMod installed in the same
   prefix (`plugin load rconplugin` in its `cfg/plugins.cfg`).
-- `nix`, `steam-run`, `legendary`, `jq`, `grim`, `xdotool`, `pactl`, and Python
+- `nix`, `bwrap` (Bubblewrap), `steam-run`, `legendary`, `jq`, `grim`,
+  `xdotool`, `pactl`, and Python
   with `websockets`. `sway`, `libxcomposite`, and `wf-recorder` are fetched
   from nixpkgs on first use.
 
@@ -39,9 +39,9 @@ the game has exited, so normal play never runs the test-bed build.
 
 `reload` takes about a minute and does not restart the game. `replay`
 takes a file name from the prefix's `DemosEpic` folder or an absolute path.
-`start --visible` runs the game on the current desktop instead of the headless
-compositor. `crash` prints the last crash stack from the game's log; the frames
-inside the plugin are addresses, which a linker map (`lld-link /MAP`) resolves.
+For desktop play, follow [Playing on Linux](../subtr-actor/README.md#playing-on-linux)
+and launch from Heroic. `crash` prints the last crash stack from the game's
+log. A linker map (`lld-link /MAP`) resolves addresses inside the plugin.
 
 ## Checking live detection with scripted inputs
 
