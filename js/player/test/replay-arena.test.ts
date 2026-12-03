@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  ARENA_WALL_FILLET_RADIUS,
   STANDARD_SOCCAR_ARENA,
   arenaFloorOutline,
   arenaWallCorners,
+  arenaWallOutline,
+  arenaWallProfile,
   clipOutlineToHalf,
   estimateGroundHeight,
   isStandardSoccarArena,
@@ -23,6 +24,9 @@ const DROPSHOT: ReplayArena = {
   back_wall_y: 4591.65,
   corner_cut_x: 2651,
   corner_cut_y: 4591.65,
+  wall_joint_radius: 1482,
+  floor_ramp_radius: 256,
+  ceiling_ramp_radius: 512,
   goal: "Floor",
 };
 
@@ -87,8 +91,25 @@ test("the floor outline follows the walls with rounded joints", () => {
 
   // The hexagon's midfield corner is rounded back from where its walls meet.
   const widestX = Math.max(...arenaFloorOutline(DROPSHOT).map(([x]) => x));
-  assert.ok(widestX < DROPSHOT.side_wall_x - 100);
-  assert.ok(widestX > DROPSHOT.side_wall_x - ARENA_WALL_FILLET_RADIUS);
+  assert.ok(Math.abs(widestX - 5072.7) < 1, `${widestX}`);
+});
+
+test("walls curve out of the floor and into the ceiling", () => {
+  const profile = arenaWallProfile(DROPSHOT);
+  const close = (actual: number, expected: number) => Math.abs(actual - expected) < 1e-9;
+  assert.ok(close(profile[0]!.inset, 256) && close(profile[0]!.z, DROPSHOT.floor_z));
+  assert.ok(close(profile.at(-1)!.inset, 512) && close(profile.at(-1)!.z, DROPSHOT.ceiling_z));
+  const flat = profile.filter(({ inset }) => Math.abs(inset) < 1e-9);
+  assert.ok(close(flat[0]!.z, DROPSHOT.floor_z + 256));
+  assert.ok(close(flat.at(-1)!.z, DROPSHOT.ceiling_z - 512));
+  for (let index = 1; index < profile.length; index += 1) {
+    assert.ok(profile[index]!.z >= profile[index - 1]!.z);
+  }
+
+  for (const { point, normal } of arenaWallOutline(DROPSHOT)) {
+    assert.ok(Math.abs(Math.hypot(normal[0], normal[1]) - 1) < 1e-9);
+    assert.ok(point[0] * normal[0] + point[1] * normal[1] > 0, "normals point outward");
+  }
 });
 
 test("ball shape follows the ball archetype", () => {

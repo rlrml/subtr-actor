@@ -2,12 +2,14 @@
 import type { ArenaGoal } from "./ArenaGoal.ts";
 
 /**
- * Flat-surface dimensions of an arena, in unreal units from the origin.
+ * The shape of an arena, in unreal units from the origin.
  *
  * The walls are flat side walls at `|x| = side_wall_x` and end walls at
  * `|y| = back_wall_y`, joined by flat corner walls that run from
  * `(side_wall_x, back_wall_y - corner_cut_y)` to
- * `(side_wall_x - corner_cut_x, back_wall_y)` in each quadrant.
+ * `(side_wall_x - corner_cut_x, back_wall_y)` in each quadrant. Walls round
+ * into each other, and curve into the floor and the ceiling; those radii are
+ * taken from each arena's collision mesh.
  */
 export type ArenaGeometry = { floor_z: number, ceiling_z: number, side_wall_x: number, back_wall_y: number,
 /**
@@ -17,4 +19,16 @@ corner_cut_x: number,
 /**
  * Length each corner wall cuts off the side wall it joins.
  */
-corner_cut_y: number, goal: ArenaGoal, };
+corner_cut_y: number,
+/**
+ * Radius of the rounding where two walls join.
+ */
+wall_joint_radius: number,
+/**
+ * Radius of the quarter pipe where the walls meet the floor.
+ */
+floor_ramp_radius: number,
+/**
+ * Radius of the curve where the walls meet the ceiling.
+ */
+ceiling_ramp_radius: number, goal: ArenaGoal, };

@@ -8,6 +8,7 @@ import {
   DROPSHOT_TILE_DAMAGED,
   DROPSHOT_TILE_DESTROYED,
   DROPSHOT_TILE_INTACT,
+  clipToConvexPolygon,
   dropshotTileStateAt,
   insetConvexPolygon,
   tiledAreaBoundary,
@@ -91,9 +92,14 @@ function shapeOf(points: readonly ArenaPoint[]): THREE.Shape {
   return new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
 }
 
+/**
+ * `tileArea` is the flat of the floor: tiles are cut off where the walls curve
+ * up out of it. `arenaOutline` is where the walls stand.
+ */
 export function buildDropshotFloor(
   floor: ReplayDropshotFloor,
   arenaOutline: readonly ArenaPoint[],
+  tileArea: readonly ArenaPoint[],
   floorZ: number,
   floorColor: number,
   teamColors: readonly [number, number],
@@ -107,14 +113,14 @@ export function buildDropshotFloor(
     new THREE.Color(floorColor).lerp(new THREE.Color(teamColors[team]), 0.5);
   const seamColor = new THREE.Color(SEAM_COLOR);
 
+  const outlines = floor.tiles.map((tile) => clipToConvexPolygon(tile.outline, tileArea));
   const topPositions: number[] = [];
   const topColors: number[] = [];
   const wallPositions: number[] = [];
   const wallColors: number[] = [];
-  const tiles: TileGeometry[] = floor.tiles.map((tile) => {
-    const outer = tile.outline;
-    const inner = insetConvexPolygon(outer, TILE_SEAM_INSET);
-    const count = outer.length;
+  const tiles: TileGeometry[] = floor.tiles.map((tile, tileIndex) => {
+    const outer = outlines[tileIndex]!;
+    const inner = outer.length < 3 ? [] : insetConvexPolygon(outer, TILE_SEAM_INSET);
     const base = topPositions.length / 3;
     const fill = fillColor(tile.team, DROPSHOT_TILE_INTACT);
     // The seam ring's outer and inner corners, then the fill's corners.
@@ -129,18 +135,26 @@ export function buildDropshotFloor(
       }
     }
     const topIndices: number[] = [];
-    for (let index = 0; index < count; index += 1) {
-      const next = (index + 1) % count;
-      topIndices.push(base + index, base + next, base + count + next);
-      topIndices.push(base + index, base + count + next, base + count + index);
+    const toVector = ([x, y]: ArenaPoint) => new THREE.Vector2(x, y);
+    const seam =
+      outer.length < 3
+        ? []
+        : THREE.ShapeUtils.triangulateShape(
+            outer.map(toVector),
+            inner.length < 3 ? [] : [inner.map(toVector)],
+          );
+    for (const face of seam) {
+      topIndices.push(base + face[0]!, base + face[1]!, base + face[2]!);
     }
-    const fillVertexStart = base + count * 2;
-    for (let index = 1; index < count - 1; index += 1) {
+    const fillVertexStart = base + outer.length + inner.length;
+    for (let index = 1; index < inner.length - 1; index += 1) {
       topIndices.push(fillVertexStart, fillVertexStart + index, fillVertexStart + index + 1);
     }
     const wallIndices: number[] = [];
-    pushWalls(outer, floorZ, wallColor(tile.team), wallPositions, wallColors, wallIndices);
-    return { topIndices, wallIndices, fillVertexStart, fillVertexCount: count };
+    if (outer.length >= 3) {
+      pushWalls(outer, floorZ, wallColor(tile.team), wallPositions, wallColors, wallIndices);
+    }
+    return { topIndices, wallIndices, fillVertexStart, fillVertexCount: inner.length };
   });
 
   const topGeometry = coloredGeometry(topPositions, topColors);
@@ -161,7 +175,7 @@ export function buildDropshotFloor(
   group.add(new THREE.Mesh(wallGeometry, basicMaterial()));
 
   // The strip between the tiles and the walls, and the walls below its edge.
-  const boundary = tiledAreaBoundary(floor.tiles.map((tile) => tile.outline));
+  const boundary = tiledAreaBoundary(outlines.filter((outline) => outline.length >= 3));
   const apronShape = shapeOf(arenaOutline);
   apronShape.holes.push(new THREE.Path(boundary.map(([x, y]) => new THREE.Vector2(x, y))));
   const apronGeometry = flatGeometry(apronShape, floorZ);

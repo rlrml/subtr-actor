@@ -8,10 +8,14 @@
  */
 import * as THREE from "three";
 import {
-  arenaFloorOutline,
   arenaWallCorners,
+  arenaWallOutline,
+  arenaWallProfile,
   clipOutlineToHalf,
+  insetWallOutline,
   type ArenaPoint,
+  type ArenaWallPoint,
+  type ArenaWallProfilePoint,
   type ReplayArena,
 } from "../../replay-arena";
 import type { ReplayDropshotFloor } from "../../replay-dropshot";
@@ -65,14 +69,24 @@ function floorGeometry(outline: readonly ArenaPoint[], z: number): THREE.BufferG
   return geometry;
 }
 
-function wallMesh(outline: readonly ArenaPoint[], floorZ: number, ceilingZ: number): THREE.Mesh {
+/** The walls as a surface swept round the arena along their cross-section. */
+function wallMesh(
+  outline: readonly ArenaWallPoint[],
+  profile: readonly ArenaWallProfilePoint[],
+): THREE.Mesh {
   const positions: number[] = [];
   const indices: number[] = [];
-  outline.forEach(([x, y], index) => {
-    positions.push(x, floorZ, y, x, ceilingZ, y);
-    const next = ((index + 1) % outline.length) * 2;
-    const base = index * 2;
-    indices.push(base, next, base + 1, base + 1, next, next + 1);
+  const rows = profile.length;
+  outline.forEach(({ point, normal }, column) => {
+    for (const { inset, z } of profile) {
+      positions.push(point[0] - normal[0] * inset, z, point[1] - normal[1] * inset);
+    }
+    const base = column * rows;
+    const next = ((column + 1) % outline.length) * rows;
+    for (let row = 0; row < rows - 1; row += 1) {
+      indices.push(base + row, next + row, base + row + 1);
+      indices.push(base + row + 1, next + row, next + row + 1);
+    }
   });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -289,21 +303,28 @@ export function buildProceduralArena(
   const group = new THREE.Group();
   group.name = "proceduralArena";
   const raycastMeshes: THREE.Mesh[] = [];
-  const outline = arenaFloorOutline(arena);
+  const wallOutline = arenaWallOutline(arena);
+  const wallProfile = arenaWallProfile(arena);
+  // The floor runs out to where the walls stand, under their curve.
+  const outline = insetWallOutline(wallOutline, 0);
+  const ringAt = ({ inset, z }: ArenaWallProfilePoint, lift = 0) =>
+    insetWallOutline(wallOutline, inset).map(([x, y]) => toScene(x, y, z + lift));
   const scoresThroughFloor = arena.goal === "Floor";
   const floorTint = scoresThroughFloor ? 0.26 : 0.08;
 
   const markingZ = arena.floor_z + 2;
   const markings = lineMaterial(LINE_COLOR, 0.55);
-  group.add(
-    closedLine(
-      outline.map(([x, y]) => toScene(x, y, markingZ)),
-      markings,
-    ),
-  );
+  group.add(closedLine(ringAt(wallProfile[0]!, 2), markings));
 
   const tiledFloor = dropshotFloor
-    ? buildDropshotFloor(dropshotFloor, outline, arena.floor_z, FLOOR_COLOR, TEAM_COLORS)
+    ? buildDropshotFloor(
+        dropshotFloor,
+        outline,
+        insetWallOutline(wallOutline, wallProfile[0]!.inset),
+        arena.floor_z,
+        FLOOR_COLOR,
+        TEAM_COLORS,
+      )
     : null;
   if (tiledFloor) {
     group.add(tiledFloor.group);
@@ -349,36 +370,45 @@ export function buildProceduralArena(
     );
   }
 
-  const walls = wallMesh(outline, arena.floor_z, arena.ceiling_z);
+  const walls = wallMesh(wallOutline, wallProfile);
   group.add(walls);
   raycastMeshes.push(walls);
 
-  const cage = lineMaterial(WALL_COLOR, 0.32);
-  const wallHeight = arena.ceiling_z - arena.floor_z;
-  for (const fraction of [1 / 3, 2 / 3, 1]) {
-    const z = arena.floor_z + wallHeight * fraction;
-    group.add(
-      closedLine(
-        outline.map(([x, y]) => toScene(x, y, z)),
-        lineMaterial(WALL_COLOR, fraction === 1 ? 0.6 : 0.22),
-      ),
-    );
+  // Rings where each curve starts and ends, and up the flat of the wall.
+  const curveSteps = wallProfile.length / 2 - 1;
+  const flatBottom = wallProfile[curveSteps]!;
+  const flatTop = wallProfile[curveSteps + 1]!;
+  const cage = lineMaterial(WALL_COLOR, 0.22);
+  for (const ring of [
+    flatBottom,
+    { inset: 0, z: flatBottom.z + (flatTop.z - flatBottom.z) / 2 },
+    flatTop,
+  ]) {
+    group.add(closedLine(ringAt(ring), cage));
   }
+  group.add(closedLine(ringAt(wallProfile.at(-1)!), lineMaterial(WALL_COLOR, 0.6)));
+
+  // Ribs following the wall's cross-section at each joint.
   group.add(
     lineSegments(
       arenaWallCorners(arena).flatMap(([x, y]) => {
-        // Wall corners sit outside the rounded outline; pull each post onto it.
-        const nearest = outline.reduce((best, point) =>
-          Math.hypot(point[0] - x, point[1] - y) < Math.hypot(best[0] - x, best[1] - y)
-            ? point
+        // Wall corners sit outside the rounded outline; pull each rib onto it.
+        const nearest = wallOutline.reduce((best, candidate) =>
+          Math.hypot(candidate.point[0] - x, candidate.point[1] - y) <
+          Math.hypot(best.point[0] - x, best.point[1] - y)
+            ? candidate
             : best,
         );
-        return [
-          toScene(nearest[0], nearest[1], arena.floor_z),
-          toScene(nearest[0], nearest[1], arena.ceiling_z),
-        ];
+        const rib = wallProfile.map(({ inset, z }) =>
+          toScene(
+            nearest.point[0] - nearest.normal[0] * inset,
+            nearest.point[1] - nearest.normal[1] * inset,
+            z,
+          ),
+        );
+        return rib.slice(1).flatMap((point, index) => [rib[index]!, point]);
       }),
-      cage,
+      lineMaterial(WALL_COLOR, 0.32),
     ),
   );
 

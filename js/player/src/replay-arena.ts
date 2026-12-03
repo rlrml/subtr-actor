@@ -9,11 +9,11 @@ export const STANDARD_SOCCAR_ARENA: ReplayArena = {
   back_wall_y: 5120,
   corner_cut_x: 1152,
   corner_cut_y: 1152,
+  wall_joint_radius: 900,
+  floor_ramp_radius: 256,
+  ceiling_ramp_radius: 512,
   goal: { Mouth: { line_y: 5120, half_width_x: 892.755, height_z: 642.775 } },
 };
-
-/** Radius the arena's wall joints are rounded with. */
-export const ARENA_WALL_FILLET_RADIUS = 900;
 
 const STANDARD_MATCH_TOLERANCE = 1;
 
@@ -74,16 +74,19 @@ export function arenaWallCorners(arena: ReplayArena): ArenaPoint[] {
   });
 }
 
+export interface ArenaWallPoint {
+  point: ArenaPoint;
+  /** Outward unit normal of the wall there. */
+  normal: ArenaPoint;
+}
+
 /**
- * The arena's floor outline with its wall joints rounded, counter-clockwise.
+ * The line the arena's flat walls stand on, with the joints between them
+ * rounded, counter-clockwise.
  */
-export function arenaFloorOutline(
-  arena: ReplayArena,
-  filletRadius = ARENA_WALL_FILLET_RADIUS,
-  segmentsPerFillet = 6,
-): ArenaPoint[] {
+export function arenaWallOutline(arena: ReplayArena, segmentsPerJoint = 12): ArenaWallPoint[] {
   const corners = arenaWallCorners(arena);
-  const outline: ArenaPoint[] = [];
+  const outline: ArenaWallPoint[] = [];
   for (let index = 0; index < corners.length; index += 1) {
     const corner = corners[index]!;
     const previous = corners[(index + corners.length - 1) % corners.length]!;
@@ -101,9 +104,16 @@ export function arenaFloorOutline(
         Math.min(1, inDirection[0]! * outDirection[0]! + inDirection[1]! * outDirection[1]!),
       ),
     );
-    const tangentLength = Math.min(filletRadius * Math.tan(turn / 2), inLength / 2, outLength / 2);
+    const tangentLength = Math.min(
+      arena.wall_joint_radius * Math.tan(turn / 2),
+      inLength / 2,
+      outLength / 2,
+    );
     if (turn < 1e-3 || tangentLength < 1) {
-      outline.push(corner);
+      // The outline runs counter-clockwise, so outward is to the right.
+      const normal = [inDirection[1]! + outDirection[1]!, -inDirection[0]! - outDirection[0]!];
+      const length = Math.hypot(normal[0]!, normal[1]!);
+      outline.push({ point: corner, normal: [normal[0]! / length, normal[1]! / length] });
       continue;
     }
     const radius = tangentLength / Math.tan(turn / 2);
@@ -111,15 +121,66 @@ export function arenaFloorOutline(
       corner[0] - inDirection[0]! * tangentLength,
       corner[1] - inDirection[1]! * tangentLength,
     ];
-    // The outline runs counter-clockwise, so the interior is to the left.
     const center = [start[0] - inDirection[1]! * radius, start[1] + inDirection[0]! * radius];
     const startAngle = Math.atan2(start[1] - center[1]!, start[0] - center[0]!);
-    for (let step = 0; step <= segmentsPerFillet; step += 1) {
-      const angle = startAngle + (turn * step) / segmentsPerFillet;
-      outline.push([center[0]! + Math.cos(angle) * radius, center[1]! + Math.sin(angle) * radius]);
+    for (let step = 0; step <= segmentsPerJoint; step += 1) {
+      const angle = startAngle + (turn * step) / segmentsPerJoint;
+      const normal: ArenaPoint = [Math.cos(angle), Math.sin(angle)];
+      outline.push({
+        point: [center[0]! + normal[0] * radius, center[1]! + normal[1] * radius],
+        normal,
+      });
     }
   }
   return outline;
+}
+
+/** A wall outline moved toward the inside of the arena. */
+export function insetWallOutline(outline: readonly ArenaWallPoint[], inset: number): ArenaPoint[] {
+  return outline.map(({ point, normal }) => [
+    point[0] - normal[0] * inset,
+    point[1] - normal[1] * inset,
+  ]);
+}
+
+/** The whole floor, out to where the walls stand. */
+export function arenaFloorOutline(arena: ReplayArena, segmentsPerJoint = 12): ArenaPoint[] {
+  return insetWallOutline(arenaWallOutline(arena, segmentsPerJoint), 0);
+}
+
+export interface ArenaWallProfilePoint {
+  /** Distance inside the flat part of the wall. */
+  inset: number;
+  z: number;
+}
+
+/**
+ * A wall's cross-section from the floor to the ceiling: a quarter pipe out of
+ * the floor, the flat wall, and the curve into the ceiling.
+ */
+export function arenaWallProfile(
+  arena: ReplayArena,
+  segmentsPerCurve = 8,
+): ArenaWallProfilePoint[] {
+  const height = arena.ceiling_z - arena.floor_z;
+  const floorRadius = Math.min(arena.floor_ramp_radius, height / 2);
+  const ceilingRadius = Math.min(arena.ceiling_ramp_radius, height / 2);
+  const profile: ArenaWallProfilePoint[] = [];
+  for (let step = 0; step <= segmentsPerCurve; step += 1) {
+    const angle = (step / segmentsPerCurve) * (Math.PI / 2);
+    profile.push({
+      inset: floorRadius * (1 - Math.sin(angle)),
+      z: arena.floor_z + floorRadius * (1 - Math.cos(angle)),
+    });
+  }
+  for (let step = 0; step <= segmentsPerCurve; step += 1) {
+    const angle = (step / segmentsPerCurve) * (Math.PI / 2);
+    profile.push({
+      inset: ceilingRadius * (1 - Math.cos(angle)),
+      z: arena.ceiling_z - ceilingRadius * (1 - Math.sin(angle)),
+    });
+  }
+  return profile;
 }
 
 /** The part of a polygon on one side of midfield. */

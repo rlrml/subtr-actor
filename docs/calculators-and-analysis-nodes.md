@@ -155,6 +155,13 @@ hands it to every node through `AnalysisNode::on_arena_geometry`. A calculator
 that tests position against the arena keeps an `arena` field, defaulting to
 standard Soccar, that its node sets from that hook.
 
+The walls are flat planes with rounded joints. Each arena also carries the
+radii of its curves (`wall_joint_radius`, `floor_ramp_radius`,
+`ceiling_ramp_radius`), measured from the map's collision mesh.
+`nearest_wall` rounds joints by the arena's own radius; the floor and ceiling
+ramps are not part of any wall test yet, so `is_on_wall` and `is_on_ceiling`
+still use contact margins tuned on standard Soccar.
+
 `estimate_arena_geometry` (`src/domain/arena_geometry_estimate.rs`) measures an
 arena from a replay's car and ball motion. It is how the listed dimensions were
 derived, and `resolve_arena_geometry` plus a collector's `with_arena_geometry`

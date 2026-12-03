@@ -64,15 +64,22 @@ export {
 export type { BallchasingOverlayPluginOptions } from "./ballchasing-overlay";
 export { BOOST_RAW_MAX, boostAmountToPercent, boostPercentToAmount } from "./boost-units";
 export {
-  ARENA_WALL_FILLET_RADIUS,
   STANDARD_SOCCAR_ARENA,
   arenaFloorOutline,
+  arenaWallOutline,
+  arenaWallProfile,
   arenaWallCorners,
   isStandardSoccarArena,
   resolveReplayArena,
   resolveReplayBallShape,
 } from "./replay-arena";
-export type { ArenaPoint, ReplayArena, ReplayBallShape } from "./replay-arena";
+export type {
+  ArenaPoint,
+  ArenaWallPoint,
+  ArenaWallProfilePoint,
+  ReplayArena,
+  ReplayBallShape,
+} from "./replay-arena";
 export {
   DROPSHOT_TILE_DAMAGED,
   DROPSHOT_TILE_DESTROYED,

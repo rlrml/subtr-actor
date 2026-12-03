@@ -71,33 +71,77 @@ export function dropshotTileStateAt(tile: ReplayDropshotTile, time: number): Dro
   return low === 0 ? DROPSHOT_TILE_INTACT : changes[low - 1]!.state;
 }
 
-/** A convex counter-clockwise polygon with every edge moved inward. */
+/**
+ * The part of a polygon to the left of the line from `from` to `to`. A new
+ * corner is computed the same way whichever polygon its edge is read from, so
+ * neighbors cut by one line keep sharing their corners exactly.
+ */
+function clipToLeftOf(
+  polygon: readonly ArenaPoint[],
+  from: ArenaPoint,
+  to: ArenaPoint,
+): ArenaPoint[] {
+  const side = (point: ArenaPoint) =>
+    (to[0] - from[0]) * (point[1] - from[1]) - (to[1] - from[1]) * (point[0] - from[0]);
+  const clipped: ArenaPoint[] = [];
+  polygon.forEach((point, index) => {
+    const next = polygon[(index + 1) % polygon.length]!;
+    const pointSide = side(point);
+    const nextSide = side(next);
+    if (pointSide >= 0) {
+      clipped.push(point);
+    }
+    if (pointSide >= 0 !== nextSide >= 0) {
+      const flipped = point[0] > next[0] || (point[0] === next[0] && point[1] > next[1]);
+      const [a, b, aSide, bSide] = flipped
+        ? [next, point, nextSide, pointSide]
+        : [point, next, pointSide, nextSide];
+      const t = aSide / (aSide - bSide);
+      clipped.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+  });
+  return clipped.filter((point, index) => {
+    const previous = clipped[(index + clipped.length - 1) % clipped.length]!;
+    return Math.hypot(point[0] - previous[0], point[1] - previous[1]) > 1e-6;
+  });
+}
+
+/** The part of a polygon inside a convex counter-clockwise one. */
+export function clipToConvexPolygon(
+  polygon: readonly ArenaPoint[],
+  bounds: readonly ArenaPoint[],
+): ArenaPoint[] {
+  let clipped = [...polygon];
+  for (let index = 0; index < bounds.length && clipped.length > 0; index += 1) {
+    clipped = clipToLeftOf(clipped, bounds[index]!, bounds[(index + 1) % bounds.length]!);
+  }
+  return clipped;
+}
+
+/**
+ * A convex counter-clockwise polygon with every edge moved inward. Edges too
+ * short to survive drop out.
+ */
 export function insetConvexPolygon(points: readonly ArenaPoint[], distance: number): ArenaPoint[] {
-  const count = points.length;
-  // Each edge as a point on its inset line and its direction.
-  const edges = points.map((point, index) => {
-    const next = points[(index + 1) % count]!;
+  let inset = [...points];
+  points.forEach((point, index) => {
+    const next = points[(index + 1) % points.length]!;
     const length = Math.hypot(next[0] - point[0], next[1] - point[1]);
-    const direction = [(next[0] - point[0]) / length, (next[1] - point[1]) / length] as const;
+    if (length === 0 || inset.length === 0) {
+      return;
+    }
     // The interior of a counter-clockwise polygon is to the left of each edge.
-    return {
-      origin: [point[0] - direction[1] * distance, point[1] + direction[0] * distance] as const,
-      direction,
-    };
+    const shift: ArenaPoint = [
+      (-(next[1] - point[1]) / length) * distance,
+      ((next[0] - point[0]) / length) * distance,
+    ];
+    inset = clipToLeftOf(
+      inset,
+      [point[0] + shift[0], point[1] + shift[1]],
+      [next[0] + shift[0], next[1] + shift[1]],
+    );
   });
-  return edges.map((edge, index) => {
-    const previous = edges[(index + count - 1) % count]!;
-    const cross =
-      previous.direction[0] * edge.direction[1] - previous.direction[1] * edge.direction[0];
-    const t =
-      ((edge.origin[0] - previous.origin[0]) * edge.direction[1] -
-        (edge.origin[1] - previous.origin[1]) * edge.direction[0]) /
-      cross;
-    return [
-      previous.origin[0] + previous.direction[0] * t,
-      previous.origin[1] + previous.direction[1] * t,
-    ] as const;
-  });
+  return inset;
 }
 
 /**

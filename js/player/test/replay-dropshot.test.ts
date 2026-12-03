@@ -5,6 +5,7 @@ import {
   DROPSHOT_TILE_DESTROYED,
   DROPSHOT_TILE_INTACT,
   buildReplayDropshotFloor,
+  clipToConvexPolygon,
   dropshotTileStateAt,
   insetConvexPolygon,
   tiledAreaBoundary,
@@ -96,7 +97,29 @@ test("neighboring tiles share one boundary", () => {
 
 test("insetting a tile moves every edge inward by the same distance", () => {
   const inset = insetConvexPolygon(hexagon(0, 0), 16);
-  assert.ok(Math.abs(inset[1]![0] - (-HALF_WIDTH + 16)) < 1e-6);
-  assert.ok(Math.abs(inset[2]![0] - (-HALF_WIDTH + 16)) < 1e-6);
-  assert.ok(inset[0]![1] < RADIUS - 16 && inset[0]![1] > RADIUS - 40);
+  assert.equal(inset.length, 6);
+  const leftEdge = inset.filter(([x]) => Math.abs(x - (-HALF_WIDTH + 16)) < 1e-6);
+  assert.equal(leftEdge.length, 2);
+  const top = Math.max(...inset.map(([, y]) => y));
+  assert.ok(top < RADIUS - 16 && top > RADIUS - 40);
+  assert.deepEqual(insetConvexPolygon(hexagon(0, 0), 500), []);
+});
+
+test("tiles cut by one line still share their boundary", () => {
+  const bounds: Array<[number, number]> = [
+    [-2000, 0],
+    [1000, 0],
+    [1000, 1400],
+    [-2000, 1400],
+  ];
+  const outlines = rawFloor([]).tiles.map((tile) => clipToConvexPolygon(tile.outline, bounds));
+  for (const outline of outlines) {
+    assert.ok(outline.every(([x, y]) => x <= 1000 + 1e-9 && y <= 1400 + 1e-9));
+  }
+  const boundary = tiledAreaBoundary(outlines);
+  const edgeCount = outlines.reduce((sum, outline) => sum + outline.length, 0);
+  // Every edge is either on the boundary or shared by exactly two tiles.
+  assert.equal((edgeCount - boundary.length) % 2, 0);
+  assert.ok(boundary.length >= 8);
+  assert.deepEqual(clipToConvexPolygon(hexagon(5000, 5000), bounds), []);
 });
