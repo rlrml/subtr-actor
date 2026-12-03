@@ -485,13 +485,18 @@ Anti-Cheat. [Rocket League's community mods announcement](https://www.rocketleag
    cd /d "C:\Program Files\BakkesMod"
    start "" BakkesMod.exe
    cd /d "%~dp0Binaries\Win64"
-   Launcher.exe -noeac %*
+   @Launcher.exe -noeac %*
    ```
 
 4. Under **Settings → Advanced**, set **Alternative EXE** to that batch file.
-   Click **Play** on the Rocket League Epic entry. The batch file forwards
-   Heroic's launch arguments to the game. If prompted by BakkesMod, allow
-   injection for this offline launch.
+   Wait for Heroic to connect to Epic, install any pending Rocket League update,
+   and click **Play** on the Epic entry. Heroic passes the Epic sign-in
+   arguments through the batch file. The `@` keeps the command with those
+   arguments out of the Windows console.
+5. Press Enter at the title screen and choose **No** if the game offers to
+   show instructions for enabling Easy Anti-Cheat. Use **Play → Training →
+   Free Play** or **Play → Play Offline → Exhibition**. If prompted by
+   BakkesMod, allow injection for this offline launch.
    [Heroic Rocket League setup](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/wiki/Rocket-League#bakkesmod)
 
 Clear **Alternative EXE** and select the default launch option to play online
