@@ -4,9 +4,6 @@ use super::*;
 
 const ONE_TIMER_MIN_BALL_SPEED: f32 = 1000.0;
 const ONE_TIMER_MIN_GOAL_ALIGNMENT_COSINE: f32 = 0.65;
-const GOAL_CENTER_Y: f32 = 5120.0;
-const GOAL_MOUTH_HEIGHT_Z: f32 = 642.775;
-const GOAL_MOUTH_TRAJECTORY_MARGIN: f32 = BALL_RADIUS_Z * 1.5;
 /// The post-touch trajectory must cross the opponent goal mouth within this many
 /// seconds for the touch to read as a one-timer (i.e. it must actually be on
 /// net, not merely aimed in the goal's general direction).
@@ -63,6 +60,7 @@ pub struct OneTimerEvent {
 /// Detects one-timers from ball state and upstream pass detection.
 #[derive(Debug, Clone, Default)]
 pub struct OneTimerCalculator {
+    arena: ArenaGeometry,
     events: EventStream<OneTimerEvent>,
     processed_pass_events: usize,
     pending_passes: Vec<PendingOneTimer>,
@@ -77,6 +75,10 @@ struct PendingOneTimer {
 }
 
 impl OneTimerCalculator {
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -99,6 +101,7 @@ impl OneTimerCalculator {
     /// sample 8 ms or 33 ms after the strike would read different angles for
     /// the same shot.
     fn one_timer_event_for_pass(
+        arena: &ArenaGeometry,
         pass: &PassEvent,
         ball: &BallSample,
         strike_origin: glam::Vec3,
@@ -118,11 +121,7 @@ impl OneTimerCalculator {
             return None;
         }
 
-        let target_y = if pass.is_team_0 {
-            GOAL_CENTER_Y
-        } else {
-            -GOAL_CENTER_Y
-        };
+        let target_y = arena.attacking_goal_line_y(pass.is_team_0);
         let goal_direction = glam::Vec3::new(0.0, target_y, strike_origin.z) - strike_origin;
         let goal_alignment = goal_direction
             .normalize_or_zero()
@@ -131,7 +130,7 @@ impl OneTimerCalculator {
             return None;
         }
 
-        if !Self::trajectory_on_net(ball_position, ball_velocity, target_y) {
+        if !Self::trajectory_on_net(arena, ball_position, ball_velocity, target_y) {
             return None;
         }
 
@@ -157,7 +156,12 @@ impl OneTimerCalculator {
     /// the opponent goal plane, actually crosses the goal mouth (the shot is "on
     /// net"). This is stricter than the goal-direction alignment check, which
     /// only requires the ball to be heading toward the goal's general area.
-    fn trajectory_on_net(position: glam::Vec3, velocity: glam::Vec3, target_goal_y: f32) -> bool {
+    fn trajectory_on_net(
+        arena: &ArenaGeometry,
+        position: glam::Vec3,
+        velocity: glam::Vec3,
+        target_goal_y: f32,
+    ) -> bool {
         if velocity.y.abs() <= f32::EPSILON {
             return false;
         }
@@ -168,9 +172,7 @@ impl OneTimerCalculator {
             return false;
         }
         let projected = position + velocity * time_to_goal_line;
-        projected.x.abs() <= BACK_WALL_GOAL_MOUTH_HALF_WIDTH_X + GOAL_MOUTH_TRAJECTORY_MARGIN
-            && projected.z >= BALL_RADIUS_Z - GOAL_MOUTH_TRAJECTORY_MARGIN
-            && projected.z <= GOAL_MOUTH_HEIGHT_Z + GOAL_MOUTH_TRAJECTORY_MARGIN
+        projection_is_in_goal_mouth(arena, projected.x, projected.z)
     }
 
     /// Largest gravity-compensated ball velocity change from the previous
@@ -217,7 +219,7 @@ impl OneTimerCalculator {
             .post_impulse_ball
             .as_ref()
             .and_then(|(impulse, ball)| {
-                Self::one_timer_event_for_pass(&candidate.pass, ball, impulse.origin)
+                Self::one_timer_event_for_pass(&self.arena, &candidate.pass, ball, impulse.origin)
             })
         {
             self.record_one_timer(frame, event);

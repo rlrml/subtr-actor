@@ -22,10 +22,9 @@ const AIR_DRIBBLE_BALL_SURFACE_CONTACT_MAX_GAP: f32 = 15.0;
 /// away, by at least [`AIR_DRIBBLE_BALL_SURFACE_REBOUND_MIN_SPEED`]) also counts.
 const AIR_DRIBBLE_BALL_SURFACE_REBOUND_MAX_GAP: f32 = 80.0;
 const AIR_DRIBBLE_BALL_SURFACE_REBOUND_MIN_SPEED: f32 = 50.0;
-const GOAL_MOUTH_MAX_BALL_Z: f32 = 642.775 + BALL_RADIUS_Z;
 const WALL_TAKEOFF_MIN_Z: f32 = 120.0;
-const SIDE_WALL_START_ABS_X: f32 = 3200.0;
-const BACK_WALL_START_ABS_Y: f32 = 4600.0;
+const SIDE_WALL_START_MARGIN: f32 = 896.0;
+const BACK_WALL_START_MARGIN: f32 = 520.0;
 
 /// Where an air dribble originated (ground vs wall).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -86,14 +85,17 @@ impl AirDribbleBallMetrics {
 pub(crate) struct AirDribblePolicy;
 
 impl AirDribblePolicy {
-    pub(crate) fn is_air_touch_position(player_position: glam::Vec3) -> bool {
-        player_position.z > PLAYER_GROUND_Z_THRESHOLD && !player_is_on_wall(player_position)
+    pub(crate) fn is_air_touch_position(
+        arena: &ArenaGeometry,
+        player_position: glam::Vec3,
+    ) -> bool {
+        player_position.z > PLAYER_GROUND_Z_THRESHOLD && !arena.is_on_wall(player_position)
     }
 
-    pub(crate) fn origin(start_position: glam::Vec3) -> AirDribbleOrigin {
+    pub(crate) fn origin(arena: &ArenaGeometry, start_position: glam::Vec3) -> AirDribbleOrigin {
         if start_position.z >= WALL_TAKEOFF_MIN_Z
-            && (start_position.x.abs() >= SIDE_WALL_START_ABS_X
-                || start_position.y.abs() >= BACK_WALL_START_ABS_Y)
+            && (start_position.x.abs() >= arena.side_wall_x - SIDE_WALL_START_MARGIN
+                || start_position.y.abs() >= arena.back_wall_y - BACK_WALL_START_MARGIN)
         {
             AirDribbleOrigin::WallToAir
         } else {
@@ -209,7 +211,7 @@ impl ActiveAirDribble {
         }
     }
 
-    fn finish(self) -> Option<(BallCarryEvent, AirDribbleBallMetrics)> {
+    fn finish(self, arena: &ArenaGeometry) -> Option<(BallCarryEvent, AirDribbleBallMetrics)> {
         if !self.is_qualified() {
             return None;
         }
@@ -245,7 +247,7 @@ impl ActiveAirDribble {
             average_speed,
             touch_count: self.touch_count,
             air_touch_count: self.air_touch_count,
-            air_dribble_origin: Some(AirDribblePolicy::origin(self.start_position)),
+            air_dribble_origin: Some(AirDribblePolicy::origin(arena, self.start_position)),
         };
         Some((event, metrics))
     }
@@ -267,15 +269,16 @@ fn touch_gaps(player_position: glam::Vec3, ball_position: glam::Vec3) -> (f32, f
 /// Whether the ball is touching, or has just rebounded off, a wall or the
 /// ceiling (goal mouths are openings, not walls).
 fn ball_contacts_wall_or_ceiling(
+    arena: &ArenaGeometry,
     position: glam::Vec3,
     velocity: glam::Vec3,
     previous_velocity: Option<glam::Vec3>,
 ) -> bool {
-    let (wall, outward, wall_distance) = nearest_arena_wall(position);
+    let (wall, outward, wall_distance) = arena.nearest_wall(position);
     let in_goal_mouth = wall == ArenaWall::Back
-        && position.x.abs() <= BACK_WALL_GOAL_MOUTH_HALF_WIDTH_X
-        && position.z <= GOAL_MOUTH_MAX_BALL_Z;
-    let ceiling = (glam::Vec3::Z, SOCCAR_CEILING_Z - position.z);
+        && position.x.abs() <= arena.goal_mouth_reach_x()
+        && position.z <= arena.goal_mouth_height_z + BALL_RADIUS_Z;
+    let ceiling = (glam::Vec3::Z, arena.ceiling_z - position.z);
     let wall = (!in_goal_mouth).then_some((outward, wall_distance));
     std::iter::once(ceiling)
         .chain(wall)
@@ -291,14 +294,14 @@ fn ball_contacts_wall_or_ceiling(
 }
 
 /// Whether the car is on the floor, a wall or the ceiling.
-fn player_touches_surface(player: &PlayerSample) -> bool {
+fn player_touches_surface(arena: &ArenaGeometry, player: &PlayerSample) -> bool {
     let (Some(body), Some(position)) = (player.rigid_body.as_ref(), player.position()) else {
         return false;
     };
     PlayerVerticalBand::from_height(position.z).is_grounded()
         || car_hitbox_touches_floor(body, player.hitbox)
-        || wall_aerial_surface_contact(body).is_some()
-        || player_is_on_ceiling(position)
+        || arena_wall_aerial_surface_contact(arena, body).is_some()
+        || arena.is_on_ceiling(position)
 }
 
 fn is_qualifying_air_dribble_touch(touch: &TouchClassificationEvent) -> bool {
@@ -311,6 +314,7 @@ fn is_qualifying_air_dribble_touch(touch: &TouchClassificationEvent) -> bool {
 /// Detects air dribbles from continuous same-player touches.
 #[derive(Debug, Clone, Default)]
 pub struct AirDribbleCalculator {
+    arena: ArenaGeometry,
     events: EventStream<BallCarryEvent>,
     completed_metrics: HashMap<usize, (usize, AirDribbleBallMetrics)>,
     active: Option<ActiveAirDribble>,
@@ -321,6 +325,10 @@ pub struct AirDribbleCalculator {
 }
 
 impl AirDribbleCalculator {
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -376,7 +384,11 @@ impl AirDribbleCalculator {
     }
 
     fn finish_active(&mut self) {
-        if let Some((event, metrics)) = self.active.take().and_then(ActiveAirDribble::finish) {
+        if let Some((event, metrics)) = self
+            .active
+            .take()
+            .and_then(|active| active.finish(&self.arena))
+        {
             let event_index = self.events.len();
             self.completed_metrics
                 .insert(event.start_frame, (event_index, metrics));
@@ -482,6 +494,7 @@ impl AirDribbleCalculator {
                 active.has_qualifying_air_touch()
                     && !touched_this_frame
                     && ball_contacts_wall_or_ceiling(
+                        &self.arena,
                         ball_position,
                         sample.velocity(),
                         previous_ball_velocity,
@@ -498,7 +511,7 @@ impl AirDribbleCalculator {
             active.has_qualifying_air_touch()
                 && players
                     .player(&active.player_id)
-                    .is_some_and(player_touches_surface)
+                    .is_some_and(|player| player_touches_surface(&self.arena, player))
         }) {
             self.finish_active();
         }

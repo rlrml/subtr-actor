@@ -145,6 +145,25 @@ Custom module selections also include events emitted by graph dependencies.
 Callers constructing `CapturedStatsData` directly must supply its typed `events`
 field; complete replay collection populates and finalizes it automatically.
 
+## Arena geometry
+
+Walls, ceiling and goal line come from `ArenaGeometry`
+(`src/domain/arena_geometry.rs`), not from per-calculator constants.
+`AnalysisGraph::on_replay_meta` looks the arena up from the `MapName` header
+(standard Soccar unless the map is listed in `ArenaGeometry::for_map_name`) and
+hands it to every node through `AnalysisNode::on_arena_geometry`. A calculator
+that tests position against the arena keeps an `arena` field, defaulting to
+standard Soccar, that its node sets from that hook.
+
+`estimate_arena_geometry` (`src/domain/arena_geometry_estimate.rs`) measures an
+arena from a replay's car and ball motion. It is how the listed dimensions were
+derived, and `resolve_arena_geometry` plus a collector's `with_arena_geometry`
+apply it to a replay whose map is not listed, at the cost of an extra pass.
+
+Still on standard dimensions: the expected-goals and whiff model features,
+field thirds, kickoff classification, bump physics, the flip-reset wall
+sequence, bump-goal tagging, and shot-target bounce prediction.
+
 ## Naming pattern
 
 There are two common node shapes:

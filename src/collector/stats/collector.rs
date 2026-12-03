@@ -519,6 +519,13 @@ impl<T, F> StatsCollector<T, F> {
         self
     }
 
+    /// Judges the replay against `arena` instead of the geometry looked up
+    /// from its map name; see [`resolve_arena_geometry`].
+    pub fn with_arena_geometry(mut self, arena: ArenaGeometry) -> Self {
+        self.graph.set_arena_geometry(arena);
+        self
+    }
+
     pub fn get_stats(mut self, replay: &boxcars::Replay) -> SubtrActorResult<CollectedStats>
     where
         F: FrameTransform<Output = T>,

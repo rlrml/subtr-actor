@@ -6,6 +6,7 @@ use crate::*;
 pub struct ContinuousBallControlNode {
     tracker: ContinuousBallControlTracker<BallCarryKind>,
     state: ContinuousBallControlState,
+    arena: ArenaGeometry,
 }
 
 impl ContinuousBallControlNode {
@@ -13,6 +14,7 @@ impl ContinuousBallControlNode {
         Self {
             tracker: ContinuousBallControlTracker::default(),
             state: ContinuousBallControlState::default(),
+            arena: ArenaGeometry::default(),
         }
     }
 }
@@ -28,6 +30,10 @@ impl AnalysisNode for ContinuousBallControlNode {
 
     fn name(&self) -> &'static str {
         "continuous_ball_control"
+    }
+
+    fn on_arena_geometry(&mut self, arena: &ArenaGeometry) {
+        self.arena = *arena;
     }
 
     fn dependencies(&self) -> Vec<AnalysisDependency> {
@@ -46,6 +52,7 @@ impl AnalysisNode for ContinuousBallControlNode {
         let players = ctx.get::<PlayerFrameState>()?;
         let candidate = if frame.dt > 0.0 {
             BallCarryCalculator::control_candidate(
+                &self.arena,
                 ctx.get::<BallFrameState>()?,
                 players,
                 ctx.get::<LivePlayState>()?,
@@ -54,8 +61,8 @@ impl AnalysisNode for ContinuousBallControlNode {
         } else {
             None
         };
-        let player_statuses = BallCarryCalculator::control_player_statuses(players);
-        let touches = BallCarryCalculator::control_touches(touch_state, players);
+        let player_statuses = BallCarryCalculator::control_player_statuses(&self.arena, players);
+        let touches = BallCarryCalculator::control_touches(&self.arena, touch_state, players);
         self.state.completed_sequences.extend(self.tracker.update(
             frame,
             candidate,

@@ -182,7 +182,18 @@ impl StatsTimelineCollector {
     }
 
     pub fn with_expected_goals(mut self) -> Self {
+        let arena = self.graph.arena_geometry_override();
         self.graph = build_legacy_timeline_graph_with_expected_goals(true);
+        if let Some(arena) = arena {
+            self.graph.set_arena_geometry(arena);
+        }
+        self
+    }
+
+    /// Judges the replay against `arena` instead of the geometry looked up
+    /// from its map name; see [`resolve_arena_geometry`].
+    pub fn with_arena_geometry(mut self, arena: ArenaGeometry) -> Self {
+        self.graph.set_arena_geometry(arena);
         self
     }
 
@@ -294,8 +305,19 @@ impl StatsTimelineEventCollector {
     /// It is disabled by default because it evaluates an ML feature/model path
     /// on every live replay frame.
     pub fn with_expected_goals(mut self) -> Self {
+        let arena = self.graph.arena_geometry_override();
         self.graph = build_timeline_event_graph_with_expected_goals(true);
+        if let Some(arena) = arena {
+            self.graph.set_arena_geometry(arena);
+        }
         self.include_expected_goals = true;
+        self
+    }
+
+    /// Judges the replay against `arena` instead of the geometry looked up
+    /// from its map name; see [`resolve_arena_geometry`].
+    pub fn with_arena_geometry(mut self, arena: ArenaGeometry) -> Self {
+        self.graph.set_arena_geometry(arena);
         self
     }
 

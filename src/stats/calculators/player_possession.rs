@@ -145,7 +145,7 @@ impl ActivePlayerPossession {
         }
     }
 
-    fn record_touch(&mut self, touch: &TouchEvent) {
+    fn record_touch(&mut self, arena: &ArenaGeometry, touch: &TouchEvent) {
         // Any contact — even one too close to the previous touch to count as
         // distinct — extends the possessed totals to this frame.
         self.at_last_touch = self.running;
@@ -163,9 +163,9 @@ impl ActivePlayerPossession {
         let Some(position) = touch.player_position.as_ref().map(vec_to_glam) else {
             return;
         };
-        if player_is_on_wall(position) {
+        if arena.is_on_wall(position) {
             self.wall_touch_count += 1;
-        } else if AirDribblePolicy::is_air_touch_position(position) {
+        } else if AirDribblePolicy::is_air_touch_position(arena, position) {
             self.aerial_touch_count += 1;
         }
     }
@@ -270,6 +270,7 @@ impl ActivePlayerPossession {
 /// "possession" unit for duration, touch, and ball-progress stats.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PlayerPossessionCalculator {
+    arena: ArenaGeometry,
     events: EventStream<PlayerPossessionEvent>,
     completed_totals: HashMap<PlayerId, (u32, f32)>,
     active: Option<ActivePlayerPossession>,
@@ -278,6 +279,10 @@ pub struct PlayerPossessionCalculator {
 }
 
 impl PlayerPossessionCalculator {
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -380,13 +385,14 @@ impl PlayerPossessionCalculator {
     }
 
     fn carry_sample_kind(
+        arena: &ArenaGeometry,
         player_id: &PlayerId,
         ball: &BallFrameState,
         players: &PlayerFrameState,
     ) -> Option<BallCarryKind> {
         let ball = ball.sample()?;
         let player = players.player(player_id)?;
-        BallCarryCalculator::carry_frame_sample(player, ball).map(|sample| sample.kind)
+        BallCarryCalculator::carry_frame_sample(arena, player, ball).map(|sample| sample.kind)
     }
 
     pub fn update(
@@ -466,13 +472,13 @@ impl PlayerPossessionCalculator {
         if let (Some(previous_ball_y), Some(ball_y)) = (self.previous_ball_y, ball_y) {
             active.record_ball_movement(previous_ball_y, ball_y);
         }
-        let carry_kind = Self::carry_sample_kind(&active.player_id, ball, players);
+        let carry_kind = Self::carry_sample_kind(&self.arena, &active.player_id, ball, players);
         active.record_carry_sample(frame, carry_kind);
         // Touches last: a touch snapshots the running possessed totals, which
         // must already include this frame's samples.
         for touch in touch_state.touch_events.iter() {
             if touch.player.as_ref() == Some(&active.player_id) {
-                active.record_touch(touch);
+                active.record_touch(&self.arena, touch);
             }
         }
         self.previous_ball_y = ball_y;

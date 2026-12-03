@@ -70,11 +70,16 @@ impl InFlightItem for PendingBackboardBounce {
 /// velocity is poorly aligned with the goal center.
 #[derive(Debug, Clone, Default)]
 pub struct DoubleTapCalculator {
+    arena: ArenaGeometry,
     events: EventStream<DoubleTapEvent>,
     pending_backboard_bounces: KeyedInFlightLedger<PlayerId, PendingBackboardBounce>,
 }
 
 impl DoubleTapCalculator {
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -119,10 +124,11 @@ impl DoubleTapCalculator {
     }
 
     fn prune_surface_contacts(&mut self, players: &PlayerFrameState) {
+        let arena = self.arena;
         self.pending_backboard_bounces.retain(|_, pending| {
             !players
                 .player(&pending.player_id)
-                .is_some_and(player_sample_is_touching_surface)
+                .is_some_and(|player| player_sample_is_touching_surface(&arena, player))
         });
     }
 
@@ -136,6 +142,7 @@ impl DoubleTapCalculator {
             return;
         }
 
+        let arena = self.arena;
         let touch = touch_state.primary_touch_event();
         let resolved = self
             .pending_backboard_bounces
@@ -160,7 +167,7 @@ impl DoubleTapCalculator {
                 let Some(followup) = &pending.followup else {
                     return Disposition::Keep;
                 };
-                if Self::followup_touch_projects_on_goal_mouth(ball, pending.is_team_0) {
+                if Self::followup_touch_projects_on_goal_mouth(&arena, ball, pending.is_team_0) {
                     Disposition::Finalize(FinalizeReason::Completed)
                 } else if frame.time - followup.time < FOLLOWUP_IMPULSE_WINDOW_SECONDS {
                     Disposition::Keep
@@ -200,11 +207,11 @@ impl DoubleTapCalculator {
     /// bounces, wall bounces, and later touches are ignored. Goal tagging
     /// handles the separate question of whether a nearby goal should receive
     /// the double-tap label.
-    fn followup_touch_projects_on_goal_mouth(ball: &BallFrameState, is_team_0: bool) -> bool {
-        const GOAL_LINE_Y: f32 = 5120.0;
-        const GOAL_MOUTH_HEIGHT_Z: f32 = 642.775;
-        const GOAL_MOUTH_TRAJECTORY_MARGIN: f32 = BALL_RADIUS_Z * 1.5;
-
+    fn followup_touch_projects_on_goal_mouth(
+        arena: &ArenaGeometry,
+        ball: &BallFrameState,
+        is_team_0: bool,
+    ) -> bool {
         let Some(ball) = ball.sample() else {
             return false;
         };
@@ -217,7 +224,7 @@ impl DoubleTapCalculator {
             return false;
         }
 
-        let surface_plane_y = GOAL_LINE_Y - BALL_RADIUS_Z;
+        let surface_plane_y = arena.goal_line_y - BALL_RADIUS_Z;
         let time = ((surface_plane_y - position.y * direction) / goalward_speed).max(0.0);
         if !time.is_finite() {
             return false;
@@ -226,8 +233,8 @@ impl DoubleTapCalculator {
         let projected_x = position.x + velocity.x * time;
         let projected_z =
             position.z + velocity.z * time + 0.5 * STANDARD_BALL_GRAVITY_Z * time * time;
-        projected_x.abs() <= BACK_WALL_GOAL_MOUTH_HALF_WIDTH_X + GOAL_MOUTH_TRAJECTORY_MARGIN
-            && projected_z <= GOAL_MOUTH_HEIGHT_Z + GOAL_MOUTH_TRAJECTORY_MARGIN
+        projected_x.abs() <= arena.goal_mouth_reach_x() + GOAL_MOUTH_TRAJECTORY_MARGIN
+            && projected_z <= arena.goal_mouth_height_z + GOAL_MOUTH_TRAJECTORY_MARGIN
     }
 
     pub fn update(

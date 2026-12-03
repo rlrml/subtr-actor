@@ -1125,3 +1125,56 @@ fn explicit_event_invariant_policy_overrides_default() {
         SubtrActorErrorVariant::TimelineEventInvariantViolation(_)
     ));
 }
+
+#[derive(Default)]
+struct ArenaRecordingNode(Option<ArenaGeometry>);
+
+impl AnalysisNode for ArenaRecordingNode {
+    type State = Option<ArenaGeometry>;
+
+    fn name(&self) -> &'static str {
+        "arena_recording"
+    }
+
+    fn on_arena_geometry(&mut self, arena: &ArenaGeometry) {
+        self.0 = Some(*arena);
+    }
+
+    fn evaluate(&mut self, _ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
+        Ok(())
+    }
+
+    fn state(&self) -> &Self::State {
+        &self.0
+    }
+}
+
+fn replay_meta_for_map(map_name: &str) -> ReplayMeta {
+    ReplayMeta {
+        team_zero: Vec::new(),
+        team_one: Vec::new(),
+        game_type: Default::default(),
+        season: None,
+        all_headers: vec![(
+            "MapName".to_owned(),
+            boxcars::HeaderProp::Name(map_name.to_owned()),
+        )],
+    }
+}
+
+#[test]
+fn nodes_receive_the_arena_for_the_map_unless_one_is_set_explicitly() {
+    let mut graph = AnalysisGraph::new().with_node(ArenaRecordingNode::default());
+    graph.on_replay_meta(&replay_meta_for_map("ARC_P")).unwrap();
+    assert_eq!(
+        graph.state::<Option<ArenaGeometry>>().unwrap(),
+        &Some(ArenaGeometry::ARCTAGON)
+    );
+
+    graph.set_arena_geometry(ArenaGeometry::BADLANDS);
+    graph.on_replay_meta(&replay_meta_for_map("ARC_P")).unwrap();
+    assert_eq!(
+        graph.state::<Option<ArenaGeometry>>().unwrap(),
+        &Some(ArenaGeometry::BADLANDS)
+    );
+}

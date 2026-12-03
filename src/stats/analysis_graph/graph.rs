@@ -169,6 +169,10 @@ pub trait AnalysisNode: 'static {
         Ok(())
     }
 
+    /// Called alongside [`on_replay_meta`](AnalysisNode::on_replay_meta) with
+    /// the arena the match is played in.
+    fn on_arena_geometry(&mut self, _arena: &ArenaGeometry) {}
+
     /// Dependencies required by this node.
     ///
     /// Dependencies are treated as static once [`AnalysisGraph::resolve`] runs:
@@ -293,6 +297,8 @@ pub trait AnalysisNodeDyn: 'static {
 
     fn on_replay_meta(&mut self, meta: &ReplayMeta) -> SubtrActorResult<()>;
 
+    fn on_arena_geometry(&mut self, arena: &ArenaGeometry);
+
     fn dependencies(&self) -> Vec<AnalysisDependency>;
 
     fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()>;
@@ -332,6 +338,10 @@ where
 
     fn on_replay_meta(&mut self, meta: &ReplayMeta) -> SubtrActorResult<()> {
         AnalysisNode::on_replay_meta(self, meta)
+    }
+
+    fn on_arena_geometry(&mut self, arena: &ArenaGeometry) {
+        AnalysisNode::on_arena_geometry(self, arena)
     }
 
     fn dependencies(&self) -> Vec<AnalysisDependency> {
@@ -391,6 +401,8 @@ pub struct AnalysisGraph {
     /// appending [`EventTransaction`]s and enforcing the lifecycle
     /// invariants.
     event_log: TimelineTransactionLog,
+    arena_geometry_override: Option<ArenaGeometry>,
+    arena_geometry: ArenaGeometry,
 }
 
 impl AnalysisGraph {
@@ -601,10 +613,31 @@ impl AnalysisGraph {
 
     pub fn on_replay_meta(&mut self, meta: &ReplayMeta) -> SubtrActorResult<()> {
         self.resolve()?;
+        self.arena_geometry = self
+            .arena_geometry_override
+            .unwrap_or_else(|| ArenaGeometry::from_replay_meta(meta));
         for node in &mut self.nodes {
             node.on_replay_meta(meta)?;
+            node.on_arena_geometry(&self.arena_geometry);
         }
         Ok(())
+    }
+
+    /// Uses `arena` instead of the geometry looked up from the replay's map
+    /// name, e.g. one measured from the replay itself.
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena_geometry_override = Some(arena);
+    }
+
+    /// The geometry given to [`set_arena_geometry`](Self::set_arena_geometry),
+    /// for carrying over to a graph that replaces this one.
+    pub fn arena_geometry_override(&self) -> Option<ArenaGeometry> {
+        self.arena_geometry_override
+    }
+
+    /// The arena the nodes were last configured for.
+    pub fn arena_geometry(&self) -> &ArenaGeometry {
+        &self.arena_geometry
     }
 
     pub fn evaluate(&mut self) -> SubtrActorResult<()> {
