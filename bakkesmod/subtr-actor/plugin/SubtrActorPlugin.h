@@ -147,7 +147,7 @@ public:
     HudStatsTimeline timeline;
   };
 
-  // The single large announcement under the scoreboard.
+  // The single large announcement left of the scoreboard.
   struct HudCallout {
     bool visible = false;
     std::string label;
