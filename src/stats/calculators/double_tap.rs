@@ -216,15 +216,18 @@ impl DoubleTapCalculator {
             return false;
         };
 
-        let direction = if is_team_0 { 1.0 } else { -1.0 };
         let position = ball.position();
         let velocity = ball.velocity();
+        let Some(mouth) = arena.goal_mouth() else {
+            return arena.free_flight_enters_goal(is_team_0, position, velocity, f32::INFINITY);
+        };
+        let direction = if is_team_0 { 1.0 } else { -1.0 };
         let goalward_speed = velocity.y * direction;
         if goalward_speed <= f32::EPSILON {
             return false;
         }
 
-        let surface_plane_y = arena.goal_line_y - BALL_RADIUS_Z;
+        let surface_plane_y = mouth.line_y - BALL_RADIUS_Z;
         let time = ((surface_plane_y - position.y * direction) / goalward_speed).max(0.0);
         if !time.is_finite() {
             return false;
@@ -233,8 +236,8 @@ impl DoubleTapCalculator {
         let projected_x = position.x + velocity.x * time;
         let projected_z =
             position.z + velocity.z * time + 0.5 * STANDARD_BALL_GRAVITY_Z * time * time;
-        projected_x.abs() <= arena.goal_mouth_reach_x() + GOAL_MOUTH_TRAJECTORY_MARGIN
-            && projected_z <= arena.goal_mouth_height_z + GOAL_MOUTH_TRAJECTORY_MARGIN
+        projected_x.abs() <= mouth.reach_x() + GOAL_MOUTH_TRAJECTORY_MARGIN
+            && projected_z <= mouth.height_z + GOAL_MOUTH_TRAJECTORY_MARGIN
     }
 
     pub fn update(

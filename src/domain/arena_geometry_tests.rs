@@ -39,7 +39,117 @@ fn a_wider_arena_moves_the_wall_contact_band_outward() {
 #[test]
 fn the_goal_line_follows_a_free_standing_goal() {
     let arena = ArenaGeometry::THROWBACK_STADIUM;
-    assert!(arena.goal_line_y < arena.back_wall_y);
-    assert_eq!(arena.attacking_goal_line_y(true), arena.goal_line_y);
-    assert_eq!(arena.attacking_goal_line_y(false), -arena.goal_line_y);
+    assert!(arena.goal_y() < arena.back_wall_y);
+    assert_eq!(arena.attacking_goal_y(true), arena.goal_y());
+    assert_eq!(arena.attacking_goal_y(false), -arena.goal_y());
+}
+
+#[test]
+fn hoops_and_dropshot_maps_resolve_to_their_arenas() {
+    for map_name in ["HoopsStadium_P", "hoopsStreet_p"] {
+        assert_eq!(
+            ArenaGeometry::from_headers(&map_name_headers(map_name)),
+            ArenaGeometry::HOOPS
+        );
+    }
+    assert_eq!(
+        ArenaGeometry::from_headers(&map_name_headers("ShatterShot_P")),
+        ArenaGeometry::DROPSHOT
+    );
+}
+
+#[test]
+fn dropshot_slanted_walls_run_to_midfield() {
+    let arena = ArenaGeometry::DROPSHOT;
+    let slant = glam::Vec3::new(0.866_025_4, 0.5, 0.0);
+    let inside_slanted_wall = slant * (arena.back_wall_y - 100.0) + glam::Vec3::Z * 500.0;
+
+    let (wall, outward, distance) = arena.nearest_wall(inside_slanted_wall);
+    assert_eq!(wall, ArenaWall::Corner);
+    assert!((outward - slant).length() < 1e-3, "{outward:?}");
+    assert!((distance - 100.0).abs() < 0.5, "{distance}");
+    assert!(arena.is_on_wall(inside_slanted_wall));
+
+    // The same distance out along x is well inside the hexagon.
+    let beside_midfield = glam::Vec3::new(4000.0, 0.0, 500.0);
+    assert!(ArenaGeometry::STANDARD_SOCCAR.is_on_wall(beside_midfield));
+    assert!(!arena.is_on_wall(beside_midfield));
+}
+
+#[test]
+fn the_end_wall_has_no_opening_without_a_goal_mouth() {
+    let low_and_central =
+        |arena: &ArenaGeometry| glam::Vec3::new(0.0, arena.back_wall_y - 50.0, 300.0);
+    let standard = ArenaGeometry::STANDARD_SOCCAR;
+    assert!(!standard.is_on_wall(low_and_central(&standard)));
+    assert!(ArenaGeometry::HOOPS.is_on_wall(low_and_central(&ArenaGeometry::HOOPS)));
+}
+
+#[test]
+fn teams_attack_the_hoop_or_the_opposing_floor() {
+    let hoops = ArenaGeometry::HOOPS;
+    assert!((hoops.attacking_goal_y(true) - 3077.8).abs() < 0.1);
+    assert_eq!(hoops.field_half_length_y(), hoops.back_wall_y);
+
+    let dropshot = ArenaGeometry::DROPSHOT;
+    assert_eq!(
+        dropshot.attacking_goal_y(false),
+        -dropshot.back_wall_y / 2.0
+    );
+}
+
+#[test]
+fn a_ball_dropping_through_the_rim_enters_the_hoop_its_team_attacks() {
+    let arena = ArenaGeometry::HOOPS;
+    let position = glam::Vec3::new(0.0, 2000.0, 800.0);
+    let lob = glam::Vec3::new(0.0, 900.0, 300.0);
+
+    assert!(arena.free_flight_enters_goal(true, position, lob, f32::INFINITY));
+    assert!(!arena.free_flight_enters_goal(false, position, lob, f32::INFINITY));
+    assert!(!arena.free_flight_enters_goal(true, position, lob, 1.0));
+
+    let wide = glam::Vec3::new(700.0, 900.0, 300.0);
+    assert!(!arena.free_flight_enters_goal(true, position, wide, f32::INFINITY));
+}
+
+#[test]
+fn a_ball_can_reach_the_hoop_off_the_backboard_but_not_from_below() {
+    let arena = ArenaGeometry::HOOPS;
+    let off_the_backboard = glam::Vec3::new(0.0, 1200.0, 300.0);
+    assert!(arena.free_flight_enters_goal(
+        true,
+        glam::Vec3::new(0.0, 2000.0, 800.0),
+        off_the_backboard,
+        f32::INFINITY
+    ));
+
+    let up_through_the_net = glam::Vec3::new(0.0, 300.0, 1200.0);
+    assert!(!arena.free_flight_enters_goal(
+        true,
+        glam::Vec3::new(0.0, 2500.0, 100.0),
+        up_through_the_net,
+        f32::INFINITY
+    ));
+}
+
+#[test]
+fn free_flight_into_a_goal_mouth_accounts_for_the_drop() {
+    let arena = ArenaGeometry::STANDARD_SOCCAR;
+    let position = glam::Vec3::new(0.0, 3000.0, 600.0);
+    let flat = glam::Vec3::new(0.0, 2000.0, 0.0);
+    assert!(arena.free_flight_enters_goal(true, position, flat, f32::INFINITY));
+
+    let rising_over_the_bar = glam::Vec3::new(0.0, 2000.0, 700.0);
+    assert!(!arena.free_flight_enters_goal(true, position, rising_over_the_bar, f32::INFINITY));
+    assert!(!arena.free_flight_enters_goal(false, position, flat, f32::INFINITY));
+}
+
+#[test]
+fn dropshot_has_no_goal_to_fly_into() {
+    assert!(!ArenaGeometry::DROPSHOT.free_flight_enters_goal(
+        true,
+        glam::Vec3::new(0.0, 1000.0, 800.0),
+        glam::Vec3::new(0.0, 500.0, -500.0),
+        f32::INFINITY
+    ));
 }

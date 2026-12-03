@@ -147,7 +147,7 @@ field; complete replay collection populates and finalizes it automatically.
 
 ## Arena geometry
 
-Walls, ceiling and goal line come from `ArenaGeometry`
+Walls, ceiling and goals come from `ArenaGeometry`
 (`src/domain/arena_geometry.rs`), not from per-calculator constants.
 `AnalysisGraph::on_replay_meta` looks the arena up from the `MapName` header
 (standard Soccar unless the map is listed in `ArenaGeometry::for_map_name`) and
@@ -160,9 +160,18 @@ arena from a replay's car and ball motion. It is how the listed dimensions were
 derived, and `resolve_arena_geometry` plus a collector's `with_arena_geometry`
 apply it to a replay whose map is not listed, at the cost of an extra pass.
 
+An arena's goal (`ArenaGoal`) is a mouth in the end wall, a Hoops hoop, or
+Dropshot's floor. A calculator that projects the ball onto the goal asks for
+`ArenaGeometry::goal_mouth` and keeps its own projection rules when there is
+one; otherwise it defers to `ArenaGeometry::free_flight_enters_goal`, which
+follows the ball down through the rim of a hoop and never counts Dropshot's
+floor. Calculators that only need a direction to attack use
+`attacking_goal_y`.
+
 Still on standard dimensions: the expected-goals and whiff model features,
 field thirds, kickoff classification, bump physics, the flip-reset wall
-sequence, bump-goal tagging, and shot-target bounce prediction.
+sequence, bump-goal tagging, shot-target bounce prediction, and the ball
+radius (Hoops, Dropshot and Snow Day use their own balls).
 
 ## Naming pattern
 

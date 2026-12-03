@@ -22,6 +22,10 @@ fn parse_replay(path: &str) -> boxcars::Replay {
         .unwrap_or_else(|_| panic!("Failed to parse replay: {path}"))
 }
 
+fn known_arena(path: &str) -> ArenaGeometry {
+    ArenaGeometry::from_headers(&parse_replay(path).properties)
+}
+
 fn estimate(path: &str) -> ArenaGeometryEstimate {
     let replay = parse_replay(path);
     let replay_data = ReplayDataCollector::new()
@@ -96,6 +100,22 @@ fn hoops_arena_is_smaller_with_interior_goals() {
     assert_extent(estimate.ceiling_z, 1820.0, 16.0, "ceiling");
     assert_eq!(estimate.goal_style, Some(ArenaGoalStyle::Interior));
     assert_eq!(estimate.goal_mouth, None);
+
+    let known = known_arena("assets/arena-hoops-dunk-house.replay");
+    assert_eq!(known, ArenaGeometry::HOOPS);
+    assert_eq!(estimate.refine(known), known);
+    for goal in &estimate.goals {
+        let above_the_net = goal.ball_position + glam::Vec3::Z * 300.0;
+        assert!(
+            known.free_flight_enters_goal(
+                goal.scoring_team_is_team_0,
+                above_the_net,
+                glam::Vec3::NEG_Z,
+                f32::INFINITY
+            ),
+            "{goal:?}"
+        );
+    }
 }
 
 #[test]
@@ -129,7 +149,7 @@ fn throwback_stadium_has_goals_in_front_of_a_deeper_back_wall() {
     let known = ArenaGeometry::THROWBACK_STADIUM;
     assert_eq!(measured.side_wall_x, known.side_wall_x);
     assert!((measured.back_wall_y - known.back_wall_y).abs() < 16.0);
-    assert!((measured.goal_line_y - known.goal_line_y).abs() < 16.0);
+    assert!((measured.goal_y() - known.goal_y()).abs() < 16.0);
     assert!((measured.corner_wall_offset() - known.corner_wall_offset()).abs() < 16.0);
 }
 
@@ -157,4 +177,25 @@ fn dropshot_goals_are_scored_through_the_floor() {
     assert_extent(estimate.back_wall_y, 4592.0, 16.0, "back wall");
     assert_extent(estimate.ceiling_z, 2024.0, 16.0, "ceiling");
     assert_eq!(estimate.goal_style, Some(ArenaGoalStyle::Floor));
+
+    let known =
+        known_arena("assets/replay-format-2026-06-19-v868-32-net11-dropshot-breakout.replay");
+    assert_eq!(known, ArenaGeometry::DROPSHOT);
+    assert_eq!(estimate.refine(known), known);
+    // Every wall cars drove on is one of the hexagon's.
+    let walls: Vec<_> = estimate
+        .planes
+        .iter()
+        .filter(|plane| plane.normal.z.abs() < 0.05 && plane.samples >= 100)
+        .collect();
+    assert!(walls.len() >= 4, "{walls:#?}");
+    for plane in walls {
+        let on_wall = plane.normal * plane.offset + glam::Vec3::Z * 500.0;
+        let (_, outward, distance) = known.nearest_wall(on_wall);
+        assert!(distance.abs() < 16.0, "{plane:?} is {distance} from a wall");
+        assert!(
+            outward.dot(plane.normal) < -0.99,
+            "{plane:?} faces {outward:?}"
+        );
+    }
 }
