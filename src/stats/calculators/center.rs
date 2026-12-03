@@ -3,10 +3,10 @@ use super::*;
 const CENTER_MAX_DURATION_SECONDS: f32 = 3.0;
 const CENTER_MIN_BALL_TRAVEL_DISTANCE: f32 = 500.0;
 const CENTER_MIN_LATERAL_DISTANCE: f32 = 500.0;
+/// Wing and middle widths on the standard Soccar field; scaled to the arena.
 const CENTER_MIN_START_ABS_X: f32 = 1600.0;
 const CENTER_MAX_END_ABS_X: f32 = 1400.0;
 const CENTER_MIN_START_ATTACKING_Y: f32 = BOOST_PAD_MIDFIELD_TOLERANCE_Y;
-const CENTER_MIN_END_ATTACKING_Y: f32 = FIELD_ZONE_BOUNDARY_Y;
 /// How long after its touch a completed center waits for that touch's Shot or
 /// Goal credit, which lags the touch (often past the moment the ball reaches
 /// the middle).
@@ -49,6 +49,7 @@ pub struct CenterCalculator {
     events: EventStream<CenterEvent>,
     pending_touch: Option<PendingCenterTouch>,
     held_centers: Vec<CenterEvent>,
+    arena: ArenaGeometry,
 }
 
 impl CenterCalculator {
@@ -64,7 +65,12 @@ impl CenterCalculator {
         self.events.new_events()
     }
 
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     fn center_event_for_position(
+        arena: &ArenaGeometry,
         pending: &PendingCenterTouch,
         frame: &FrameInfo,
         ball_position: glam::Vec3,
@@ -77,7 +83,7 @@ impl CenterCalculator {
         let start_normalized_y = normalized_y(pending.is_team_0, pending.ball_position);
         let end_normalized_y = normalized_y(pending.is_team_0, ball_position);
         if start_normalized_y < CENTER_MIN_START_ATTACKING_Y
-            || end_normalized_y < CENTER_MIN_END_ATTACKING_Y
+            || end_normalized_y < arena.field_third_boundary_y()
         {
             return None;
         }
@@ -85,8 +91,8 @@ impl CenterCalculator {
         let start_abs_x = pending.ball_position.x.abs();
         let end_abs_x = ball_position.x.abs();
         let lateral_centering_distance = start_abs_x - end_abs_x;
-        if start_abs_x < CENTER_MIN_START_ABS_X
-            || end_abs_x > CENTER_MAX_END_ABS_X
+        if start_abs_x < arena.scale_field_x(CENTER_MIN_START_ABS_X)
+            || end_abs_x > arena.scale_field_x(CENTER_MAX_END_ABS_X)
             || lateral_centering_distance < CENTER_MIN_LATERAL_DISTANCE
         {
             return None;
@@ -165,7 +171,9 @@ impl CenterCalculator {
             return;
         }
 
-        if let Some(event) = Self::center_event_for_position(pending, frame, ball_position) {
+        if let Some(event) =
+            Self::center_event_for_position(&self.arena, pending, frame, ball_position)
+        {
             self.record_center(frame, event);
         }
     }

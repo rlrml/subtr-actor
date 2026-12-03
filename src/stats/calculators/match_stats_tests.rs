@@ -1,5 +1,7 @@
 use super::*;
 
+const BALL_GROUND_CONTACT_MAX_Z: f32 = BALL_RADIUS_Z + BALL_GROUND_CONTACT_MAX_HEIGHT_ABOVE_REST;
+
 fn rigid_body(position: glam::Vec3) -> boxcars::RigidBody {
     rigid_body_with_velocity(position, glam::Vec3::ZERO)
 }
@@ -604,7 +606,12 @@ fn counter_attack_buildup_requires_a_defensive_pressure_signal() {
 fn sustained_pressure_buildup_waits_past_kickoff_goal_window() {
     let mut calculator = MatchStatsCalculator::new();
     calculator.goal_buildup_samples = (2..=11)
-        .map(|time| buildup_sample(time as f32, FIELD_ZONE_BOUNDARY_Y + 500.0))
+        .map(|time| {
+            buildup_sample(
+                time as f32,
+                ArenaGeometry::STANDARD_SOCCAR.field_third_boundary_y() + 500.0,
+            )
+        })
         .collect();
     calculator.active_kickoff_touch_time = Some(0.0);
 
@@ -618,7 +625,12 @@ fn sustained_pressure_buildup_waits_past_kickoff_goal_window() {
 fn sustained_pressure_buildup_applies_after_kickoff_goal_window() {
     let mut calculator = MatchStatsCalculator::new();
     calculator.goal_buildup_samples = (2..=13)
-        .map(|time| buildup_sample(time as f32, FIELD_ZONE_BOUNDARY_Y + 500.0))
+        .map(|time| {
+            buildup_sample(
+                time as f32,
+                ArenaGeometry::STANDARD_SOCCAR.field_third_boundary_y() + 500.0,
+            )
+        })
         .collect();
     calculator.active_kickoff_touch_time = Some(0.0);
 

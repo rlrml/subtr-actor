@@ -37,6 +37,10 @@ impl AnalysisNode for AirDribbleNode {
         self.calculator.set_arena_geometry(*arena);
     }
 
+    fn on_ball_shape(&mut self, ball: &BallShape) {
+        self.calculator.set_ball_shape(*ball);
+    }
+
     fn dependencies(&self) -> Vec<AnalysisDependency> {
         vec![
             frame_info_dependency(),

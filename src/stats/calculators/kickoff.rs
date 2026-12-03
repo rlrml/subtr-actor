@@ -1,17 +1,11 @@
 use super::*;
 
-const KICKOFF_CENTER_MAX_ABS_X: f32 = 350.0;
-const KICKOFF_CENTER_MIN_ABS_Y: f32 = 4300.0;
-const KICKOFF_OFF_CENTER_MAX_ABS_X: f32 = 900.0;
-const KICKOFF_OFF_CENTER_MIN_ABS_Y: f32 = 3300.0;
-const KICKOFF_DIAGONAL_MIN_ABS_X: f32 = 1500.0;
-const KICKOFF_DIAGONAL_MAX_ABS_Y: f32 = 3300.0;
 const KICKOFF_RESOLUTION_AFTER_FIRST_TOUCH_SECONDS: f32 = 1.25;
 const KICKOFF_FOLLOW_UP_AFTER_FIRST_TOUCH_SECONDS: f32 = 2.0;
 const KICKOFF_GOAL_MAX_SECONDS: f32 = 12.0;
+// Field zones on the standard Soccar field; scaled to the arena in play.
 const KICKOFF_GOAL_MAX_DEFENSIVE_BALL_Y: f32 = 1280.0;
 const KICKOFF_WIN_PROJECTION_SECONDS: f32 = 0.5;
-const KICKOFF_FIELD_HALF_LENGTH: f32 = 5120.0;
 const KICKOFF_WIN_MIN_PROJECTED_BALL_Y: f32 = 256.0;
 const KICKOFF_BALL_DIRECTION_MIN_ABS_X: f32 = 180.0;
 const KICKOFF_BALL_DIRECTION_MIN_ABS_SPEED_X: f32 = 220.0;
@@ -169,6 +163,7 @@ struct EstablishedKickoffAdvantage {
 ///   possession together wins the race through the possession run instead.
 #[derive(Debug, Clone, Default)]
 struct KickoffAdvantageWatcher {
+    arena: ArenaGeometry,
     established: Option<EstablishedKickoffAdvantage>,
     touches_seen: usize,
     run_team_is_team_0: Option<bool>,
@@ -180,7 +175,14 @@ struct KickoffAdvantageWatcher {
 }
 
 impl KickoffAdvantageWatcher {
-    fn zone_side(ball: &BallFrameState) -> Option<bool> {
+    fn new(arena: ArenaGeometry) -> Self {
+        Self {
+            arena,
+            ..Self::default()
+        }
+    }
+
+    fn zone_side(&self, ball: &BallFrameState) -> Option<bool> {
         let ball_y = ball.sample()?.position().y;
         if ball_y > KICKOFF_PRESSURE_NEUTRAL_ZONE_HALF_WIDTH_Y {
             Some(true)
@@ -221,7 +223,7 @@ impl KickoffAdvantageWatcher {
             self.touches_seen = touches.len();
             return;
         }
-        let zone_side = Self::zone_side(ball);
+        let zone_side = self.zone_side(ball);
         if self.pressure_team_is_team_0 != zone_side {
             self.reset_pressure();
             self.pressure_team_is_team_0 = zone_side;
@@ -270,7 +272,7 @@ impl KickoffAdvantageWatcher {
                 }
             })
             .unwrap_or(0.0);
-        if normalized_ball_y > FIELD_ZONE_BOUNDARY_Y {
+        if normalized_ball_y > self.arena.field_third_boundary_y() {
             self.pressure_third_seconds += frame.dt;
         }
         if self.pressure_zone_seconds >= KICKOFF_PRESSURE_MIN_ESTABLISH_SECONDS
@@ -289,6 +291,7 @@ impl KickoffAdvantageWatcher {
 
 #[derive(Debug, Clone)]
 struct ActiveKickoff {
+    arena: ArenaGeometry,
     start_time: f32,
     start_frame: usize,
     live_action_start_time: Option<f32>,
@@ -351,6 +354,7 @@ impl InFlightItem for ActiveKickoff {
 pub struct KickoffCalculator {
     active: InFlightLedger<ActiveKickoff>,
     events: EventStream<KickoffEvent>,
+    arena: ArenaGeometry,
 }
 
 pub(crate) struct KickoffUpdateContext<'a> {
@@ -611,6 +615,10 @@ impl KickoffCalculator {
         Self::default()
     }
 
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     pub fn events(&self) -> &[KickoffEvent] {
         self.events.all()
     }
@@ -624,6 +632,7 @@ impl KickoffCalculator {
     }
 
     pub(crate) fn kickoff_spawn_position(
+        zones: &KickoffSpawnZones,
         position: glam::Vec3,
         is_team_0: bool,
     ) -> KickoffSpawnPosition {
@@ -631,17 +640,17 @@ impl KickoffCalculator {
         let abs_y = position.y.abs();
         let relative_x = if is_team_0 { position.x } else { -position.x };
 
-        if abs_x <= KICKOFF_CENTER_MAX_ABS_X && abs_y >= KICKOFF_CENTER_MIN_ABS_Y {
+        if abs_x <= zones.center_max_abs_x && abs_y >= zones.center_min_abs_y {
             return KickoffSpawnPosition::Center;
         }
-        if abs_x <= KICKOFF_OFF_CENTER_MAX_ABS_X && abs_y >= KICKOFF_OFF_CENTER_MIN_ABS_Y {
+        if abs_x <= zones.off_center_max_abs_x && abs_y >= zones.off_center_min_abs_y {
             return if relative_x < 0.0 {
                 KickoffSpawnPosition::OffCenterLeft
             } else {
                 KickoffSpawnPosition::OffCenterRight
             };
         }
-        if abs_x >= KICKOFF_DIAGONAL_MIN_ABS_X && abs_y <= KICKOFF_DIAGONAL_MAX_ABS_Y {
+        if abs_x >= zones.diagonal_min_abs_x && abs_y <= zones.diagonal_max_abs_y {
             return if relative_x < 0.0 {
                 KickoffSpawnPosition::DiagonalLeft
             } else {
@@ -651,13 +660,20 @@ impl KickoffCalculator {
         KickoffSpawnPosition::Unknown
     }
 
-    fn kickoff_player_snapshot(player: &PlayerSample) -> Option<KickoffPlayerSnapshot> {
+    fn kickoff_player_snapshot(
+        arena: &ArenaGeometry,
+        player: &PlayerSample,
+    ) -> Option<KickoffPlayerSnapshot> {
         let position = player.position()?;
         Some(KickoffPlayerSnapshot {
             player: player.player_id.clone(),
             is_team_0: player.is_team_0,
             start_position: position.to_array(),
-            spawn_position: Self::kickoff_spawn_position(position, player.is_team_0),
+            spawn_position: Self::kickoff_spawn_position(
+                &arena.kickoff_spawn_zones(),
+                position,
+                player.is_team_0,
+            ),
             start_boost: player.boost_amount.or(player.last_boost_amount),
             first_touch_boost: None,
             first_touch_time: None,
@@ -670,7 +686,9 @@ impl KickoffCalculator {
     }
 
     fn start_kickoff(&mut self, frame: &FrameInfo, players: &PlayerFrameState) {
+        let arena = self.arena;
         self.active.arm(ActiveKickoff {
+            arena,
             start_time: frame.time,
             start_frame: frame.frame_number,
             live_action_start_time: None,
@@ -680,7 +698,7 @@ impl KickoffCalculator {
             players: players
                 .players
                 .iter()
-                .filter_map(Self::kickoff_player_snapshot)
+                .filter_map(|player| Self::kickoff_player_snapshot(&arena, player))
                 .collect(),
             first_touch_time: None,
             first_touch_frame: None,
@@ -692,7 +710,7 @@ impl KickoffCalculator {
             resolution: None,
             min_ball_y_after_first_touch: None,
             max_ball_y_after_first_touch: None,
-            advantage: KickoffAdvantageWatcher::default(),
+            advantage: KickoffAdvantageWatcher::new(arena),
             concluded: None,
         });
     }
@@ -896,7 +914,7 @@ impl KickoffCalculator {
                     .players
                     .iter()
                     .all(|snapshot| snapshot.player != player.player_id)
-                    && let Some(snapshot) = Self::kickoff_player_snapshot(player)
+                    && let Some(snapshot) = Self::kickoff_player_snapshot(&active.arena, player)
                 {
                     active.players.push(snapshot);
                 }
@@ -1076,6 +1094,7 @@ impl KickoffCalculator {
     /// `boost_used = start_boost + collected - first_touch_boost` from
     /// overcounting the way gross frame-to-frame `boost_amount` deltas did.
     fn apply_boost_pickups(active: &mut ActiveKickoff, pickups: &[BoostPickupEvent]) {
+        let arena = active.arena;
         if pickups.is_empty() {
             return;
         }
@@ -1098,7 +1117,7 @@ impl KickoffCalculator {
                 continue;
             }
             snapshot.approach_trace.pickup_boost_collected += pickup.collected_amount;
-            if Self::is_immediate_own_back_big_pickup(snapshot, pickup, lower_bound) {
+            if Self::is_immediate_own_back_big_pickup(&arena, snapshot, pickup, lower_bound) {
                 snapshot
                     .approach_trace
                     .picked_up_immediate_own_back_big_boost = true;
@@ -1107,6 +1126,7 @@ impl KickoffCalculator {
     }
 
     fn is_immediate_own_back_big_pickup(
+        arena: &ArenaGeometry,
         player: &KickoffPlayerSnapshot,
         pickup: &BoostPickupEvent,
         movement_start_time: f32,
@@ -1124,16 +1144,14 @@ impl KickoffCalculator {
             return false;
         };
         let pickup_position = glam::Vec2::new(position[0], position[1]);
-        let own_back_y = if player.is_team_0 {
-            -BOOST_PAD_BACK_CORNER_Y
-        } else {
-            BOOST_PAD_BACK_CORNER_Y
-        };
-        [-BOOST_PAD_BACK_CORNER_X, BOOST_PAD_BACK_CORNER_X]
+        let own_side = if player.is_team_0 { -1.0 } else { 1.0 };
+        boost_pad_layout_for_arena(Some(arena))
             .iter()
-            .any(|x| {
-                pickup_position.distance(glam::Vec2::new(*x, own_back_y))
-                    <= STANDARD_PAD_MATCH_RADIUS_BIG
+            .filter(|(pad, size)| {
+                *size == BoostPadSize::Big && pad.y * own_side > BOOST_PAD_MIDFIELD_TOLERANCE_Y
+            })
+            .any(|(pad, _)| {
+                pickup_position.distance(pad.truncate()) <= STANDARD_PAD_MATCH_RADIUS_BIG
             })
     }
 
@@ -1503,17 +1521,21 @@ impl KickoffCalculator {
     /// flying back toward it is not a win for the side it currently sits in.
     /// Strength is the projected depth as a fraction of the half-field length,
     /// so it lands in `0.0..=1.0`.
-    fn win_from_ball(ball: &BallFrameState) -> (KickoffOutcome, Option<bool>, Option<f32>) {
+    fn win_from_ball(
+        arena: &ArenaGeometry,
+        ball: &BallFrameState,
+    ) -> (KickoffOutcome, Option<bool>, Option<f32>) {
         let Some(ball) = ball.sample() else {
             return (KickoffOutcome::Unknown, None, None);
         };
+        let field_half_length = arena.field_half_length_y();
         let projected_y = (ball.position().y + ball.velocity().y * KICKOFF_WIN_PROJECTION_SECONDS)
-            .clamp(-KICKOFF_FIELD_HALF_LENGTH, KICKOFF_FIELD_HALF_LENGTH);
-        if projected_y.abs() < KICKOFF_WIN_MIN_PROJECTED_BALL_Y {
+            .clamp(-field_half_length, field_half_length);
+        if projected_y.abs() < arena.scale_field_y(KICKOFF_WIN_MIN_PROJECTED_BALL_Y) {
             return (KickoffOutcome::Neutral, None, None);
         }
         let toward_team_zero_win = projected_y > 0.0;
-        let strength = projected_y.abs() / KICKOFF_FIELD_HALF_LENGTH;
+        let strength = projected_y.abs() / field_half_length;
         (
             if toward_team_zero_win {
                 KickoffOutcome::TeamZeroWin
@@ -1525,12 +1547,16 @@ impl KickoffCalculator {
         )
     }
 
-    fn ball_direction(ball: &BallFrameState, is_team_0: bool) -> KickoffBallDirection {
+    fn ball_direction(
+        arena: &ArenaGeometry,
+        ball: &BallFrameState,
+        is_team_0: bool,
+    ) -> KickoffBallDirection {
         let Some(ball) = ball.sample() else {
             return KickoffBallDirection::Unknown;
         };
         let position_x = ball.position().x;
-        if position_x.abs() >= KICKOFF_BALL_DIRECTION_MIN_ABS_X {
+        if position_x.abs() >= arena.scale_field_x(KICKOFF_BALL_DIRECTION_MIN_ABS_X) {
             return Self::ball_direction_from_global_x(position_x, is_team_0);
         }
         let velocity_x = ball.velocity().x;
@@ -1828,14 +1854,17 @@ impl KickoffCalculator {
     /// the goal. Team zero attacks positive y, so its defensive half is
     /// negative y.
     fn ball_reset_into_scoring_half(active: &ActiveKickoff, goal: &GoalEvent) -> bool {
+        let max_defensive_ball_y = active
+            .arena
+            .scale_field_y(KICKOFF_GOAL_MAX_DEFENSIVE_BALL_Y);
         if goal.scoring_team_is_team_0 {
             active
                 .min_ball_y_after_first_touch
-                .is_some_and(|y| y < -KICKOFF_GOAL_MAX_DEFENSIVE_BALL_Y)
+                .is_some_and(|y| y < -max_defensive_ball_y)
         } else {
             active
                 .max_ball_y_after_first_touch
-                .is_some_and(|y| y > KICKOFF_GOAL_MAX_DEFENSIVE_BALL_Y)
+                .is_some_and(|y| y > max_defensive_ball_y)
         }
     }
 
@@ -1875,7 +1904,8 @@ impl KickoffCalculator {
             .as_ref()
             .map(|resolution| &resolution.ball)
             .unwrap_or(ball);
-        let (outcome, winning_team_is_team_0, win_strength) = Self::win_from_ball(resolution_ball);
+        let (outcome, winning_team_is_team_0, win_strength) =
+            Self::win_from_ball(&active.arena, resolution_ball);
         let scoring_goal = events.goal_events.iter().min_by(|left, right| {
             left.time
                 .total_cmp(&right.time)
@@ -2013,7 +2043,7 @@ impl KickoffCalculator {
                     time_to_ball: Self::taker_time_to_ball(player, movement_start_time),
                     boost_collected: Self::taker_boost_collected(player),
                     boost_used: Self::taker_boost_used(player),
-                    ball_direction: Self::ball_direction(ball, player.is_team_0),
+                    ball_direction: Self::ball_direction(&active.arena, ball, player.is_team_0),
                     first_touch_time: player.first_touch_time,
                     first_touch_frame: player.first_touch_frame,
                     contact_player_position: contact.map(|contact| contact.player_position),

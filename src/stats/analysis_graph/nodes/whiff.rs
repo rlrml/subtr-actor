@@ -37,6 +37,14 @@ impl AnalysisNode for WhiffNode {
         crate::stats::calculators::WHIFF_EMITTED_EVENTS
     }
 
+    fn on_arena_geometry(&mut self, arena: &ArenaGeometry) {
+        self.calculator.set_arena_geometry(*arena);
+    }
+
+    fn on_ball_shape(&mut self, ball: &BallShape) {
+        self.calculator.set_ball_shape(*ball);
+    }
+
     fn dependencies(&self) -> NodeDependencies {
         vec![
             frame_info_dependency(),

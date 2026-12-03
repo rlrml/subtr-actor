@@ -37,6 +37,10 @@ impl AnalysisNode for PositioningNode {
         crate::stats::calculators::POSITIONING_EMITTED_EVENTS
     }
 
+    fn on_arena_geometry(&mut self, arena: &ArenaGeometry) {
+        self.calculator.set_arena_geometry(*arena);
+    }
+
     fn dependencies(&self) -> NodeDependencies {
         vec![
             frame_info_dependency(),

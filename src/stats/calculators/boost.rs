@@ -220,6 +220,7 @@ pub struct BoostCalculatorConfig {
 #[derive(Debug, Clone, Default)]
 pub struct BoostCalculator {
     config: BoostCalculatorConfig,
+    arena: ArenaGeometry,
     previous_boost_amounts: HashMap<PlayerId, f32>,
     previous_player_speeds: HashMap<PlayerId, f32>,
     observed_pad_positions: HashMap<String, PadPositionEstimate>,
@@ -348,6 +349,18 @@ impl BoostCalculator {
             config,
             ..Self::default()
         }
+    }
+
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        if self.arena != arena {
+            self.arena = arena;
+            self.known_pad_indices.clear();
+            self.known_pad_sizes.clear();
+        }
+    }
+
+    fn pad_layout(&self) -> &'static [(glam::Vec3, BoostPadSize)] {
+        crate::boost_pad_locations::boost_pad_layout_for_arena(Some(&self.arena))
     }
 
     pub fn pickup_events(&self) -> &[BoostPickupEvent] {
@@ -558,7 +571,7 @@ impl BoostCalculator {
     }
 
     pub fn resolved_boost_pads(&self) -> Vec<ResolvedBoostPad> {
-        standard_soccar_boost_pad_layout()
+        self.pad_layout()
             .iter()
             .enumerate()
             .map(|(index, (position, size))| ResolvedBoostPad {
@@ -579,8 +592,9 @@ impl BoostCalculator {
         pad_size: BoostPadSize,
         observed_position: glam::Vec3,
     ) -> Option<usize> {
+        let layout = self.pad_layout();
         if let Some(index) = self.known_pad_indices.get(pad_id).copied() {
-            return Some(index);
+            return (index < layout.len()).then_some(index);
         }
 
         let observed_position = self
@@ -589,7 +603,6 @@ impl BoostCalculator {
         if !observed_position.is_finite() {
             return None;
         }
-        let layout = &*STANDARD_SOCCAR_BOOST_PAD_LAYOUT;
         let used_indices: HashSet<usize> = self.known_pad_indices.values().copied().collect();
         let radius = Self::pad_match_radius(pad_size);
         let observed_positions = self.observed_pad_positions(pad_id);
@@ -667,7 +680,9 @@ impl BoostCalculator {
                     .map(|(index, _)| index)
             })
             .filter(|index| {
-                observed_position.distance(standard_soccar_boost_pad_position(*index)) <= radius
+                layout
+                    .get(*index)
+                    .is_some_and(|(position, _)| observed_position.distance(*position) <= radius)
             })
     }
 
@@ -676,8 +691,9 @@ impl BoostCalculator {
         pad_id: &str,
         observed_position: glam::Vec3,
     ) -> Option<(usize, BoostPadSize)> {
+        let layout = self.pad_layout();
         if let Some(index) = self.known_pad_indices.get(pad_id).copied() {
-            let (_, size) = standard_soccar_boost_pad_layout().get(index)?;
+            let (_, size) = layout.get(index)?;
             return Some((index, *size));
         }
 
@@ -687,7 +703,6 @@ impl BoostCalculator {
         if !observed_position.is_finite() {
             return None;
         }
-        let layout = &*STANDARD_SOCCAR_BOOST_PAD_LAYOUT;
         let used_indices: HashSet<usize> = self.known_pad_indices.values().copied().collect();
         let observed_positions = self.observed_pad_positions(pad_id);
         let best_candidate = |allow_used: bool| {
@@ -760,7 +775,7 @@ impl BoostCalculator {
         if !observed_position.is_finite() {
             return None;
         }
-        standard_soccar_boost_pad_layout()
+        self.pad_layout()
             .iter()
             .filter(|(position, _)| observed_position.distance_squared(*position).is_finite())
             .min_by(|(left_position, _), (right_position, _)| {
@@ -780,11 +795,13 @@ impl BoostCalculator {
         let observed_position = self
             .estimated_pad_position(pad_id)
             .unwrap_or(pending_pickup.player_position);
+        let layout = self.pad_layout();
         let pad_position = self
             .infer_pad_index(pad_id, pad_size, observed_position)
-            .map(|index| {
+            .and_then(|index| {
+                let (position, _) = layout.get(index)?;
                 self.known_pad_indices.insert(pad_id.to_string(), index);
-                standard_soccar_boost_pad_position(index)
+                Some(*position)
             })
             .unwrap_or(observed_position);
         let stolen = is_enemy_side(pending_pickup.is_team_0, pad_position);
@@ -1440,20 +1457,23 @@ impl BoostCalculator {
                 });
         }
 
+        let has_boost_pads = !self.pad_layout().is_empty();
         let mut current_boost_amounts = Vec::new();
         let mut pickup_counts_by_player = HashMap::<PlayerId, usize>::new();
         let mut respawn_amounts_by_player = HashMap::<PlayerId, f32>::new();
 
-        for event in &events.boost_pad_events {
-            let BoostPadEventKind::PickedUp { .. } = event.kind else {
-                continue;
-            };
-            let Some(player_id) = &event.player else {
-                continue;
-            };
-            *pickup_counts_by_player
-                .entry(player_id.clone())
-                .or_default() += 1;
+        if has_boost_pads {
+            for event in &events.boost_pad_events {
+                let BoostPadEventKind::PickedUp { .. } = event.kind else {
+                    continue;
+                };
+                let Some(player_id) = &event.player else {
+                    continue;
+                };
+                *pickup_counts_by_player
+                    .entry(player_id.clone())
+                    .or_default() += 1;
+            }
         }
 
         for player in &players.players {
@@ -1501,7 +1521,7 @@ impl BoostCalculator {
                     kickoff_phase_active,
                     demo_respawn_supported,
                 );
-                if track_boost_levels {
+                if track_boost_levels && has_boost_pads {
                     for reason in &boost_increase_reasons {
                         if let Ok(pad_type) = BoostPickupPadType::try_from(*reason) {
                             self.record_inferred_pickup(PendingBoostPickupEvent {
@@ -1610,7 +1630,11 @@ impl BoostCalculator {
 
         self.resolve_deferred_reported_pickups(frame, players);
 
-        for event in &events.boost_pad_events {
+        for event in if has_boost_pads {
+            events.boost_pad_events.as_slice()
+        } else {
+            &[]
+        } {
             match event.kind {
                 BoostPadEventKind::PickedUp { sequence } => {
                     if !track_boost_pickups && !self.config.include_non_live_pickups {

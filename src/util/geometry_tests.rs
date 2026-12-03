@@ -743,3 +743,21 @@ fn interpolation_rejects_non_finite_timestamps() {
         ));
     }
 }
+
+#[test]
+fn the_puck_stays_flat_when_the_car_rolls() {
+    let hitbox = default_car_hitbox();
+    let rolled = sample_rotated_rigid_body(
+        0.0,
+        0.0,
+        500.0,
+        glam::Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+    );
+    // Rolled onto its side the car's flank faces up; the puck sits 90uu above it.
+    let puck_position = glam::Vec3::new(0.0, 0.0, 500.0 + hitbox.width / 2.0 + 90.0);
+    let gap = car_hitbox_ball_shape_gap(&BallShape::PUCK, puck_position, &rolled, hitbox).unwrap();
+    assert!(
+        (gap - (90.0 - BallShape::PUCK.resting_height())).abs() < 2.0,
+        "{gap}"
+    );
+}

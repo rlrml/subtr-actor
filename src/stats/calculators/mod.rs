@@ -46,10 +46,8 @@ pub use beaten_to_ball::*;
 pub mod boost;
 pub use crate::boost_pad_locations::standard_soccar_boost_pad_layout;
 pub(crate) use crate::boost_pad_locations::{
-    BOOST_PAD_BACK_CORNER_X, BOOST_PAD_BACK_CORNER_Y, BOOST_PAD_MIDFIELD_TOLERANCE_Y,
-    BOOST_PAD_SIDE_LANE_Y, PadPositionEstimate, STANDARD_PAD_MATCH_RADIUS_BIG,
-    STANDARD_PAD_MATCH_RADIUS_SMALL, STANDARD_SOCCAR_BOOST_PAD_LAYOUT,
-    standard_soccar_boost_pad_position,
+    BOOST_PAD_MIDFIELD_TOLERANCE_Y, PadPositionEstimate, STANDARD_PAD_MATCH_RADIUS_BIG,
+    STANDARD_PAD_MATCH_RADIUS_SMALL, boost_pad_layout_for_arena,
 };
 pub use boost::*;
 pub mod bump;
@@ -196,17 +194,23 @@ const SUPERSONIC_SPEED_THRESHOLD: f32 = 2200.0;
 const BOOST_SPEED_THRESHOLD: f32 = 1410.0;
 const POWERSLIDE_MAX_Z_THRESHOLD: f32 = 40.0;
 const BALL_RADIUS_Z: f32 = 92.75;
-const BALL_CARRY_MIN_BALL_Z: f32 = BALL_RADIUS_Z + 5.0;
+/// Lowest ball height, above the ball resting on the floor, that counts as
+/// carried.
+const BALL_CARRY_MIN_HEIGHT_ABOVE_REST: f32 = 5.0;
 const BALL_CARRY_MAX_BALL_Z: f32 = 600.0;
-const BALL_CARRY_MAX_HORIZONTAL_GAP: f32 = BALL_RADIUS_Z * 1.4;
+/// Largest horizontal gap between a carrying car and the ball, in ball radii.
+const BALL_CARRY_MAX_HORIZONTAL_GAP_RADII: f32 = 1.4;
 const BALL_CARRY_MAX_VERTICAL_GAP: f32 = 220.0;
 const BALL_CARRY_MIN_DURATION: f32 = 1.0;
 const WALL_CONTACT_MIN_PLAYER_Z: f32 = 120.0;
 const GOAL_MOUTH_TRAJECTORY_MARGIN: f32 = BALL_RADIUS_Z * 1.5;
-const FIELD_ZONE_BOUNDARY_Y: f32 = BOOST_PAD_SIDE_LANE_Y;
 const DEFAULT_MOST_BACK_FORWARD_THRESHOLD_Y: f32 = 236.0;
 const SMALL_PAD_AMOUNT_RAW: f32 = BOOST_MAX_AMOUNT * 12.0 / 100.0;
 const BOOST_FULL_BAND_MIN_RAW: f32 = BOOST_MAX_AMOUNT - 1.0;
+
+fn ball_carry_min_ball_z(ball: &BallShape) -> f32 {
+    ball.resting_height() + BALL_CARRY_MIN_HEIGHT_ABOVE_REST
+}
 
 fn normalized_y(is_team_0: bool, position: glam::Vec3) -> f32 {
     if is_team_0 { position.y } else { -position.y }

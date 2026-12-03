@@ -58,7 +58,8 @@ const FLICK_MIN_SETUP_SECONDS: f32 = 0.20;
 const FLICK_MIN_BALL_SPEED_CHANGE: f32 = 325.0;
 const FLICK_MIN_CONFIDENCE: f32 = 0.55;
 const FLICK_MAX_CONTROL_BALL_Z: f32 = 700.0;
-const FLICK_MAX_CONTROL_HORIZONTAL_GAP: f32 = BALL_RADIUS_Z * 1.7;
+/// Largest horizontal gap between car and ball during control, in ball radii.
+const FLICK_MAX_CONTROL_HORIZONTAL_GAP_RADII: f32 = 1.7;
 const FLICK_MIN_CONTROL_VERTICAL_GAP: f32 = 35.0;
 const FLICK_MAX_CONTROL_VERTICAL_GAP: f32 = 280.0;
 /// Carry evidence threshold: the *minimum* horizontal speed difference between
@@ -417,11 +418,20 @@ pub struct FlickCalculator {
     /// player, used to enforce one flick per dodge. Frame numbers are monotonic,
     /// so a stored frame never collides with a later dodge.
     last_emitted_dodge: HashMap<PlayerId, (usize, f32)>,
+    ball: BallShape,
 }
 
 impl FlickCalculator {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_ball_shape(&mut self, ball: BallShape) {
+        self.ball = ball;
+    }
+
+    fn max_control_horizontal_gap(&self) -> f32 {
+        self.ball.contact_radius() * FLICK_MAX_CONTROL_HORIZONTAL_GAP_RADII
     }
 
     pub fn events(&self) -> &[FlickEvent] {
@@ -459,6 +469,7 @@ impl FlickCalculator {
     }
 
     fn control_observation(
+        &self,
         ball: &BallSample,
         player: &PlayerSample,
         controlling_player: Option<&PlayerId>,
@@ -470,14 +481,16 @@ impl FlickCalculator {
         let player_rigid_body = player.rigid_body.as_ref()?;
         let player_position = player.position()?;
         let ball_position = ball.position();
-        if !(BALL_CARRY_MIN_BALL_Z..=FLICK_MAX_CONTROL_BALL_Z).contains(&ball_position.z) {
+        if !(ball_carry_min_ball_z(&self.ball)..=FLICK_MAX_CONTROL_BALL_Z)
+            .contains(&ball_position.z)
+        {
             return None;
         }
 
         let horizontal_gap = player_position
             .truncate()
             .distance(ball_position.truncate());
-        if horizontal_gap > FLICK_MAX_CONTROL_HORIZONTAL_GAP {
+        if horizontal_gap > self.max_control_horizontal_gap() {
             return None;
         }
 
@@ -832,7 +845,7 @@ impl FlickCalculator {
         };
 
         let recovered_carrier = (!self.interrupted_carries.is_empty())
-            .then(|| carrying_car(&ball.rigid_body, players))
+            .then(|| carrying_car(&self.ball, &ball.rigid_body, players))
             .flatten()
             .map(|(id, _)| id);
         let mut observed_players = HashSet::new();
@@ -845,7 +858,7 @@ impl FlickCalculator {
                 } else {
                     controlling_player
                 };
-            let Some(observation) = Self::control_observation(ball, player, controlling_player)
+            let Some(observation) = self.control_observation(ball, player, controlling_player)
             else {
                 continue;
             };
@@ -1112,8 +1125,8 @@ impl FlickCalculator {
                 .clamp(0.0, 1.0);
         let setup_duration_score =
             Self::normalize_score(setup.duration, FLICK_MIN_SETUP_SECONDS, 0.75);
-        let horizontal_control_score =
-            1.0 - (setup.average_horizontal_gap / FLICK_MAX_CONTROL_HORIZONTAL_GAP).clamp(0.0, 1.0);
+        let horizontal_control_score = 1.0
+            - (setup.average_horizontal_gap / self.max_control_horizontal_gap()).clamp(0.0, 1.0);
         let vertical_control_score = 1.0
             - ((setup.average_vertical_gap - 110.0).abs() / FLICK_MAX_CONTROL_VERTICAL_GAP)
                 .clamp(0.0, 1.0);

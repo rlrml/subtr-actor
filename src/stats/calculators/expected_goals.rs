@@ -213,11 +213,11 @@ impl TeamThreatFeatures {
 pub struct ThreatFeatures {
     /// Attacking-frame ball position and velocity, normalized by arena/speed scales.
     pub ball_state: [f32; 6],
-    /// Ball y in the attacking frame / 5120: -1 at own goal line, +1 at the
-    /// opponent goal line.
+    /// Ball y in the attacking frame / the goal line: -1 at own goal line, +1
+    /// at the opponent goal line.
     pub ball_forward_y: f32,
-    /// Ball distance to the opponent goal center (0, 5120, ball radius),
-    /// normalized by [`GOAL_DISTANCE_NORM`].
+    /// Ball distance to the opponent goal center (on the goal line at ball
+    /// radius height), normalized by [`GOAL_DISTANCE_NORM`].
     pub ball_dist_to_goal: f32,
     /// Ball height / ceiling height.
     pub ball_height: f32,
@@ -389,11 +389,18 @@ pub struct ThreatFeaturesState {
     history: std::collections::VecDeque<(f32, [ThreatFeatures; 2])>,
     model_history: std::collections::VecDeque<(f32, [ThreatModelFeatures; 2])>,
     observed_stoppage: bool,
+    arena: ArenaGeometry,
 }
 
 impl ThreatFeaturesState {
     pub fn current(&self) -> Option<&[ThreatFeatures; 2]> {
         self.current.as_ref()
+    }
+
+    /// The arena features are computed in. On an arena without a goal mouth
+    /// no features are produced.
+    pub(crate) fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
     }
 
     pub fn current_model(&self) -> Option<&[ThreatModelFeatures; 2]> {
@@ -459,7 +466,8 @@ impl ThreatFeaturesState {
             .iter()
             .map(|demo| demo.victim.clone())
             .collect();
-        let current = compute_threat_features(
+        let current = compute_arena_threat_features(
+            &self.arena,
             ball_sample.position(),
             ball_sample.velocity(),
             players,
@@ -467,7 +475,8 @@ impl ThreatFeaturesState {
             dodge_available,
             true,
         )
-        .zip(compute_threat_features(
+        .zip(compute_arena_threat_features(
+            &self.arena,
             ball_sample.position(),
             ball_sample.velocity(),
             players,
@@ -619,23 +628,26 @@ fn attacking_frame(vector: glam::Vec3, attacking_team_is_team_0: bool) -> glam::
     }
 }
 
-/// Seconds until a ballistic trajectory reaches the goal-line plane
-/// `y = 5120` in the attacking frame, or `None` when it never does. The
-/// horizontal path is straight; only z is under gravity, so the crossing time
-/// is the straight-line y solution.
-fn seconds_to_goal_plane(position: glam::Vec3, velocity: glam::Vec3) -> Option<f32> {
+/// Seconds until a ballistic trajectory reaches the goal-line plane in the
+/// attacking frame, or `None` when it never does. The horizontal path is
+/// straight; only z is under gravity, so the crossing time is the
+/// straight-line y solution.
+fn seconds_to_goal_plane(
+    mouth: &ArenaGoalMouth,
+    position: glam::Vec3,
+    velocity: glam::Vec3,
+) -> Option<f32> {
     if velocity.y <= f32::EPSILON {
         return None;
     }
-    let time = (STANDARD_GOAL_LINE_Y - position.y) / velocity.y;
+    let time = (mouth.line_y - position.y) / velocity.y;
     (time.is_finite() && time >= 0.0).then_some(time)
 }
 
 /// Whether the ballistic trajectory (gravity on z only) crosses the goal
-/// plane inside the mouth (`|x| < 893`, `0 < z < 643`) within
-/// [`ON_TARGET_MAX_SECONDS`].
-fn ballistic_on_target(position: glam::Vec3, velocity: glam::Vec3) -> bool {
-    let Some(time) = seconds_to_goal_plane(position, velocity) else {
+/// plane inside the mouth within [`ON_TARGET_MAX_SECONDS`].
+fn ballistic_on_target(mouth: &ArenaGoalMouth, position: glam::Vec3, velocity: glam::Vec3) -> bool {
+    let Some(time) = seconds_to_goal_plane(mouth, position, velocity) else {
         return false;
     };
     if time > ON_TARGET_MAX_SECONDS {
@@ -643,19 +655,17 @@ fn ballistic_on_target(position: glam::Vec3, velocity: glam::Vec3) -> bool {
     }
     let crossing_x = position.x + velocity.x * time;
     let crossing_z = position.z + velocity.z * time + 0.5 * STANDARD_BALL_GRAVITY_Z * time * time;
-    crossing_x.abs() < STANDARD_GOAL_MOUTH_HALF_WIDTH_X
-        && crossing_z > 0.0
-        && crossing_z < STANDARD_GOAL_MOUTH_HEIGHT_Z
+    crossing_x.abs() < mouth.half_width_x && crossing_z > 0.0 && crossing_z < mouth.height_z
 }
 
 /// Horizontal angle subtended by the goal mouth from the ball, in radians.
 /// The angle between the xy-plane rays from the ball to each post.
-fn goal_open_angle_radians(position: glam::Vec3) -> f32 {
+fn goal_open_angle_radians(mouth: &ArenaGoalMouth, position: glam::Vec3) -> f32 {
     let to_post = |post_x: f32| {
-        glam::Vec2::new(post_x - position.x, STANDARD_GOAL_LINE_Y - position.y).normalize_or_zero()
+        glam::Vec2::new(post_x - position.x, mouth.line_y - position.y).normalize_or_zero()
     };
-    let left = to_post(-STANDARD_GOAL_MOUTH_HALF_WIDTH_X);
-    let right = to_post(STANDARD_GOAL_MOUTH_HALF_WIDTH_X);
+    let left = to_post(-mouth.half_width_x);
+    let right = to_post(mouth.half_width_x);
     left.dot(right).clamp(-1.0, 1.0).acos()
 }
 
@@ -664,9 +674,9 @@ fn normalized_distance(distance: f32, norm: f32) -> f32 {
 }
 
 /// Compute one team's [`ThreatFeatures`] from raw world-frame ball and player
-/// samples. Pure function of its inputs; the export tooling calls this same
-/// path through the calculator, so training rows and inference can never
-/// diverge.
+/// samples on the standard Soccar field. Pure function of its inputs; the
+/// export tooling calls this same path through the calculator, so training
+/// rows and inference can never diverge.
 pub fn compute_threat_features(
     ball_position: glam::Vec3,
     ball_velocity: glam::Vec3,
@@ -675,9 +685,34 @@ pub fn compute_threat_features(
     dodge_available: &HashMap<PlayerId, bool>,
     attacking_team_is_team_0: bool,
 ) -> Option<ThreatFeatures> {
+    compute_arena_threat_features(
+        &ArenaGeometry::STANDARD_SOCCAR,
+        ball_position,
+        ball_velocity,
+        players,
+        demoed_players,
+        dodge_available,
+        attacking_team_is_team_0,
+    )
+}
+
+/// [`compute_threat_features`] in `arena`. The model was trained on standard
+/// Soccar, so positions are normalized by the arena's own walls, ceiling and
+/// goal line, and goal-relative features are taken against its own goal
+/// mouth. An arena without a goal mouth has no features.
+pub fn compute_arena_threat_features(
+    arena: &ArenaGeometry,
+    ball_position: glam::Vec3,
+    ball_velocity: glam::Vec3,
+    players: &PlayerFrameState,
+    demoed_players: &HashSet<PlayerId>,
+    dodge_available: &HashMap<PlayerId, bool>,
+    attacking_team_is_team_0: bool,
+) -> Option<ThreatFeatures> {
+    let mouth = arena.goal_mouth()?;
     let ball = attacking_frame(ball_position, attacking_team_is_team_0);
     let ball_vel = attacking_frame(ball_velocity, attacking_team_is_team_0);
-    let goal_center = glam::Vec3::new(0.0, STANDARD_GOAL_LINE_Y, GOAL_CENTER_Z);
+    let goal_center = glam::Vec3::new(0.0, mouth.line_y, GOAL_CENTER_Z);
     let to_goal = goal_center - ball;
     let ball_dist_to_goal = to_goal.length();
     let ball_speed_toward_goal = ball_vel.dot(to_goal.normalize_or_zero());
@@ -716,15 +751,15 @@ pub fn compute_threat_features(
             .unwrap_or(1.0);
         let position = position.unwrap_or(glam::Vec3::ZERO);
         let in_net = !demoed
-            && position.y >= STANDARD_GOAL_LINE_Y - NET_REGION_DEPTH_Y
-            && position.x.abs() <= STANDARD_GOAL_MOUTH_HALF_WIDTH_X + NET_REGION_MARGIN
-            && position.z <= STANDARD_GOAL_MOUTH_HEIGHT_Z + NET_REGION_MARGIN;
+            && position.y >= mouth.line_y - NET_REGION_DEPTH_Y
+            && position.x.abs() <= mouth.half_width_x + NET_REGION_MARGIN
+            && position.z <= mouth.height_z + NET_REGION_MARGIN;
 
         PlayerThreatFeatures {
             state_valid: f32::from(u8::from(player.position().is_some())),
-            position_x: (position.x / 4096.0).clamp(-1.0, 1.0),
-            position_y: (position.y / STANDARD_GOAL_LINE_Y).clamp(-1.0, 1.0),
-            position_z: (position.z / STANDARD_ARENA_CEILING_Z).clamp(0.0, 1.0),
+            position_x: (position.x / arena.side_wall_x).clamp(-1.0, 1.0),
+            position_y: (position.y / mouth.line_y).clamp(-1.0, 1.0),
+            position_z: (position.z / arena.ceiling_z).clamp(0.0, 1.0),
             velocity_x: (velocity.x / CAR_MAX_SPEED).clamp(-1.0, 1.0),
             velocity_y: (velocity.y / CAR_MAX_SPEED).clamp(-1.0, 1.0),
             velocity_z: (velocity.z / CAR_MAX_SPEED).clamp(-1.0, 1.0),
@@ -748,21 +783,22 @@ pub fn compute_threat_features(
 
     Some(ThreatFeatures {
         ball_state: [
-            ball.x / 4096.0,
-            ball.y / STANDARD_GOAL_LINE_Y,
-            ball.z / STANDARD_ARENA_CEILING_Z,
+            ball.x / arena.side_wall_x,
+            ball.y / mouth.line_y,
+            ball.z / arena.ceiling_z,
             ball_vel.x / STANDARD_BALL_MAX_SPEED,
             ball_vel.y / STANDARD_BALL_MAX_SPEED,
             ball_vel.z / STANDARD_BALL_MAX_SPEED,
         ],
-        ball_forward_y: (ball.y / STANDARD_GOAL_LINE_Y).clamp(-1.0, 1.0),
+        ball_forward_y: (ball.y / mouth.line_y).clamp(-1.0, 1.0),
         ball_dist_to_goal: normalized_distance(ball_dist_to_goal, GOAL_DISTANCE_NORM),
-        ball_height: (ball.z / STANDARD_ARENA_CEILING_Z).clamp(0.0, 1.0),
+        ball_height: (ball.z / arena.ceiling_z).clamp(0.0, 1.0),
         ball_speed: (ball_vel.length() / STANDARD_BALL_MAX_SPEED).clamp(0.0, 1.0),
         ball_speed_toward_goal: (ball_speed_toward_goal / STANDARD_BALL_MAX_SPEED).clamp(-1.0, 1.0),
-        goal_open_angle: (goal_open_angle_radians(ball) / std::f32::consts::PI).clamp(0.0, 1.0),
-        on_target: f32::from(u8::from(ballistic_on_target(ball, ball_vel))),
-        time_to_goal_line: seconds_to_goal_plane(ball, ball_vel)
+        goal_open_angle: (goal_open_angle_radians(&mouth, ball) / std::f32::consts::PI)
+            .clamp(0.0, 1.0),
+        on_target: f32::from(u8::from(ballistic_on_target(&mouth, ball, ball_vel))),
+        time_to_goal_line: seconds_to_goal_plane(&mouth, ball, ball_vel)
             .map(|time| 1.0 / (1.0 + time))
             .unwrap_or(0.0),
         own_team: TeamThreatFeatures::from_players(

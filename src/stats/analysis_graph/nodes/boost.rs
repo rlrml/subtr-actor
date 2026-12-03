@@ -41,6 +41,7 @@ impl_analysis_node! {
         player_vertical_state: PlayerVerticalState,
         live_play_state: LivePlayState,
     },
+    arena_geometry = calculator,
     project_events = |node| { projected_timeline_events(&node.calculator) },
     project_new_events = |node, cursor| {
         let pickups = node.calculator.pickup_events();

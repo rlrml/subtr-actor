@@ -457,7 +457,7 @@ fn controlled_ground_carry_touch_counts_as_control_despite_medium_impulse() {
         .update(
             &frame(1),
             &ball_with_position_and_velocity(
-                glam::Vec3::new(0.0, 0.0, BALL_CARRY_MIN_BALL_Z),
+                glam::Vec3::new(0.0, 0.0, ball_carry_min_ball_z(&BallShape::STANDARD)),
                 glam::Vec3::new(0.0, 500.0, 0.0),
             ),
             &player_frame_state(&player_id, glam::Vec3::new(0.0, 0.0, 17.0)),

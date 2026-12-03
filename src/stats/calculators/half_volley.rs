@@ -2,7 +2,7 @@ use super::*;
 
 const DEFAULT_HALF_VOLLEY_MAX_BOUNCE_TO_TOUCH_SECONDS: f32 = 0.45;
 const DEFAULT_HALF_VOLLEY_MIN_BALL_SPEED: f32 = 1000.0;
-const HALF_VOLLEY_FLOOR_BOUNCE_MAX_BALL_Z: f32 = BALL_RADIUS_Z + 45.0;
+const HALF_VOLLEY_FLOOR_BOUNCE_MAX_HEIGHT_ABOVE_REST: f32 = 45.0;
 const HALF_VOLLEY_FLOOR_BOUNCE_MIN_APPROACH_SPEED_Z: f32 = 250.0;
 const HALF_VOLLEY_FLOOR_BOUNCE_MIN_REBOUND_SPEED_Z: f32 = 150.0;
 /// The floor contact can span several samples: the approach speed is already
@@ -84,9 +84,9 @@ struct DodgeStart {
 /// approach and rebound speed. The ball cannot have flown freely for longer
 /// than the gap to the neighbouring sample, which bounds the correction for a
 /// ball that never reached the floor.
-fn floor_velocity_z(sample: &BallVerticalSample, max_flight_seconds: f32) -> f32 {
+fn floor_velocity_z(ball: &BallShape, sample: &BallVerticalSample, max_flight_seconds: f32) -> f32 {
     let speed = sample.velocity_z.abs();
-    let height = (sample.z - BALL_RADIUS_Z).max(0.0);
+    let height = (sample.z - ball.resting_height()).max(0.0);
     let gravity = -STANDARD_BALL_GRAVITY_Z;
     (speed * speed + 2.0 * gravity * height)
         .sqrt()
@@ -121,6 +121,7 @@ struct PendingStrike {
 #[derive(Debug, Clone, Default)]
 pub struct HalfVolleyCalculator {
     arena: ArenaGeometry,
+    ball: BallShape,
     config: HalfVolleyCalculatorConfig,
     events: EventStream<HalfVolleyEvent>,
     last_floor_bounce: Option<FloorBounce>,
@@ -138,6 +139,10 @@ pub struct HalfVolleyCalculator {
 impl HalfVolleyCalculator {
     pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
         self.arena = arena;
+    }
+
+    pub fn set_ball_shape(&mut self, ball: BallShape) {
+        self.ball = ball;
     }
 
     pub fn new() -> Self {
@@ -173,7 +178,9 @@ impl HalfVolleyCalculator {
             return None;
         }
         let ball = ball?;
-        if ball.position().z > HALF_VOLLEY_FLOOR_BOUNCE_MAX_BALL_Z {
+        if ball.position().z
+            > self.ball.resting_height() + HALF_VOLLEY_FLOOR_BOUNCE_MAX_HEIGHT_ABOVE_REST
+        {
             return None;
         }
         self.previous_ball_velocity?;
@@ -188,12 +195,15 @@ impl HalfVolleyCalculator {
             .recent_ball_samples
             .iter()
             .zip(next_times)
-            .map(|(sample, next_time)| floor_velocity_z(sample, next_time - sample.time))
+            .map(|(sample, next_time)| {
+                floor_velocity_z(&self.ball, sample, next_time - sample.time)
+            })
             .fold(f32::INFINITY, f32::min);
         if approach_velocity_z > -HALF_VOLLEY_FLOOR_BOUNCE_MIN_APPROACH_SPEED_Z {
             return None;
         }
         let rebound_velocity_z = floor_velocity_z(
+            &self.ball,
             &BallVerticalSample::new(frame.time, ball),
             frame.time - previous.time,
         );
