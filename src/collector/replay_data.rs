@@ -631,11 +631,14 @@ pub struct ReplayData {
     pub frame_data: FrameData,
     /// Replay metadata including player information, game settings, and statistics
     pub meta: ReplayMeta,
+    /// The arena the replay was played in, or `None` when its shape is not
+    /// described (Knockout platforms)
+    pub arena: Option<ArenaGeometry>,
     /// Information about all demolition events that occurred during the replay
     pub demolish_infos: Vec<DemolishInfo>,
     /// Exact boost pad pickup and availability events observed during the replay
     pub boost_pad_events: Vec<BoostPadEvent>,
-    /// Resolved standard boost pad layout annotated with replay pad ids when known
+    /// The arena's boost pad layout annotated with replay pad ids when known
     pub boost_pads: Vec<ResolvedBoostPad>,
     /// Replay-authored team touch markers observed during the replay
     pub touch_events: Vec<TouchEvent>,
@@ -1421,6 +1424,7 @@ impl ReplayDataCollector {
         let meta = processor.get_replay_meta()?;
         let frame_data = self.get_frame_data();
         Ok(ReplayData {
+            arena: ArenaGeometry::for_replay_headers(&meta.all_headers),
             meta,
             demolish_infos: processor.demolishes().to_vec(),
             boost_pad_events: processor.boost_pad_events().to_vec(),

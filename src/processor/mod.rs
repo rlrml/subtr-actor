@@ -569,7 +569,11 @@ impl<'a> ReplayProcessor<'a> {
             boost_pad_events: Vec::new(),
             current_frame_boost_pad_events: Vec::new(),
             boost_pad_pickup_sequence_times: HashMap::new(),
-            boost_pad_resolution: BoostPadResolutionState::default(),
+            boost_pad_resolution: BoostPadResolutionState::for_layout(
+                crate::boost_pad_locations::boost_pad_layout_for_arena(
+                    ArenaGeometry::for_replay_headers(&replay.properties).as_ref(),
+                ),
+            ),
             touch_events: Vec::new(),
             current_frame_touch_events: Vec::new(),
             dodge_refreshed_events: Vec::new(),
@@ -888,7 +892,7 @@ impl<'a> ReplayProcessor<'a> {
         self.boost_pad_events = Vec::new();
         self.current_frame_boost_pad_events = Vec::new();
         self.boost_pad_pickup_sequence_times = HashMap::new();
-        self.boost_pad_resolution = BoostPadResolutionState::default();
+        self.boost_pad_resolution.reset();
         self.touch_events = Vec::new();
         self.current_frame_touch_events = Vec::new();
         self.dodge_refreshed_events = Vec::new();

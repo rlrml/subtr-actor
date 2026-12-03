@@ -43,6 +43,12 @@ const FIELD_THIRD_BOUNDARY_FRACTION: f32 = 2300.0 / STANDARD_GOAL_LINE_Y;
 /// this far above the rim.
 const HOOP_ENTRY_HEIGHT_ABOVE_RIM: f32 = STANDARD_BALL_RADIUS * 1.2;
 
+fn is_knockout_map_name(map_name: &str) -> bool {
+    map_name
+        .get(..3)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("ko_"))
+}
+
 /// Which of an arena's wall surfaces is nearest a position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArenaWall {
@@ -55,7 +61,8 @@ pub enum ArenaWall {
 
 /// A Soccar goal: an opening in each end wall, or a free-standing frame in
 /// front of it.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export)]
 pub struct ArenaGoalMouth {
     /// Where a team scores. In front of the back wall when the goal is
     /// free-standing.
@@ -73,7 +80,8 @@ impl ArenaGoalMouth {
 
 /// A Hoops goal: an elliptical rim in front of each end wall that the ball
 /// drops through from above.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export)]
 pub struct ArenaHoop {
     pub center_y: f32,
     pub half_width_x: f32,
@@ -91,7 +99,8 @@ impl ArenaHoop {
 }
 
 /// How a team scores in an arena.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export)]
 pub enum ArenaGoal {
     Mouth(ArenaGoalMouth),
     Hoop(ArenaHoop),
@@ -105,7 +114,8 @@ pub enum ArenaGoal {
 /// `|y| = back_wall_y`, joined by flat corner walls that run from
 /// `(side_wall_x, back_wall_y - corner_cut_y)` to
 /// `(side_wall_x - corner_cut_x, back_wall_y)` in each quadrant.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export)]
 pub struct ArenaGeometry {
     pub floor_z: f32,
     pub ceiling_z: f32,
@@ -235,6 +245,20 @@ impl ArenaGeometry {
 
     pub fn from_replay_meta(meta: &ReplayMeta) -> Self {
         Self::from_headers(&meta.all_headers)
+    }
+
+    /// The geometry for a replay's `MapName` header, or `None` on a Knockout
+    /// map: an open platform with no walls, ceiling or goals to describe.
+    pub fn for_replay_headers(headers: &[(String, HeaderProp)]) -> Option<Self> {
+        let map_name = headers
+            .iter()
+            .find(|(key, _)| key == "MapName")
+            .and_then(|(_, value)| value.as_string());
+        match map_name {
+            Some(map_name) if is_knockout_map_name(map_name) => None,
+            Some(map_name) => Some(Self::for_map_name(map_name).unwrap_or_default()),
+            None => Some(Self::default()),
+        }
     }
 
     /// The goal mouth, when teams score through one.

@@ -170,8 +170,14 @@ floor. Calculators that only need a direction to attack use
 
 Still on standard dimensions: the expected-goals and whiff model features,
 field thirds, kickoff classification, bump physics, the flip-reset wall
-sequence, bump-goal tagging, shot-target bounce prediction, and the ball
-radius (Hoops, Dropshot and Snow Day use their own balls).
+sequence, bump-goal tagging, shot-target bounce prediction, the ball
+radius (Hoops, Dropshot and Snow Day use their own balls), and the boost pad
+layout `BoostCalculator` matches pickups against.
+
+`ReplayData` carries the arena for playback (`ReplayData::arena`, `None` on a
+Knockout platform, which has no walls or goals to describe) and resolves
+`boost_pads` against that arena's layout (`boost_pad_layout_for_arena`):
+standard Soccar, Hoops, or none in Dropshot.
 
 ## Naming pattern
 

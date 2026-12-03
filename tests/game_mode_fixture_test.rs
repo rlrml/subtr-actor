@@ -1,6 +1,8 @@
 mod common;
 
-use subtr_actor::{ReplayGameMode, ReplayProcessor, StatsTimelineCollector};
+use subtr_actor::{
+    ArenaGeometry, ReplayDataCollector, ReplayGameMode, ReplayProcessor, StatsTimelineCollector,
+};
 
 struct GameModeFixture {
     path: &'static str,
@@ -79,6 +81,36 @@ fn replay_meta_names_the_rule_set_being_played() {
             fixture.path
         );
     }
+}
+
+#[test]
+fn replay_data_describes_the_arena_and_boost_pads_of_each_mode() {
+    let arena_and_pad_count = |path: &str| {
+        let replay = common::parse_replay(path);
+        let replay_data = ReplayDataCollector::new()
+            .get_replay_data(&replay)
+            .unwrap_or_else(|error| panic!("{path}: replay data should build: {error:?}"));
+        (replay_data.arena, replay_data.boost_pads.len())
+    };
+
+    assert_eq!(
+        arena_and_pad_count("assets/post-eac-ranked-standard-2026-04-28.replay"),
+        (Some(ArenaGeometry::STANDARD_SOCCAR), 34),
+    );
+    assert_eq!(
+        arena_and_pad_count("assets/arena-hoops-dunk-house.replay"),
+        (Some(ArenaGeometry::HOOPS), 20),
+    );
+    assert_eq!(
+        arena_and_pad_count(
+            "assets/replay-format-2026-06-19-v868-32-net11-dropshot-breakout.replay"
+        ),
+        (Some(ArenaGeometry::DROPSHOT), 0),
+    );
+    assert_eq!(
+        arena_and_pad_count("assets/game-mode-knockout.replay"),
+        (None, 0),
+    );
 }
 
 #[test]

@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+use crate::arena_geometry::{ArenaGeometry, ArenaGoal};
 use crate::replay_model::BoostPadSize;
 
 pub(crate) const STANDARD_PAD_MATCH_RADIUS_SMALL: f32 = 450.0;
@@ -160,6 +161,39 @@ pub fn standard_soccar_boost_pad_layout() -> &'static [(glam::Vec3, BoostPadSize
 
 pub(crate) fn standard_soccar_boost_pad_position(index: usize) -> glam::Vec3 {
     STANDARD_SOCCAR_BOOST_PAD_LAYOUT[index].0
+}
+
+const HOOPS_BOOST_PAD_SMALL_Z: f32 = 64.0;
+const HOOPS_BOOST_PAD_BIG_Z: f32 = 72.0;
+
+fn build_hoops_boost_pad_layout() -> Vec<(glam::Vec3, BoostPadSize)> {
+    let mut pads = Vec::with_capacity(20);
+    let small = BoostPadSize::Small;
+    let big = BoostPadSize::Big;
+
+    push_mirror_y(&mut pads, 0.0, 2816.0, HOOPS_BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 1280.0, 2304.0, HOOPS_BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 1536.0, 1024.0, HOOPS_BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 512.0, 512.0, HOOPS_BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 2176.0, 2944.0, HOOPS_BOOST_PAD_BIG_Z, big);
+    push_mirror_x(&mut pads, 2432.0, 0.0, HOOPS_BOOST_PAD_BIG_Z, big);
+
+    pads
+}
+
+static HOOPS_BOOST_PAD_LAYOUT: LazyLock<Vec<(glam::Vec3, BoostPadSize)>> =
+    LazyLock::new(build_hoops_boost_pad_layout);
+
+/// The boost pads of the arena a replay was played in. Dropshot arenas and
+/// arenas with no described geometry have none.
+pub fn boost_pad_layout_for_arena(
+    arena: Option<&ArenaGeometry>,
+) -> &'static [(glam::Vec3, BoostPadSize)] {
+    match arena.map(|arena| arena.goal) {
+        Some(ArenaGoal::Mouth(_)) => STANDARD_SOCCAR_BOOST_PAD_LAYOUT.as_slice(),
+        Some(ArenaGoal::Hoop(_)) => HOOPS_BOOST_PAD_LAYOUT.as_slice(),
+        Some(ArenaGoal::Floor) | None => &[],
+    }
 }
 
 #[derive(Debug, Clone, Default)]
