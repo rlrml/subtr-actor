@@ -77,13 +77,11 @@ pub enum WallSurface {
     Back,
 }
 
-/// Whether the car is riding a wall this frame: close to the actual wall
-/// surface (within [`WALL_SURFACE_CONTACT_MAX_DISTANCE`], excluding the goal
-/// mouths) with its roof leaning into the field along the inward wall normal.
-/// Position alone is not enough — a car aerialing *near* the wall must not
-/// count as being *on* it.
-pub fn wall_aerial_surface_contact(rigid_body: &boxcars::RigidBody) -> Option<WallSurface> {
-    let position = vec_to_glam(&rigid_body.location);
+/// Geometry-only wall-surface check: close to the actual wall surface (within
+/// [`WALL_SURFACE_CONTACT_MAX_DISTANCE`], excluding the goal-mouth openings
+/// below [`STANDARD_GOAL_MOUTH_HEIGHT_Z`]) and at wall height. Returns the
+/// coarse surface and horizontal outward normal when in contact range.
+fn wall_surface_contact_at_position(position: glam::Vec3) -> Option<(WallSurface, glam::Vec3)> {
     if position.z < WALL_CONTACT_MIN_PLAYER_Z {
         return None;
     }
@@ -92,18 +90,48 @@ pub fn wall_aerial_surface_contact(rigid_body: &boxcars::RigidBody) -> Option<Wa
         return None;
     }
     let is_back_surface = outward.y.abs() > outward.x.abs();
-    if is_back_surface && position.x.abs() <= BACK_WALL_GOAL_MOUTH_HALF_WIDTH_X {
+    if is_back_surface
+        && position.x.abs() <= BACK_WALL_GOAL_MOUTH_HALF_WIDTH_X
+        && position.z <= STANDARD_GOAL_MOUTH_HEIGHT_Z
+    {
         return None;
     }
+    let surface = if is_back_surface {
+        WallSurface::Back
+    } else {
+        WallSurface::Side
+    };
+    Some((surface, outward))
+}
+
+/// Whether the car is riding a wall this frame: close to the actual wall
+/// surface (within [`WALL_SURFACE_CONTACT_MAX_DISTANCE`], excluding the goal
+/// mouth openings below [`STANDARD_GOAL_MOUTH_HEIGHT_Z`]) with its roof leaning
+/// into the field along the inward wall normal. Position alone is not enough —
+/// a car aerialing *near* the wall must not count as being *on* it.
+pub fn wall_aerial_surface_contact(rigid_body: &boxcars::RigidBody) -> Option<WallSurface> {
+    let position = vec_to_glam(&rigid_body.location);
+    let (surface, outward) = wall_surface_contact_at_position(position)?;
     let up = quat_to_glam(&rigid_body.rotation) * glam::Vec3::Z;
     if up.dot(-outward) < WALL_SURFACE_CONTACT_MIN_UP_ALIGNMENT {
         return None;
     }
-    Some(if is_back_surface {
-        WallSurface::Back
+    Some(surface)
+}
+
+/// Whether a player is in actual wall-surface contact, preferring rigid-body
+/// contact ([`wall_aerial_surface_contact`]) and falling back to the same tight
+/// wall-surface proximity envelope when only a position is available.
+pub(crate) fn player_is_on_wall_surface(
+    rigid_body: Option<&boxcars::RigidBody>,
+    fallback_position: Option<glam::Vec3>,
+) -> bool {
+    if let Some(rigid_body) = rigid_body {
+        wall_aerial_surface_contact(rigid_body).is_some()
     } else {
-        WallSurface::Side
-    })
+        fallback_position
+            .is_some_and(|position| wall_surface_contact_at_position(position).is_some())
+    }
 }
 
 /// Classify which wall (relative to the player's attack direction) an on-wall
@@ -389,14 +417,6 @@ impl WallAerialCalculator {
         residual_linear_impulse.length()
     }
 
-    fn player_position(players: &PlayerFrameState, player_id: &PlayerId) -> Option<glam::Vec3> {
-        players
-            .players
-            .iter()
-            .find(|player| &player.player_id == player_id)
-            .and_then(PlayerSample::position)
-    }
-
     fn controlled_play_event(
         &self,
         ball: &BallFrameState,
@@ -409,8 +429,13 @@ impl WallAerialCalculator {
         if armed.recorded {
             return None;
         }
-        let player_position = Self::player_position(players, player_id)?;
-        if player_is_on_wall(player_position) || player_position.z < WALL_AERIAL_MIN_TOUCH_PLAYER_Z
+        let player = players.player(player_id);
+        let player_rigid_body = player.and_then(|sample| sample.rigid_body.as_ref());
+        let player_position = player
+            .and_then(PlayerSample::position)
+            .or_else(|| touch.player_position.as_ref().map(vec_to_glam))?;
+        if player_is_on_wall_surface(player_rigid_body, Some(player_position))
+            || player_position.z < WALL_AERIAL_MIN_TOUCH_PLAYER_Z
         {
             return None;
         }

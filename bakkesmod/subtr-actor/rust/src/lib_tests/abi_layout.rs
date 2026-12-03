@@ -210,6 +210,16 @@ fn rust_event_abi_layout_matches_plugin_header_expectations() {
     assert_offset!(SaGoalContextEvent, has_ball_air_time_before_goal, 52);
     assert_offset!(SaGoalContextEvent, ball_air_time_before_goal, 56);
     assert_offset!(SaGoalContextEvent, goal_buildup, 60);
+
+    assert_layout!(SaAirDribbleSnapshot, size = 32, align = 8);
+    assert_offset!(SaAirDribbleSnapshot, start_frame, 0);
+    assert_offset!(SaAirDribbleSnapshot, player_index, 8);
+    assert_offset!(SaAirDribbleSnapshot, touch_count, 12);
+    assert_offset!(SaAirDribbleSnapshot, duration, 16);
+    assert_offset!(SaAirDribbleSnapshot, ball_advance, 20);
+    assert_offset!(SaAirDribbleSnapshot, ball_distance, 24);
+    assert_offset!(SaAirDribbleSnapshot, is_team_0, 28);
+    assert_offset!(SaAirDribbleSnapshot, qualified, 29);
 }
 
 fn rigid_body(location: SaVec3, linear_velocity: SaVec3) -> SaRigidBody {

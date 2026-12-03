@@ -685,6 +685,7 @@ fn checked_in_header_matches_event_abi_struct_fields() {
         "SaReplayPlayerInfo",
         "SaTeamEvent",
         "SaGoalContextEvent",
+        "SaAirDribbleSnapshot",
     ] {
         assert_eq!(
             header_struct_fields(struct_name),
@@ -946,6 +947,19 @@ fn checked_in_header_matches_event_abi_struct_field_types() {
                 ("uint8_t", "has_ball_air_time_before_goal"),
                 ("float", "ball_air_time_before_goal"),
                 ("SaGoalBuildupKind", "goal_buildup"),
+            ],
+        ),
+        (
+            "SaAirDribbleSnapshot",
+            vec![
+                ("uint64_t", "start_frame"),
+                ("uint32_t", "player_index"),
+                ("uint32_t", "touch_count"),
+                ("float", "duration"),
+                ("float", "ball_advance"),
+                ("float", "ball_distance"),
+                ("uint8_t", "is_team_0"),
+                ("uint8_t", "qualified"),
             ],
         ),
     ]);

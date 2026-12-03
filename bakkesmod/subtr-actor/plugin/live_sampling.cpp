@@ -347,6 +347,8 @@ void SubtrActorPlugin::resetLiveState() {
   if (!hudEventsAreReplay) {
     hudEvents.clear();
   }
+  clearLiveAirDribblePreview();
+  nextHudEventArrivalOrder = 1;
   recentUiEvents.clear();
   eventPlaylistLastActiveKey.clear();
   mechanicsReviewDecisions.clear();
@@ -646,6 +648,7 @@ void SubtrActorPlugin::recordGoal(ServerWrapper server, GoalWrapper goal) {
   if (goalEventIsDuplicate(event)) {
     return;
   }
+  expireLiveAirDribblePreview();
   rememberTeamScores(event);
   pushGoalEventMessage(event);
   pendingGoals.push_back(event);

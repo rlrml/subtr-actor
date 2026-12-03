@@ -69,12 +69,18 @@ While a replay plays, the plugin analyses the replay file in the background and
 shows the full offline detections, so they stay correct when you pause, seek,
 or change speed.
 
-Live play (`subtr_actor_enabled 1`) feeds sampled frames to the same detectors
-and publishes what they have found four times a second. A mechanic shows up
-once its detector is sure of it, which for spans is when they end: a ball carry
-appears with its final duration when the carry is over, and a flip reset
-appears once, at the reset. If it is used while it is still on screen, it
-switches to how long it was held; the stats panel counts the reset at the reset
+Live play (`subtr_actor_enabled 1`) feeds sampled frames to the same detectors.
+An air dribble can appear in progress after its second qualifying airborne
+touch. The display shows its duration, touch count including the setup touch,
+and the ball's net advance toward the opponent's goal. Free Play shows
+horizontal ball displacement as distance so either net can be the target.
+Completed air dribbles keep the values through their last touch and count in
+the stats panel. An attempt that falls short of the credit requirements
+disappears from the HUD.
+
+A ball carry appears with its final duration when the carry is over. A flip
+reset appears at acquisition. If it is used while it is still on screen, the
+HUD shows how long it was held. The stats panel counts the reset at acquisition
 and its use when it happens.
 
 The feed shows a live event when it is found, but the stats panel and the

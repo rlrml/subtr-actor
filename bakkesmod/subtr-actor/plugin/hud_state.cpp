@@ -316,23 +316,48 @@ void SubtrActorPlugin::setHudStatus(std::string text, bool busy, float holdSecon
   hudStatusSince = std::chrono::steady_clock::now();
 }
 
-void SubtrActorPlugin::appendLiveHudEvent(const SaReplayAnnotation &annotation) {
+void SubtrActorPlugin::appendLiveHudEvent(
+    const SaReplayAnnotation &annotation, std::optional<float> arrivedNow) {
   if (hudEventsAreReplay) {
     return;
   }
   // Live events arrive once they are detected, i.e. at their end. The feed
   // shows them ending on arrival, keeping the duration of timed spans; the
   // stats panel and timeline keep their match times.
-  const float now = hudLiveSeconds();
+  const float now = arrivedNow.value_or(hudLiveSeconds());
   if (annotation.kind == SaMechanicKindFlipResetUsed) {
     completeLiveFlipReset(annotation, now);
+  }
+  if (annotation.kind == SaMechanicKindGoal) {
+    expireLiveAirDribblePreview();
   }
   HudEvent event{annotation};
   hudPlaceAtEnd(event);
   event.shownEnd = now;
+  event.arrivedAt = now;
+  event.arrivalOrder = nextHudEventArrivalOrder++;
   event.shownStart = hudKindHasTimer(event.kind)
                          ? now - std::max(0.0f, event.end_time - event.start_time)
                          : now;
+  if (annotation.kind == SaMechanicKindAirDribble) {
+    const hud_air_dribble::CompletedHandoffResult handoff =
+        liveAirDribblePreview.onCompleted(annotation.start_frame, annotation.player_index);
+    const bool freeplay = gameWrapper && gameWrapper->IsInFreeplay();
+    const bool metricsFreeplay =
+        handoff.fallbackMetrics ? handoff.fallbackMetrics->freeplay : freeplay;
+    SaAirDribbleSnapshot completed{};
+    if (engine && readCompletedAirDribble &&
+        readCompletedAirDribble(engine, annotation.start_frame, &completed) != 0) {
+      event.airDribble = hud_air_dribble::metricsFromSnapshot(completed, metricsFreeplay);
+    } else if (handoff.fallbackMetrics) {
+      event.airDribble = handoff.fallbackMetrics;
+    }
+    if (handoff.handoffShownStart) {
+      event.shownStart = std::max(
+          now - HUD_EVENT_LOOKBACK_SECONDS,
+          std::min(event.shownStart, *handoff.handoffShownStart));
+    }
+  }
   hudEvents.insert(
       std::upper_bound(
           hudEvents.begin(),
@@ -340,6 +365,40 @@ void SubtrActorPlugin::appendLiveHudEvent(const SaReplayAnnotation &annotation) 
           event.shownStart,
           [](float time, const HudEvent &other) { return time < other.shownStart; }),
       event);
+}
+
+void SubtrActorPlugin::refreshLiveAirDribblePreview(float now) {
+  if (hudEventsAreReplay || !engine || !readActiveAirDribble || liveEngineUnusable ||
+      liveMatchEnded || liveMatchFinished || goalReplayActive ||
+      (gameWrapper && gameWrapper->IsInReplay()) || (clientSampling() && !clientMechanics)) {
+    liveAirDribblePreview.active.reset();
+    return;
+  }
+  SaAirDribbleSnapshot snapshot{};
+  if (readActiveAirDribble(engine, &snapshot) != 0) {
+    liveAirDribblePreview.update(snapshot, gameWrapper && gameWrapper->IsInFreeplay(), now);
+  } else {
+    liveAirDribblePreview.update(std::nullopt, false, now);
+  }
+}
+
+void SubtrActorPlugin::expireLiveAirDribblePreview() {
+  liveAirDribblePreview.expire();
+}
+
+void SubtrActorPlugin::clearLiveAirDribblePreview() {
+  liveAirDribblePreview.clear();
+}
+
+bool SubtrActorPlugin::liveAirDribblePreviewVisible(LiveMode mode) {
+  const bool liveSessionActive =
+      liveProcessingEnabled() && mode != LiveMode::None && mode != LiveMode::Waiting &&
+      mode == activeMode && !liveEngineUnusable && !liveMatchEnded && !liveMatchFinished &&
+      !goalReplayActive && (!clientSampling() || clientMechanics);
+  return liveAirDribblePreview.isVisible(
+      hudEventsAreReplay || gameWrapper->IsInReplay(),
+      liveSessionActive,
+      gameWrapper->IsInFreeplay());
 }
 
 void SubtrActorPlugin::completeLiveFlipReset(const SaReplayAnnotation &used, float now) {
@@ -397,6 +456,7 @@ void SubtrActorPlugin::finishReplayAnnotationJob() {
       writeReplayAnnotations(replayAnnotations, annotations.data(), annotations.size()));
   hudEvents = hudReplayEvents(annotations);
   hudEventsAreReplay = true;
+  clearLiveAirDribblePreview();
 
   const size_t shownCount = static_cast<size_t>(std::count_if(
       hudEvents.begin(),
@@ -494,7 +554,7 @@ void SubtrActorPlugin::publishHudFrame(HudFrame frame) {
   hudFramePublishedAt = std::chrono::steady_clock::now();
 }
 
-void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now) {
+void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now, bool showAirDribblePreview) {
   const float holdSeconds = overlayMessageSeconds();
 
   const auto windowBegin = std::lower_bound(
@@ -526,7 +586,11 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now) {
     toast.presence =
         toast.enter * (1.0f - hudEaseIn(1.0f - (visibleUntil - now) / HUD_EXIT_SECONDS));
 
-    if (hudShownIsSpan(*event)) {
+    if (event->airDribble) {
+      toast.span = true;
+      toast.live = false;
+      toast.detail = hud_air_dribble::formatDetail(*event->airDribble);
+    } else if (hudShownIsSpan(*event)) {
       toast.span = true;
       toast.live = now < event->shownEnd;
       toast.detail = hudSpanDetail(*event, now);
@@ -536,13 +600,29 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now) {
     frame.toasts.push_back(std::move(toast));
   }
 
+  if (showAirDribblePreview && liveAirDribblePreview.active &&
+      hudRouteFor(SaMechanicKindAirDribble) == HudRoute::Feed) {
+    const hud_air_dribble::ActivePreview &preview = *liveAirDribblePreview.active;
+    HudToast toast;
+    toast.label = hudLabel(SaMechanicKindAirDribble);
+    toast.player = playerLabel(preview.snapshot.player_index, preview.snapshot.is_team_0);
+    toast.isTeam0 = preview.snapshot.is_team_0 != 0;
+    toast.enter = hudEaseOut((now - preview.shownStart) / HUD_ENTER_SECONDS);
+    toast.presence = toast.enter;
+    toast.span = true;
+    toast.live = true;
+    toast.detail = hud_air_dribble::formatDetail(
+        hud_air_dribble::metricsFromSnapshot(preview.snapshot, preview.freeplay));
+    frame.toasts.push_back(std::move(toast));
+  }
+
   const size_t maxToasts = static_cast<size_t>(overlayMaxMessages());
   if (frame.toasts.size() > maxToasts) {
     frame.toasts.erase(frame.toasts.begin(), frame.toasts.end() - maxToasts);
   }
 }
 
-void SubtrActorPlugin::buildHudCallout(HudFrame &frame, float now) {
+void SubtrActorPlugin::buildHudCallout(HudFrame &frame, float now, bool showAirDribblePreview) {
   const auto windowBegin = std::lower_bound(
       hudEvents.begin(),
       hudEvents.end(),
@@ -554,42 +634,72 @@ void SubtrActorPlugin::buildHudCallout(HudFrame &frame, float now) {
       now,
       [](float time, const HudEvent &event) { return time < event.shownStart; });
 
-  for (auto event = windowEnd; event != windowBegin;) {
-    --event;
-    if (hudGoalTagKind(event->kind) || hudRouteFor(event->kind) != HudRoute::Callout ||
-        !hudKindEnabled(event->kind)) {
-      continue;
-    }
-    const float visibleUntil = event->shownEnd + HUD_CALLOUT_HOLD_SECONDS;
-    if (now >= visibleUntil) {
-      continue;
-    }
+  const hud_air_dribble::ActivePreview *activePreview =
+      showAirDribblePreview && liveAirDribblePreview.active &&
+              hudRouteFor(SaMechanicKindAirDribble) == HudRoute::Callout
+          ? &*liveAirDribblePreview.active
+          : nullptr;
+  const auto selection = hud_air_dribble::selectCallout(
+      windowBegin,
+      windowEnd,
+      hudEventsAreReplay,
+      now,
+      HUD_CALLOUT_HOLD_SECONDS,
+      [this](const HudEvent &event) {
+        return !hudGoalTagKind(event.kind) && hudRouteFor(event.kind) == HudRoute::Callout &&
+               hudKindEnabled(event.kind);
+      },
+      activePreview);
 
+  if (selection.source == hud_air_dribble::CalloutSource::ActiveAirDribblePreview &&
+      activePreview != nullptr) {
     HudCallout &callout = frame.callout;
     callout.visible = true;
-    callout.label = hudLabel(event->kind);
-    callout.player = playerLabel(event->player_index, event->is_team_0);
-    callout.isTeam0 = event->is_team_0 != 0;
-    callout.enter = hudEaseOut((now - event->shownStart) / HUD_ENTER_SECONDS);
-    callout.presence =
-        callout.enter * (1.0f - hudEaseIn(1.0f - (visibleUntil - now) / HUD_EXIT_SECONDS));
-    callout.live = hudKindHasTimer(event->kind) && now < event->shownEnd;
-    // While a timed span runs the rule fills with it; afterwards it drains
-    // over the hold.
-    callout.rule = callout.live ? (now - event->shownStart) /
-                                      std::max(event->shownEnd - event->shownStart, 0.001f)
-                                : (visibleUntil - now) / HUD_CALLOUT_HOLD_SECONDS;
-    callout.rule = std::clamp(callout.rule, 0.0f, 1.0f);
-    if (hudShownIsSpan(*event)) {
-      callout.detail = hudSpanDetail(*event, now);
-    } else if (event->kind == SaMechanicKindGoal) {
-      callout.detail = hudGoalDetail(*event, windowBegin, windowEnd);
-    }
+    callout.label = hudLabel(SaMechanicKindAirDribble);
+    callout.player =
+        playerLabel(activePreview->snapshot.player_index, activePreview->snapshot.is_team_0);
+    callout.isTeam0 = activePreview->snapshot.is_team_0 != 0;
+    callout.enter = hudEaseOut((now - activePreview->shownStart) / HUD_ENTER_SECONDS);
+    callout.presence = callout.enter;
+    callout.live = true;
+    callout.rule = hud_air_dribble::previewCalloutRule(activePreview->snapshot);
+    callout.detail = hud_air_dribble::formatDetail(
+        hud_air_dribble::metricsFromSnapshot(activePreview->snapshot, activePreview->freeplay));
     return;
+  }
+
+  if (selection.source != hud_air_dribble::CalloutSource::Event) {
+    return;
+  }
+
+  const HudEvent &event = *selection.event;
+  const float visibleUntil = event.shownEnd + HUD_CALLOUT_HOLD_SECONDS;
+  HudCallout &callout = frame.callout;
+  callout.visible = true;
+  callout.label = hudLabel(event.kind);
+  callout.player = playerLabel(event.player_index, event.is_team_0);
+  callout.isTeam0 = event.is_team_0 != 0;
+  callout.enter = hudEaseOut((now - event.shownStart) / HUD_ENTER_SECONDS);
+  callout.presence =
+      callout.enter * (1.0f - hudEaseIn(1.0f - (visibleUntil - now) / HUD_EXIT_SECONDS));
+  callout.live = hudKindHasTimer(event.kind) && now < event.shownEnd;
+  // While a timed span runs the rule fills with it; afterwards it drains
+  // over the hold.
+  callout.rule = callout.live ? (now - event.shownStart) /
+                                    std::max(event.shownEnd - event.shownStart, 0.001f)
+                              : (visibleUntil - now) / HUD_CALLOUT_HOLD_SECONDS;
+  callout.rule = std::clamp(callout.rule, 0.0f, 1.0f);
+  if (event.airDribble) {
+    callout.detail = hud_air_dribble::formatDetail(*event.airDribble);
+  } else if (hudShownIsSpan(event)) {
+    callout.detail = hudSpanDetail(event, now);
+  } else if (event.kind == SaMechanicKindGoal) {
+    callout.detail = hudGoalDetail(event, windowBegin, windowEnd);
   }
 }
 
-void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapper canvas) {
+void SubtrActorPlugin::buildHudWorldTags(
+    HudFrame &frame, float now, CanvasWrapper canvas, bool showAirDribblePreview) {
   if (!cvarBool("subtr_actor_hud_world_tags", true)) {
     return;
   }
@@ -648,6 +758,49 @@ void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapp
 
   const Vector2 canvasSize = canvas.GetSize();
   std::unordered_map<std::string, int> tagsPerCar;
+  auto pushWorldTag = [&](const std::string &player,
+                          bool isTeam0,
+                          std::string label,
+                          std::string detail,
+                          bool span,
+                          bool live,
+                          float alpha) {
+    const auto location = carLocations.find(player);
+    if (location == carLocations.end()) {
+      return;
+    }
+    Vector anchor = location->second;
+    if (hasCamera) {
+      const Vector toCar = anchor - cameraLocation;
+      if (toCar.X * cameraForward.X + toCar.Y * cameraForward.Y + toCar.Z * cameraForward.Z <
+          50.0f) {
+        return;
+      }
+    }
+    // The camera sits right behind the viewer's own car, where the usual
+    // height would project far above it.
+    const bool ownCar = player == ownCarPlayer;
+    anchor.Z += ownCar ? HUD_OWN_CAR_TAG_HEIGHT : HUD_WORLD_TAG_HEIGHT;
+    const Vector2F projected = canvas.ProjectF(anchor);
+    if (projected.X < 0.0f || projected.Y < 0.0f ||
+        projected.X > static_cast<float>(canvasSize.X) ||
+        projected.Y > static_cast<float>(canvasSize.Y)) {
+      return;
+    }
+
+    HudWorldTag tag;
+    tag.ownCar = ownCar;
+    tag.label = std::move(label);
+    tag.detail = std::move(detail);
+    tag.isTeam0 = isTeam0;
+    tag.span = span;
+    tag.live = live;
+    tag.stack = tagsPerCar[player]++;
+    tag.x = projected.X / static_cast<float>(canvasSize.X);
+    tag.y = projected.Y / static_cast<float>(canvasSize.Y);
+    tag.alpha = std::clamp(alpha, 0.0f, 1.0f);
+    frame.tags.push_back(std::move(tag));
+  };
 
   const auto windowBegin = std::lower_bound(
       hudEvents.begin(),
@@ -663,45 +816,46 @@ void SubtrActorPlugin::buildHudWorldTags(HudFrame &frame, float now, CanvasWrapp
       continue;
     }
     const std::string player = playerLabel(event->player_index, event->is_team_0);
-    const auto location = carLocations.find(player);
-    if (location == carLocations.end()) {
-      continue;
-    }
-    Vector anchor = location->second;
-    if (hasCamera) {
-      const Vector toCar = anchor - cameraLocation;
-      if (toCar.X * cameraForward.X + toCar.Y * cameraForward.Y + toCar.Z * cameraForward.Z <
-          50.0f) {
-        continue;
-      }
-    }
-    // The camera sits right behind the viewer's own car, where the usual
-    // height would project far above it.
-    const bool ownCar = player == ownCarPlayer;
-    anchor.Z += ownCar ? HUD_OWN_CAR_TAG_HEIGHT : HUD_WORLD_TAG_HEIGHT;
-    const Vector2F projected = canvas.ProjectF(anchor);
-    if (projected.X < 0.0f || projected.Y < 0.0f ||
-        projected.X > static_cast<float>(canvasSize.X) ||
-        projected.Y > static_cast<float>(canvasSize.Y)) {
-      continue;
-    }
-
-    HudWorldTag tag;
-    tag.ownCar = ownCar;
-    tag.label = hudLabel(event->kind);
-    tag.isTeam0 = event->is_team_0 != 0;
     const float enter = hudEaseOut((now - event->shownStart) / HUD_ENTER_SECONDS);
-    tag.alpha = enter * (1.0f - hudEaseIn(1.0f - (visibleUntil - now) / HUD_EXIT_SECONDS));
-    if (hudShownIsSpan(*event)) {
-      tag.span = true;
-      tag.live = now < event->shownEnd;
-      tag.detail = hudSpanDetail(*event, now);
+    const float alpha =
+        enter * (1.0f - hudEaseIn(1.0f - (visibleUntil - now) / HUD_EXIT_SECONDS));
+    std::string detail;
+    bool span = false;
+    bool live = false;
+    if (event->airDribble) {
+      span = true;
+      live = false;
+      detail = hud_air_dribble::formatDetail(*event->airDribble);
+    } else if (hudShownIsSpan(*event)) {
+      span = true;
+      live = now < event->shownEnd;
+      detail = hudSpanDetail(*event, now);
     }
-    tag.stack = tagsPerCar[player]++;
-    tag.x = projected.X / static_cast<float>(canvasSize.X);
-    tag.y = projected.Y / static_cast<float>(canvasSize.Y);
-    tag.alpha = std::clamp(tag.alpha, 0.0f, 1.0f);
-    frame.tags.push_back(std::move(tag));
+    pushWorldTag(
+        player,
+        event->is_team_0 != 0,
+        hudLabel(event->kind),
+        std::move(detail),
+        span,
+        live,
+        alpha);
+  }
+
+  if (showAirDribblePreview && liveAirDribblePreview.active &&
+      hudKindHasWorldTag(SaMechanicKindAirDribble) && hudKindEnabled(SaMechanicKindAirDribble)) {
+    const hud_air_dribble::ActivePreview &preview = *liveAirDribblePreview.active;
+    const std::string player =
+        playerLabel(preview.snapshot.player_index, preview.snapshot.is_team_0);
+    const float alpha = hudEaseOut((now - preview.shownStart) / HUD_ENTER_SECONDS);
+    pushWorldTag(
+        player,
+        preview.snapshot.is_team_0 != 0,
+        hudLabel(SaMechanicKindAirDribble),
+        hud_air_dribble::formatDetail(
+            hud_air_dribble::metricsFromSnapshot(preview.snapshot, preview.freeplay)),
+        true,
+        true,
+        alpha);
   }
 }
 
@@ -1251,10 +1405,14 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
       refreshHudRoutes();
       refreshHudTimelineEvents();
 
+      const bool showAirDribblePreview = liveAirDribblePreviewVisible(mode);
+      if (liveAirDribblePreview.active && !showAirDribblePreview) {
+        clearLiveAirDribblePreview();
+      }
       if (const std::optional<HudClock> now = hudNowSeconds()) {
-        buildHudToasts(frame, now->shown);
-        buildHudCallout(frame, now->shown);
-        buildHudWorldTags(frame, now->shown, canvas);
+        buildHudToasts(frame, now->shown, showAirDribblePreview);
+        buildHudCallout(frame, now->shown, showAirDribblePreview);
+        buildHudWorldTags(frame, now->shown, canvas, showAirDribblePreview);
         buildHudStatsPanel(frame, now->match);
       }
 

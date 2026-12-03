@@ -43,6 +43,7 @@
 #include "bakkesmod/wrappers/canvaswrapper.h"
 #include "bakkesmod/wrappers/items/ItemsWrapper.h"
 #include "subtr_actor_bakkesmod.h"
+#include "hud_air_dribble.h"
 
 class SubtrActorPlugin : public BakkesMod::Plugin::BakkesModPlugin,
                          public BakkesMod::Plugin::PluginWindow,
@@ -166,6 +167,9 @@ public:
   struct HudEvent : SaReplayAnnotation {
     float shownStart = 0.0f;
     float shownEnd = 0.0f;
+    float arrivedAt = 0.0f;
+    uint64_t arrivalOrder = 0;
+    std::optional<hud_air_dribble::Metrics> airDribble = std::nullopt;
   };
 
   struct HudClock {
@@ -479,6 +483,10 @@ private:
   DrainAnnotations drainAnnotations = nullptr;
   DrainTeamEvents drainTeamEvents = nullptr;
   DrainGoalContextEvents drainGoalContextEvents = nullptr;
+  using ReadActiveAirDribble = decltype(&subtr_actor_bakkesmod_read_active_air_dribble);
+  ReadActiveAirDribble readActiveAirDribble = nullptr;
+  using ReadCompletedAirDribble = decltype(&subtr_actor_bakkesmod_read_completed_air_dribble);
+  ReadCompletedAirDribble readCompletedAirDribble = nullptr;
   ReplayAnnotationsCreate replayAnnotationsCreate = nullptr;
   ReplayAnnotationsDestroy replayAnnotationsDestroy = nullptr;
   ReplayAnnotationCount replayAnnotationCount = nullptr;
@@ -567,6 +575,10 @@ private:
   // annotations; live play appends events as they are detected.
   std::vector<HudEvent> hudEvents;
   bool hudEventsAreReplay = false;
+  // Separate per-game live state for in-progress air dribble previews so they
+  // cannot increment stats/timeline or leak into replay playback.
+  hud_air_dribble::PreviewState liveAirDribblePreview;
+  uint64_t nextHudEventArrivalOrder = 1;
   std::optional<ReplayAnnotationJob> replayAnnotationJob;
   std::vector<ReplayAnnotationJob> abandonedReplayAnnotationJobs;
   std::string hudStatusText;
@@ -764,8 +776,9 @@ private:
   void render(CanvasWrapper canvas);
   void renderHud();
   void publishHudFrame(HudFrame frame);
-  void buildHudToasts(HudFrame &frame, float now);
-  void buildHudWorldTags(HudFrame &frame, float now, CanvasWrapper canvas);
+  void buildHudToasts(HudFrame &frame, float now, bool showAirDribblePreview);
+  void buildHudWorldTags(
+      HudFrame &frame, float now, CanvasWrapper canvas, bool showAirDribblePreview);
   void ensureHudFonts(HudFrame &frame, float pixelScale);
   void ensureHudMenuOpen();
   void buildHudStatsPanel(HudFrame &frame, float now);
@@ -780,12 +793,16 @@ private:
   void stepStatsPanelPage(int direction);
   size_t statsPanelScoringPage() const;
   void setHudStatus(std::string text, bool busy, float holdSeconds);
-  void appendLiveHudEvent(const SaReplayAnnotation &event);
+  void appendLiveHudEvent(
+      const SaReplayAnnotation &event, std::optional<float> arrivedNow = std::nullopt);
+  void refreshLiveAirDribblePreview(float now);
+  void expireLiveAirDribblePreview();
+  void clearLiveAirDribblePreview();
   std::string engineLastErrorText() const;
   void trimPendingFrameEvents();
   void completeLiveFlipReset(const SaReplayAnnotation &used, float now);
   bool hudKindEnabled(SaMechanicKind kind);
-  void buildHudCallout(HudFrame &frame, float now);
+  void buildHudCallout(HudFrame &frame, float now, bool showAirDribblePreview);
   void registerHudRouting();
   void refreshHudRoutes();
   HudRoute hudRouteFor(SaMechanicKind kind) const;
@@ -1041,6 +1058,7 @@ private:
   void offlineJoinCommand(std::vector<std::string> params);
   void logHudStatus();
   enum class LiveMode { None, Waiting, Host, Client, SimulatedClient };
+  bool liveAirDribblePreviewVisible(LiveMode mode);
   StatsPanelKeys statsPanelSessionKeys(LiveMode mode) const;
   struct LiveMatch {
     ServerWrapper game{0};

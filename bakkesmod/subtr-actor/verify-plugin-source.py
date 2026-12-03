@@ -20,6 +20,7 @@ RUST_SOURCE_DIR = REPO_ROOT / "bakkesmod/subtr-actor/rust/src"
 LIVE_SOURCE_DIR = REPO_ROOT / "crates/subtr-actor-live/src"
 PLUGIN_SOURCE = REPO_ROOT / "bakkesmod/subtr-actor/plugin/SubtrActorPlugin.cpp"
 PLUGIN_HEADER = REPO_ROOT / "bakkesmod/subtr-actor/plugin/SubtrActorPlugin.h"
+HUD_AIR_DRIBBLE_HEADER = REPO_ROOT / "bakkesmod/subtr-actor/plugin/hud_air_dribble.h"
 PLUGIN_README = REPO_ROOT / "bakkesmod/subtr-actor/README.md"
 ABI_HEADER = REPO_ROOT / "bakkesmod/subtr-actor/rust/include/subtr_actor_bakkesmod.h"
 WEB_PLAYER_CONFIG_SOURCE = REPO_ROOT / "js/stat-evaluation-player/src/playerConfig.ts"
@@ -179,6 +180,8 @@ REQUIRED_PLUGIN_ABI_EXPORTS = (
     ("subtr_actor_bakkesmod_drain_annotations", "drainAnnotations"),
     ("subtr_actor_bakkesmod_drain_team_events", "drainTeamEvents"),
     ("subtr_actor_bakkesmod_drain_goal_context_events", "drainGoalContextEvents"),
+    ("subtr_actor_bakkesmod_read_active_air_dribble", "readActiveAirDribble"),
+    ("subtr_actor_bakkesmod_read_completed_air_dribble", "readCompletedAirDribble"),
     ("subtr_actor_bakkesmod_replay_annotations_create", "replayAnnotationsCreate"),
     ("subtr_actor_bakkesmod_replay_annotations_destroy", "replayAnnotationsDestroy"),
     ("subtr_actor_bakkesmod_replay_annotation_count", "replayAnnotationCount"),
@@ -529,6 +532,7 @@ def main() -> int:
         PLUGIN_SOURCE.read_text(encoding="utf-8"),
     )
     plugin_header = PLUGIN_HEADER.read_text(encoding="utf-8")
+    hud_air_dribble_header = HUD_AIR_DRIBBLE_HEADER.read_text(encoding="utf-8")
     plugin_readme_source = PLUGIN_README.read_text(encoding="utf-8")
     abi_header = ABI_HEADER.read_text(encoding="utf-8")
     web_player_config_source = WEB_PLAYER_CONFIG_SOURCE.read_text(encoding="utf-8")
@@ -547,7 +551,7 @@ def main() -> int:
     web_player_player_modules_source = WEB_PLAYER_PLAYER_MODULES_SOURCE.read_text(
         encoding="utf-8"
     )
-    cpp_combined = plugin_header + "\n" + plugin_source
+    cpp_combined = plugin_header + "\n" + hud_air_dribble_header + "\n" + plugin_source
     errors: list[str] = []
 
     registry_pairs = (
@@ -4454,6 +4458,128 @@ def main() -> int:
             f"{symbol} unload reset",
             errors,
         )
+
+    for needle, label in (
+        (
+            "using ReadActiveAirDribble = decltype(&subtr_actor_bakkesmod_read_active_air_dribble);",
+            "active air dribble reader uses typed header symbol",
+        ),
+        (
+            "using ReadCompletedAirDribble = decltype(&subtr_actor_bakkesmod_read_completed_air_dribble);",
+            "completed air dribble reader uses typed header symbol",
+        ),
+        (
+            "hud_air_dribble::PreviewState liveAirDribblePreview;",
+            "active air dribble preview is stored in separate per-game live state",
+        ),
+    ):
+        require_contains(plugin_header, needle, label, errors)
+
+    for needle, label in (
+        (
+            "static_assert(std::is_same_v<decltype(&subtr_actor_bakkesmod_read_active_air_dribble),\n"
+            "                             uint8_t (*)(const SaEngine *, SaAirDribbleSnapshot *)>);",
+            "C++ ABI assert for active air dribble reader signature",
+        ),
+        (
+            "static_assert(std::is_same_v<decltype(&subtr_actor_bakkesmod_read_completed_air_dribble),\n"
+            "                             uint8_t (*)(const SaEngine *, uint64_t, SaAirDribbleSnapshot *)>);",
+            "C++ ABI assert for completed air dribble reader signature",
+        ),
+        (
+            "static_assert(std::is_standard_layout_v<SaAirDribbleSnapshot>);",
+            "SaAirDribbleSnapshot standard layout assert",
+        ),
+        (
+            "static_assert(sizeof(SaAirDribbleSnapshot) == 32);",
+            "SaAirDribbleSnapshot size assert",
+        ),
+        (
+            "static_assert(alignof(SaAirDribbleSnapshot) == 8);",
+            "SaAirDribbleSnapshot alignment assert",
+        ),
+        (
+            "static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, start_frame) == 0);",
+            "SaAirDribbleSnapshot start_frame offset assert",
+        ),
+        (
+            "static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, player_index) == 8);",
+            "SaAirDribbleSnapshot player_index offset assert",
+        ),
+        (
+            "static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, touch_count) == 12);",
+            "SaAirDribbleSnapshot touch_count offset assert",
+        ),
+        (
+            "static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, duration) == 16);",
+            "SaAirDribbleSnapshot duration offset assert",
+        ),
+        (
+            "static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, ball_advance) == 20);",
+            "SaAirDribbleSnapshot ball_advance offset assert",
+        ),
+        (
+            "static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, ball_distance) == 24);",
+            "SaAirDribbleSnapshot ball_distance offset assert",
+        ),
+        (
+            "static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, is_team_0) == 28);",
+            "SaAirDribbleSnapshot is_team_0 offset assert",
+        ),
+        (
+            "static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, qualified) == 29);",
+            "SaAirDribbleSnapshot qualified offset assert",
+        ),
+        (
+            "refreshLiveAirDribblePreview(now);",
+            "drainPendingEvents refreshes live air dribble preview",
+        ),
+        (
+            "readCompletedAirDribble(engine, annotation.start_frame, &completed)",
+            "completed air dribble annotation queries completion metrics",
+        ),
+        (
+            "liveAirDribblePreview.onCompleted(annotation.start_frame, annotation.player_index)",
+            "completed air dribble hands off active preview without duplicate",
+        ),
+        (
+            "hud_air_dribble::selectCallout(",
+            "center callout uses shared live/replay priority selector",
+        ),
+        (
+            "hudGoalDetail(event, windowBegin, windowEnd)",
+            "center callout preserves goal tag association",
+        ),
+        (
+            "expireLiveAirDribblePreview();",
+            "goals expire active air dribble preview",
+        ),
+        (
+            "clearLiveAirDribblePreview();",
+            "resets and mode changes clear active air dribble preview",
+        ),
+    ):
+        require_contains(plugin_source, needle, label, errors)
+
+    for needle, label in (
+        (
+            '"{:.1f}s \\xC2\\xB7 {} {} \\xC2\\xB7 {}uu DISTANCE"',
+            "Free Play air dribble detail labels unsigned horizontal distance",
+        ),
+        (
+            '"{:.1f}s \\xC2\\xB7 {} {} \\xC2\\xB7 {:+d}uu ADVANCE"',
+            "match air dribble detail displays signed upfield advance",
+        ),
+        (
+            "std::tie(event->arrivedAt, event->arrivalOrder)",
+            "live callout prioritizes actual arrival order over backdated shownStart",
+        ),
+        (
+            "if (isReplay) {",
+            "callout selector preserves replay priority",
+        ),
+    ):
+        require_contains(hud_air_dribble_header, needle, label, errors)
 
     for family in EVENT_FAMILIES:
         require_contains(
