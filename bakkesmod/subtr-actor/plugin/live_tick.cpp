@@ -148,9 +148,18 @@ void SubtrActorPlugin::resetReplayAnnotations() {
     abandonedReplayAnnotationJobs.push_back(std::move(*replayAnnotationJob));
     replayAnnotationJob.reset();
   }
+  if (replayStatsJob) {
+    abandonedReplayStatsJobs.push_back(std::move(*replayStatsJob));
+    replayStatsJob.reset();
+  }
   if (replayAnnotations && replayAnnotationsDestroy) {
     replayAnnotationsDestroy(replayAnnotations);
   }
+  if (replayStats && replayStatsDestroy) {
+    replayStatsDestroy(replayStats);
+  }
+  replayStats = nullptr;
+  replayStatsLoadFailed = false;
   if (hudEventsAreReplay) {
     hudEvents.clear();
     hudEventsAreReplay = false;
@@ -299,6 +308,7 @@ void SubtrActorPlugin::tickReplayAnnotations() {
     }
   }
 
+  tickReplayStatsJob();
   importReplayAnnotationPlayers(replayServer.GetReplayTimeElapsed());
   std::array<SaMechanicEvent, 64> replayEvents{};
   const size_t eventCount = pollReplayAnnotations(

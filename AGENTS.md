@@ -57,6 +57,15 @@ The same core pipeline is exposed through Python and JavaScript bindings.
   misses it is not a flick. See `FLICK_IMPULSE_WINDOW_SECONDS` /
   `FLICK_MAX_CARRY_REL_HORIZONTAL_SPEED` / `FLICK_DODGE_IMPULSE_LEAD_SECONDS` in
   `src/stats/calculators/flick.rs`.
+- The BakkesMod plugin must keep live matches and replay playback at parity.
+  Any stat page, HUD element, or visualization shown live must also work while
+  watching a replay, reflecting the stats as of the current playback head (or
+  the full match in full-match scope), and vice versa. Don't gate a feature to
+  one mode with an "available in live matches" placeholder. Read live stats
+  from the engine and replay stats from `SaReplayStats`
+  (`bakkesmod/subtr-actor/rust/src/replay_stats.rs`); both go through the same
+  snapshot conversions in `ffi_graph_output.rs`, so add new stats there for
+  both modes at once.
 
 ## Agent Workspace
 

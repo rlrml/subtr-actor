@@ -1,6 +1,6 @@
 use super::*;
 use subtr_actor::{
-    BoostCalculator, PlayerPossessionCalculator, StatLabel, boost_amount_to_percent,
+    BoostCalculator, PlayerId, PlayerPossessionCalculator, StatLabel, boost_amount_to_percent,
     stats::analysis_graph::StatsProjectionState,
 };
 
@@ -23,33 +23,36 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_read_boost_stats(
         if out_stats.is_null() || engine.poisoned {
             return 0;
         }
-        let Some(stats) = engine
+        let Some(snapshot) = engine
             .graph
             .state::<BoostCalculator>()
-            .and_then(|calculator| {
-                calculator
-                    .player_boost_stats()
-                    .get(&player_id(player_index))
-            })
+            .and_then(|calculator| boost_stats_snapshot(calculator, &player_id(player_index)))
         else {
             return 0;
         };
-        let snapshot = SaBoostStats {
-            tracked_seconds: stats.tracked_time,
-            average_boost: boost_amount_to_percent(stats.average_boost_amount()),
-            collected: boost_amount_to_percent(stats.amount_collected),
-            stolen: boost_amount_to_percent(stats.amount_stolen),
-            used: boost_amount_to_percent(stats.amount_used),
-            wasted: boost_amount_to_percent(stats.overfill_total),
-            collected_per_minute: boost_amount_to_percent(stats.bpm()),
-            empty_seconds: stats.time_zero_boost,
-            full_seconds: stats.time_hundred_boost,
-            small_pads: stats.small_pads_collected,
-            large_pads: stats.big_pads_collected,
-            small_steals: stats.small_pads_stolen,
-            large_steals: stats.big_pads_stolen,
-        };
         u8::from(unsafe { write_one(out_stats, snapshot) })
+    })
+}
+
+pub(crate) fn boost_stats_snapshot(
+    calculator: &BoostCalculator,
+    player: &PlayerId,
+) -> Option<SaBoostStats> {
+    let stats = calculator.player_boost_stats().get(player)?;
+    Some(SaBoostStats {
+        tracked_seconds: stats.tracked_time,
+        average_boost: boost_amount_to_percent(stats.average_boost_amount()),
+        collected: boost_amount_to_percent(stats.amount_collected),
+        stolen: boost_amount_to_percent(stats.amount_stolen),
+        used: boost_amount_to_percent(stats.amount_used),
+        wasted: boost_amount_to_percent(stats.overfill_total),
+        collected_per_minute: boost_amount_to_percent(stats.bpm()),
+        empty_seconds: stats.time_zero_boost,
+        full_seconds: stats.time_hundred_boost,
+        small_pads: stats.small_pads_collected,
+        large_pads: stats.big_pads_collected,
+        small_steals: stats.small_pads_stolen,
+        large_steals: stats.big_pads_stolen,
     })
 }
 
@@ -87,35 +90,11 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_read_player_activity_stats(
             return 0;
         }
 
-        let mut snapshot = SaPlayerActivityStats::default();
-        if let Some(touch) = projection.touch.player_stats().get(&player) {
-            snapshot.touches = touch.touch_count;
-            snapshot.first_touches = touch.first_touch_count;
-            snapshot.control_touches = touch.control_touch_count;
-            snapshot.ground_touches =
-                touch.touch_count_with_labels(&[StatLabel::new("surface", "ground")]);
-            snapshot.wall_touches =
-                touch.touch_count_with_labels(&[StatLabel::new("surface", "wall")]);
-            snapshot.aerial_touches = touch.touch_count_with_labels(&[
-                StatLabel::new("surface", "air"),
-                StatLabel::new("height_band", "low_air"),
-            ]);
-            snapshot.high_aerial_touches = touch.touch_count_with_labels(&[
-                StatLabel::new("surface", "air"),
-                StatLabel::new("height_band", "high_air"),
-            ]);
-        }
-        if let Some(calc) = engine.graph.state::<PlayerPossessionCalculator>() {
-            (snapshot.possessions, snapshot.possession_seconds) = calc.player_totals(&player);
-        }
-        if let Some(positioning) = projection.positioning.player_stats().get(&player) {
-            snapshot.positioning_seconds = positioning.tracked_time;
-            snapshot.defensive_seconds = positioning.time_defensive_zone;
-            snapshot.neutral_seconds = positioning.time_neutral_zone;
-            snapshot.attacking_seconds = positioning.time_offensive_zone;
-            snapshot.behind_ball_seconds = positioning.time_behind_ball;
-            snapshot.ahead_of_ball_seconds = positioning.time_in_front_of_ball;
-        }
+        let snapshot = player_activity_snapshot(
+            projection,
+            engine.graph.state::<PlayerPossessionCalculator>(),
+            &player,
+        );
         u8::from(unsafe { write_one(out_stats, snapshot) })
     })
 }
@@ -134,28 +113,63 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_read_team_activity_stats(
         let Some(projection) = (unsafe { raw_ref(engine) }).and_then(activity_projection) else {
             return 0;
         };
-        let possession = projection.possession.stats();
-        let ball = projection.ball_third.stats();
-        u8::from(unsafe {
-            write_one(
-                out_stats,
-                SaTeamActivityStats {
-                    possession_tracked_seconds: possession.tracked_time,
-                    possession_seconds: [
-                        possession.team_zero_time,
-                        possession.neutral_time,
-                        possession.team_one_time,
-                    ],
-                    ball_tracked_seconds: ball.tracked_time,
-                    ball_third_seconds: [
-                        ball.team_zero_third_time,
-                        ball.neutral_third_time,
-                        ball.team_one_third_time,
-                    ],
-                },
-            )
-        })
+        u8::from(unsafe { write_one(out_stats, team_activity_snapshot(projection)) })
     })
+}
+
+pub(crate) fn player_activity_snapshot(
+    projection: &StatsProjectionState,
+    possession: Option<&PlayerPossessionCalculator>,
+    player: &PlayerId,
+) -> SaPlayerActivityStats {
+    let mut snapshot = SaPlayerActivityStats::default();
+    if let Some(touch) = projection.touch.player_stats().get(player) {
+        snapshot.touches = touch.touch_count;
+        snapshot.first_touches = touch.first_touch_count;
+        snapshot.control_touches = touch.control_touch_count;
+        snapshot.ground_touches =
+            touch.touch_count_with_labels(&[StatLabel::new("surface", "ground")]);
+        snapshot.wall_touches = touch.touch_count_with_labels(&[StatLabel::new("surface", "wall")]);
+        snapshot.aerial_touches = touch.touch_count_with_labels(&[
+            StatLabel::new("surface", "air"),
+            StatLabel::new("height_band", "low_air"),
+        ]);
+        snapshot.high_aerial_touches = touch.touch_count_with_labels(&[
+            StatLabel::new("surface", "air"),
+            StatLabel::new("height_band", "high_air"),
+        ]);
+    }
+    if let Some(calc) = possession {
+        (snapshot.possessions, snapshot.possession_seconds) = calc.player_totals(player);
+    }
+    if let Some(positioning) = projection.positioning.player_stats().get(player) {
+        snapshot.positioning_seconds = positioning.tracked_time;
+        snapshot.defensive_seconds = positioning.time_defensive_zone;
+        snapshot.neutral_seconds = positioning.time_neutral_zone;
+        snapshot.attacking_seconds = positioning.time_offensive_zone;
+        snapshot.behind_ball_seconds = positioning.time_behind_ball;
+        snapshot.ahead_of_ball_seconds = positioning.time_in_front_of_ball;
+    }
+    snapshot
+}
+
+pub(crate) fn team_activity_snapshot(projection: &StatsProjectionState) -> SaTeamActivityStats {
+    let possession = projection.possession.stats();
+    let ball = projection.ball_third.stats();
+    SaTeamActivityStats {
+        possession_tracked_seconds: possession.tracked_time,
+        possession_seconds: [
+            possession.team_zero_time,
+            possession.neutral_time,
+            possession.team_one_time,
+        ],
+        ball_tracked_seconds: ball.tracked_time,
+        ball_third_seconds: [
+            ball.team_zero_third_time,
+            ball.neutral_third_time,
+            ball.team_one_third_time,
+        ],
+    }
 }
 
 unsafe fn live_graph_output_len(engine: *const SaEngine, output_name: &str) -> usize {

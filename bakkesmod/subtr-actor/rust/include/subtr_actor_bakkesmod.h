@@ -9,6 +9,7 @@ extern "C" {
 
 typedef struct SaEngine SaEngine;
 typedef struct SaReplayAnnotations SaReplayAnnotations;
+typedef struct SaReplayStats SaReplayStats;
 
 typedef struct SaVec3 {
   float x;
@@ -575,6 +576,18 @@ uint8_t subtr_actor_bakkesmod_read_player_activity_stats(
     const SaEngine *engine, uint32_t player_index, SaPlayerActivityStats *out_stats);
 uint8_t subtr_actor_bakkesmod_read_team_activity_stats(
     const SaEngine *engine, SaTeamActivityStats *out_stats);
+/* Replay-time stats with the same meaning as the live engine readers above. */
+SaReplayStats *subtr_actor_bakkesmod_replay_stats_create(const char *replay_path);
+void subtr_actor_bakkesmod_replay_stats_destroy(SaReplayStats *stats);
+uint8_t subtr_actor_bakkesmod_read_replay_player_activity_stats(
+    const SaReplayStats *stats,
+    float replay_time,
+    uint32_t player_index,
+    SaPlayerActivityStats *out_stats);
+uint8_t subtr_actor_bakkesmod_read_replay_team_activity_stats(
+    const SaReplayStats *stats, float replay_time, SaTeamActivityStats *out_stats);
+uint8_t subtr_actor_bakkesmod_read_replay_boost_stats(
+    const SaReplayStats *stats, float replay_time, uint32_t player_index, SaBoostStats *out_stats);
 
 #ifdef __cplusplus
 }
