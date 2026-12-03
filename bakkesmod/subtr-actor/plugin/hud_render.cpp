@@ -972,7 +972,8 @@ void SubtrActorPlugin::renderHud() {
   const float anchorX = std::round(frame.anchorX * display.x);
   float cursorY = std::round(frame.anchorY * display.y);
 
-  if (!frame.status.empty() && frame.statusAlpha > 0.01f) {
+  // The stats panel would cover the chip; its scope label carries the mode.
+  if (!frame.status.empty() && frame.statusAlpha > 0.01f && !frame.stats.open) {
     std::string status = "SUBTR-ACTOR  \xC2\xB7  " + frame.status;
     if (frame.statusBusy) {
       status.append(static_cast<size_t>(1 + static_cast<int>(ImGui::GetTime() * 2.5) % 3), '.');
