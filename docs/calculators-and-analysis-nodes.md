@@ -179,6 +179,11 @@ Knockout platform, which has no walls or goals to describe) and resolves
 `boost_pads` against that arena's layout (`boost_pad_layout_for_arena`):
 standard Soccar, Hoops, or none in Dropshot.
 
+In Dropshot, `ReplayData::dropshot_floor` holds the floor's tiles and every
+change of a tile's damage state. A replay names the tile each state belongs to
+but not where it is, so the layout is the table in
+`src/domain/dropshot_tiles.rs`. No stat reads tile damage yet.
+
 ## Naming pattern
 
 There are two common node shapes:

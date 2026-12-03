@@ -1,7 +1,8 @@
 mod common;
 
 use subtr_actor::{
-    ArenaGeometry, ReplayDataCollector, ReplayGameMode, ReplayProcessor, StatsTimelineCollector,
+    ArenaGeometry, BallFrame, DROPSHOT_TILE_CIRCUMRADIUS, DropshotTileState, ReplayDataCollector,
+    ReplayGameMode, ReplayProcessor, StatsTimelineCollector,
 };
 
 struct GameModeFixture {
@@ -111,6 +112,51 @@ fn replay_data_describes_the_arena_and_boost_pads_of_each_mode() {
         arena_and_pad_count("assets/game-mode-knockout.replay"),
         (None, 0),
     );
+}
+
+#[test]
+fn dropshot_floor_follows_the_damage_the_replay_reports() {
+    let replay_data = |path: &str| {
+        ReplayDataCollector::new()
+            .get_replay_data(&common::parse_replay(path))
+            .unwrap_or_else(|error| panic!("{path}: replay data should build: {error:?}"))
+    };
+    assert_eq!(
+        replay_data("assets/arena-hoops-dunk-house.replay").dropshot_floor,
+        None
+    );
+
+    let data =
+        replay_data("assets/replay-format-2026-06-19-v868-32-net11-dropshot-breakout.replay");
+    let floor = data.dropshot_floor.expect("dropshot floor");
+    assert_eq!(floor.tiles.len(), 140);
+
+    // The first hit is an uncharged ball landing on a single tile.
+    let first = &floor.tile_events[0];
+    assert_eq!(first.state, DropshotTileState::Damaged);
+    let tile = &floor.tiles[first.tile];
+    let BallFrame::Data { rigid_body } = &data.frame_data.ball_data.frames()[first.frame] else {
+        panic!("ball should be in play when a tile is damaged");
+    };
+    let ball_distance = (rigid_body.location.x - tile.x).hypot(rigid_body.location.y - tile.y);
+    assert!(
+        ball_distance < DROPSHOT_TILE_CIRCUMRADIUS,
+        "{ball_distance}"
+    );
+
+    let mut states = vec![DropshotTileState::Intact; floor.tiles.len()];
+    let mut destroyed = 0;
+    for event in &floor.tile_events {
+        let allowed = match event.state {
+            DropshotTileState::Intact => states[event.tile] != DropshotTileState::Intact,
+            DropshotTileState::Damaged => states[event.tile] == DropshotTileState::Intact,
+            DropshotTileState::Destroyed => states[event.tile] == DropshotTileState::Damaged,
+        };
+        assert!(allowed, "{event:?} from {:?}", states[event.tile]);
+        states[event.tile] = event.state;
+        destroyed += usize::from(event.state == DropshotTileState::Destroyed);
+    }
+    assert!(destroyed > 0);
 }
 
 #[test]

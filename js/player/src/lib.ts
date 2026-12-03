@@ -73,6 +73,19 @@ export {
   resolveReplayBallShape,
 } from "./replay-arena";
 export type { ArenaPoint, ReplayArena, ReplayBallShape } from "./replay-arena";
+export {
+  DROPSHOT_TILE_DAMAGED,
+  DROPSHOT_TILE_DESTROYED,
+  DROPSHOT_TILE_INTACT,
+  buildReplayDropshotFloor,
+  dropshotTileStateAt,
+} from "./replay-dropshot";
+export type {
+  DropshotTileState,
+  ReplayDropshotFloor,
+  ReplayDropshotTile,
+  ReplayDropshotTileChange,
+} from "./replay-dropshot";
 export { createBoostPadOverlayPlugin } from "./boost-pad-overlay";
 export type { BoostPadOverlayPluginOptions } from "./boost-pad-overlay";
 export { createBoostPickupAnimationPlugin } from "./boost-pickup-animation";

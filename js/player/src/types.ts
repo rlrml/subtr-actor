@@ -1,6 +1,7 @@
 import type { Group, Object3D } from "three";
 import type { RawReplayFramesData, RawShotEventMetadata } from "./raw-types";
 import type { ReplayArena, ReplayBallShape } from "./replay-arena";
+import type { ReplayDropshotFloor } from "./replay-dropshot";
 import type { ReplayScene } from "./scene";
 import type { PlaybackBound } from "./generated/PlaybackBound";
 import type { PlaylistAdvanceMode } from "./generated/PlaylistAdvanceMode";
@@ -285,6 +286,8 @@ export interface ReplayModel {
   arena?: ReplayArena | null;
   /** `null` is a mode with no ball; absent is the standard ball. */
   ballShape?: ReplayBallShape | null;
+  /** The breakable floor of a Dropshot replay. */
+  dropshotFloor?: ReplayDropshotFloor | null;
   players: ReplayPlayerTrack[];
   tickMarks: ReplayTickMark[];
   timelineEvents: ReplayTimelineEvent[];

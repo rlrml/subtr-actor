@@ -59,7 +59,7 @@ function createHeadlessPlayer(ballModelLoads: Array<() => void>) {
     sceneManager: { scene: {}, camera: {}, renderer: { render() {} }, updateSkyboxAnimation() {} },
     controls: { update() {} },
     actorManager,
-    arenaManager: { setArena: async () => {} },
+    arenaManager: { setArena: async () => {}, update: () => {} },
     effectsManager: noopManager,
     hitboxManager: noopManager,
     effectsEnabled: false,

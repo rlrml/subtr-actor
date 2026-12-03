@@ -634,6 +634,8 @@ pub struct ReplayData {
     /// The arena the replay was played in, or `None` when its shape is not
     /// described (Knockout platforms)
     pub arena: Option<ArenaGeometry>,
+    /// The breakable floor and its damage over the replay, in Dropshot
+    pub dropshot_floor: Option<DropshotFloor>,
     /// Information about all demolition events that occurred during the replay
     pub demolish_infos: Vec<DemolishInfo>,
     /// Exact boost pad pickup and availability events observed during the replay
@@ -1423,8 +1425,13 @@ impl ReplayDataCollector {
     pub fn into_replay_data(self, processor: ReplayProcessor<'_>) -> SubtrActorResult<ReplayData> {
         let meta = processor.get_replay_meta()?;
         let frame_data = self.get_frame_data();
+        let arena = ArenaGeometry::for_replay_headers(&meta.all_headers);
+        let dropshot_floor = arena
+            .filter(|arena| arena.goal == ArenaGoal::Floor)
+            .map(|_| DropshotFloor::new(processor.dropshot_tile_events.clone()));
         Ok(ReplayData {
-            arena: ArenaGeometry::for_replay_headers(&meta.all_headers),
+            arena,
+            dropshot_floor,
             meta,
             demolish_infos: processor.demolishes().to_vec(),
             boost_pad_events: processor.boost_pad_events().to_vec(),

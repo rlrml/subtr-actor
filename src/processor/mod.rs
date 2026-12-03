@@ -258,6 +258,7 @@ struct CachedObjectIds {
     ball_has_been_hit: Option<boxcars::ObjectId>,
     replicated_game_playlist: Option<boxcars::ObjectId>,
     ball_hit_team_num: Option<boxcars::ObjectId>,
+    dropshot_tile_damage_state: Option<boxcars::ObjectId>,
     ball_touches: Option<boxcars::ObjectId>,
     dodges_refreshed_counter: Option<boxcars::ObjectId>,
     camera_settings_pri: Option<boxcars::ObjectId>,
@@ -314,6 +315,7 @@ impl CachedObjectIds {
             ball_has_been_hit: cached(BALL_HAS_BEEN_HIT_KEY),
             replicated_game_playlist: cached(REPLICATED_GAME_PLAYLIST_KEY),
             ball_hit_team_num: cached(BALL_HIT_TEAM_NUM_KEY),
+            dropshot_tile_damage_state: cached(DROPSHOT_TILE_DAMAGE_STATE_KEY),
             ball_touches: cached(BALL_TOUCHES_KEY),
             dodges_refreshed_counter: cached(DODGES_REFRESHED_COUNTER_KEY),
             camera_settings_pri: cached(CAMERA_SETTINGS_PRI_KEY),
@@ -424,6 +426,9 @@ pub struct ReplayProcessor<'a> {
     /// All touch events observed so far in the replay.
     pub touch_events: Vec<TouchEvent>,
     current_frame_touch_events: Vec<TouchEvent>,
+    /// All Dropshot floor tile state changes observed so far in the replay.
+    pub dropshot_tile_events: Vec<DropshotTileEvent>,
+    dropshot_tile_states: HashMap<usize, DropshotTileState>,
     /// All dodge-refresh events observed so far in the replay.
     pub dodge_refreshed_events: Vec<DodgeRefreshedEvent>,
     current_frame_dodge_refreshed_events: Vec<DodgeRefreshedEvent>,
@@ -576,6 +581,8 @@ impl<'a> ReplayProcessor<'a> {
             ),
             touch_events: Vec::new(),
             current_frame_touch_events: Vec::new(),
+            dropshot_tile_events: Vec::new(),
+            dropshot_tile_states: HashMap::new(),
             dodge_refreshed_events: Vec::new(),
             current_frame_dodge_refreshed_events: Vec::new(),
             dodge_refreshed_counters: HashMap::new(),
@@ -843,6 +850,7 @@ impl<'a> ReplayProcessor<'a> {
         self.update_boost_amounts(frame, index)?;
         self.update_boost_pad_events(frame, index)?;
         self.update_touch_events(frame, index)?;
+        self.update_dropshot_tile_events(frame, index);
         self.update_dodge_refreshed_events(frame, index)?;
         self.update_player_camera_events(frame, index)?;
         self.update_goal_events(frame, index)?;
@@ -895,6 +903,8 @@ impl<'a> ReplayProcessor<'a> {
         self.boost_pad_resolution.reset();
         self.touch_events = Vec::new();
         self.current_frame_touch_events = Vec::new();
+        self.dropshot_tile_events = Vec::new();
+        self.dropshot_tile_states = HashMap::new();
         self.dodge_refreshed_events = Vec::new();
         self.current_frame_dodge_refreshed_events = Vec::new();
         self.dodge_refreshed_counters = HashMap::new();

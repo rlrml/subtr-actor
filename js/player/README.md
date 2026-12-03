@@ -65,6 +65,12 @@ an arena with no described shape (`null`, Knockout) gets an open ground grid.
 `ReplayModel.ballShape` selects the ball: sized per mode, a puck in Snow Day,
 and none in Knockout.
 
+A Dropshot replay also has `ReplayModel.dropshotFloor`: the floor's hexagonal
+tiles with each tile's state changes over the replay. The player draws the
+tiles, lights up damaged ones, and opens a hole where one is destroyed, until
+the replay repairs the floor after a goal. `dropshotTileStateAt(tile, time)`
+gives a tile's state at a replay time.
+
 The package ships with reusable UI plugins:
 
 - `createBallchasingOverlayPlugin()` for Ballchasing-style floating player labels,

@@ -14,6 +14,8 @@ import {
   type ArenaPoint,
   type ReplayArena,
 } from "../../replay-arena";
+import type { ReplayDropshotFloor } from "../../replay-dropshot";
+import { buildDropshotFloor } from "./dropshot-floor";
 
 const TEAM_COLORS = [0x2f7dff, 0xff8a1f] as const;
 const FLOOR_COLOR = 0x1a222d;
@@ -28,6 +30,8 @@ export interface ProceduralArena {
   group: THREE.Group;
   /** Solid surfaces drawings and pings can land on. */
   raycastMeshes: THREE.Mesh[];
+  /** Brings the parts of the arena that change during a replay to a time. */
+  update?(time: number): void;
   dispose(): void;
 }
 
@@ -270,9 +274,14 @@ function disposeGroup(group: THREE.Group): void {
 
 /**
  * Builds the meshes for an arena. `null` is an arena with no described shape,
- * drawn as an open reference grid at `groundZ`.
+ * drawn as an open reference grid at `groundZ`. A Dropshot floor replaces the
+ * plain one with its tiles.
  */
-export function buildProceduralArena(arena: ReplayArena | null, groundZ = 0): ProceduralArena {
+export function buildProceduralArena(
+  arena: ReplayArena | null,
+  groundZ = 0,
+  dropshotFloor: ReplayDropshotFloor | null = null,
+): ProceduralArena {
   if (!arena) {
     return openGround(groundZ);
   }
@@ -284,27 +293,6 @@ export function buildProceduralArena(arena: ReplayArena | null, groundZ = 0): Pr
   const scoresThroughFloor = arena.goal === "Floor";
   const floorTint = scoresThroughFloor ? 0.26 : 0.08;
 
-  // The floor is unlit so its colors read the same under every environment;
-  // a shadow-only layer on top still grounds the cars and ball.
-  for (const positiveY of [false, true]) {
-    const color = new THREE.Color(FLOOR_COLOR).lerp(
-      new THREE.Color(TEAM_COLORS[defendingTeam(positiveY)]),
-      floorTint,
-    );
-    const half = new THREE.Mesh(
-      floorGeometry(clipOutlineToHalf(outline, positiveY), arena.floor_z),
-      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false }),
-    );
-    group.add(half);
-    raycastMeshes.push(half);
-  }
-  const shadows = new THREE.Mesh(
-    floorGeometry(outline, arena.floor_z + 1),
-    new THREE.ShadowMaterial({ opacity: 0.4, side: THREE.DoubleSide }),
-  );
-  shadows.receiveShadow = true;
-  group.add(shadows);
-
   const markingZ = arena.floor_z + 2;
   const markings = lineMaterial(LINE_COLOR, 0.55);
   group.add(
@@ -313,23 +301,53 @@ export function buildProceduralArena(arena: ReplayArena | null, groundZ = 0): Pr
       markings,
     ),
   );
-  const midfieldHalfWidth = Math.max(
-    ...clipOutlineToHalf(outline, true)
-      .filter(([, y]) => y === 0)
-      .map(([x]) => x),
-  );
-  group.add(
-    lineSegments(
-      [toScene(-midfieldHalfWidth, 0, markingZ), toScene(midfieldHalfWidth, 0, markingZ)],
-      markings,
-    ),
-  );
-  group.add(
-    closedLine(
-      ellipsePoints(0, CENTER_CIRCLE_RADIUS, CENTER_CIRCLE_RADIUS, markingZ, 64),
-      markings,
-    ),
-  );
+
+  const tiledFloor = dropshotFloor
+    ? buildDropshotFloor(dropshotFloor, outline, arena.floor_z, FLOOR_COLOR, TEAM_COLORS)
+    : null;
+  if (tiledFloor) {
+    group.add(tiledFloor.group);
+    raycastMeshes.push(...tiledFloor.raycastMeshes);
+  } else {
+    // The floor is unlit so its colors read the same under every environment;
+    // a shadow-only layer on top still grounds the cars and ball.
+    for (const positiveY of [false, true]) {
+      const color = new THREE.Color(FLOOR_COLOR).lerp(
+        new THREE.Color(TEAM_COLORS[defendingTeam(positiveY)]),
+        floorTint,
+      );
+      const half = new THREE.Mesh(
+        floorGeometry(clipOutlineToHalf(outline, positiveY), arena.floor_z),
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false }),
+      );
+      group.add(half);
+      raycastMeshes.push(half);
+    }
+    const shadows = new THREE.Mesh(
+      floorGeometry(outline, arena.floor_z + 1),
+      new THREE.ShadowMaterial({ opacity: 0.4, side: THREE.DoubleSide }),
+    );
+    shadows.receiveShadow = true;
+    group.add(shadows);
+
+    const midfieldHalfWidth = Math.max(
+      ...clipOutlineToHalf(outline, true)
+        .filter(([, y]) => y === 0)
+        .map(([x]) => x),
+    );
+    group.add(
+      lineSegments(
+        [toScene(-midfieldHalfWidth, 0, markingZ), toScene(midfieldHalfWidth, 0, markingZ)],
+        markings,
+      ),
+    );
+    group.add(
+      closedLine(
+        ellipsePoints(0, CENTER_CIRCLE_RADIUS, CENTER_CIRCLE_RADIUS, markingZ, 64),
+        markings,
+      ),
+    );
+  }
 
   const walls = wallMesh(outline, arena.floor_z, arena.ceiling_z);
   group.add(walls);
@@ -374,5 +392,10 @@ export function buildProceduralArena(arena: ReplayArena | null, groundZ = 0): Pr
     }
   }
 
-  return { group, raycastMeshes, dispose: () => disposeGroup(group) };
+  return {
+    group,
+    raycastMeshes,
+    update: tiledFloor?.update,
+    dispose: () => disposeGroup(group),
+  };
 }

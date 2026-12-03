@@ -3,6 +3,7 @@ import type { ArenaGeometry } from "./ArenaGeometry.ts";
 import type { BoostPadEvent } from "./BoostPadEvent.ts";
 import type { DemolishInfo } from "./DemolishInfo.ts";
 import type { DodgeRefreshedEvent } from "./DodgeRefreshedEvent.ts";
+import type { DropshotFloor } from "./DropshotFloor.ts";
 import type { FrameData } from "./FrameData.ts";
 import type { GoalEvent } from "./GoalEvent.ts";
 import type { PlayerCameraStateChange } from "./PlayerCameraStateChange.ts";
@@ -67,6 +68,10 @@ meta: ReplayMeta,
  * described (Knockout platforms)
  */
 arena: ArenaGeometry | null,
+/**
+ * The breakable floor and its damage over the replay, in Dropshot
+ */
+dropshot_floor: DropshotFloor | null,
 /**
  * Information about all demolition events that occurred during the replay
  */

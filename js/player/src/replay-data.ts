@@ -26,6 +26,7 @@ import {
   usesFallbackBoostPads,
 } from "./replay-boost-pads";
 import { resolveReplayArena, resolveReplayBallShape } from "./replay-arena";
+import { buildReplayDropshotFloor } from "./replay-dropshot";
 import { buildPlayerLookup, normalizeReplayTime, playerIdToString } from "./replay-data-helpers";
 import { buildReplayTickMarks, replayTickMarkTimelineEvent } from "./replay-tick-marks";
 
@@ -1128,6 +1129,7 @@ export function normalizeReplayData(
     boostPads,
     arena: resolveReplayArena(raw),
     ballShape: resolveReplayBallShape(raw),
+    dropshotFloor: buildReplayDropshotFloor(raw, startTime),
     players,
     tickMarks,
     timelineEvents,
@@ -1170,6 +1172,7 @@ export async function normalizeReplayDataAsync(
     boostPads,
     arena: resolveReplayArena(raw),
     ballShape: resolveReplayBallShape(raw),
+    dropshotFloor: buildReplayDropshotFloor(raw, startTime),
     players,
     tickMarks,
     timelineEvents,

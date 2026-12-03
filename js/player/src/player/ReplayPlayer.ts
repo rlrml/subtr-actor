@@ -969,9 +969,11 @@ export class ReplayPlayer extends EventTarget {
   }
 
   private loadReplayArena(): Promise<void> {
-    return this.arenaManager.setArena(this.arena, this.groundHeight).catch((e: unknown) => {
-      console.warn("[player] arena load failed", e);
-    });
+    return this.arenaManager
+      .setArena(this.arena, this.groundHeight, this.replay?.dropshotFloor ?? null)
+      .catch((e: unknown) => {
+        console.warn("[player] arena load failed", e);
+      });
   }
 
   private prepareReplayAssets(): Promise<void> {
@@ -1278,6 +1280,7 @@ export class ReplayPlayer extends EventTarget {
       this.actorManager.updateAnimations(dt * this.speed);
     }
     this.actorManager.updateFromFramework(this.adapter, this.currentTime);
+    this.arenaManager.update(this.currentTime);
     this.updatePlayerStates();
     this.applyReplayBallCam();
     this.updateHitboxVisualization();

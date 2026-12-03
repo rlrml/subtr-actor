@@ -184,6 +184,8 @@ pub mod boost_pad_locations;
 pub mod boost_units;
 pub mod clip;
 pub mod collector;
+#[path = "domain/dropshot_tiles.rs"]
+pub mod dropshot_tiles;
 #[path = "domain/error.rs"]
 pub mod error;
 pub mod interop;
@@ -244,6 +246,7 @@ pub use crate::ballistics::*;
 pub use crate::boost_units::*;
 pub use crate::clip::*;
 pub use crate::collector::*;
+pub use crate::dropshot_tiles::*;
 pub use crate::error::*;
 pub use crate::geometry::*;
 pub use crate::processor::*;

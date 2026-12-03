@@ -144,8 +144,9 @@ export class ArenaManager {
    * (an arena with no described shape).
    * @param {import("../../replay-arena").ReplayArena | null} arena
    * @param {number} groundZ - Height of the open grid when there is no arena
+   * @param {import("../../replay-dropshot").ReplayDropshotFloor | null} dropshotFloor
    */
-  async setArena(arena, groundZ = 0) {
+  async setArena(arena, groundZ = 0, dropshotFloor = null) {
     const generation = ++this.arenaGeneration;
     this.arena = arena;
     const standard = isStandardSoccarArena(arena);
@@ -156,7 +157,7 @@ export class ArenaManager {
       this.proceduralArena = null;
     }
     if (!standard) {
-      this.proceduralArena = buildProceduralArena(arena, groundZ);
+      this.proceduralArena = buildProceduralArena(arena, groundZ, dropshotFloor);
       this.scene.add(this.proceduralArena.group);
     }
     this.syncArenaVisibility();
@@ -167,6 +168,11 @@ export class ArenaManager {
         this.syncArenaVisibility();
       }
     }
+  }
+
+  /** Brings the parts of the arena that change during a replay to a time. */
+  update(time) {
+    this.proceduralArena?.update?.(time);
   }
 
   syncArenaVisibility() {
