@@ -4,8 +4,25 @@ import type { FrameRenderInfo, ReplayModel } from "@rlrml/player";
 // Must match Rust DEFAULT_MOST_BACK_FORWARD_THRESHOLD_Y (approx two car lengths)
 const MOST_BACK_FORWARD_THRESHOLD_Y = 236.0;
 
-const FIELD_HALF_X = 4120;
+const FIELD_WALL_MARGIN = 24;
 const FIELD_ZONE_BOUNDARY_Y = 2300.0;
+
+/** Half-extents of the floor that field overlays cover. */
+export interface FieldExtent {
+  readonly halfX: number;
+  readonly halfY: number;
+}
+
+export const STANDARD_FIELD_EXTENT: FieldExtent = { halfX: 4096 + FIELD_WALL_MARGIN, halfY: 5120 };
+
+/** The floor extent of a replay's arena; standard Soccar when it has none. */
+export function fieldExtentForReplay(replay: Pick<ReplayModel, "arena"> | null): FieldExtent {
+  const arena = replay?.arena;
+  if (!arena) {
+    return STANDARD_FIELD_EXTENT;
+  }
+  return { halfX: arena.side_wall_x + FIELD_WALL_MARGIN, halfY: arena.back_wall_y };
+}
 
 const BAND_FILL_COLOR = 0xf6f6f3;
 const BAND_FILL_OPACITY = 0.18;
@@ -78,10 +95,13 @@ interface HalfFieldSide {
   material: THREE.MeshBasicMaterial;
 }
 
-export function getTeamLaneBounds(isTeamZero: boolean): TeamLaneBounds {
+export function getTeamLaneBounds(
+  isTeamZero: boolean,
+  extent: FieldExtent = STANDARD_FIELD_EXTENT,
+): TeamLaneBounds {
   const innerEdge = TEAM_LANE_GAP_X / 2;
   if (isTeamZero) {
-    const minX = -FIELD_HALF_X + TEAM_LANE_EDGE_INSET_X;
+    const minX = -extent.halfX + TEAM_LANE_EDGE_INSET_X;
     const maxX = -innerEdge;
     return {
       minX,
@@ -92,7 +112,7 @@ export function getTeamLaneBounds(isTeamZero: boolean): TeamLaneBounds {
   }
 
   const minX = innerEdge;
-  const maxX = FIELD_HALF_X - TEAM_LANE_EDGE_INSET_X;
+  const maxX = extent.halfX - TEAM_LANE_EDGE_INSET_X;
   return {
     minX,
     maxX,
@@ -272,9 +292,10 @@ function updateZone(
   descriptor: RelativeBandDescriptor,
   lane: TeamLaneBounds,
   fieldScale: number,
+  extent: FieldExtent,
 ): void {
   const depth = descriptor.halfDepth * 2 * fieldScale;
-  const fieldWidth = FIELD_HALF_X * 2 * fieldScale;
+  const fieldWidth = extent.halfX * 2 * fieldScale;
   const laneWidth = lane.width * fieldScale;
   const laneCenterX = lane.centerX * fieldScale;
   const stripeWidth = TEAM_STRIPE_WIDTH * fieldScale;
@@ -325,6 +346,7 @@ function disposeDirectionMarker(marker: DirectionMarker): void {
 
 export class ThresholdZoneOverlay {
   private replay: ReplayModel;
+  private extent: FieldExtent;
   private blueBack: ThresholdZone;
   private blueForward: ThresholdZone;
   private blueOther: ThresholdZone;
@@ -333,6 +355,7 @@ export class ThresholdZoneOverlay {
   private orangeOther: ThresholdZone;
 
   constructor(parent: THREE.Object3D, replay: ReplayModel, fieldScale: number) {
+    this.extent = fieldExtentForReplay(replay);
     this.replay = replay;
     this.blueBack = makeThresholdZone(fieldScale, BLUE_TEAM_ACCENT_COLOR);
     this.blueForward = makeThresholdZone(fieldScale, BLUE_TEAM_ACCENT_COLOR);
@@ -363,7 +386,7 @@ export class ThresholdZoneOverlay {
         rawYs.push(frame.position.y);
       }
 
-      const lane = getTeamLaneBounds(isTeamZero);
+      const lane = getTeamLaneBounds(isTeamZero, this.extent);
       const teamZones = this.getTeamZones(isTeamZero);
       for (const zone of teamZones.values()) {
         hideZone(zone);
@@ -377,7 +400,7 @@ export class ThresholdZoneOverlay {
       for (const descriptor of descriptors) {
         const zone = teamZones.get(descriptor.kind);
         if (!zone) continue;
-        updateZone(zone, descriptor, lane, fieldScale);
+        updateZone(zone, descriptor, lane, fieldScale, this.extent);
       }
     }
   }
@@ -437,13 +460,17 @@ export class HalfFieldOverlay {
   private teamZeroSide: HalfFieldSide;
   private teamOneSide: HalfFieldSide;
 
-  constructor(parent: THREE.Object3D, fieldScale: number) {
+  constructor(
+    parent: THREE.Object3D,
+    fieldScale: number,
+    extent: FieldExtent = STANDARD_FIELD_EXTENT,
+  ) {
     this.group = new THREE.Group();
     this.teamZeroSide = this.createHalfFieldSide(BLUE_TEAM_ACCENT_COLOR);
     this.teamOneSide = this.createHalfFieldSide(ORANGE_TEAM_ACCENT_COLOR);
 
-    const halfWidth = FIELD_HALF_X * fieldScale;
-    const halfDepth = 5120 * fieldScale;
+    const halfWidth = extent.halfX * fieldScale;
+    const halfDepth = extent.halfY * fieldScale;
 
     this.teamZeroSide.mesh.position.set(0, -halfDepth / 2, HALF_FIELD_Z);
     this.teamZeroSide.mesh.scale.set(halfWidth * 2, halfDepth, 1);
@@ -487,9 +514,13 @@ export class HalfFieldOverlay {
   }
 }
 
-export function createZoneBoundaryLines(parent: THREE.Object3D, fieldScale: number): THREE.Group {
+export function createZoneBoundaryLines(
+  parent: THREE.Object3D,
+  fieldScale: number,
+  extent: FieldExtent = STANDARD_FIELD_EXTENT,
+): THREE.Group {
   const group = new THREE.Group();
-  const fieldWidth = FIELD_HALF_X * 2 * fieldScale;
+  const fieldWidth = extent.halfX * 2 * fieldScale;
 
   const makeStrip = (y: number, thickness: number, opacity: number): THREE.Mesh => {
     const geometry = new THREE.PlaneGeometry(fieldWidth, thickness * fieldScale);

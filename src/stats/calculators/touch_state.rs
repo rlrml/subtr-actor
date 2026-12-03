@@ -47,10 +47,11 @@ const TOUCH_CANDIDATE_WINDOW_FRAMES: usize = 4;
 const CONTESTED_TOUCH_WINDOW_FRAMES: usize = 1;
 const BALL_GRAVITY_Z: f32 = -650.0;
 
-/// Ball height up to which the floor may be supporting the ball. A ball resting
-/// or rolling there does not fall, and at replay rate gravity's predicted drop
-/// (`650 * dt` uu/s) alone would exceed the strict contact threshold.
-const BALL_FLOOR_SUPPORT_MAX_Z: f32 = BALL_RADIUS_Z + 5.0;
+/// Height above its resting height up to which the floor may be supporting the
+/// ball. A ball resting or rolling there does not fall, and at replay rate
+/// gravity's predicted drop (`650 * dt` uu/s) alone would exceed the strict
+/// contact threshold.
+const BALL_FLOOR_SUPPORT_MAX_HEIGHT_ABOVE_REST: f32 = 5.0;
 
 /// A ball resting on an upright car's roof within this contact gap (uu), and
 /// moving with the car within this relative speed (uu/s), is being carried.
@@ -61,6 +62,7 @@ const CARRIED_BALL_MAX_RELATIVE_SPEED: f32 = 10.0;
 
 /// The upright car carrying the ball on its roof, if any.
 pub(super) fn carrying_car(
+    ball_shape: &BallShape,
     ball: &boxcars::RigidBody,
     players: &PlayerFrameState,
 ) -> Option<(PlayerId, boxcars::RigidBody)> {
@@ -80,7 +82,8 @@ pub(super) fn carrying_car(
         (local.z > hitbox.height / 2.0
             && local.x.abs() <= hitbox.length / 2.0
             && local.y.abs() <= hitbox.width / 2.0
-            && estimate.distance - BALL_COLLISION_RADIUS <= CARRIED_BALL_MAX_GAP)
+            && contact_estimate_ball_shape_gap(ball_shape, &estimate, body, hitbox)
+                <= CARRIED_BALL_MAX_GAP)
             .then(|| (player.player_id.clone(), *body))
     })
 }
@@ -279,11 +282,16 @@ pub struct TouchStateCalculator {
     last_touch_times: HashMap<TouchCooldownKey, LastCooldownTouch>,
     recent_team_touches: Vec<RecentTeamTouch>,
     next_touch_id: u64,
+    ball: BallShape,
 }
 
 impl TouchStateCalculator {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_ball_shape(&mut self, ball: BallShape) {
+        self.ball = ball;
     }
 
     fn prune_recent_touch_candidates(&mut self, current_frame: usize) {
@@ -316,8 +324,10 @@ impl TouchStateCalculator {
         let falling = deviation(BALL_GRAVITY_Z)?;
         // A supported ball may be falling or supported; only motion that
         // neither explains is a contact.
-        let supported = if previous_ball.location.z <= BALL_FLOOR_SUPPORT_MAX_Z
-            && current_ball.rigid_body.location.z <= BALL_FLOOR_SUPPORT_MAX_Z
+        let floor_support_max_z =
+            self.ball.resting_height() + BALL_FLOOR_SUPPORT_MAX_HEIGHT_ABOVE_REST;
+        let supported = if previous_ball.location.z <= floor_support_max_z
+            && current_ball.rigid_body.location.z <= floor_support_max_z
         {
             deviation(0.0)
         } else {
@@ -357,7 +367,8 @@ impl TouchStateCalculator {
             .filter_map(|player| {
                 let rigid_body = player.rigid_body.as_ref()?;
                 let (closest_contact_gap, _current_contact_gap) =
-                    touch_candidate_contact_gap_rank_with_hitbox(
+                    touch_candidate_contact_gap_rank_for_ball(
+                        &self.ball,
                         &ball.rigid_body,
                         rigid_body,
                         player.hitbox,
@@ -469,7 +480,8 @@ impl TouchStateCalculator {
             .filter_map(|player| {
                 let rigid_body = player.rigid_body.as_ref()?;
                 let (closest_contact_gap, _current_contact_gap) =
-                    touch_candidate_contact_gap_rank_with_hitbox(
+                    touch_candidate_contact_gap_rank_for_ball(
+                        &self.ball,
                         &ball.rigid_body,
                         rigid_body,
                         player.hitbox,
@@ -512,7 +524,8 @@ impl TouchStateCalculator {
         let player = players.player(id)?;
         let rigid_body = player.rigid_body.as_ref()?;
         let (closest_contact_gap, _current_contact_gap) =
-            touch_candidate_contact_gap_rank_with_hitbox(
+            touch_candidate_contact_gap_rank_for_ball(
+                &self.ball,
                 &ball.rigid_body,
                 rigid_body,
                 player.hitbox,
@@ -623,7 +636,8 @@ impl TouchStateCalculator {
             .sample()
             .zip(rigid_body)
             .and_then(|(ball, rigid_body)| {
-                touch_candidate_contact_gap_rank_with_hitbox(
+                touch_candidate_contact_gap_rank_for_ball(
+                    &self.ball,
                     &ball.rigid_body,
                     rigid_body,
                     player.hitbox,
@@ -749,7 +763,8 @@ impl TouchStateCalculator {
             .filter_map(|player| {
                 let rigid_body = player.rigid_body.as_ref()?;
                 let (closest_contact_gap, _current_contact_gap) =
-                    touch_candidate_contact_gap_rank_with_hitbox(
+                    touch_candidate_contact_gap_rank_for_ball(
+                        &self.ball,
                         &ball.rigid_body,
                         rigid_body,
                         player.hitbox,
@@ -1085,8 +1100,7 @@ impl TouchStateCalculator {
                 .iter()
                 .find(|player| Some(&player.player_id) == touch.player.as_ref())?;
             let car = apply_velocities_to_rigid_body(player.rigid_body.as_ref()?, -since_contact);
-            let gap =
-                car_hitbox_distance(contact_position, &car, player.hitbox)? - BALL_COLLISION_RADIUS;
+            let gap = car_hitbox_ball_shape_gap(&self.ball, contact_position, &car, player.hitbox)?;
             let alignment =
                 direction.dot((contact_position - vec_to_glam(&car.location)).normalize_or_zero());
             Some((gap, alignment))
@@ -1125,7 +1139,7 @@ impl TouchStateCalculator {
         let active = live_play_state.counts_toward_player_motion();
         self.current_carrier = ball
             .sample()
-            .and_then(|sample| carrying_car(&sample.rigid_body, players));
+            .and_then(|sample| carrying_car(&self.ball, &sample.rigid_body, players));
         self.judge_motion_from_rest = events.touch_events.is_empty();
         let candidates = if active {
             self.prune_recent_touch_candidates(frame.frame_number);

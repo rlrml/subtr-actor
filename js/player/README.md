@@ -56,12 +56,31 @@ or at runtime with `ReplayPlayer.addPlugin(...)`. Plugins receive:
 This keeps optional features such as scoreboards, scrubbers, and scene overlays
 out of the core playback engine while still giving them a first-class API.
 
+## Arenas
+
+`ReplayModel.arena` is the arena the replay was played in. Standard Soccar maps
+render with the stadium model; any other shape (Hoops, Dropshot, Throwback
+Stadium and the other non-standard Soccar maps) is drawn from its geometry, and
+an arena with no described shape (`null`, Knockout) gets an open ground grid.
+The drawn walls round into each other and curve into the floor and ceiling by
+the arena's own radii; `arenaWallOutline(arena)` and `arenaWallProfile(arena)`
+give that plan and cross-section.
+`ReplayModel.ballShape` selects the ball: sized per mode, a puck in Snow Day,
+and none in Knockout.
+
+A Dropshot replay also has `ReplayModel.dropshotFloor`: the floor's hexagonal
+tiles with each tile's state changes over the replay. The player draws the
+tiles, lights up damaged ones, and opens a hole where one is destroyed, until
+the replay repairs the floor after a goal. Tiles are cut off where the walls
+curve up out of the floor. `dropshotTileStateAt(tile, time)` gives a tile's
+state at a replay time.
+
 The package ships with reusable UI plugins:
 
 - `createBallchasingOverlayPlugin()` for Ballchasing-style floating player labels,
   floating boost bars, and side team boost HUDs
-- `createBoostPadOverlayPlugin()` for in-stadium standard Soccar boost pad
-  availability markers driven by replay pad events
+- `createBoostPadOverlayPlugin()` for in-stadium boost pad availability
+  markers driven by replay pad events, on the layout of the replay's arena
 - `createTimelineOverlayPlugin()` for a bottom-docked replay scrubber with
   integrated play/pause, time readouts, clickable event markers, configurable replay
   markers (defaulting to goals/saves/replay bookmarks), and caller-supplied

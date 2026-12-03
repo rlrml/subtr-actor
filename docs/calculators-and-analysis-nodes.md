@@ -155,6 +155,13 @@ hands it to every node through `AnalysisNode::on_arena_geometry`. A calculator
 that tests position against the arena keeps an `arena` field, defaulting to
 standard Soccar, that its node sets from that hook.
 
+The walls are flat planes with rounded joints. Each arena also carries the
+radii of its curves (`wall_joint_radius`, `floor_ramp_radius`,
+`ceiling_ramp_radius`), measured from the map's collision mesh.
+`nearest_wall` rounds joints by the arena's own radius; the floor and ceiling
+ramps are not part of any wall test yet, so `is_on_wall` and `is_on_ceiling`
+still use contact margins tuned on standard Soccar.
+
 `estimate_arena_geometry` (`src/domain/arena_geometry_estimate.rs`) measures an
 arena from a replay's car and ball motion. It is how the listed dimensions were
 derived, and `resolve_arena_geometry` plus a collector's `with_arena_geometry`
@@ -168,10 +175,50 @@ follows the ball down through the rim of a hoop and never counts Dropshot's
 floor. Calculators that only need a direction to attack use
 `attacking_goal_y`.
 
-Still on standard dimensions: the expected-goals and whiff model features,
-field thirds, kickoff classification, bump physics, the flip-reset wall
-sequence, bump-goal tagging, shot-target bounce prediction, and the ball
-radius (Hoops, Dropshot and Snow Day use their own balls).
+Field zones that are a fraction of the field scale with the arena
+(`src/domain/arena_zones.rs`): `scale_field_y` and `scale_field_x` turn a
+length given on standard Soccar into the same fraction of the arena's own
+field (to its goal line, or its end wall where there is no mouth), and
+`field_third_boundary_y` is the thirds boundary. Field thirds, centers,
+territorial pressure, positioning thirds and shadow defense, goal buildup
+and caught-ahead zones, and the long-distance, own-half and empty-net goal
+tags go through them. Kickoff spawns are told apart by the arena's own
+spawn layout (`kickoff_spawn_zones`). Thresholds about the car or the ball
+(speeds, timings, hitbox reach, hysteresis bands such as the 200uu neutral
+zone at midfield) stay as they are.
+
+The ball in play is a `BallShape` (`src/domain/ball_shape.rs`): the
+standard ball, the larger Hoops and Dropshot balls, or Snow Day's puck. It
+comes from the replay's ball archetype (falling back to the game mode) and
+reaches nodes through `AnalysisNode::on_ball_shape`, alongside the arena.
+Touch detection, ball carry, flicks, air dribbles, half volleys, double taps
+and ball ground contact measure contact gaps and floor heights by it.
+
+The expected-goals model was trained on standard Soccar doubles with the
+standard ball. Its features are normalized by the arena's own walls, ceiling
+and goal line and taken against its own goal mouth, so arenas that only
+differ in size keep their meaning; with no goal mouth (Hoops, Dropshot) or
+another ball (Snow Day) no features are produced and no expected goals are
+reported. The whiff classifier likewise runs only with the standard ball,
+and measures its `wall_distance` feature to the arena's own walls.
+
+Still on standard dimensions: shot-goal projection in `ReplayData` (its
+bounce surfaces are standard Soccar's), the goal-mouth trajectory margin and
+the high-air band (goal height), the contact gaps of kickoff first touches,
+50/50s, backboard touches, flip resets and beaten-to-ball (standard ball
+radius).
+
+`ReplayData` carries the arena for playback (`ReplayData::arena`, `None` on a
+Knockout platform, which has no walls or goals to describe) and resolves
+`boost_pads` against that arena's layout (`boost_pad_layout_for_arena`):
+standard Soccar (shared by Badlands), Throwback Stadium, Tokyo Underpass,
+Hoops, or none in Dropshot. `BoostCalculator` matches pickups against the same
+arena layout via `on_arena_geometry`.
+
+In Dropshot, `ReplayData::dropshot_floor` holds the floor's tiles and every
+change of a tile's damage state. A replay names the tile each state belongs to
+but not where it is, so the layout is the table in
+`src/domain/dropshot_tiles.rs`. No stat reads tile damage yet.
 
 ## Naming pattern
 

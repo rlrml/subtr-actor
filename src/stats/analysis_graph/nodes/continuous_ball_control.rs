@@ -7,6 +7,7 @@ pub struct ContinuousBallControlNode {
     tracker: ContinuousBallControlTracker<BallCarryKind>,
     state: ContinuousBallControlState,
     arena: ArenaGeometry,
+    ball: BallShape,
 }
 
 impl ContinuousBallControlNode {
@@ -15,6 +16,7 @@ impl ContinuousBallControlNode {
             tracker: ContinuousBallControlTracker::default(),
             state: ContinuousBallControlState::default(),
             arena: ArenaGeometry::default(),
+            ball: BallShape::default(),
         }
     }
 }
@@ -36,6 +38,10 @@ impl AnalysisNode for ContinuousBallControlNode {
         self.arena = *arena;
     }
 
+    fn on_ball_shape(&mut self, ball: &BallShape) {
+        self.ball = *ball;
+    }
+
     fn dependencies(&self) -> Vec<AnalysisDependency> {
         vec![
             frame_info_dependency(),
@@ -53,6 +59,7 @@ impl AnalysisNode for ContinuousBallControlNode {
         let candidate = if frame.dt > 0.0 {
             BallCarryCalculator::control_candidate(
                 &self.arena,
+                &self.ball,
                 ctx.get::<BallFrameState>()?,
                 players,
                 ctx.get::<LivePlayState>()?,

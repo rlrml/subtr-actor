@@ -910,6 +910,7 @@ fn kickoff_support_go_for_boost_requires_immediate_own_back_big() {
         Some([3072.0, 4096.0, 73.0]),
     );
     assert!(KickoffCalculator::is_immediate_own_back_big_pickup(
+        &ArenaGeometry::STANDARD_SOCCAR,
         &support,
         &own_back_big,
         movement_start_time,
@@ -925,6 +926,7 @@ fn kickoff_support_go_for_boost_requires_immediate_own_back_big() {
         Some([3072.0, 4096.0, 73.0]),
     );
     assert!(!KickoffCalculator::is_immediate_own_back_big_pickup(
+        &ArenaGeometry::STANDARD_SOCCAR,
         &support,
         &small_pad,
         movement_start_time,
@@ -940,6 +942,7 @@ fn kickoff_support_go_for_boost_requires_immediate_own_back_big() {
         Some([3584.0, 0.0, 73.0]),
     );
     assert!(!KickoffCalculator::is_immediate_own_back_big_pickup(
+        &ArenaGeometry::STANDARD_SOCCAR,
         &support,
         &midfield_big,
         movement_start_time,
@@ -955,6 +958,7 @@ fn kickoff_support_go_for_boost_requires_immediate_own_back_big() {
         Some([3072.0, 4096.0, 73.0]),
     );
     assert!(!KickoffCalculator::is_immediate_own_back_big_pickup(
+        &ArenaGeometry::STANDARD_SOCCAR,
         &support,
         &late_back_big,
         movement_start_time,
@@ -1130,11 +1134,11 @@ fn kickoff_ball_direction_is_taker_relative() {
         glam::Vec3::new(-500.0, 0.0, 0.0),
     );
     assert_eq!(
-        KickoffCalculator::ball_direction(&right_side_ball, true),
+        KickoffCalculator::ball_direction(&ArenaGeometry::STANDARD_SOCCAR, &right_side_ball, true),
         KickoffBallDirection::Right
     );
     assert_eq!(
-        KickoffCalculator::ball_direction(&right_side_ball, false),
+        KickoffCalculator::ball_direction(&ArenaGeometry::STANDARD_SOCCAR, &right_side_ball, false),
         KickoffBallDirection::Left
     );
 
@@ -1143,15 +1147,23 @@ fn kickoff_ball_direction_is_taker_relative() {
         glam::Vec3::new(-500.0, 0.0, 0.0),
     );
     assert_eq!(
-        KickoffCalculator::ball_direction(&centered_ball_moving_left, true),
+        KickoffCalculator::ball_direction(
+            &ArenaGeometry::STANDARD_SOCCAR,
+            &centered_ball_moving_left,
+            true
+        ),
         KickoffBallDirection::Left
     );
     assert_eq!(
-        KickoffCalculator::ball_direction(&centered_ball_moving_left, false),
+        KickoffCalculator::ball_direction(
+            &ArenaGeometry::STANDARD_SOCCAR,
+            &centered_ball_moving_left,
+            false
+        ),
         KickoffBallDirection::Right
     );
     assert_eq!(
-        KickoffCalculator::ball_direction(&ball(0.0), true),
+        KickoffCalculator::ball_direction(&ArenaGeometry::STANDARD_SOCCAR, &ball(0.0), true),
         KickoffBallDirection::Center
     );
 }
@@ -2484,12 +2496,15 @@ fn kickoff_tie_breaks_expected_taker_by_actual_touch_then_left_goes() {
 #[test]
 fn equally_timed_confirmed_takers_use_the_team_relative_spawn_side() {
     let candidate = |id, x| {
-        let mut snapshot = KickoffCalculator::kickoff_player_snapshot(&player(
-            PlayerId::Steam(id),
-            false,
-            glam::vec3(x, 2560.0, 17.0),
-            85.0,
-        ))
+        let mut snapshot = KickoffCalculator::kickoff_player_snapshot(
+            &ArenaGeometry::STANDARD_SOCCAR,
+            &player(
+                PlayerId::Steam(id),
+                false,
+                glam::vec3(x, 2560.0, 17.0),
+                85.0,
+            ),
+        )
         .unwrap();
         snapshot.first_touch_time = Some(2.0);
         snapshot.first_touch_frame = Some(60);

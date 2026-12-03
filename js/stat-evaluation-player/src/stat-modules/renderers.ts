@@ -4,7 +4,7 @@ import {
   formatBoostDisplayAmount,
   toBoostDisplayUnits,
 } from "../boostFormatting.ts";
-import { createZoneBoundaryLines } from "../overlays.ts";
+import { createZoneBoundaryLines, fieldExtentForReplay } from "../overlays.ts";
 import type { PlayerStatsSnapshot } from "../statsTimeline.ts";
 import type { StatModuleContext } from "./types.ts";
 
@@ -52,6 +52,7 @@ function createSharedZoneBoundaryOverlayManager() {
         zoneBoundaryLines = createZoneBoundaryLines(
           ctx.player.sceneState.replayRoot,
           ctx.fieldScale,
+          fieldExtentForReplay(ctx.replay),
         );
       }
       refCount += 1;

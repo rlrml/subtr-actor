@@ -1,6 +1,7 @@
 use super::*;
 
-const DEFAULT_BALL_THIRD_BOUNDARY_Y: f32 = FIELD_ZONE_BOUNDARY_Y;
+/// On the standard Soccar field; scaled to the arena in play.
+const DEFAULT_BALL_THIRD_BOUNDARY_Y: f32 = 2300.0;
 
 /// Canonical ball-third classification, shared by the `ball_third` stream and
 /// the possession cross-tab so there is a single definition of the field-third
@@ -15,8 +16,11 @@ pub(crate) enum BallThirdLabel {
 }
 
 impl BallThirdLabel {
-    pub(crate) fn from_ball(ball: &BallSample) -> Self {
-        Self::from_y(ball.position().y, DEFAULT_BALL_THIRD_BOUNDARY_Y)
+    pub(crate) fn from_ball(arena: &ArenaGeometry, ball: &BallSample) -> Self {
+        Self::from_y(
+            ball.position().y,
+            arena.scale_field_y(DEFAULT_BALL_THIRD_BOUNDARY_Y),
+        )
     }
 
     pub(crate) fn from_y(ball_y: f32, boundary_y: f32) -> Self {
@@ -60,6 +64,8 @@ impl BallThirdEvent {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BallThirdCalculatorConfig {
+    /// Distance from midfield to the edge of each end third, on the standard
+    /// Soccar field. It is scaled to the length of the arena in play.
     pub boundary_y: f32,
 }
 
@@ -77,6 +83,7 @@ pub struct BallThirdCalculator {
     events: EventStream<BallThirdEvent>,
     last_emitted_event_state: Option<BallThirdEventState>,
     pending_event: Option<PendingBallThirdEvent>,
+    arena: ArenaGeometry,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -101,6 +108,10 @@ impl BallThirdCalculator {
             config,
             ..Self::default()
         }
+    }
+
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
     }
 
     pub fn events(&self) -> &[BallThirdEvent] {
@@ -206,7 +217,10 @@ impl BallThirdCalculator {
             return Ok(());
         }
         if let Some(ball) = ball.sample() {
-            let third = BallThirdLabel::from_y(ball.position().y, self.config.boundary_y);
+            let third = BallThirdLabel::from_y(
+                ball.position().y,
+                self.arena.scale_field_y(self.config.boundary_y),
+            );
             self.emit_event_if_changed(frame, true, frame.dt, third);
         } else {
             self.emit_event_if_changed(frame, false, 0.0, BallThirdLabel::NeutralThird);

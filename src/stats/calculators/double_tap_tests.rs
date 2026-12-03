@@ -148,6 +148,7 @@ fn followup_touch_accepts_trajectory_projecting_inside_goal_mouth() {
 
     assert!(DoubleTapCalculator::followup_touch_projects_on_goal_mouth(
         &ArenaGeometry::STANDARD_SOCCAR,
+        &BallShape::STANDARD,
         &state,
         true
     ));
@@ -164,6 +165,7 @@ fn followup_touch_accepts_ball_skimming_across_goal_face() {
 
     assert!(DoubleTapCalculator::followup_touch_projects_on_goal_mouth(
         &ArenaGeometry::STANDARD_SOCCAR,
+        &BallShape::STANDARD,
         &state,
         true
     ));
@@ -178,6 +180,7 @@ fn followup_touch_rejects_trajectory_projecting_wide_of_goal_mouth() {
 
     assert!(!DoubleTapCalculator::followup_touch_projects_on_goal_mouth(
         &ArenaGeometry::STANDARD_SOCCAR,
+        &BallShape::STANDARD,
         &state,
         true
     ));
@@ -488,6 +491,7 @@ fn followup_touch_rejects_trajectory_moving_away_from_goal_line() {
 
     assert!(!DoubleTapCalculator::followup_touch_projects_on_goal_mouth(
         &ArenaGeometry::STANDARD_SOCCAR,
+        &BallShape::STANDARD,
         &state,
         true
     ));

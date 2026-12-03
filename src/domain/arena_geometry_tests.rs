@@ -153,3 +153,34 @@ fn dropshot_has_no_goal_to_fly_into() {
         f32::INFINITY
     ));
 }
+
+#[test]
+fn wall_joints_are_rounded_by_each_arenas_own_radius() {
+    // Halfway round a joint the wall sits inside the corner the flat walls
+    // would make by `radius * (1 / cos(turn / 2) - 1)`.
+    let assert_rounded = |arena: &ArenaGeometry, corner: glam::Vec2, outward: f32, turn: f32| {
+        let outward = glam::Vec2::new(outward.cos(), outward.sin());
+        let rounding = arena.wall_joint_radius * (1.0 / (turn / 2.0).cos() - 1.0);
+        let (_, normal, distance) = arena.nearest_wall((corner - outward * 400.0).extend(500.0));
+        assert!((distance - (400.0 - rounding)).abs() < 1.0, "{distance}");
+        assert!((normal.truncate() - outward).length() < 1e-3, "{normal}");
+    };
+
+    // Dropshot's slanted walls meet on the halfway line, turning 60°.
+    let dropshot = ArenaGeometry::DROPSHOT;
+    assert_rounded(
+        &dropshot,
+        glam::Vec2::new(dropshot.side_wall_x, 0.0),
+        0.0,
+        60f32.to_radians(),
+    );
+
+    // Hoops turns 45° from a side wall into a corner wall.
+    let hoops = ArenaGeometry::HOOPS;
+    assert_rounded(
+        &hoops,
+        glam::Vec2::new(hoops.side_wall_x, hoops.back_wall_y - hoops.corner_cut_y),
+        22.5f32.to_radians(),
+        45f32.to_radians(),
+    );
+}

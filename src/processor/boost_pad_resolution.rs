@@ -5,13 +5,32 @@ use crate::boost_pad_locations::{
 use crate::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(crate) struct BoostPadResolutionState {
+    layout: &'static [(glam::Vec3, BoostPadSize)],
     observed_pad_positions: HashMap<String, PadPositionEstimate>,
     known_pad_indices: BTreeMap<String, usize>,
 }
 
+impl Default for BoostPadResolutionState {
+    fn default() -> Self {
+        Self::for_layout(standard_soccar_boost_pad_layout())
+    }
+}
+
 impl BoostPadResolutionState {
+    pub(crate) fn for_layout(layout: &'static [(glam::Vec3, BoostPadSize)]) -> Self {
+        Self {
+            layout,
+            observed_pad_positions: HashMap::new(),
+            known_pad_indices: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn reset(&mut self) {
+        *self = Self::for_layout(self.layout);
+    }
+
     pub(crate) fn observe_pickup(&mut self, pad_id: &str, observed_position: glam::Vec3) {
         self.observed_pad_positions
             .entry(pad_id.to_owned())
@@ -24,7 +43,7 @@ impl BoostPadResolutionState {
     }
 
     pub(crate) fn resolved_boost_pads(&self) -> Vec<ResolvedBoostPad> {
-        standard_soccar_boost_pad_layout()
+        self.layout
             .iter()
             .enumerate()
             .map(|(index, (position, size))| ResolvedBoostPad {
@@ -70,7 +89,7 @@ impl BoostPadResolutionState {
         if !observed_position.is_finite() {
             return None;
         }
-        let layout = standard_soccar_boost_pad_layout();
+        let layout = self.layout;
         let used_indices: HashSet<usize> = self
             .known_pad_indices
             .iter()

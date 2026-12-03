@@ -178,12 +178,18 @@
 pub mod arena_geometry;
 #[path = "domain/arena_geometry_estimate.rs"]
 pub mod arena_geometry_estimate;
+#[path = "domain/arena_zones.rs"]
+pub mod arena_zones;
+#[path = "domain/ball_shape.rs"]
+pub mod ball_shape;
 #[path = "domain/boost_pad_locations.rs"]
 pub mod boost_pad_locations;
 #[path = "domain/boost_units.rs"]
 pub mod boost_units;
 pub mod clip;
 pub mod collector;
+#[path = "domain/dropshot_tiles.rs"]
+pub mod dropshot_tiles;
 #[path = "domain/error.rs"]
 pub mod error;
 pub mod interop;
@@ -240,10 +246,13 @@ pub mod ballistics {
 
 pub use crate::arena_geometry::*;
 pub use crate::arena_geometry_estimate::*;
+pub use crate::arena_zones::*;
+pub use crate::ball_shape::*;
 pub use crate::ballistics::*;
 pub use crate::boost_units::*;
 pub use crate::clip::*;
 pub use crate::collector::*;
+pub use crate::dropshot_tiles::*;
 pub use crate::error::*;
 pub use crate::geometry::*;
 pub use crate::processor::*;

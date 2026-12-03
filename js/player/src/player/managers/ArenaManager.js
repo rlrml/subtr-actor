@@ -3,6 +3,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { resolvePlayerAssetUrl } from "../asset-url.js";
+import { buildProceduralArena } from "../arena/procedural-arena";
+import { isStandardSoccarArena, STANDARD_SOCCAR_ARENA } from "../../replay-arena";
 
 const stadiumTemplatePromises = new Map();
 
@@ -116,6 +118,12 @@ export class ArenaManager {
     this.scene = scene;
     this.assetBase = options.assetBase;
     this.arenaMeshes = []; // Store references to arena meshes for raycasting
+    this.stadium = null; // Standard Soccar stadium model, once loaded
+    this.stadiumMeshes = [];
+    this.stadiumLoad = null;
+    this.proceduralArena = null; // Drawn arena for maps the stadium model does not fit
+    this.arena = STANDARD_SOCCAR_ARENA;
+    this.arenaGeneration = 0;
     this.drawingCollider = null; // Simplified mesh for drawing raycasting
     this.drawingColliderMeshes = []; // Individual meshes from the collider
     this.arenaDecorMesh = null; // Arena decoration mesh (stands, surroundings)
@@ -130,33 +138,80 @@ export class ArenaManager {
     this.gltfLoader.setDRACOLoader(this.dracoLoader);
   }
 
-  async loadArenaMeshes() {
+  /**
+   * Show the arena a replay was played in: the stadium model for standard
+   * Soccar, a drawn arena for any other shape, and an open grid for `null`
+   * (an arena with no described shape).
+   * @param {import("../../replay-arena").ReplayArena | null} arena
+   * @param {number} groundZ - Height of the open grid when there is no arena
+   * @param {import("../../replay-dropshot").ReplayDropshotFloor | null} dropshotFloor
+   */
+  async setArena(arena, groundZ = 0, dropshotFloor = null) {
+    const generation = ++this.arenaGeneration;
+    this.arena = arena;
+    const standard = isStandardSoccarArena(arena);
+
+    if (this.proceduralArena) {
+      this.scene.remove(this.proceduralArena.group);
+      this.proceduralArena.dispose();
+      this.proceduralArena = null;
+    }
+    if (!standard) {
+      this.proceduralArena = buildProceduralArena(arena, groundZ, dropshotFloor);
+      this.scene.add(this.proceduralArena.group);
+    }
+    this.syncArenaVisibility();
+
+    if (standard) {
+      await this.loadArenaMeshes();
+      if (generation === this.arenaGeneration) {
+        this.syncArenaVisibility();
+      }
+    }
+  }
+
+  /** Brings the parts of the arena that change during a replay to a time. */
+  update(time) {
+    this.proceduralArena?.update?.(time);
+  }
+
+  syncArenaVisibility() {
+    const standard = isStandardSoccarArena(this.arena);
+    if (this.stadium) {
+      this.stadium.visible = standard;
+    }
+    if (this.arenaDecorMesh) {
+      this.arenaDecorMesh.visible = standard && this.showArenaDecor;
+    }
+    if (this.drawingCollider) {
+      this.drawingCollider.visible = standard;
+    }
+    this.arenaMeshes = standard ? this.stadiumMeshes : (this.proceduralArena?.raycastMeshes ?? []);
+  }
+
+  loadArenaMeshes() {
+    this.stadiumLoad ??= this.loadStadium();
+    return this.stadiumLoad;
+  }
+
+  async loadStadium() {
     try {
       console.log("Loading arena mesh...");
 
       const template = await loadStadiumTemplate(this.gltfLoader, this.assetBase);
       const arena = template.clone(true);
 
-      // Rotate arena 180 degrees around Y axis to match replay coordinate system
-      // In Rocket League replays, team 0 (blue) spawns at negative Y coordinates
-      // and team 1 (orange) spawns at positive Y coordinates
-      // This rotation ensures the blue side of the arena mesh faces the blue team's spawn
-      // arena.rotation.y = Math.PI; // 180 degrees
-
       // Collect instance meshes for raycasting. The immutable decoded template
       // is shared across player instances with the same asset root, so event
       // review can switch replays without reparsing the stadium GLB every time.
       arena.traverse((child) => {
         if (child.isMesh) {
-          // Store mesh reference for raycasting (drawing/pings)
-          this.arenaMeshes.push(child);
+          this.stadiumMeshes.push(child);
         }
       });
 
-      console.log(`[ArenaManager] Collected ${this.arenaMeshes.length} meshes for raycasting`);
-
+      this.stadium = arena;
       this.scene.add(arena);
-      console.log("Arena mesh loaded successfully with correct orientation");
     } catch (error) {
       console.error("Error loading arena mesh:", error);
       // Fallback: add a simple floor if arena loading fails
@@ -168,10 +223,11 @@ export class ArenaManager {
       const plane = new THREE.Mesh(planeGeometry, planeMaterial);
       plane.rotation.x = -Math.PI / 2;
       plane.receiveShadow = true;
+      this.stadium = plane;
       this.scene.add(plane);
-      // Store fallback plane for raycasting
-      this.arenaMeshes.push(plane);
+      this.stadiumMeshes.push(plane);
     }
+    this.syncArenaVisibility();
   }
 
   /**
@@ -239,6 +295,7 @@ export class ArenaManager {
 
       this.drawingCollider = collider;
       this.scene.add(collider);
+      this.syncArenaVisibility();
 
       console.log(
         `[ArenaManager] Drawing collider loaded with ${this.drawingColliderMeshes.length} meshes`,
@@ -291,10 +348,8 @@ export class ArenaManager {
         }
       });
 
-      // Set initial visibility
-      this.arenaDecorMesh.visible = show;
-
       this.scene.add(this.arenaDecorMesh);
+      this.syncArenaVisibility();
       console.log(`[ArenaManager] Arena decoration loaded, visible: ${show}`);
     } catch (error) {
       console.error("[ArenaManager] Failed to load arena decoration:", error);
@@ -307,10 +362,7 @@ export class ArenaManager {
    */
   setArenaDecorVisible(visible) {
     this.showArenaDecor = visible;
-    if (this.arenaDecorMesh) {
-      this.arenaDecorMesh.visible = visible;
-      console.log(`[ArenaManager] Arena decoration visibility set to: ${visible}`);
-    }
+    this.syncArenaVisibility();
   }
 
   /**

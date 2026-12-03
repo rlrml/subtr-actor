@@ -29,6 +29,7 @@ impl_analysis_node! {
         touch_dependency() => TouchCalculator,
         live_play_dependency() => LivePlayState,
     ],
+    ball_shape = calculator,
     project_events = |node| { projected_timeline_events(&node.calculator) },
     project_new_events = |node, cursor| {
         let events = node.calculator.events();

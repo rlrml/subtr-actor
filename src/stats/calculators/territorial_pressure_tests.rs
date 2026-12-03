@@ -92,7 +92,7 @@ fn offensive_third_starts_session_quickly() {
     calculator
         .update(
             &frame(1, 1.0),
-            &ball_y(FIELD_ZONE_BOUNDARY_Y + 100.0),
+            &ball_y(ArenaGeometry::STANDARD_SOCCAR.field_third_boundary_y() + 100.0),
             &possession(None),
             &live_play(),
         )

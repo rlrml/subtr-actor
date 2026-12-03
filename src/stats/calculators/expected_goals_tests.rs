@@ -412,19 +412,30 @@ fn ballistic_on_target_hand_computed_fixture() {
     // the mouth, dead center.
     let position = glam::Vec3::new(0.0, 4300.0, 100.0);
     let velocity = glam::Vec3::new(0.0, 1400.0, 250.0);
-    assert!(ballistic_on_target(position, velocity));
+    assert!(ballistic_on_target(
+        &ArenaGeometry::STANDARD_GOAL_MOUTH,
+        position,
+        velocity
+    ));
     let expected_time = (STANDARD_GOAL_LINE_Y - 4300.0) / 1400.0;
-    assert!((seconds_to_goal_plane(position, velocity).unwrap() - expected_time).abs() < 1e-6);
+    assert!(
+        (seconds_to_goal_plane(&ArenaGeometry::STANDARD_GOAL_MOUTH, position, velocity).unwrap()
+            - expected_time)
+            .abs()
+            < 1e-6
+    );
 
     // Same shot hit much higher: z at the line = 100 + 1200 * 0.5857 - 111.5
     // = 691.4 -- over the 642.775 crossbar.
     assert!(!ballistic_on_target(
+        &ArenaGeometry::STANDARD_GOAL_MOUTH,
         glam::Vec3::new(0.0, 4300.0, 100.0),
         glam::Vec3::new(0.0, 1400.0, 1200.0),
     ));
 
     // Crossing x = 2000: wide of the 892.755 post.
     assert!(!ballistic_on_target(
+        &ArenaGeometry::STANDARD_GOAL_MOUTH,
         glam::Vec3::new(2000.0, 4300.0, 100.0),
         glam::Vec3::new(0.0, 1400.0, 250.0),
     ));
@@ -432,6 +443,7 @@ fn ballistic_on_target_hand_computed_fixture() {
     // Moving away from the goal: no crossing, no time-to-goal-line.
     assert!(
         seconds_to_goal_plane(
+            &ArenaGeometry::STANDARD_GOAL_MOUTH,
             glam::Vec3::new(0.0, 4300.0, 100.0),
             glam::Vec3::new(0.0, -1400.0, 250.0),
         )
@@ -1486,4 +1498,33 @@ fn model_reflection_vectors_match_mirrored_world_features() {
             }
         }
     }
+}
+
+#[test]
+fn threat_features_follow_the_arenas_goal_mouth_and_are_absent_without_one() {
+    let (ball_state, players) = dangerous_state();
+    let ball_sample = ball_state.sample().unwrap();
+    let features_in = |arena: &ArenaGeometry| {
+        compute_arena_threat_features(
+            arena,
+            ball_sample.position(),
+            ball_sample.velocity(),
+            &players,
+            &no_demoed(),
+            &HashMap::new(),
+            true,
+        )
+    };
+
+    assert!(features_in(&ArenaGeometry::HOOPS).is_none());
+    assert!(features_in(&ArenaGeometry::DROPSHOT).is_none());
+
+    // Throwback's goal line is 212 uu nearer: the same ball is closer to
+    // scoring, and the shot that is on target there reaches it sooner.
+    let standard = features_in(&ArenaGeometry::STANDARD_SOCCAR).unwrap();
+    let throwback = features_in(&ArenaGeometry::THROWBACK_STADIUM).unwrap();
+    assert!(throwback.ball_dist_to_goal < standard.ball_dist_to_goal);
+    assert!(throwback.ball_forward_y > standard.ball_forward_y);
+    assert!(throwback.time_to_goal_line > standard.time_to_goal_line);
+    assert_eq!(throwback.on_target, 1.0);
 }

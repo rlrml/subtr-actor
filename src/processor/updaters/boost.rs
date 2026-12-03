@@ -188,7 +188,10 @@ impl<'a> ReplayProcessor<'a> {
             })
     }
 
-    fn get_actor_instance_name(&self, actor_id: &boxcars::ActorId) -> SubtrActorResult<String> {
+    pub(super) fn get_actor_instance_name(
+        &self,
+        actor_id: &boxcars::ActorId,
+    ) -> SubtrActorResult<String> {
         let state = self.get_actor_state_or_recently_deleted(actor_id)?;
         if let Some(name_id) = state.name_id
             && let Some(name) = self.replay.names.get(name_id as usize)

@@ -23,7 +23,10 @@ import {
   buildBoostPads,
   buildBoostPadsAsync,
   STANDARD_SOCCAR_BOOST_PAD_COUNT,
+  usesFallbackBoostPads,
 } from "./replay-boost-pads";
+import { resolveReplayArena, resolveReplayBallShape } from "./replay-arena";
+import { buildReplayDropshotFloor } from "./replay-dropshot";
 import { buildPlayerLookup, normalizeReplayTime, playerIdToString } from "./replay-data-helpers";
 import { buildReplayTickMarks, replayTickMarkTimelineEvent } from "./replay-tick-marks";
 
@@ -418,7 +421,9 @@ function getNormalizationTotalUnits(raw: RawReplayFramesData): number {
     (count, [, playerData]) => count + playerData.frames.length,
     0,
   );
-  const boostPadCount = raw.boost_pads?.length ?? STANDARD_SOCCAR_BOOST_PAD_COUNT;
+  const boostPadCount = usesFallbackBoostPads(raw)
+    ? STANDARD_SOCCAR_BOOST_PAD_COUNT
+    : raw.boost_pads.length;
   const boostPadEventCount = raw.boost_pad_events?.length ?? 0;
   const timelineEventCount =
     (raw.goal_events?.length ?? 0) +
@@ -1122,6 +1127,9 @@ export function normalizeReplayData(
     frames,
     ballFrames,
     boostPads,
+    arena: resolveReplayArena(raw),
+    ballShape: resolveReplayBallShape(raw),
+    dropshotFloor: buildReplayDropshotFloor(raw, startTime),
     players,
     tickMarks,
     timelineEvents,
@@ -1162,6 +1170,9 @@ export async function normalizeReplayDataAsync(
     frames,
     ballFrames,
     boostPads,
+    arena: resolveReplayArena(raw),
+    ballShape: resolveReplayBallShape(raw),
+    dropshotFloor: buildReplayDropshotFloor(raw, startTime),
     players,
     tickMarks,
     timelineEvents,

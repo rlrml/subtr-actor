@@ -10,6 +10,7 @@ const DEFAULT_SHADOW_DEFENSE_MAX_GAP: f32 = 3200.0;
 const DEFAULT_SHADOW_DEFENSE_MAX_LATERAL_GAP: f32 = 1300.0;
 const DEFAULT_SHADOW_DEFENSE_MIN_RETREAT_SPEED: f32 = 100.0;
 const DEFAULT_SHADOW_DEFENSE_MAX_SPEED_DELTA: f32 = 900.0;
+/// A point in front of the defender's goal, on the standard Soccar field.
 const SHADOW_DEFENSE_OWN_GOAL_Y: f32 = 4240.0;
 
 /// Whether the player is participating in the frame: on the field being
@@ -168,6 +169,8 @@ pub struct PositioningCalculatorConfig {
     pub level_ball_depth_margin: f32,
     pub closest_to_ball_switch_margin: f32,
     pub closest_to_ball_switch_min_seconds: f32,
+    /// Furthest the ball may be into the attacking half for shadow defense,
+    /// on the standard Soccar field. It is scaled to the arena in play.
     pub shadow_defense_max_ball_y: f32,
     pub shadow_defense_min_goal_side_y: f32,
     pub shadow_defense_min_gap: f32,
@@ -311,6 +314,7 @@ pub struct PositioningCalculator {
     ball_proximity: PlayerSpanTracker<BallProximityState>,
     shadow_defense: PlayerSpanTracker<ShadowDefenseState>,
     signal: HashMap<PlayerId, PositioningSignalSnapshot>,
+    arena: ArenaGeometry,
 }
 
 impl PositioningCalculator {
@@ -323,6 +327,10 @@ impl PositioningCalculator {
             config,
             ..Self::default()
         }
+    }
+
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
     }
 
     pub fn config(&self) -> &PositioningCalculatorConfig {
@@ -514,7 +522,11 @@ impl PositioningCalculator {
         let ball = normalized_xy(defender_is_team_0, ball.position);
         let attacker = normalized_xy(defender_is_team_0, attacker.position);
 
-        if ball.y > self.config.shadow_defense_max_ball_y {
+        if ball.y
+            > self
+                .arena
+                .scale_field_y(self.config.shadow_defense_max_ball_y)
+        {
             return None;
         }
 
@@ -534,7 +546,7 @@ impl PositioningCalculator {
             return None;
         }
 
-        let own_goal = glam::vec2(0.0, -SHADOW_DEFENSE_OWN_GOAL_Y);
+        let own_goal = glam::vec2(0.0, -self.arena.scale_field_y(SHADOW_DEFENSE_OWN_GOAL_Y));
         if distance_to_segment_2d(defender, ball, own_goal)
             > self.config.shadow_defense_max_lateral_gap
         {
@@ -595,6 +607,7 @@ impl PositioningCalculator {
             .iter()
             .map(|demo| demo.victim.clone())
             .collect();
+        let third_boundary_y = self.arena.field_third_boundary_y();
 
         for player in &players.players {
             let is_demoed = demoed_players.contains(&player.player_id);
@@ -633,7 +646,7 @@ impl PositioningCalculator {
             entry.field_third_segments = scalar_state_segments(
                 normalized_previous_position_y,
                 normalized_position_y,
-                &[-FIELD_ZONE_BOUNDARY_Y, FIELD_ZONE_BOUNDARY_Y],
+                &[-third_boundary_y, third_boundary_y],
                 &[
                     FieldThirdState::Defensive,
                     FieldThirdState::Neutral,

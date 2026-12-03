@@ -23,6 +23,8 @@ pub(crate) static PLAYER_TYPE_PREFIX: &str = "TAGame.Default__PRI";
 pub(crate) static BOOST_AMOUNT_KEY: &str = "TAGame.CarComponent_Boost_TA:ReplicatedBoostAmount";
 pub(crate) static BOOST_REPLICATED_KEY: &str = "TAGame.CarComponent_Boost_TA:ReplicatedBoost";
 pub(crate) static BALL_HIT_TEAM_NUM_KEY: &str = "TAGame.Ball_TA:HitTeamNum";
+pub(crate) static DROPSHOT_TILE_DAMAGE_STATE_KEY: &str =
+    "TAGame.BreakOutActor_Platform_TA:DamageState";
 pub(crate) static BALL_EXPLOSION_DATA_KEY: &str = "TAGame.Ball_TA:ReplicatedExplosionData";
 pub(crate) static BALL_EXPLOSION_DATA_EXTENDED_KEY: &str =
     "TAGame.Ball_TA:ReplicatedExplosionDataExtended";
