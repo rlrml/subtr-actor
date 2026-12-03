@@ -11,16 +11,16 @@ default `~/Videos/subtr-actor-promo`, and is about 8 GB for the current cut.
 
 ## Layout
 
-| Path | What |
-|---|---|
-| `edit/edl.json` | The cut: segments in order, each pinning a replay moment (`anchor` seconds or `anchor_frame`) to a beat (`anchor_beat`), with lower thirds and captions. |
-| `edit/sections.json` | Bar structure of the music bed. |
-| `edit/*-shots.json` | Capture shot lists: replay, focus player, replay-frame range, director cues. `batch-shots.json` is generated from `batch-plan.json` by `plan.py`; `round2-shots.json` is hand written. |
-| `research/candidates.json` | Every clip the research step found, with the detector events in it (`candidates.md` is the readable version). |
-| `research/iconic.json` | Hand-picked iconic plays the research step looks up. |
-| `research/replays.json` | Ballchasing replay IDs with sha256; `used` marks the ones the shot lists need. |
-| `assets/rocket-sense-logo.svg` | rocket sense mark (from the rocket-sense repo), used by the sting and end card. The subtr-actor mark is the repo's `favicon.svg`. |
-| `scripts/` | The pipeline, below. `paths.py` holds the source/work split and the pinned tools. |
+| Path                           | What                                                                                                                                                                                   |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `edit/edl.json`                | The cut: segments in order, each pinning a replay moment (`anchor` seconds or `anchor_frame`) to a beat (`anchor_beat`), with lower thirds and captions.                               |
+| `edit/sections.json`           | Bar structure of the music bed.                                                                                                                                                        |
+| `edit/*-shots.json`            | Capture shot lists: replay, focus player, replay-frame range, director cues. `batch-shots.json` is generated from `batch-plan.json` by `plan.py`; `round2-shots.json` is hand written. |
+| `research/candidates.json`     | Every clip the research step found, with the detector events in it (`candidates.md` is the readable version).                                                                          |
+| `research/iconic.json`         | Hand-picked iconic plays the research step looks up.                                                                                                                                   |
+| `research/replays.json`        | Ballchasing replay IDs with sha256; `used` marks the ones the shot lists need.                                                                                                         |
+| `assets/rocket-sense-logo.svg` | rocket sense mark (from the rocket-sense repo), used by the sting and end card. The subtr-actor mark is the repo's `favicon.svg`.                                                      |
+| `scripts/`                     | The pipeline, below. `paths.py` holds the source/work split and the pinned tools.                                                                                                      |
 
 ## Rebuilding
 
@@ -33,10 +33,10 @@ their versions are pinned by `flake.lock`.
    replays the shot lists use and checks their hashes (`--all` for the 119 the
    research parsed).
 2. **Detector dump.** `cargo build --release -p subtr-actor-tools --example
-   timeline_events_dump`. `plan.py` and `assemble.py` use it to map replay
+timeline_events_dump`. `plan.py` and `assemble.py` use it to map replay
    seconds to frames.
 3. **Capture.** Start the test bed (`bakkesmod/dev/rl-testbed up && allow-rcon
-   && reload`, which builds the plugin with `SUBTR_ACTOR_TESTBED`), then
+&& reload`, which builds the plugin with `SUBTR_ACTOR_TESTBED`), then
    `rl-testbed rcon "cl_draw_systemtime 0" "subtr_actor_overlay_scale 1.25"`.
    `./promo capture edit/batch-shots.json [ids] [--force]` and the same for
    `edit/round2-shots.json` record each shot to `$PROMO_WORK/shots/<id>.mkv`
