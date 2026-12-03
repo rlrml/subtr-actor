@@ -1,0 +1,273 @@
+[
+ {
+  "id": "flick-dralii-ff03e24e-55887-fast",
+  "replay": "replays/ff03e24e-b4be-47ee-b74d-56734ee4d4fc.replay",
+  "player": "dralii",
+  "camera": "PlayerView",
+  "start_frame": 10029,
+  "end_frame": 10236,
+  "cues": [],
+  "hud": {},
+  "set": {}
+ },
+ {
+  "id": "flick-nwpo-31bc65a4-7666-fast",
+  "replay": "replays/31bc65a4-b1da-4f78-8ccb-5b2beb98bf07.replay",
+  "player": "Nwpo",
+  "camera": "PlayerView",
+  "start_frame": 1598,
+  "end_frame": 1805,
+  "cues": [],
+  "hud": {},
+  "set": {}
+ },
+ {
+  "id": "one-timer-diaz-824957ed-13780-fast",
+  "replay": "replays/824957ed-465c-481d-bbb0-047edfff62ff.replay",
+  "player": "diaz",
+  "camera": "PlayerView",
+  "start_frame": 3131,
+  "end_frame": 3338,
+  "cues": [],
+  "hud": {},
+  "set": {}
+ },
+ {
+  "id": "one-timer-kiileerrz-e1f9f5c7-17347-fast",
+  "replay": "replays/e1f9f5c7-b50b-4c06-84f3-2adcd3d5c778.replay",
+  "player": "Kiileerrz",
+  "camera": "PlayerView",
+  "start_frame": 3560,
+  "end_frame": 3759,
+  "cues": [],
+  "hud": {},
+  "set": {}
+ },
+ {
+  "id": "pass-atow-a80a8f5e-49958-fast",
+  "replay": "replays/a80a8f5e-5685-4500-9770-18a2e12ec897.replay",
+  "player": "Atow",
+  "camera": "PlayerView",
+  "start_frame": 9871,
+  "end_frame": 10078,
+  "cues": [],
+  "hud": {},
+  "set": {}
+ },
+ {
+  "id": "wall-aerial-shot-rw9-c8e1c067-4486-fast",
+  "replay": "replays/c8e1c067-045f-4696-8fc5-ee4652aab57c.replay",
+  "player": "Rw9",
+  "camera": "PlayerView",
+  "start_frame": 673,
+  "end_frame": 880,
+  "cues": [],
+  "hud": {},
+  "set": {}
+ },
+ {
+  "id": "wall-aerial-shot-archie-fe7c520c-23667-fast",
+  "replay": "replays/fe7c520c-4a21-487f-8d74-fb36c75747c8.replay",
+  "player": "Archie",
+  "camera": "PlayerView",
+  "start_frame": 3962,
+  "end_frame": 4169,
+  "cues": [],
+  "hud": {},
+  "set": {}
+ },
+ {
+  "id": "ceiling-shot-rw9-d32c3cd5-8101-fast",
+  "replay": "replays/d32c3cd5-b113-4c87-b052-fde3fb266d18.replay",
+  "player": "Rw9",
+  "camera": "PlayerView",
+  "start_frame": 1726,
+  "end_frame": 1933,
+  "cues": [],
+  "hud": {},
+  "set": {}
+ },
+ {
+  "id": "double-tap-diaz-ff03e24e-44756-fast",
+  "replay": "replays/ff03e24e-b4be-47ee-b74d-56734ee4d4fc.replay",
+  "player": "diaz",
+  "camera": "PlayerView",
+  "start_frame": 7240,
+  "end_frame": 7447,
+  "cues": [],
+  "hud": {},
+  "set": {}
+ },
+ {
+  "id": "joyo-reverse-wavedash-boston-2026-fast",
+  "replay": "replays/4d94e854-62a0-4a27-ba6d-bb52fc57fe3f.replay",
+  "player": "Joyo",
+  "camera": "PlayerView",
+  "start_frame": 4054,
+  "end_frame": 4261,
+  "cues": [],
+  "hud": {},
+  "set": {}
+ },
+ {
+  "id": "one-timer-nass-6a057075-43904-fast",
+  "replay": "replays/6a057075-ec08-4663-966c-11d0ac7d9ada.replay",
+  "player": "nass",
+  "camera": "PlayerView",
+  "start_frame": 8677,
+  "end_frame": 8884,
+  "cues": [],
+  "hud": {},
+  "set": {}
+ },
+ {
+  "id": "wall-aerial-shot-exotiik-88ae216a-30318-fast",
+  "replay": "replays/88ae216a-9ee2-4980-bbf0-8fed625243ca.replay",
+  "player": "ExoTiiK",
+  "camera": "PlayerView",
+  "start_frame": 6778,
+  "end_frame": 6985,
+  "cues": [],
+  "hud": {},
+  "set": {}
+ },
+ {
+  "id": "daniel-1v3-finale",
+  "replay": "replays/d9ca011a-d028-40d6-bf20-15d17e27eb60.replay",
+  "player": "Daniel",
+  "camera": "PlayerView",
+  "start_frame": 9880,
+  "end_frame": 10165,
+  "cues": [
+   [
+    10079,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    10094,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    10106,
+    "slomo",
+    "0.45",
+    5
+   ]
+  ],
+  "hud": {},
+  "set": {}
+ },
+ {
+  "id": "stats-test",
+  "replay": "replays/c01eca0f-108d-47b7-a836-7e02aa104755.replay",
+  "player": "Kiileerrz",
+  "camera": "PlayerView",
+  "start_frame": 6140,
+  "end_frame": 6610,
+  "cues": [
+   [
+    6185,
+    "exec",
+    "subtr_actor_stats_toggle"
+   ],
+   [
+    6230,
+    "exec",
+    "subtr_actor_stats_next"
+   ],
+   [
+    6275,
+    "exec",
+    "subtr_actor_stats_next"
+   ],
+   [
+    6320,
+    "exec",
+    "subtr_actor_stats_next"
+   ],
+   [
+    6365,
+    "exec",
+    "subtr_actor_stats_next"
+   ],
+   [
+    6410,
+    "exec",
+    "subtr_actor_stats_next"
+   ],
+   [
+    6455,
+    "exec",
+    "subtr_actor_stats_next"
+   ],
+   [
+    6500,
+    "exec",
+    "subtr_actor_stats_next"
+   ],
+   [
+    6545,
+    "exec",
+    "subtr_actor_stats_timeline_toggle"
+   ]
+  ],
+  "hud": {},
+  "set": {}
+ },
+ {
+  "id": "stats-final",
+  "replay": "replays/c01eca0f-108d-47b7-a836-7e02aa104755.replay",
+  "player": "Kiileerrz",
+  "camera": "PlayerView",
+  "start_frame": 9300,
+  "end_frame": 9515,
+  "cues": [
+   [
+    9288,
+    "exec",
+    "subtr_actor_stats_toggle"
+   ],
+   [
+    9348,
+    "exec",
+    "subtr_actor_stats_next"
+   ],
+   [
+    9396,
+    "exec",
+    "subtr_actor_stats_next"
+   ],
+   [
+    9444,
+    "exec",
+    "subtr_actor_stats_next"
+   ],
+   [
+    9444,
+    "exec",
+    "subtr_actor_stats_next"
+   ],
+   [
+    9444,
+    "exec",
+    "subtr_actor_stats_next"
+   ],
+   [
+    9444,
+    "exec",
+    "subtr_actor_stats_next"
+   ],
+   [
+    9444,
+    "exec",
+    "subtr_actor_stats_next"
+   ]
+  ],
+  "hud": {},
+  "set": {}
+ }
+]

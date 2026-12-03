@@ -1,0 +1,190 @@
+{
+ "bpm": 150,
+ "segments": [
+  {
+   "shot": "jstn-this-is-rocket-league-2018",
+   "beats": 20,
+   "anchor": 425.11,
+   "anchor_beat": 16,
+   "lower_third": [
+    "JSTN.",
+    "RLCS SEASON 5 WORLD CHAMPIONSHIP · GRAND FINAL · GAME 7"
+   ],
+   "lower_third_at": 0.5
+  },
+  {
+   "gfx": "sting",
+   "beats": 12,
+   "over": "freeze",
+   "flash": true
+  },
+  {
+   "shot": "kiileerrz-backwards-worlds-2026",
+   "beats": 16,
+   "anchor": 114.634,
+   "anchor_beat": 12,
+   "lower_third": [
+    "KIILEERRZ",
+    "RLCS 2026 WORLD CHAMPIONSHIP · GRAND FINAL · GAME 4"
+   ],
+   "flash": true,
+   "lower_third_seconds": 3.0,
+   "caption": "THE REAL PLUGIN HUD · NOTHING ADDED IN POST",
+   "caption_at": 3.5,
+   "caption_seconds": 2.7
+  },
+  {
+   "shot": "daniel-last-second-reset-copenhagen-2024",
+   "beats": 16,
+   "anchor": 365.132,
+   "anchor_beat": 12,
+   "lower_third": [
+    "DANIEL",
+    "RLCS 2024 COPENHAGEN MAJOR · SEMIFINAL · GAME 2"
+   ]
+  },
+  {
+   "shot": "oski-pancake-boston-2026",
+   "beats": 16,
+   "anchor": 228.09,
+   "anchor_beat": 12,
+   "lower_third": [
+    "OSKI",
+    "RLCS 2026 BOSTON MAJOR · SEMIFINAL · GAME 7"
+   ]
+  },
+  {
+   "shot": "zen-signature-shot-worlds-2023",
+   "beats": 16,
+   "anchor": 417.069,
+   "anchor_beat": 12,
+   "lower_third": [
+    "ZEN",
+    "RLCS 2022–23 WORLD CHAMPIONSHIP · GRAND FINAL · GAME 4"
+   ],
+   "flash": true
+  },
+  {
+   "shot": "alpha54-reset-double-boston-2023",
+   "beats": 16,
+   "anchor": 340.096,
+   "anchor_beat": 12,
+   "lower_third": [
+    "ALPHA54",
+    "RLCS 2022–23 BOSTON MAJOR · GRAND FINAL · GAME 5"
+   ]
+  },
+  {
+   "shot": "trk-overtime-double-boston-2026",
+   "beats": 16,
+   "anchor": 471.546,
+   "anchor_beat": 14,
+   "lower_third": [
+    "TRK511",
+    "RLCS 2026 BOSTON MAJOR · GROUP STAGE · OVERTIME"
+   ]
+  },
+  {
+   "shot": "flick-nwpo-31bc65a4-7666-fast",
+   "beats": 8,
+   "anchor": 78.034,
+   "anchor_beat": 6,
+   "lower_third": [
+    "NWPO",
+    "RLCS 2026 WORLD CHAMPIONSHIP · 1V1 GRAND FINAL"
+   ],
+   "lower_third_at": 0.15,
+   "lower_third_seconds": 2.6,
+   "flash": true
+  },
+  {
+   "shot": "wall-aerial-shot-rw9-c8e1c067-4486-fast",
+   "beats": 8,
+   "anchor": 46.77,
+   "anchor_beat": 6,
+   "lower_third": [
+    "RW9",
+    "RLCS 2026 WORLD CHAMPIONSHIP · SEMIFINAL"
+   ],
+   "lower_third_at": 0.15,
+   "lower_third_seconds": 2.6
+  },
+  {
+   "shot": "ceiling-shot-rw9-d32c3cd5-8101-fast",
+   "beats": 4,
+   "anchor": 81.95,
+   "anchor_beat": 3,
+   "lower_third": [
+    "RW9",
+    "RLCS 2026 BOSTON MAJOR · SEMIFINAL"
+   ],
+   "lower_third_at": 0.15,
+   "lower_third_seconds": 1.3
+  },
+  {
+   "shot": "double-tap-diaz-ff03e24e-44756-fast",
+   "beats": 4,
+   "anchor": 448.197,
+   "anchor_beat": 3,
+   "lower_third": [
+    "DIAZ",
+    "RLCS 2026 WORLD CHAMPIONSHIP · GRAND FINAL"
+   ],
+   "lower_third_at": 0.15,
+   "lower_third_seconds": 1.3
+  },
+  {
+   "shot": "wall-aerial-shot-archie-fe7c520c-23667-fast",
+   "beats": 4,
+   "anchor": 238.047,
+   "anchor_beat": 3,
+   "lower_third": [
+    "ARCHIE",
+    "RLCS 2026 BOSTON MAJOR · SEMIFINAL"
+   ],
+   "lower_third_at": 0.15,
+   "lower_third_seconds": 1.3
+  },
+  {
+   "shot": "flick-dralii-ff03e24e-55887-fast",
+   "beats": 4,
+   "anchor": 559.685,
+   "anchor_beat": 3,
+   "lower_third": [
+    "DRALII",
+    "RLCS 2026 WORLD CHAMPIONSHIP · GRAND FINAL"
+   ],
+   "lower_third_at": 0.15,
+   "lower_third_seconds": 1.3
+  },
+  {
+   "shot": "stats-final",
+   "beats": 16,
+   "anchor_frame": 9348,
+   "anchor_beat": 4,
+   "flash": true,
+   "caption": "ADVANCED STATS · LIVE MATCHES AND REPLAYS",
+   "caption_at": 0.5,
+   "caption_seconds": 4.0,
+   "hit": false
+  },
+  {
+   "shot": "daniel-1v3-finale",
+   "beats": 24,
+   "anchor_frame": 10110,
+   "anchor_beat": 16,
+   "lower_third": [
+    "DANIEL",
+    "RLCS 2024 NA OPEN · GRAND FINAL · OVERTIME"
+   ],
+   "lower_third_at": 0.5
+  },
+  {
+   "gfx": "endcard",
+   "beats": 20,
+   "over": "freeze",
+   "flash": true,
+   "fade_out": 0.6
+  }
+ ]
+}

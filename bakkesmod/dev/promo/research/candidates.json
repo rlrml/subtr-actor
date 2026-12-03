@@ -1,0 +1,3576 @@
+[
+  {
+    "id": "oski-pancake-boston-2026",
+    "track": "iconic",
+    "replay": "replays/c5c469f7-6538-4c3b-b15a-95b1144df828.replay",
+    "ballchasing_id": "c5c469f7-6538-4c3b-b15a-95b1144df828",
+    "ballchasing_url": "https://ballchasing.com/replay/c5c469f7-6538-4c3b-b15a-95b1144df828",
+    "event_name": "RLCS 2026 Boston Major · semifinal · FLCN vs M8 · G7",
+    "date": "2026-02-22",
+    "map": "Champions Field",
+    "player": "Oski",
+    "team": "orange",
+    "mechanics": [
+      "flip_reset",
+      "dodge_reset"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 227.188,
+    "clip_start": 222.4,
+    "clip_end": 229.8,
+    "goal_time": 228.09,
+    "events": [
+      {
+        "stream": "backboard",
+        "time": 226.4543,
+        "player": "Oski"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 226.58766,
+        "player": "Oski"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 226.58766,
+        "end_time": 227.18765,
+        "player": "Oski"
+      },
+      {
+        "stream": "backboard",
+        "time": 226.75432,
+        "player": "Oski"
+      }
+    ],
+    "why": "Oski’s Game 7 equalizer, BLAST’s top Boston Major goal, traps the ball against the backboard and uses the reset to force it through.",
+    "confidence": "verified",
+    "primary_mechanic": "flip_reset",
+    "source_url": "https://blast.tv/rl/news/boston-major-highlights",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "kiileerrz-backwards-worlds-2026",
+    "track": "iconic",
+    "replay": "replays/c01eca0f-108d-47b7-a836-7e02aa104755.replay",
+    "ballchasing_id": "c01eca0f-108d-47b7-a836-7e02aa104755",
+    "ballchasing_url": "https://ballchasing.com/replay/c01eca0f-108d-47b7-a836-7e02aa104755",
+    "event_name": "RLCS 2026 World Championship · grand final · FLCN vs SSG · G4",
+    "date": "2026-09-20",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "Kiileerrz",
+    "team": "blue",
+    "mechanics": [
+      "air_dribble",
+      "flip_reset",
+      "dodge_reset"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "high_aerial_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 113.434,
+    "clip_start": 107.2,
+    "clip_end": 115.9,
+    "goal_time": 114.634,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 109.46789,
+        "end_time": 113.4341,
+        "player": "Kiileerrz"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 112.66757,
+        "player": "Kiileerrz"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 112.66757,
+        "end_time": 113.4341,
+        "player": "Kiileerrz"
+      }
+    ],
+    "why": "Kiileerrz launches backwards, carries the ball out of the corner and resets over the defender for the eventual 2026 championship-winning goal.",
+    "confidence": "verified",
+    "primary_mechanic": "flip_reset",
+    "source_url": "https://www.reddit.com/r/RocketLeagueEsports/comments/1wluazs/kiileerrz_starting_backwards_and_goes_up_and_over/",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "daniel-last-second-reset-copenhagen-2024",
+    "track": "iconic",
+    "replay": "replays/a357352e-80a6-487a-8a0d-45cfacd02b17.replay",
+    "ballchasing_id": "a357352e-80a6-487a-8a0d-45cfacd02b17",
+    "ballchasing_url": "https://ballchasing.com/replay/a357352e-80a6-487a-8a0d-45cfacd02b17",
+    "event_name": "RLCS 2024 Copenhagen Major · semifinal · G2 vs VIT · G2",
+    "date": "2024-03-31",
+    "map": "Forbidden Temple",
+    "player": "Daniel",
+    "team": "blue",
+    "mechanics": [
+      "air_dribble",
+      "flip_reset",
+      "dodge_reset"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "air_dribble_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 363.866,
+    "clip_start": 358.5,
+    "clip_end": 366.6,
+    "goal_time": 365.132,
+    "events": [
+      {
+        "stream": "wall_aerial",
+        "start_time": 360.633,
+        "end_time": 361.63275,
+        "player": "Daniel"
+      },
+      {
+        "stream": "air_dribble",
+        "start_time": 361.63275,
+        "end_time": 363.96555,
+        "player": "Daniel"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 363.86557,
+        "player": "Daniel"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 363.86557,
+        "end_time": 363.86557,
+        "player": "Daniel"
+      }
+    ],
+    "why": "Daniel’s tight-angle flip reset sends Game 2 against Vitality to overtime with the regulation clock about to expire.",
+    "confidence": "verified",
+    "primary_mechanic": "flip_reset",
+    "source_url": "https://www.reddit.com/r/RocketLeagueEsports/comments/1nkuwar/most_random_rlcs_goal_you_cant_forget/",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "daniel-finals-reset-worlds-2025",
+    "track": "iconic",
+    "replay": "replays/079aeaab-c0d3-4739-962f-03c054fc4ab6.replay",
+    "ballchasing_id": "079aeaab-c0d3-4739-962f-03c054fc4ab6",
+    "ballchasing_url": "https://ballchasing.com/replay/079aeaab-c0d3-4739-962f-03c054fc4ab6",
+    "event_name": "RLCS 2025 World Championship · grand final · FLCN vs NRG · G1",
+    "date": "2025-09-14",
+    "map": "Mannfield (Night)",
+    "player": "Daniel",
+    "team": "orange",
+    "mechanics": [
+      "flip_reset",
+      "dodge_reset"
+    ],
+    "goal_tags": [
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 309.319,
+    "clip_start": 304.0,
+    "clip_end": 311.1,
+    "goal_time": 309.953,
+    "events": [
+      {
+        "stream": "wall_aerial",
+        "start_time": 305.7212,
+        "end_time": 306.6364,
+        "player": "Daniel"
+      },
+      {
+        "stream": "center",
+        "start_time": 308.28577,
+        "end_time": 309.31927,
+        "player": "Daniel"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 308.28577,
+        "player": "Daniel"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 308.28577,
+        "end_time": 309.31927,
+        "player": "Daniel"
+      }
+    ],
+    "why": "Daniel opens the 2025 World Championship grand final scoring with the flip reset singled out in the tournament’s highlight discussion.",
+    "confidence": "verified",
+    "primary_mechanic": "flip_reset",
+    "source_url": "https://www.reddit.com/r/RocketLeagueEsports/comments/1ngyvk3/",
+    "rank_in_mechanic": 4
+  },
+  {
+    "id": "vatira-ceiling-backboard-boston-2026",
+    "track": "iconic",
+    "replay": "replays/fee0e559-fe9a-47a4-9955-6ba34a8363cb.replay",
+    "ballchasing_id": "fee0e559-fe9a-47a4-9955-6ba34a8363cb",
+    "ballchasing_url": "https://ballchasing.com/replay/fee0e559-fe9a-47a4-9955-6ba34a8363cb",
+    "event_name": "RLCS 2026 Boston Major · lower quarterfinal · KC vs NRG · G1",
+    "date": "2026-02-22",
+    "map": "Mannfield (Night)",
+    "player": "vatira",
+    "team": "blue",
+    "mechanics": [
+      "wall_aerial_shot",
+      "backboard",
+      "double_tap"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "double_tap_goal",
+      "high_aerial_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 221.712,
+    "clip_start": 217.663,
+    "clip_end": 223.163,
+    "goal_time": 222.213,
+    "events": [
+      {
+        "stream": "wall_aerial",
+        "start_time": 219.54561,
+        "end_time": 219.61229,
+        "player": "vatira"
+      },
+      {
+        "stream": "wall_aerial_shot",
+        "start_time": 219.57895,
+        "end_time": 221.71188,
+        "player": "vatira"
+      },
+      {
+        "stream": "center",
+        "start_time": 219.61229,
+        "end_time": 221.01205,
+        "player": "vatira"
+      },
+      {
+        "stream": "backboard",
+        "time": 221.31198,
+        "player": "vatira"
+      },
+      {
+        "stream": "double_tap",
+        "start_time": 221.31198,
+        "end_time": 221.71188,
+        "player": "vatira"
+      }
+    ],
+    "why": "Vatira opens the series against NRG with the ceiling-to-backboard sequence BLAST called “Three is the magic number.”",
+    "confidence": "verified",
+    "primary_mechanic": "double_tap",
+    "source_url": "https://blast.tv/rl/news/boston-major-highlights",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "alpha54-reset-double-boston-2023",
+    "track": "iconic",
+    "replay": "replays/2a09f8f7-0f37-4b37-90c8-20633f9f1838.replay",
+    "ballchasing_id": "2a09f8f7-0f37-4b37-90c8-20633f9f1838",
+    "ballchasing_url": "https://ballchasing.com/replay/2a09f8f7-0f37-4b37-90c8-20633f9f1838",
+    "event_name": "RLCS 2022–23 Boston Spring Major · grand final, bracket reset · BDS vs VIT · G5",
+    "date": "2023-07-09",
+    "map": "Deadeye Canyon (Oasis)",
+    "player": "Alpha54",
+    "team": "orange",
+    "mechanics": [
+      "double_tap",
+      "flip_reset",
+      "dodge_reset",
+      "backboard"
+    ],
+    "goal_tags": [
+      "double_tap_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 339.096,
+    "clip_start": 335.546,
+    "clip_end": 341.046,
+    "goal_time": 340.096,
+    "events": [
+      {
+        "stream": "backboard",
+        "time": 338.5959,
+        "player": "Alpha54"
+      },
+      {
+        "stream": "double_tap",
+        "start_time": 338.5959,
+        "end_time": 339.09576,
+        "player": "Alpha54"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 339.09576,
+        "player": "Alpha54"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 339.09576,
+        "end_time": 339.86224,
+        "player": "Alpha54"
+      }
+    ],
+    "why": "Alpha54 threatens a conventional double tap, takes a flip reset at the rebound and finishes it in the Boston bracket-reset clincher.",
+    "confidence": "verified",
+    "primary_mechanic": "double_tap",
+    "source_url": "https://www.reddit.com/r/RocketLeagueEsports/comments/1ly72fd/",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "trk-overtime-double-boston-2026",
+    "track": "iconic",
+    "replay": "replays/435d3b9a-1790-4c90-966f-740b986cb12a.replay",
+    "ballchasing_id": "435d3b9a-1790-4c90-966f-740b986cb12a",
+    "ballchasing_url": "https://ballchasing.com/replay/435d3b9a-1790-4c90-966f-740b986cb12a",
+    "event_name": "RLCS 2026 Boston Major · group stage · KC vs TWIS · G4",
+    "date": "2026-02-19",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "trk511",
+    "team": "orange",
+    "mechanics": [
+      "double_tap",
+      "backboard"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "bump_goal",
+      "double_tap_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 470.443,
+    "clip_start": 465.2,
+    "clip_end": 473.1,
+    "goal_time": 471.546,
+    "events": [
+      {
+        "stream": "pass",
+        "start_time": 463.5446,
+        "end_time": 466.61057,
+        "player": "trk511"
+      },
+      {
+        "stream": "speed_flip",
+        "start_time": 465.21085,
+        "end_time": 465.8441,
+        "player": "trk511"
+      },
+      {
+        "stream": "bump",
+        "time": 468.71854,
+        "player": "trk511"
+      },
+      {
+        "stream": "backboard",
+        "time": 470.0433,
+        "player": "trk511"
+      },
+      {
+        "stream": "double_tap",
+        "start_time": 470.0433,
+        "end_time": 470.44327,
+        "player": "trk511"
+      }
+    ],
+    "why": "Trk survives the contact and doubles the rebound back toward the near post while falling away from net to win Game 4 in overtime.",
+    "confidence": "verified",
+    "primary_mechanic": "double_tap",
+    "source_url": "https://blast.tv/rl/news/boston-major-highlights",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "zen-rule-one-ceiling-double-boston-2023",
+    "track": "iconic",
+    "replay": "replays/614bb2e1-9c37-4c1f-8684-cb48eb62a7f4.replay",
+    "ballchasing_id": "614bb2e1-9c37-4c1f-8684-cb48eb62a7f4",
+    "ballchasing_url": "https://ballchasing.com/replay/614bb2e1-9c37-4c1f-8684-cb48eb62a7f4",
+    "event_name": "RLCS 2022–23 Boston Spring Major · lower semifinal · VIT vs R1 · G2",
+    "date": "2023-07-09",
+    "map": "Forbidden Temple",
+    "player": "zen",
+    "team": "orange",
+    "mechanics": [
+      "double_tap",
+      "dodge_reset",
+      "backboard"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "double_tap_goal",
+      "high_aerial_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 143.239,
+    "clip_start": 137.1,
+    "clip_end": 145.6,
+    "goal_time": 144.272,
+    "events": [
+      {
+        "stream": "dodge_reset",
+        "time": 142.07231,
+        "player": "zen"
+      },
+      {
+        "stream": "backboard",
+        "time": 142.83879,
+        "player": "zen"
+      },
+      {
+        "stream": "double_tap",
+        "start_time": 142.83879,
+        "end_time": 143.2387,
+        "player": "zen"
+      }
+    ],
+    "why": "Zen’s ceiling double against Rule One drops behind the defense in the 2023 Boston lower semifinal.",
+    "confidence": "verified",
+    "primary_mechanic": "double_tap",
+    "source_url": "https://www.reddit.com/r/RocketLeagueEsports/comments/14v5nyk/",
+    "rank_in_mechanic": 4
+  },
+  {
+    "id": "vatira-paris-final-reset-double-2026",
+    "track": "iconic",
+    "replay": "replays/be1128ae-9059-4bd5-be1a-53a901aa30d2.replay",
+    "ballchasing_id": "be1128ae-9059-4bd5-be1a-53a901aa30d2",
+    "ballchasing_url": "https://ballchasing.com/replay/be1128ae-9059-4bd5-be1a-53a901aa30d2",
+    "event_name": "RLCS 2026 Paris Major · grand final · KC vs TWIS · G4",
+    "date": "2026-05-24",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "vatira",
+    "team": "blue",
+    "mechanics": [
+      "flip_reset",
+      "dodge_reset",
+      "backboard"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 192.036,
+    "clip_start": 185.3,
+    "clip_end": 193.5,
+    "goal_time": 192.069,
+    "events": [
+      {
+        "stream": "dodge_reset",
+        "time": 190.56778,
+        "player": "vatira"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 190.56778,
+        "end_time": 191.36772,
+        "player": "vatira"
+      },
+      {
+        "stream": "backboard",
+        "time": 191.06766,
+        "player": "vatira"
+      }
+    ],
+    "why": "Vatira takes the reset and finishes through a contested backboard rebound in Paris, with the detector confirming the reset and backboard instead of the double-tap label.",
+    "confidence": "label-missing",
+    "primary_mechanic": "double_tap",
+    "source_url": "https://www.reddit.com/r/RocketLeagueEsports/comments/1wat9ov/top_10_plays_of_the_rlcs_season_made_by_you/",
+    "rank_in_mechanic": 5
+  },
+  {
+    "id": "zen-signature-shot-worlds-2023",
+    "track": "iconic",
+    "replay": "replays/cd7ccc4d-331e-48b4-a430-a20aa8ed7f42.replay",
+    "ballchasing_id": "cd7ccc4d-331e-48b4-a430-a20aa8ed7f42",
+    "ballchasing_url": "https://ballchasing.com/replay/cd7ccc4d-331e-48b4-a430-a20aa8ed7f42",
+    "event_name": "RLCS 2022–23 World Championship · grand final · BDS vs VIT · G4",
+    "date": "2023-08-13",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "zen",
+    "team": "orange",
+    "mechanics": [
+      "air_dribble",
+      "ceiling_shot"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "air_dribble_goal",
+      "ceiling_shot_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 416.7,
+    "clip_start": 410.9,
+    "clip_end": 418.7,
+    "goal_time": 417.069,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 412.25162,
+        "end_time": 414.8607,
+        "player": "zen"
+      },
+      {
+        "stream": "ceiling_shot",
+        "start_time": 415.3624,
+        "end_time": 416.7004,
+        "player": "zen"
+      }
+    ],
+    "why": "Zen brings out his signature air dribble into a ceiling shot in the last game of Vitality’s world-title sweep.",
+    "confidence": "verified",
+    "primary_mechanic": "ceiling_shot",
+    "source_url": "https://www.reddit.com/r/RocketLeagueEsports/comments/15q7g9c/",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "joyo-ceiling-to-ground-london-2022",
+    "track": "iconic",
+    "replay": "replays/27e4ae3a-5b1c-4bec-84a5-b43b5fa98422.replay",
+    "ballchasing_id": "27e4ae3a-5b1c-4bec-84a5-b43b5fa98422",
+    "ballchasing_url": "https://ballchasing.com/replay/27e4ae3a-5b1c-4bec-84a5-b43b5fa98422",
+    "event_name": "RLCS 2021–22 London Spring Major · grand final, bracket reset · FLCN vs MST · G4",
+    "date": "2022-07-03",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "Joyo",
+    "team": "orange",
+    "mechanics": [
+      "ceiling_shot"
+    ],
+    "goal_tags": [
+      "ceiling_shot_goal",
+      "counter_attack_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 122.893,
+    "clip_start": 117.5,
+    "clip_end": 125.9,
+    "goal_time": 124.26,
+    "events": [
+      {
+        "stream": "ceiling_shot",
+        "start_time": 121.72693,
+        "end_time": 122.893326,
+        "player": "Joyo"
+      }
+    ],
+    "why": "Joyo’s London Major ceiling-to-ground double beats all three Falcons defenders with a follow-up off the floor at zero boost.",
+    "confidence": "verified",
+    "primary_mechanic": "ceiling_shot",
+    "source_url": "https://www.reddit.com/r/RocketLeagueEsports/comments/vqqgck/rlcs_major_joyo/",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "squishy-ceiling-shot-worlds-2017",
+    "track": "iconic",
+    "replay": "replays/00842343-8cfd-4330-bc69-4defab69ab88.replay",
+    "ballchasing_id": "00842343-8cfd-4330-bc69-4defab69ab88",
+    "ballchasing_url": "https://ballchasing.com/replay/00842343-8cfd-4330-bc69-4defab69ab88",
+    "event_name": "RLCS Season 4 Worlds · lower final · Method vs Cloud9 · G4",
+    "date": "2017-11-12",
+    "map": "Urban Central",
+    "player": "C9 Squishy",
+    "team": "orange",
+    "mechanics": [],
+    "goal_tags": [
+      "flip_into_ball_goal",
+      "kickoff_goal"
+    ],
+    "key_time": 323.243,
+    "clip_start": 316.8,
+    "clip_end": 325.3,
+    "goal_time": 323.857,
+    "events": [],
+    "why": "Squishy’s landmark Season 4 ceiling-shot equalizer against Method is present at 323.857 s, with the high-profile finish absent from the ceiling-shot stream.",
+    "confidence": "label-missing",
+    "primary_mechanic": "ceiling_shot",
+    "source_url": "https://www.rocketleague.com/news/community-spotlight-unforgettable-moments?lang=en",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "daniel-1v3-geng-2024",
+    "track": "iconic",
+    "replay": "replays/d9ca011a-d028-40d6-bf20-15d17e27eb60.replay",
+    "ballchasing_id": "d9ca011a-d028-40d6-bf20-15d17e27eb60",
+    "ballchasing_url": "https://ballchasing.com/replay/d9ca011a-d028-40d6-bf20-15d17e27eb60",
+    "event_name": "RLCS 2024 NA Open Qualifier 3 · grand final · G2 vs GGM1 · G3",
+    "date": "2024-03-03",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "Daniel",
+    "team": "orange",
+    "mechanics": [
+      "air_dribble",
+      "flip_reset",
+      "dodge_reset",
+      "ball_carry"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "bump_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 485.686,
+    "clip_start": 484.3,
+    "clip_end": 493.0,
+    "goal_time": 491.772,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 485.68555,
+        "end_time": 491.18488,
+        "player": "Daniel"
+      },
+      {
+        "stream": "ball_carry",
+        "start_time": 490.59726,
+        "end_time": 491.62433,
+        "player": "Daniel"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 490.8553,
+        "player": "Daniel"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 490.8553,
+        "end_time": 490.8919,
+        "player": "Daniel"
+      },
+      {
+        "stream": "bump",
+        "time": 491.53992,
+        "player": "Daniel"
+      }
+    ],
+    "why": "Daniel turns a half-flip recovery into the famous solo air dribble and flip-reset overtime winner against Gen.G.",
+    "confidence": "verified",
+    "primary_mechanic": "air_dribble",
+    "source_url": "https://www.reddit.com/r/RocketLeagueEsports/comments/1bjda83/",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "jstn-this-is-rocket-league-2018",
+    "track": "iconic",
+    "replay": "replays/b179ff00-73a6-4b26-b186-971319479097.replay",
+    "ballchasing_id": "b179ff00-73a6-4b26-b186-971319479097",
+    "ballchasing_url": "https://ballchasing.com/replay/b179ff00-73a6-4b26-b186-971319479097",
+    "event_name": "RLCS Season 5 Worlds · grand final, bracket reset · NRG vs Dignitas · G7",
+    "date": "2018-06-10",
+    "map": "Champions Field",
+    "player": "jstn.",
+    "team": "blue",
+    "mechanics": [],
+    "goal_tags": [
+      "aerial_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 424.045,
+    "clip_start": 418.4,
+    "clip_end": 427.0,
+    "goal_time": 425.11,
+    "events": [
+      {
+        "stream": "pass",
+        "start_time": 417.70026,
+        "end_time": 419.68594,
+        "player": "jstn."
+      }
+    ],
+    "why": "The “This is Rocket League!” zero-second equalizer has a high-aerial goal tag, while the aerial finish has no one-timer event.",
+    "confidence": "label-missing",
+    "primary_mechanic": "one_timer",
+    "source_url": "https://www.rocketleague.com/news/rlcs-x-games-pre-jump--weekend--1?lang=en",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "joyo-reverse-wavedash-boston-2026",
+    "track": "iconic",
+    "replay": "replays/4d94e854-62a0-4a27-ba6d-bb52fc57fe3f.replay",
+    "ballchasing_id": "4d94e854-62a0-4a27-ba6d-bb52fc57fe3f",
+    "ballchasing_url": "https://ballchasing.com/replay/4d94e854-62a0-4a27-ba6d-bb52fc57fe3f",
+    "event_name": "RLCS 2026 Boston Major · lower round 1 · KC vs GK · G2",
+    "date": "2026-02-21",
+    "map": "Forbidden Temple",
+    "player": "Joyo",
+    "team": "orange",
+    "mechanics": [
+      "wavedash",
+      "half_volley"
+    ],
+    "goal_tags": [
+      "flip_into_ball_goal",
+      "half_volley_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 159.5,
+    "clip_start": 153.6,
+    "clip_end": 161.7,
+    "goal_time": 160.203,
+    "events": [
+      {
+        "stream": "wavedash",
+        "start_time": 154.45055,
+        "end_time": 154.55052,
+        "player": "Joyo"
+      },
+      {
+        "stream": "speed_flip",
+        "start_time": 154.9171,
+        "end_time": 155.55042,
+        "player": "Joyo"
+      },
+      {
+        "stream": "wavedash",
+        "start_time": 159.4001,
+        "end_time": 159.50008,
+        "player": "Joyo"
+      },
+      {
+        "stream": "half_volley",
+        "time": 159.70003,
+        "player": "Joyo"
+      }
+    ],
+    "why": "Joyo spins 180 degrees into the reverse wavedash under two defenders, the play BLAST dubbed “Put it in reverse, Terry!”",
+    "confidence": "verified",
+    "primary_mechanic": "wavedash",
+    "source_url": "https://blast.tv/rl/news/boston-major-highlights",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "flip-reset-little-cat-758d76a0-82792",
+    "track": "mined",
+    "replay": "replays/758d76a0-738a-4dca-9cca-f8709796912d.replay",
+    "ballchasing_id": "758d76a0-738a-4dca-9cca-f8709796912d",
+    "ballchasing_url": "https://ballchasing.com/replay/758d76a0-738a-4dca-9cca-f8709796912d",
+    "event_name": "Europe Freestyle · Little Cat vs Gappled G1",
+    "date": "2021-07-28",
+    "map": "Mannfield (Night)",
+    "player": "LITTLE CAT",
+    "team": "orange",
+    "mechanics": [
+      "dodge_reset",
+      "flip_reset",
+      "backboard",
+      "air_dribble"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 827.929,
+    "clip_start": 823.345,
+    "clip_end": 832.245,
+    "goal_time": 831.748,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 822.01794,
+        "end_time": 825.3388,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 823.64514,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 823.64514,
+        "end_time": 825.3388,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "backboard",
+        "time": 826.3019,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 826.8331,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 826.8331,
+        "end_time": 827.929,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "backboard",
+        "time": 827.43085,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "backboard",
+        "time": 828.3607,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 828.99176,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 828.99176,
+        "end_time": 830.3199,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "air_dribble",
+        "start_time": 830.3199,
+        "end_time": 831.5152,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 831.316,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 831.316,
+        "end_time": 831.316,
+        "player": "LITTLE CAT"
+      }
+    ],
+    "why": "LITTLE CAT chains 4 confirmed flip resets in one aerial sequence before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "flip_reset",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "flip-reset-hykrow-3-1c6b27f5-12685",
+    "track": "mined",
+    "replay": "replays/1c6b27f5-9c75-4c15-aa26-e15fd8e355d7.replay",
+    "ballchasing_id": "1c6b27f5-9c75-4c15-aa26-e15fd8e355d7",
+    "ballchasing_url": "https://ballchasing.com/replay/1c6b27f5-9c75-4c15-aa26-e15fd8e355d7",
+    "event_name": "Private freestyle 1v1 · mikeolangelo vs hykrow :3",
+    "date": "2023-01-22",
+    "map": "Champions Field",
+    "player": "hykrow :3",
+    "team": "orange",
+    "mechanics": [
+      "air_dribble",
+      "dodge_reset",
+      "flip_reset"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 126.86,
+    "clip_start": 121.045,
+    "clip_end": 129.945,
+    "goal_time": 129.495,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 113.896126,
+        "end_time": 127.626434,
+        "player": "hykrow :3"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 122.92758,
+        "player": "hykrow :3"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 122.92758,
+        "end_time": 122.92758,
+        "player": "hykrow :3"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 125.49362,
+        "player": "hykrow :3"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 125.49362,
+        "end_time": 126.859955,
+        "player": "hykrow :3"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 127.626434,
+        "player": "hykrow :3"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 127.626434,
+        "end_time": 129.19307,
+        "player": "hykrow :3"
+      }
+    ],
+    "why": "hykrow :3 chains 3 confirmed flip resets in one aerial sequence before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "flip_reset",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "flip-reset-twitch-tv-nixus-josh-501e02f9-14112",
+    "track": "mined",
+    "replay": "replays/501e02f9-bee3-426a-980e-f15593306e54.replay",
+    "ballchasing_id": "501e02f9-bee3-426a-980e-f15593306e54",
+    "ballchasing_url": "https://ballchasing.com/replay/501e02f9-bee3-426a-980e-f15593306e54",
+    "event_name": "Europe Freestyle · jxsh vs little cat G1",
+    "date": "2021-07-28",
+    "map": "Mannfield (Night)",
+    "player": "Twitch.tv/nixus_josh",
+    "team": "blue",
+    "mechanics": [
+      "air_dribble",
+      "dodge_reset",
+      "flip_reset"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 141.123,
+    "clip_start": 133.657,
+    "clip_end": 142.406,
+    "goal_time": 141.456,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 135.3573,
+        "end_time": 139.5567,
+        "player": "Twitch.tv/nixus_josh"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 136.99055,
+        "player": "Twitch.tv/nixus_josh"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 136.99055,
+        "end_time": 138.42365,
+        "player": "Twitch.tv/nixus_josh"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 139.5567,
+        "player": "Twitch.tv/nixus_josh"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 139.5567,
+        "end_time": 141.12299,
+        "player": "Twitch.tv/nixus_josh"
+      }
+    ],
+    "why": "Twitch.tv/nixus_josh chains 2 confirmed flip resets in one aerial sequence before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "flip_reset",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "flip-reset-little-cat-53952253-63759",
+    "track": "mined",
+    "replay": "replays/53952253-80fe-4c7f-a90e-40b5bf93a753.replay",
+    "ballchasing_id": "53952253-80fe-4c7f-a90e-40b5bf93a753",
+    "ballchasing_url": "https://ballchasing.com/replay/53952253-80fe-4c7f-a90e-40b5bf93a753",
+    "event_name": "Europe Freestyle · birdy vs little cat G1",
+    "date": "2021-07-28",
+    "map": "Mannfield (Night)",
+    "player": "LITTLE CAT",
+    "team": "blue",
+    "mechanics": [
+      "dodge_reset",
+      "flip_reset",
+      "backboard",
+      "double_tap"
+    ],
+    "goal_tags": [
+      "double_tap_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 637.596,
+    "clip_start": 632.203,
+    "clip_end": 641.103,
+    "goal_time": 640.153,
+    "events": [
+      {
+        "stream": "dodge_reset",
+        "time": 633.54565,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 633.54565,
+        "end_time": 635.2722,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "backboard",
+        "time": 636.0027,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 636.50073,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 636.50073,
+        "end_time": 637.59644,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "backboard",
+        "time": 637.0652,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 638.89136,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 638.89136,
+        "end_time": 639.42267,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "backboard",
+        "time": 639.15704,
+        "player": "LITTLE CAT"
+      },
+      {
+        "stream": "double_tap",
+        "start_time": 639.15704,
+        "end_time": 639.42267,
+        "player": "LITTLE CAT"
+      }
+    ],
+    "why": "LITTLE CAT chains 3 confirmed flip resets in one aerial sequence before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "flip_reset",
+    "rank_in_mechanic": 4
+  },
+  {
+    "id": "double-tap-dralii-1494f495-13343",
+    "track": "mined",
+    "replay": "replays/1494f495-b8d4-42c7-acef-0dce6feb4307.replay",
+    "ballchasing_id": "1494f495-b8d4-42c7-acef-0dce6feb4307",
+    "ballchasing_url": "https://ballchasing.com/replay/1494f495-b8d4-42c7-acef-0dce6feb4307",
+    "event_name": "RLCS 2026 Boston Major · semifinal · FLCN vs M8 · G5",
+    "date": "2026-02-22",
+    "map": "Parc de Paris",
+    "player": "dralii",
+    "team": "blue",
+    "mechanics": [
+      "air_dribble",
+      "bump",
+      "backboard",
+      "double_tap"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "bump_goal",
+      "double_tap_goal",
+      "flip_reset_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 133.436,
+    "clip_start": 128.936,
+    "clip_end": 134.588,
+    "goal_time": 133.638,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 130.63629,
+        "end_time": 133.43576,
+        "player": "dralii"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 131.76941,
+        "player": "dralii"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 131.76941,
+        "end_time": 132.63594,
+        "player": "dralii"
+      },
+      {
+        "stream": "bump",
+        "time": 133.19415,
+        "player": "dralii"
+      },
+      {
+        "stream": "backboard",
+        "time": 133.30246,
+        "player": "dralii"
+      },
+      {
+        "stream": "double_tap",
+        "start_time": 133.30246,
+        "end_time": 133.43576,
+        "player": "dralii"
+      }
+    ],
+    "why": "dralii reaches the backboard rebound in 0.13 s for the second touch before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "double_tap",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "double-tap-diaz-ff03e24e-44756",
+    "track": "mined",
+    "replay": "replays/ff03e24e-b4be-47ee-b74d-56734ee4d4fc.replay",
+    "ballchasing_id": "ff03e24e-b4be-47ee-b74d-56734ee4d4fc",
+    "ballchasing_url": "https://ballchasing.com/replay/ff03e24e-b4be-47ee-b74d-56734ee4d4fc",
+    "event_name": "RLCS 2026 World Championship · grand final · FLCN vs SSG · G1",
+    "date": "2026-09-20",
+    "map": "Mannfield (Dusk)",
+    "player": "diaz",
+    "team": "orange",
+    "mechanics": [
+      "backboard",
+      "double_tap"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "counter_attack_goal",
+      "double_tap_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 447.562,
+    "clip_start": 443.647,
+    "clip_end": 449.147,
+    "goal_time": 448.197,
+    "events": [
+      {
+        "stream": "center",
+        "start_time": 446.69537,
+        "end_time": 447.4955,
+        "player": "diaz"
+      },
+      {
+        "stream": "backboard",
+        "time": 447.4622,
+        "player": "diaz"
+      },
+      {
+        "stream": "double_tap",
+        "start_time": 447.4622,
+        "end_time": 447.56223,
+        "player": "diaz"
+      }
+    ],
+    "why": "diaz reaches the backboard rebound in 0.10 s for the second touch before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "double_tap",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "double-tap-nass-31bc65a4-48623",
+    "track": "mined",
+    "replay": "replays/31bc65a4-b1da-4f78-8ccb-5b2beb98bf07.replay",
+    "ballchasing_id": "31bc65a4-b1da-4f78-8ccb-5b2beb98bf07",
+    "ballchasing_url": "https://ballchasing.com/replay/31bc65a4-b1da-4f78-8ccb-5b2beb98bf07",
+    "event_name": "RLCS 2026 World Championship · 1v1 grand final · NWPO vs NASS · G5",
+    "date": "2026-09-18",
+    "map": "Sovereign Heights (Dusk)",
+    "player": "nass",
+    "team": "orange",
+    "mechanics": [
+      "backboard",
+      "double_tap"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "counter_attack_goal",
+      "double_tap_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 486.237,
+    "clip_start": 481.988,
+    "clip_end": 487.488,
+    "goal_time": 486.538,
+    "events": [
+      {
+        "stream": "backboard",
+        "time": 485.97086,
+        "player": "nass"
+      },
+      {
+        "stream": "double_tap",
+        "start_time": 485.97086,
+        "end_time": 486.23746,
+        "player": "nass"
+      }
+    ],
+    "why": "nass reaches the backboard rebound in 0.27 s for the second touch before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "double_tap",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "double-tap-cheese-b4c832b3-41551",
+    "track": "mined",
+    "replay": "replays/b4c832b3-b299-46a5-8def-a355f60b05dd.replay",
+    "ballchasing_id": "b4c832b3-b299-46a5-8def-a355f60b05dd",
+    "ballchasing_url": "https://ballchasing.com/replay/b4c832b3-b299-46a5-8def-a355f60b05dd",
+    "event_name": "RLCS 2026 World Championship · semifinal · FUT vs SSG · G4",
+    "date": "2026-09-20",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "CHEESE.",
+    "team": "blue",
+    "mechanics": [
+      "flip_reset",
+      "backboard",
+      "double_tap"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "double_tap_goal",
+      "flip_reset_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 415.513,
+    "clip_start": 411.399,
+    "clip_end": 416.899,
+    "goal_time": 415.949,
+    "events": [
+      {
+        "stream": "center",
+        "start_time": 413.9135,
+        "end_time": 415.0133,
+        "player": "CHEESE."
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 413.94684,
+        "player": "CHEESE."
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 413.94684,
+        "end_time": 415.51318,
+        "player": "CHEESE."
+      },
+      {
+        "stream": "backboard",
+        "time": 414.94666,
+        "player": "CHEESE."
+      },
+      {
+        "stream": "double_tap",
+        "start_time": 414.94666,
+        "end_time": 415.51318,
+        "player": "CHEESE."
+      }
+    ],
+    "why": "CHEESE. reaches the backboard rebound in 0.57 s for the second touch before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "double_tap",
+    "rank_in_mechanic": 4
+  },
+  {
+    "id": "ceiling-shot-rw9-d32c3cd5-8101",
+    "track": "mined",
+    "replay": "replays/d32c3cd5-b113-4c87-b052-fde3fb266d18.replay",
+    "ballchasing_id": "d32c3cd5-b113-4c87-b052-fde3fb266d18",
+    "ballchasing_url": "https://ballchasing.com/replay/d32c3cd5-b113-4c87-b052-fde3fb266d18",
+    "event_name": "RLCS 2026 Boston Major · semifinal · FLCN vs M8 · G3",
+    "date": "2026-02-22",
+    "map": "DFH Stadium",
+    "player": "Rw9",
+    "team": "blue",
+    "mechanics": [
+      "ceiling_shot"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "ceiling_shot_goal",
+      "counter_attack_goal",
+      "flip_into_ball_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 81.016,
+    "clip_start": 77.4,
+    "clip_end": 82.9,
+    "goal_time": 81.95,
+    "events": [
+      {
+        "stream": "ceiling_shot",
+        "start_time": 80.04889,
+        "end_time": 81.01598,
+        "player": "Rw9"
+      }
+    ],
+    "why": "Rw9 contacts the ceiling and strikes the ball 0.97 s later before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "ceiling_shot",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "ceiling-shot-alpha54-2a09f8f7-25829",
+    "track": "mined",
+    "replay": "replays/2a09f8f7-0f37-4b37-90c8-20633f9f1838.replay",
+    "ballchasing_id": "2a09f8f7-0f37-4b37-90c8-20633f9f1838",
+    "ballchasing_url": "https://ballchasing.com/replay/2a09f8f7-0f37-4b37-90c8-20633f9f1838",
+    "event_name": "RLCS 2022–23 Boston Spring Major · grand final, bracket reset · BDS vs VIT · G5",
+    "date": "2023-07-09",
+    "map": "Deadeye Canyon (Oasis)",
+    "player": "Alpha54",
+    "team": "orange",
+    "mechanics": [
+      "ceiling_shot"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "ceiling_shot_goal",
+      "high_aerial_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 258.295,
+    "clip_start": 255.728,
+    "clip_end": 261.311,
+    "goal_time": 260.361,
+    "events": [
+      {
+        "stream": "wall_aerial",
+        "start_time": 256.6953,
+        "end_time": 258.29495,
+        "player": "Alpha54"
+      },
+      {
+        "stream": "ceiling_shot",
+        "start_time": 257.4285,
+        "end_time": 258.29495,
+        "player": "Alpha54"
+      },
+      {
+        "stream": "center",
+        "start_time": 258.29495,
+        "end_time": 259.52798,
+        "player": "Alpha54"
+      }
+    ],
+    "why": "Alpha54 contacts the ceiling and strikes the ball 0.87 s later before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "ceiling_shot",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "ceiling-shot-rw9-c864a1e4-17939",
+    "track": "mined",
+    "replay": "replays/c864a1e4-d21f-49fb-8556-31a48c7758b3.replay",
+    "ballchasing_id": "c864a1e4-d21f-49fb-8556-31a48c7758b3",
+    "ballchasing_url": "https://ballchasing.com/replay/c864a1e4-d21f-49fb-8556-31a48c7758b3",
+    "event_name": "RLCS 2026 World Championship · grand final · FLCN vs SSG · G2",
+    "date": "2026-09-20",
+    "map": "Forbidden Temple",
+    "player": "Rw9",
+    "team": "blue",
+    "mechanics": [
+      "ceiling_shot"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "ceiling_shot_goal",
+      "counter_attack_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 179.395,
+    "clip_start": 175.746,
+    "clip_end": 181.246,
+    "goal_time": 180.296,
+    "events": [
+      {
+        "stream": "ceiling_shot",
+        "start_time": 178.19524,
+        "end_time": 179.39508,
+        "player": "Rw9"
+      }
+    ],
+    "why": "Rw9 contacts the ceiling and strikes the ball 1.20 s later before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "ceiling_shot",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "ceiling-shot-nass-68ef5d5f-30797",
+    "track": "mined",
+    "replay": "replays/68ef5d5f-397e-472c-9385-4fd4f8941008.replay",
+    "ballchasing_id": "68ef5d5f-397e-472c-9385-4fd4f8941008",
+    "ballchasing_url": "https://ballchasing.com/replay/68ef5d5f-397e-472c-9385-4fd4f8941008",
+    "event_name": "RLCS 2026 Boston Major · grand final · M8 vs VIT · G5",
+    "date": "2026-02-22",
+    "map": "Parc de Paris",
+    "player": "nass",
+    "team": "blue",
+    "mechanics": [
+      "wall_aerial_shot",
+      "ceiling_shot",
+      "air_dribble",
+      "flip_reset"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "air_dribble_goal",
+      "bump_goal",
+      "ceiling_shot_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 307.973,
+    "clip_start": 304.04,
+    "clip_end": 310.725,
+    "goal_time": 309.775,
+    "events": [
+      {
+        "stream": "wall_aerial",
+        "start_time": 305.707,
+        "end_time": 306.40683,
+        "player": "nass"
+      },
+      {
+        "stream": "wall_aerial_shot",
+        "start_time": 305.74033,
+        "end_time": 307.9731,
+        "player": "nass"
+      },
+      {
+        "stream": "ceiling_shot",
+        "start_time": 307.50656,
+        "end_time": 307.9731,
+        "player": "nass"
+      },
+      {
+        "stream": "air_dribble",
+        "start_time": 307.9731,
+        "end_time": 309.33948,
+        "player": "nass"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 308.90625,
+        "player": "nass"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 308.90625,
+        "end_time": 309.17285,
+        "player": "nass"
+      },
+      {
+        "stream": "bump",
+        "time": 309.56546,
+        "player": "nass"
+      }
+    ],
+    "why": "nass contacts the ceiling and strikes the ball 0.47 s later before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "ceiling_shot",
+    "rank_in_mechanic": 4
+  },
+  {
+    "id": "air-dribble-dralii-12b00b9b-14023",
+    "track": "mined",
+    "replay": "replays/12b00b9b-39c0-4097-bc39-cdd09ed723e7.replay",
+    "ballchasing_id": "12b00b9b-39c0-4097-bc39-cdd09ed723e7",
+    "ballchasing_url": "https://ballchasing.com/replay/12b00b9b-39c0-4097-bc39-cdd09ed723e7",
+    "event_name": "RLCS 2026 Boston Major · semifinal · FLCN vs M8 · G2",
+    "date": "2026-02-22",
+    "map": "Forbidden Temple",
+    "player": "dralii",
+    "team": "blue",
+    "mechanics": [
+      "air_dribble",
+      "dodge_reset",
+      "flip_reset"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "air_dribble_goal",
+      "counter_attack_goal",
+      "flip_reset_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 140.236,
+    "clip_start": 138.987,
+    "clip_end": 147.887,
+    "goal_time": 146.937,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 140.23593,
+        "end_time": 145.66667,
+        "player": "dralii"
+      },
+      {
+        "stream": "wall_aerial",
+        "start_time": 140.66917,
+        "end_time": 141.4111,
+        "player": "dralii"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 143.36606,
+        "player": "dralii"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 143.36606,
+        "end_time": 144.20018,
+        "player": "dralii"
+      }
+    ],
+    "why": "dralii carries the ball in the air for 5.4 s across 7 aerial touches before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "air_dribble",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "air-dribble-nass-2da9cf38-26109",
+    "track": "mined",
+    "replay": "replays/2da9cf38-5af3-4165-904b-7824dc2e2c37.replay",
+    "ballchasing_id": "2da9cf38-5af3-4165-904b-7824dc2e2c37",
+    "ballchasing_url": "https://ballchasing.com/replay/2da9cf38-5af3-4165-904b-7824dc2e2c37",
+    "event_name": "RLCS 2026 World Championship · 1v1 grand final · NWPO vs NASS · G4",
+    "date": "2026-09-18",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "nass",
+    "team": "orange",
+    "mechanics": [
+      "air_dribble",
+      "dodge_reset",
+      "flip_reset"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "counter_attack_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 261.098,
+    "clip_start": 259.682,
+    "clip_end": 268.582,
+    "goal_time": 267.632,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 261.09793,
+        "end_time": 266.96448,
+        "player": "nass"
+      },
+      {
+        "stream": "wall_aerial",
+        "start_time": 261.69812,
+        "end_time": 262.7979,
+        "player": "nass"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 265.56433,
+        "player": "nass"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 265.56433,
+        "end_time": 266.96448,
+        "player": "nass"
+      },
+      {
+        "stream": "center",
+        "start_time": 265.86432,
+        "end_time": 266.53104,
+        "player": "nass"
+      }
+    ],
+    "why": "nass carries the ball in the air for 5.9 s across 5 aerial touches before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "air_dribble",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "air-dribble-nwpo-cd6d1203-25295",
+    "track": "mined",
+    "replay": "replays/cd6d1203-bfa0-4138-8789-39793ca74000.replay",
+    "ballchasing_id": "cd6d1203-bfa0-4138-8789-39793ca74000",
+    "ballchasing_url": "https://ballchasing.com/replay/cd6d1203-bfa0-4138-8789-39793ca74000",
+    "event_name": "RLCS 2026 World Championship · 1v1 grand final · NWPO vs NASS · G1",
+    "date": "2026-09-18",
+    "map": "Mannfield (Dusk)",
+    "player": "Nwpo",
+    "team": "blue",
+    "mechanics": [
+      "air_dribble",
+      "ball_carry"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "counter_attack_goal",
+      "flip_into_ball_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 252.952,
+    "clip_start": 251.571,
+    "clip_end": 260.471,
+    "goal_time": 259.521,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 252.95244,
+        "end_time": 257.15237,
+        "player": "Nwpo"
+      },
+      {
+        "stream": "ball_carry",
+        "start_time": 254.28549,
+        "end_time": 256.0854,
+        "player": "Nwpo"
+      }
+    ],
+    "why": "Nwpo carries the ball in the air for 4.2 s across 4 aerial touches before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "air_dribble",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "air-dribble-nixus-dan-2e58f4e9-1998",
+    "track": "mined",
+    "replay": "replays/2e58f4e9-eb69-4ef7-aff3-74828c58c948.replay",
+    "ballchasing_id": "2e58f4e9-eb69-4ef7-aff3-74828c58c948",
+    "ballchasing_url": "https://ballchasing.com/replay/2e58f4e9-eb69-4ef7-aff3-74828c58c948",
+    "event_name": "Europe Freestyle · Den vs beautiful G1",
+    "date": "2021-07-28",
+    "map": "Mannfield (Night)",
+    "player": "Nixus Dan",
+    "team": "blue",
+    "mechanics": [
+      "air_dribble",
+      "dodge_reset",
+      "flip_reset"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal",
+      "kickoff_goal"
+    ],
+    "key_time": 19.986,
+    "clip_start": 18.905,
+    "clip_end": 27.805,
+    "goal_time": 26.855,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 19.986399,
+        "end_time": 26.65449,
+        "player": "Nixus Dan"
+      },
+      {
+        "stream": "center",
+        "start_time": 23.68719,
+        "end_time": 24.587381,
+        "player": "Nixus Dan"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 23.68719,
+        "player": "Nixus Dan"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 23.68719,
+        "end_time": 25.054148,
+        "player": "Nixus Dan"
+      }
+    ],
+    "why": "Nixus Dan carries the ball in the air for 6.7 s across 5 aerial touches before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "air_dribble",
+    "rank_in_mechanic": 4
+  },
+  {
+    "id": "flick-nwpo-31bc65a4-7666",
+    "track": "mined",
+    "replay": "replays/31bc65a4-b1da-4f78-8ccb-5b2beb98bf07.replay",
+    "ballchasing_id": "31bc65a4-b1da-4f78-8ccb-5b2beb98bf07",
+    "ballchasing_url": "https://ballchasing.com/replay/31bc65a4-b1da-4f78-8ccb-5b2beb98bf07",
+    "event_name": "RLCS 2026 World Championship · 1v1 grand final · NWPO vs NASS · G5",
+    "date": "2026-09-18",
+    "map": "Sovereign Heights (Dusk)",
+    "player": "Nwpo",
+    "team": "blue",
+    "mechanics": [
+      "flick",
+      "ball_carry"
+    ],
+    "goal_tags": [
+      "counter_attack_goal",
+      "flick_goal",
+      "flip_into_ball_goal"
+    ],
+    "key_time": 76.665,
+    "clip_start": 73.196,
+    "clip_end": 78.984,
+    "goal_time": 78.034,
+    "events": [
+      {
+        "stream": "speed_flip",
+        "start_time": 72.64636,
+        "end_time": 73.2797,
+        "player": "Nwpo"
+      },
+      {
+        "stream": "flick",
+        "start_time": 74.89612,
+        "end_time": 76.664825,
+        "player": "Nwpo"
+      },
+      {
+        "stream": "ball_carry",
+        "start_time": 74.92944,
+        "end_time": 76.664825,
+        "player": "Nwpo"
+      }
+    ],
+    "why": "Nwpo launches a reverse flick with detector confidence 0.93, 1.37 s before the finish.",
+    "confidence": "verified",
+    "primary_mechanic": "flick",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "flick-dralii-ff03e24e-55887",
+    "track": "mined",
+    "replay": "replays/ff03e24e-b4be-47ee-b74d-56734ee4d4fc.replay",
+    "ballchasing_id": "ff03e24e-b4be-47ee-b74d-56734ee4d4fc",
+    "ballchasing_url": "https://ballchasing.com/replay/ff03e24e-b4be-47ee-b74d-56734ee4d4fc",
+    "event_name": "RLCS 2026 World Championship · grand final · FLCN vs SSG · G1",
+    "date": "2026-09-20",
+    "map": "Mannfield (Dusk)",
+    "player": "dralii",
+    "team": "blue",
+    "mechanics": [
+      "flick"
+    ],
+    "goal_tags": [
+      "bump_goal",
+      "counter_attack_goal",
+      "flick_goal",
+      "flip_into_ball_goal"
+    ],
+    "key_time": 558.876,
+    "clip_start": 555.135,
+    "clip_end": 560.635,
+    "goal_time": 559.685,
+    "events": [
+      {
+        "stream": "flick",
+        "start_time": 558.1347,
+        "end_time": 558.8759,
+        "player": "dralii"
+      },
+      {
+        "stream": "center",
+        "start_time": 558.4716,
+        "end_time": 558.8422,
+        "player": "dralii"
+      }
+    ],
+    "why": "dralii launches a side flick with detector confidence 0.73, 0.81 s before the finish.",
+    "confidence": "verified",
+    "primary_mechanic": "flick",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "flick-nwpo-8751c5fc-37432",
+    "track": "mined",
+    "replay": "replays/8751c5fc-a802-4934-8c99-be8bbbae74da.replay",
+    "ballchasing_id": "8751c5fc-a802-4934-8c99-be8bbbae74da",
+    "ballchasing_url": "https://ballchasing.com/replay/8751c5fc-a802-4934-8c99-be8bbbae74da",
+    "event_name": "RLCS 2026 World Championship · 1v1 grand final · NWPO vs NASS · G2",
+    "date": "2026-09-18",
+    "map": "Forbidden Temple",
+    "player": "Nwpo",
+    "team": "blue",
+    "mechanics": [
+      "flick",
+      "ball_carry"
+    ],
+    "goal_tags": [
+      "flick_goal",
+      "flip_into_ball_goal",
+      "kickoff_goal"
+    ],
+    "key_time": 374.32,
+    "clip_start": 370.287,
+    "clip_end": 376.081,
+    "goal_time": 375.131,
+    "events": [
+      {
+        "stream": "flick",
+        "start_time": 371.98688,
+        "end_time": 374.32007,
+        "player": "Nwpo"
+      },
+      {
+        "stream": "ball_carry",
+        "start_time": 372.0202,
+        "end_time": 374.32007,
+        "player": "Nwpo"
+      }
+    ],
+    "why": "Nwpo launches a forward flick with detector confidence 0.88, 0.81 s before the finish.",
+    "confidence": "verified",
+    "primary_mechanic": "flick",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "flick-nwpo-cd6d1203-46481",
+    "track": "mined",
+    "replay": "replays/cd6d1203-bfa0-4138-8789-39793ca74000.replay",
+    "ballchasing_id": "cd6d1203-bfa0-4138-8789-39793ca74000",
+    "ballchasing_url": "https://ballchasing.com/replay/cd6d1203-bfa0-4138-8789-39793ca74000",
+    "event_name": "RLCS 2026 World Championship · 1v1 grand final · NWPO vs NASS · G1",
+    "date": "2026-09-18",
+    "map": "Mannfield (Dusk)",
+    "player": "Nwpo",
+    "team": "blue",
+    "mechanics": [
+      "flick",
+      "ball_carry"
+    ],
+    "goal_tags": [
+      "flick_goal",
+      "flip_into_ball_goal",
+      "kickoff_goal"
+    ],
+    "key_time": 464.818,
+    "clip_start": 460.952,
+    "clip_end": 466.636,
+    "goal_time": 465.686,
+    "events": [
+      {
+        "stream": "ball_carry",
+        "start_time": 462.65198,
+        "end_time": 464.8182,
+        "player": "Nwpo"
+      },
+      {
+        "stream": "flick",
+        "start_time": 462.65198,
+        "end_time": 464.8182,
+        "player": "Nwpo"
+      }
+    ],
+    "why": "Nwpo launches a reverse flick with detector confidence 0.88, 0.87 s before the finish.",
+    "confidence": "verified",
+    "primary_mechanic": "flick",
+    "rank_in_mechanic": 4
+  },
+  {
+    "id": "wall-aerial-shot-exotiik-88ae216a-30318",
+    "track": "mined",
+    "replay": "replays/88ae216a-9ee2-4980-bbf0-8fed625243ca.replay",
+    "ballchasing_id": "88ae216a-9ee2-4980-bbf0-8fed625243ca",
+    "ballchasing_url": "https://ballchasing.com/replay/88ae216a-9ee2-4980-bbf0-8fed625243ca",
+    "event_name": "RLCS 2026 Paris Major · semifinal · KC vs VIT · G4",
+    "date": "2026-05-24",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "ExoTiiK",
+    "team": "orange",
+    "mechanics": [
+      "wall_aerial_shot"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 303.189,
+    "clip_start": 299.442,
+    "clip_end": 304.942,
+    "goal_time": 303.992,
+    "events": [
+      {
+        "stream": "speed_flip",
+        "start_time": 299.24234,
+        "end_time": 299.87787,
+        "player": "ExoTiiK"
+      },
+      {
+        "stream": "wall_aerial",
+        "start_time": 301.1826,
+        "end_time": 303.18942,
+        "player": "ExoTiiK"
+      },
+      {
+        "stream": "wall_aerial_shot",
+        "start_time": 301.21603,
+        "end_time": 303.18942,
+        "player": "ExoTiiK"
+      }
+    ],
+    "why": "ExoTiiK launches off the wall for the follow-up aerial touch 1.97 s later before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "wall_aerial_shot",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "wall-aerial-shot-rw9-c8e1c067-4486",
+    "track": "mined",
+    "replay": "replays/c8e1c067-045f-4696-8fc5-ee4652aab57c.replay",
+    "ballchasing_id": "c8e1c067-045f-4696-8fc5-ee4652aab57c",
+    "ballchasing_url": "https://ballchasing.com/replay/c8e1c067-045f-4696-8fc5-ee4652aab57c",
+    "event_name": "RLCS 2026 World Championship · semifinal · KC vs FLCN · G6",
+    "date": "2026-09-20",
+    "map": "Neo Tokyo (Standard)",
+    "player": "Rw9",
+    "team": "orange",
+    "mechanics": [
+      "wall_aerial_shot"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "flip_into_ball_goal",
+      "high_aerial_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 44.868,
+    "clip_start": 42.22,
+    "clip_end": 47.72,
+    "goal_time": 46.77,
+    "events": [
+      {
+        "stream": "wall_aerial",
+        "start_time": 44.56766,
+        "end_time": 44.867607,
+        "player": "Rw9"
+      },
+      {
+        "stream": "wall_aerial_shot",
+        "start_time": 44.600986,
+        "end_time": 44.867607,
+        "player": "Rw9"
+      }
+    ],
+    "why": "Rw9 launches off the wall for the follow-up aerial touch 0.27 s later before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "wall_aerial_shot",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "wall-aerial-shot-archie-fe7c520c-23667",
+    "track": "mined",
+    "replay": "replays/fe7c520c-4a21-487f-8d74-fb36c75747c8.replay",
+    "ballchasing_id": "fe7c520c-4a21-487f-8d74-fb36c75747c8",
+    "ballchasing_url": "https://ballchasing.com/replay/fe7c520c-4a21-487f-8d74-fb36c75747c8",
+    "event_name": "RLCS 2026 Boston Major · semifinal · FLCN vs M8 · G1",
+    "date": "2026-02-22",
+    "map": "Mannfield (Night)",
+    "player": "Archie",
+    "team": "orange",
+    "mechanics": [
+      "one_timer",
+      "wall_aerial_shot"
+    ],
+    "goal_tags": [
+      "counter_attack_goal",
+      "flip_into_ball_goal",
+      "high_aerial_goal",
+      "one_timer_goal",
+      "passing_goal"
+    ],
+    "key_time": 236.68,
+    "clip_start": 233.48,
+    "clip_end": 238.997,
+    "goal_time": 238.047,
+    "events": [
+      {
+        "stream": "one_timer",
+        "start_time": 235.18018,
+        "end_time": 236.67992,
+        "player": "Archie"
+      },
+      {
+        "stream": "wall_aerial_shot",
+        "start_time": 236.01335,
+        "end_time": 236.67992,
+        "player": "Archie"
+      }
+    ],
+    "why": "Archie launches off the wall for the follow-up aerial touch 0.67 s later before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "wall_aerial_shot",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "one-timer-diaz-824957ed-13780",
+    "track": "mined",
+    "replay": "replays/824957ed-465c-481d-bbb0-047edfff62ff.replay",
+    "ballchasing_id": "824957ed-465c-481d-bbb0-047edfff62ff",
+    "ballchasing_url": "https://ballchasing.com/replay/824957ed-465c-481d-bbb0-047edfff62ff",
+    "event_name": "RLCS 2026 World Championship · semifinal · FUT vs SSG · G3",
+    "date": "2026-09-20",
+    "map": "Urban Central (Night)",
+    "player": "diaz",
+    "team": "orange",
+    "mechanics": [
+      "one_timer"
+    ],
+    "goal_tags": [
+      "counter_attack_goal",
+      "one_timer_goal",
+      "passing_goal"
+    ],
+    "key_time": 137.801,
+    "clip_start": 133.587,
+    "clip_end": 139.087,
+    "goal_time": 138.137,
+    "events": [
+      {
+        "stream": "speed_flip",
+        "start_time": 133.31804,
+        "end_time": 133.95125,
+        "player": "diaz"
+      },
+      {
+        "stream": "one_timer",
+        "start_time": 136.65077,
+        "end_time": 137.80089,
+        "player": "diaz"
+      }
+    ],
+    "why": "diaz hits the incoming pass first-time before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "one_timer",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "one-timer-kiileerrz-e1f9f5c7-17347",
+    "track": "mined",
+    "replay": "replays/e1f9f5c7-b50b-4c06-84f3-2adcd3d5c778.replay",
+    "ballchasing_id": "e1f9f5c7-b50b-4c06-84f3-2adcd3d5c778",
+    "ballchasing_url": "https://ballchasing.com/replay/e1f9f5c7-b50b-4c06-84f3-2adcd3d5c778",
+    "event_name": "RLCS 2026 World Championship · semifinal · KC vs FLCN · G5",
+    "date": "2026-09-20",
+    "map": "Sovereign Heights (Dusk)",
+    "player": "Kiileerrz",
+    "team": "orange",
+    "mechanics": [
+      "one_timer"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "counter_attack_goal",
+      "high_aerial_goal",
+      "one_timer_goal",
+      "passing_goal"
+    ],
+    "key_time": 173.472,
+    "clip_start": 169.891,
+    "clip_end": 175.391,
+    "goal_time": 174.441,
+    "events": [
+      {
+        "stream": "one_timer",
+        "start_time": 171.65204,
+        "end_time": 173.47183,
+        "player": "Kiileerrz"
+      }
+    ],
+    "why": "Kiileerrz hits the incoming pass first-time before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "one_timer",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "one-timer-nass-6a057075-43904",
+    "track": "mined",
+    "replay": "replays/6a057075-ec08-4663-966c-11d0ac7d9ada.replay",
+    "ballchasing_id": "6a057075-ec08-4663-966c-11d0ac7d9ada",
+    "ballchasing_url": "https://ballchasing.com/replay/6a057075-ec08-4663-966c-11d0ac7d9ada",
+    "event_name": "RLCS 2026 Boston Major · grand final · M8 vs VIT · G1",
+    "date": "2026-02-22",
+    "map": "Mannfield (Night)",
+    "player": "nass",
+    "team": "blue",
+    "mechanics": [
+      "one_timer"
+    ],
+    "goal_tags": [
+      "counter_attack_goal",
+      "flip_into_ball_goal",
+      "high_aerial_goal",
+      "one_timer_goal",
+      "passing_goal"
+    ],
+    "key_time": 439.045,
+    "clip_start": 435.297,
+    "clip_end": 440.797,
+    "goal_time": 439.847,
+    "events": [
+      {
+        "stream": "one_timer",
+        "start_time": 437.27905,
+        "end_time": 439.0453,
+        "player": "nass"
+      }
+    ],
+    "why": "nass hits the incoming pass first-time before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "one_timer",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "pass-atow-a80a8f5e-49958",
+    "track": "mined",
+    "replay": "replays/a80a8f5e-5685-4500-9770-18a2e12ec897.replay",
+    "ballchasing_id": "a80a8f5e-5685-4500-9770-18a2e12ec897",
+    "ballchasing_url": "https://ballchasing.com/replay/a80a8f5e-5685-4500-9770-18a2e12ec897",
+    "event_name": "RLCS 2026 Paris Major · grand final · KC vs TWIS · G1",
+    "date": "2026-05-24",
+    "map": "Parc de Paris",
+    "player": "Atow",
+    "team": "blue",
+    "mechanics": [
+      "one_timer",
+      "pass"
+    ],
+    "goal_tags": [
+      "counter_attack_goal",
+      "flip_into_ball_goal",
+      "half_volley_goal",
+      "one_timer_goal",
+      "passing_goal"
+    ],
+    "key_time": 499.587,
+    "clip_start": 494.508,
+    "clip_end": 501.173,
+    "goal_time": 500.223,
+    "events": [
+      {
+        "stream": "one_timer",
+        "start_time": 496.20837,
+        "end_time": 498.6835,
+        "player": "Atow"
+      },
+      {
+        "stream": "pass",
+        "start_time": 498.6835,
+        "end_time": 499.58658,
+        "player": "Atow"
+      }
+    ],
+    "why": "Atow plays a direct pass into the scoring lane before vatira scores.",
+    "confidence": "verified",
+    "primary_mechanic": "pass",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "pass-m0nkey-m00n-7b0ba899-40844",
+    "track": "mined",
+    "replay": "replays/7b0ba899-3618-4ba2-bd88-be26b64a2670.replay",
+    "ballchasing_id": "7b0ba899-3618-4ba2-bd88-be26b64a2670",
+    "ballchasing_url": "https://ballchasing.com/replay/7b0ba899-3618-4ba2-bd88-be26b64a2670",
+    "event_name": "RLCS 2026 Paris Major · semifinal · TWIS vs SR · G7",
+    "date": "2026-05-24",
+    "map": "Champions Field",
+    "player": "M0nkey M00n",
+    "team": "blue",
+    "mechanics": [
+      "pass"
+    ],
+    "goal_tags": [
+      "flip_into_ball_goal",
+      "kickoff_goal",
+      "one_timer_goal",
+      "passing_goal"
+    ],
+    "key_time": 408.443,
+    "clip_start": 404.394,
+    "clip_end": 409.894,
+    "goal_time": 408.945,
+    "events": [
+      {
+        "stream": "center",
+        "start_time": 407.27136,
+        "end_time": 407.90686,
+        "player": "M0nkey M00n"
+      },
+      {
+        "stream": "pass",
+        "start_time": 407.27136,
+        "end_time": 408.44278,
+        "player": "M0nkey M00n"
+      }
+    ],
+    "why": "M0nkey M00n plays a direct pass into the scoring lane before Nwpo scores.",
+    "confidence": "verified",
+    "primary_mechanic": "pass",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "pass-nass-d32c3cd5-13190",
+    "track": "mined",
+    "replay": "replays/d32c3cd5-b113-4c87-b052-fde3fb266d18.replay",
+    "ballchasing_id": "d32c3cd5-b113-4c87-b052-fde3fb266d18",
+    "ballchasing_url": "https://ballchasing.com/replay/d32c3cd5-b113-4c87-b052-fde3fb266d18",
+    "event_name": "RLCS 2026 Boston Major · semifinal · FLCN vs M8 · G3",
+    "date": "2026-02-22",
+    "map": "DFH Stadium",
+    "player": "nass",
+    "team": "orange",
+    "mechanics": [
+      "half_volley",
+      "pass"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "counter_attack_goal",
+      "passing_goal"
+    ],
+    "key_time": 131.909,
+    "clip_start": 128.395,
+    "clip_end": 133.895,
+    "goal_time": 132.945,
+    "events": [
+      {
+        "stream": "wavedash",
+        "start_time": 129.64182,
+        "end_time": 129.77512,
+        "player": "nass"
+      },
+      {
+        "stream": "half_volley",
+        "time": 130.40874,
+        "player": "nass"
+      },
+      {
+        "stream": "pass",
+        "start_time": 130.40874,
+        "end_time": 131.90852,
+        "player": "nass"
+      },
+      {
+        "stream": "speed_flip",
+        "start_time": 130.40874,
+        "end_time": 131.04196,
+        "player": "nass"
+      }
+    ],
+    "why": "nass plays a direct pass into the scoring lane before Oski scores.",
+    "confidence": "verified",
+    "primary_mechanic": "pass",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "half-volley-vatira-a80a8f5e-49958",
+    "track": "mined",
+    "replay": "replays/a80a8f5e-5685-4500-9770-18a2e12ec897.replay",
+    "ballchasing_id": "a80a8f5e-5685-4500-9770-18a2e12ec897",
+    "ballchasing_url": "https://ballchasing.com/replay/a80a8f5e-5685-4500-9770-18a2e12ec897",
+    "event_name": "RLCS 2026 Paris Major · grand final · KC vs TWIS · G1",
+    "date": "2026-05-24",
+    "map": "Parc de Paris",
+    "player": "vatira",
+    "team": "blue",
+    "mechanics": [
+      "one_timer",
+      "speed_flip",
+      "half_volley"
+    ],
+    "goal_tags": [
+      "counter_attack_goal",
+      "flip_into_ball_goal",
+      "half_volley_goal",
+      "one_timer_goal",
+      "passing_goal"
+    ],
+    "key_time": 499.587,
+    "clip_start": 495.673,
+    "clip_end": 501.173,
+    "goal_time": 500.223,
+    "events": [
+      {
+        "stream": "one_timer",
+        "start_time": 498.6835,
+        "end_time": 499.58658,
+        "player": "vatira"
+      },
+      {
+        "stream": "speed_flip",
+        "start_time": 499.48624,
+        "end_time": 500.12173,
+        "player": "vatira"
+      },
+      {
+        "stream": "half_volley",
+        "time": 499.58658,
+        "player": "vatira"
+      }
+    ],
+    "why": "vatira hits the ball just after the bounce before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "half_volley",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "half-volley-kiileerrz-77b7df49-75179",
+    "track": "mined",
+    "replay": "replays/77b7df49-ca31-4085-adaf-01dfc38203e1.replay",
+    "ballchasing_id": "77b7df49-ca31-4085-adaf-01dfc38203e1",
+    "ballchasing_url": "https://ballchasing.com/replay/77b7df49-ca31-4085-adaf-01dfc38203e1",
+    "event_name": "RLCS 2026 World Championship · semifinal · KC vs FLCN · G1",
+    "date": "2026-09-20",
+    "map": "Mannfield (Dusk)",
+    "player": "Kiileerrz",
+    "team": "orange",
+    "mechanics": [
+      "one_timer",
+      "half_volley"
+    ],
+    "goal_tags": [
+      "demo_goal",
+      "flip_into_ball_goal",
+      "half_volley_goal",
+      "high_aerial_goal",
+      "one_timer_goal",
+      "passing_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 751.797,
+    "clip_start": 748.058,
+    "clip_end": 753.558,
+    "goal_time": 752.608,
+    "events": [
+      {
+        "stream": "one_timer",
+        "start_time": 749.84283,
+        "end_time": 751.7972,
+        "player": "Kiileerrz"
+      },
+      {
+        "stream": "half_volley",
+        "time": 751.7972,
+        "player": "Kiileerrz"
+      }
+    ],
+    "why": "Kiileerrz hits the ball just after the bounce before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "half_volley",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "half-volley-nass-fdd4ec85-48503",
+    "track": "mined",
+    "replay": "replays/fdd4ec85-1b91-4bbc-9121-6d756c12738f.replay",
+    "ballchasing_id": "fdd4ec85-1b91-4bbc-9121-6d756c12738f",
+    "ballchasing_url": "https://ballchasing.com/replay/fdd4ec85-1b91-4bbc-9121-6d756c12738f",
+    "event_name": "RLCS 2026 World Championship · 1v1 grand final · NWPO vs NASS · G3",
+    "date": "2026-09-18",
+    "map": "Urban Central (Night)",
+    "player": "nass",
+    "team": "orange",
+    "mechanics": [
+      "half_volley"
+    ],
+    "goal_tags": [
+      "counter_attack_goal",
+      "flip_into_ball_goal",
+      "half_volley_goal"
+    ],
+    "key_time": 485.036,
+    "clip_start": 481.621,
+    "clip_end": 487.121,
+    "goal_time": 486.171,
+    "events": [
+      {
+        "stream": "half_volley",
+        "time": 485.03595,
+        "player": "nass"
+      }
+    ],
+    "why": "nass hits the ball just after the bounce before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "half_volley",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "speed-flip-nwpo-4320ac19-16920",
+    "track": "mined",
+    "replay": "replays/4320ac19-b0c2-47f6-94be-5872b2c67a9e.replay",
+    "ballchasing_id": "4320ac19-b0c2-47f6-94be-5872b2c67a9e",
+    "ballchasing_url": "https://ballchasing.com/replay/4320ac19-b0c2-47f6-94be-5872b2c67a9e",
+    "event_name": "RLCS 2026 Paris Major · semifinal · TWIS vs SR · G4",
+    "date": "2026-05-24",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "Nwpo",
+    "team": "blue",
+    "mechanics": [
+      "speed_flip"
+    ],
+    "goal_tags": [
+      "counter_attack_goal",
+      "flip_into_ball_goal"
+    ],
+    "key_time": 169.204,
+    "clip_start": 165.821,
+    "clip_end": 171.321,
+    "goal_time": 170.371,
+    "events": [
+      {
+        "stream": "speed_flip",
+        "start_time": 167.93745,
+        "end_time": 168.57063,
+        "player": "Nwpo"
+      },
+      {
+        "stream": "speed_flip",
+        "start_time": 169.20401,
+        "end_time": 169.83743,
+        "player": "Nwpo"
+      }
+    ],
+    "why": "Nwpo uses a speed flip to build speed on the approach before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "speed_flip",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "speed-flip-rw9-e1f9f5c7-36588",
+    "track": "mined",
+    "replay": "replays/e1f9f5c7-b50b-4c06-84f3-2adcd3d5c778.replay",
+    "ballchasing_id": "e1f9f5c7-b50b-4c06-84f3-2adcd3d5c778",
+    "ballchasing_url": "https://ballchasing.com/replay/e1f9f5c7-b50b-4c06-84f3-2adcd3d5c778",
+    "event_name": "RLCS 2026 World Championship · semifinal · KC vs FLCN · G5",
+    "date": "2026-09-20",
+    "map": "Sovereign Heights (Dusk)",
+    "player": "Rw9",
+    "team": "orange",
+    "mechanics": [
+      "speed_flip"
+    ],
+    "goal_tags": [
+      "flip_into_ball_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 365.881,
+    "clip_start": 362.132,
+    "clip_end": 367.632,
+    "goal_time": 366.682,
+    "events": [
+      {
+        "stream": "speed_flip",
+        "start_time": 365.88138,
+        "end_time": 366.51523,
+        "player": "Rw9"
+      }
+    ],
+    "why": "Rw9 uses a speed flip to build speed on the approach before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "speed_flip",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "speed-flip-nwpo-8751c5fc-17933",
+    "track": "mined",
+    "replay": "replays/8751c5fc-a802-4934-8c99-be8bbbae74da.replay",
+    "ballchasing_id": "8751c5fc-a802-4934-8c99-be8bbbae74da",
+    "ballchasing_url": "https://ballchasing.com/replay/8751c5fc-a802-4934-8c99-be8bbbae74da",
+    "event_name": "RLCS 2026 World Championship · 1v1 grand final · NWPO vs NASS · G2",
+    "date": "2026-09-18",
+    "map": "Forbidden Temple",
+    "player": "Nwpo",
+    "team": "blue",
+    "mechanics": [
+      "speed_flip"
+    ],
+    "goal_tags": [
+      "flip_into_ball_goal",
+      "long_distance_goal"
+    ],
+    "key_time": 179.336,
+    "clip_start": 176.621,
+    "clip_end": 182.121,
+    "goal_time": 181.171,
+    "events": [
+      {
+        "stream": "speed_flip",
+        "start_time": 179.33609,
+        "end_time": 179.96935,
+        "player": "Nwpo"
+      }
+    ],
+    "why": "Nwpo uses a speed flip to build speed on the approach before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "speed_flip",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "wavedash-daniel-ed82832d-19266",
+    "track": "mined",
+    "replay": "replays/ed82832d-9195-40de-a51d-b4fc7dac65e0.replay",
+    "ballchasing_id": "ed82832d-9195-40de-a51d-b4fc7dac65e0",
+    "ballchasing_url": "https://ballchasing.com/replay/ed82832d-9195-40de-a51d-b4fc7dac65e0",
+    "event_name": "RLCS 2026 World Championship · upper quarterfinal · FUT vs NRG · G3",
+    "date": "2026-09-19",
+    "map": "Urban Central (Night)",
+    "player": "Daniel",
+    "team": "orange",
+    "mechanics": [
+      "flip_reset",
+      "wavedash"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 192.662,
+    "clip_start": 188.645,
+    "clip_end": 194.145,
+    "goal_time": 193.195,
+    "events": [
+      {
+        "stream": "wall_aerial",
+        "start_time": 188.89029,
+        "end_time": 189.8902,
+        "player": "Daniel"
+      },
+      {
+        "stream": "air_dribble",
+        "start_time": 189.8902,
+        "end_time": 191.82811,
+        "player": "Daniel"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 191.86143,
+        "player": "Daniel"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 191.86143,
+        "end_time": 192.52808,
+        "player": "Daniel"
+      },
+      {
+        "stream": "wavedash",
+        "start_time": 192.49475,
+        "end_time": 192.66191,
+        "player": "Daniel"
+      }
+    ],
+    "why": "Daniel wavedashes into the next touch before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "wavedash",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "wavedash-kiileerrz-c8e1c067-38549",
+    "track": "mined",
+    "replay": "replays/c8e1c067-045f-4696-8fc5-ee4652aab57c.replay",
+    "ballchasing_id": "c8e1c067-045f-4696-8fc5-ee4652aab57c",
+    "ballchasing_url": "https://ballchasing.com/replay/c8e1c067-045f-4696-8fc5-ee4652aab57c",
+    "event_name": "RLCS 2026 World Championship · semifinal · KC vs FLCN · G6",
+    "date": "2026-09-20",
+    "map": "Neo Tokyo (Standard)",
+    "player": "Kiileerrz",
+    "team": "orange",
+    "mechanics": [
+      "wavedash"
+    ],
+    "goal_tags": [
+      "demo_goal"
+    ],
+    "key_time": 385.496,
+    "clip_start": 382.282,
+    "clip_end": 387.782,
+    "goal_time": 386.832,
+    "events": [
+      {
+        "stream": "wavedash",
+        "start_time": 385.29608,
+        "end_time": 385.49603,
+        "player": "Kiileerrz"
+      }
+    ],
+    "why": "Kiileerrz wavedashes into the next touch before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "wavedash",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "wavedash-trk511-435d3b9a-35250",
+    "track": "mined",
+    "replay": "replays/435d3b9a-1790-4c90-966f-740b986cb12a.replay",
+    "ballchasing_id": "435d3b9a-1790-4c90-966f-740b986cb12a",
+    "ballchasing_url": "https://ballchasing.com/replay/435d3b9a-1790-4c90-966f-740b986cb12a",
+    "event_name": "RLCS 2026 Boston Major · group stage · KC vs TWIS · G4",
+    "date": "2026-02-19",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "trk511",
+    "team": "orange",
+    "mechanics": [
+      "wavedash"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "high_aerial_goal",
+      "kickoff_goal"
+    ],
+    "key_time": 352.504,
+    "clip_start": 348.588,
+    "clip_end": 354.088,
+    "goal_time": 353.138,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 348.23666,
+        "end_time": 351.4043,
+        "player": "trk511"
+      },
+      {
+        "stream": "wall_aerial",
+        "start_time": 349.20453,
+        "end_time": 349.73776,
+        "player": "trk511"
+      },
+      {
+        "stream": "wall_aerial_shot",
+        "start_time": 349.23785,
+        "end_time": 351.4043,
+        "player": "trk511"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 351.1043,
+        "player": "trk511"
+      },
+      {
+        "stream": "wavedash",
+        "start_time": 352.4374,
+        "end_time": 352.50406,
+        "player": "trk511"
+      }
+    ],
+    "why": "trk511 wavedashes into the next touch before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "wavedash",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "half-flip-hykrow-3-a808de7c-21291",
+    "track": "mined",
+    "replay": "replays/a808de7c-529e-4f76-8f6b-44c71e2dd6ba.replay",
+    "ballchasing_id": "a808de7c-529e-4f76-8f6b-44c71e2dd6ba",
+    "ballchasing_url": "https://ballchasing.com/replay/a808de7c-529e-4f76-8f6b-44c71e2dd6ba",
+    "event_name": "Private freestyle 1v1 · Nixus EXNY vs hykrow :3",
+    "date": "2023-01-22",
+    "map": "DFH Stadium",
+    "player": "hykrow :3",
+    "team": "orange",
+    "mechanics": [
+      "air_dribble",
+      "half_flip",
+      "flip_reset"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "counter_attack_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 212.913,
+    "clip_start": 210.099,
+    "clip_end": 215.599,
+    "goal_time": 214.649,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 201.54903,
+        "end_time": 210.28075,
+        "player": "hykrow :3"
+      },
+      {
+        "stream": "air_dribble",
+        "start_time": 212.28027,
+        "end_time": 214.37976,
+        "player": "hykrow :3"
+      },
+      {
+        "stream": "half_flip",
+        "time": 212.91345,
+        "player": "hykrow :3"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 213.94653,
+        "player": "hykrow :3"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 213.94653,
+        "end_time": 213.94653,
+        "player": "hykrow :3"
+      }
+    ],
+    "why": "hykrow :3 uses a half-flip to rotate into the play before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "half_flip",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "half-flip-beastmode-c19094d7-17517",
+    "track": "mined",
+    "replay": "replays/c19094d7-36a0-48b7-835a-3d6bcce4a0c5.replay",
+    "ballchasing_id": "c19094d7-36a0-48b7-835a-3d6bcce4a0c5",
+    "ballchasing_url": "https://ballchasing.com/replay/c19094d7-36a0-48b7-835a-3d6bcce4a0c5",
+    "event_name": "RLCS 2026 Boston Major · quarterfinal · M8 vs NRG · G4",
+    "date": "2026-02-21",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "BeastMode",
+    "team": "orange",
+    "mechanics": [
+      "half_flip"
+    ],
+    "goal_tags": [],
+    "key_time": 175.175,
+    "clip_start": 170.675,
+    "clip_end": 176.175,
+    "goal_time": null,
+    "events": [
+      {
+        "stream": "half_flip",
+        "time": 175.17499,
+        "player": "BeastMode"
+      }
+    ],
+    "why": "BeastMode uses a half-flip to rotate into the play.",
+    "confidence": "verified",
+    "primary_mechanic": "half_flip",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "half-flip-chronic-13f6d4fe-10485",
+    "track": "mined",
+    "replay": "replays/13f6d4fe-106b-481f-b79d-c61f291ab649.replay",
+    "ballchasing_id": "13f6d4fe-106b-481f-b79d-c61f291ab649",
+    "ballchasing_url": "https://ballchasing.com/replay/13f6d4fe-106b-481f-b79d-c61f291ab649",
+    "event_name": "RLCS 2026 Boston Major · group stage · KC vs SSG · G5",
+    "date": "2026-02-20",
+    "map": "Champions Field",
+    "player": "Chronic",
+    "team": "orange",
+    "mechanics": [
+      "half_flip"
+    ],
+    "goal_tags": [],
+    "key_time": 104.855,
+    "clip_start": 100.355,
+    "clip_end": 105.855,
+    "goal_time": null,
+    "events": [
+      {
+        "stream": "half_flip",
+        "time": 104.85543,
+        "player": "Chronic"
+      }
+    ],
+    "why": "Chronic uses a half-flip to rotate into the play.",
+    "confidence": "verified",
+    "primary_mechanic": "half_flip",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "dodge-reset-daniel-886754dd-30444",
+    "track": "mined",
+    "replay": "replays/886754dd-52a1-445c-af50-e77d69e2b2f1.replay",
+    "ballchasing_id": "886754dd-52a1-445c-af50-e77d69e2b2f1",
+    "ballchasing_url": "https://ballchasing.com/replay/886754dd-52a1-445c-af50-e77d69e2b2f1",
+    "event_name": "RLCS 2026 World Championship · upper quarterfinal · FUT vs NRG · G1",
+    "date": "2026-09-19",
+    "map": "Mannfield (Dusk)",
+    "player": "Daniel",
+    "team": "orange",
+    "mechanics": [
+      "air_dribble",
+      "dodge_reset",
+      "flip_reset"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 304.448,
+    "clip_start": 300.482,
+    "clip_end": 307.199,
+    "goal_time": 306.249,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 302.18164,
+        "end_time": 305.71484,
+        "player": "Daniel"
+      },
+      {
+        "stream": "wall_aerial",
+        "start_time": 302.68152,
+        "end_time": 304.31506,
+        "player": "Daniel"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 304.4484,
+        "player": "Daniel"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 304.4484,
+        "end_time": 305.71484,
+        "player": "Daniel"
+      }
+    ],
+    "why": "Daniel refreshes a dodge from contact with the ball and uses it before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "dodge_reset",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "dodge-reset-nwpo-2da9cf38-30354",
+    "track": "mined",
+    "replay": "replays/2da9cf38-5af3-4165-904b-7824dc2e2c37.replay",
+    "ballchasing_id": "2da9cf38-5af3-4165-904b-7824dc2e2c37",
+    "ballchasing_url": "https://ballchasing.com/replay/2da9cf38-5af3-4165-904b-7824dc2e2c37",
+    "event_name": "RLCS 2026 World Championship · 1v1 grand final · NWPO vs NASS · G4",
+    "date": "2026-09-18",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "Nwpo",
+    "team": "blue",
+    "mechanics": [
+      "air_dribble",
+      "dodge_reset",
+      "flip_reset"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "counter_attack_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 303.546,
+    "clip_start": 300.513,
+    "clip_end": 306.364,
+    "goal_time": 305.414,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 298.67993,
+        "end_time": 301.3794,
+        "player": "Nwpo"
+      },
+      {
+        "stream": "wall_aerial",
+        "start_time": 299.07983,
+        "end_time": 300.67957,
+        "player": "Nwpo"
+      },
+      {
+        "stream": "air_dribble",
+        "start_time": 302.21252,
+        "end_time": 304.8457,
+        "player": "Nwpo"
+      },
+      {
+        "stream": "dodge_reset",
+        "time": 303.5457,
+        "player": "Nwpo"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 303.5457,
+        "end_time": 304.8457,
+        "player": "Nwpo"
+      }
+    ],
+    "why": "Nwpo refreshes a dodge from contact with the ball and uses it before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "dodge_reset",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "dodge-reset-nass-03168ae0-3608",
+    "track": "mined",
+    "replay": "replays/03168ae0-f1c6-4488-b541-0beda66360ba.replay",
+    "ballchasing_id": "03168ae0-f1c6-4488-b541-0beda66360ba",
+    "ballchasing_url": "https://ballchasing.com/replay/03168ae0-f1c6-4488-b541-0beda66360ba",
+    "event_name": "RLCS 2026 Boston Major · semifinal · FLCN vs M8 · G6",
+    "date": "2026-02-22",
+    "map": "Neo Tokyo (Standard)",
+    "player": "nass",
+    "team": "orange",
+    "mechanics": [
+      "dodge_reset",
+      "flip_reset"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "counter_attack_goal",
+      "flip_into_ball_goal",
+      "flip_reset_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 36.089,
+    "clip_start": 32.64,
+    "clip_end": 38.14,
+    "goal_time": 37.19,
+    "events": [
+      {
+        "stream": "dodge_reset",
+        "time": 36.08941,
+        "player": "nass"
+      },
+      {
+        "stream": "flip_reset",
+        "start_time": 36.08941,
+        "end_time": 36.08941,
+        "player": "nass"
+      }
+    ],
+    "why": "nass refreshes a dodge from contact with the ball and uses it before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "dodge_reset",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "ball-carry-kiileerrz-c8e1c067-41456",
+    "track": "mined",
+    "replay": "replays/c8e1c067-045f-4696-8fc5-ee4652aab57c.replay",
+    "ballchasing_id": "c8e1c067-045f-4696-8fc5-ee4652aab57c",
+    "ballchasing_url": "https://ballchasing.com/replay/c8e1c067-045f-4696-8fc5-ee4652aab57c",
+    "event_name": "RLCS 2026 World Championship · semifinal · KC vs FLCN · G6",
+    "date": "2026-09-20",
+    "map": "Neo Tokyo (Standard)",
+    "player": "Kiileerrz",
+    "team": "orange",
+    "mechanics": [
+      "flick",
+      "ball_carry"
+    ],
+    "goal_tags": [
+      "counter_attack_goal",
+      "flick_goal",
+      "flip_into_ball_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 414.562,
+    "clip_start": 412.614,
+    "clip_end": 418.114,
+    "goal_time": 417.164,
+    "events": [
+      {
+        "stream": "wavedash",
+        "start_time": 414.0949,
+        "end_time": 414.22833,
+        "player": "Kiileerrz"
+      },
+      {
+        "stream": "flick",
+        "start_time": 414.4616,
+        "end_time": 416.96182,
+        "player": "Kiileerrz"
+      },
+      {
+        "stream": "ball_carry",
+        "start_time": 414.56165,
+        "end_time": 416.99515,
+        "player": "Kiileerrz"
+      }
+    ],
+    "why": "Kiileerrz keeps the ball close for a 2.4 s carry before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "ball_carry",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "ball-carry-nixus-kusch-51886b07-19433",
+    "track": "mined",
+    "replay": "replays/51886b07-aba4-42b2-9ba8-a77c9d7ba7c5.replay",
+    "ballchasing_id": "51886b07-aba4-42b2-9ba8-a77c9d7ba7c5",
+    "ballchasing_url": "https://ballchasing.com/replay/51886b07-aba4-42b2-9ba8-a77c9d7ba7c5",
+    "event_name": "Private freestyle 1v1 · hykrow :3 vs nixus kusch",
+    "date": "2023-01-21",
+    "map": "DFH Stadium (Day)",
+    "player": "nixus kusch",
+    "team": "orange",
+    "mechanics": [
+      "ball_carry",
+      "flick"
+    ],
+    "goal_tags": [
+      "counter_attack_goal",
+      "flick_goal",
+      "flip_into_ball_goal"
+    ],
+    "key_time": 194.334,
+    "clip_start": 192.634,
+    "clip_end": 200.191,
+    "goal_time": 199.241,
+    "events": [
+      {
+        "stream": "ball_carry",
+        "start_time": 194.33435,
+        "end_time": 197.10559,
+        "player": "nixus kusch"
+      },
+      {
+        "stream": "wavedash",
+        "start_time": 196.4367,
+        "end_time": 196.50336,
+        "player": "nixus kusch"
+      },
+      {
+        "stream": "wavedash",
+        "start_time": 197.3722,
+        "end_time": 197.5055,
+        "player": "nixus kusch"
+      },
+      {
+        "stream": "flick",
+        "start_time": 197.40552,
+        "end_time": 197.70544,
+        "player": "nixus kusch"
+      }
+    ],
+    "why": "nixus kusch keeps the ball close for a 2.8 s carry before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "ball_carry",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "ball-carry-nwpo-fdd4ec85-10741",
+    "track": "mined",
+    "replay": "replays/fdd4ec85-1b91-4bbc-9121-6d756c12738f.replay",
+    "ballchasing_id": "fdd4ec85-1b91-4bbc-9121-6d756c12738f",
+    "ballchasing_url": "https://ballchasing.com/replay/fdd4ec85-1b91-4bbc-9121-6d756c12738f",
+    "event_name": "RLCS 2026 World Championship · 1v1 grand final · NWPO vs NASS · G3",
+    "date": "2026-09-18",
+    "map": "Urban Central (Night)",
+    "player": "Nwpo",
+    "team": "blue",
+    "mechanics": [
+      "ball_carry",
+      "air_dribble"
+    ],
+    "goal_tags": [
+      "air_dribble_goal",
+      "bump_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 107.418,
+    "clip_start": 105.718,
+    "clip_end": 112.471,
+    "goal_time": 111.521,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 107.417564,
+        "end_time": 110.35105,
+        "player": "Nwpo"
+      },
+      {
+        "stream": "ball_carry",
+        "start_time": 107.417564,
+        "end_time": 109.584274,
+        "player": "Nwpo"
+      },
+      {
+        "stream": "bump",
+        "time": 111.16814,
+        "player": "Nwpo"
+      }
+    ],
+    "why": "Nwpo keeps the ball close for a 2.2 s carry before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "ball_carry",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "bump-nwpo-4320ac19-8622",
+    "track": "mined",
+    "replay": "replays/4320ac19-b0c2-47f6-94be-5872b2c67a9e.replay",
+    "ballchasing_id": "4320ac19-b0c2-47f6-94be-5872b2c67a9e",
+    "ballchasing_url": "https://ballchasing.com/replay/4320ac19-b0c2-47f6-94be-5872b2c67a9e",
+    "event_name": "RLCS 2026 Paris Major · semifinal · TWIS vs SR · G4",
+    "date": "2026-05-24",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "Nwpo",
+    "team": "blue",
+    "mechanics": [
+      "bump"
+    ],
+    "goal_tags": [
+      "bump_goal",
+      "counter_attack_goal",
+      "flip_into_ball_goal"
+    ],
+    "key_time": 86.222,
+    "clip_start": 82.447,
+    "clip_end": 87.947,
+    "goal_time": 86.997,
+    "events": [
+      {
+        "stream": "air_dribble",
+        "start_time": 79.59772,
+        "end_time": 82.497215,
+        "player": "Nwpo"
+      },
+      {
+        "stream": "bump",
+        "time": 86.22177,
+        "player": "Nwpo"
+      }
+    ],
+    "why": "Nwpo bumps the other car before M0nkey M00n scores.",
+    "confidence": "verified",
+    "primary_mechanic": "bump",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "bump-firstkiller-380ac043-24368",
+    "track": "mined",
+    "replay": "replays/380ac043-3ce6-4d6d-b04d-28bbf9a59d98.replay",
+    "ballchasing_id": "380ac043-3ce6-4d6d-b04d-28bbf9a59d98",
+    "ballchasing_url": "https://ballchasing.com/replay/380ac043-3ce6-4d6d-b04d-28bbf9a59d98",
+    "event_name": "RLCS 2026 Paris Major · semifinal · TWIS vs SR · G5",
+    "date": "2026-05-24",
+    "map": "Sovereign Heights (Dusk)",
+    "player": "Firstkiller",
+    "team": "orange",
+    "mechanics": [
+      "pass",
+      "bump"
+    ],
+    "goal_tags": [
+      "bump_goal",
+      "counter_attack_goal",
+      "flip_into_ball_goal",
+      "high_aerial_goal",
+      "long_distance_goal",
+      "passing_goal"
+    ],
+    "key_time": 243.682,
+    "clip_start": 241.302,
+    "clip_end": 246.802,
+    "goal_time": 245.852,
+    "events": [
+      {
+        "stream": "wall_aerial",
+        "start_time": 242.09358,
+        "end_time": 243.21597,
+        "player": "Firstkiller"
+      },
+      {
+        "stream": "pass",
+        "start_time": 243.21597,
+        "end_time": 244.3157,
+        "player": "Firstkiller"
+      },
+      {
+        "stream": "bump",
+        "time": 243.68175,
+        "player": "Firstkiller"
+      }
+    ],
+    "why": "Firstkiller bumps the other car before Racer scores.",
+    "confidence": "verified",
+    "primary_mechanic": "bump",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "bump-trk511-1d507433-11974",
+    "track": "mined",
+    "replay": "replays/1d507433-d66e-4b83-ab40-fa630ba16819.replay",
+    "ballchasing_id": "1d507433-d66e-4b83-ab40-fa630ba16819",
+    "ballchasing_url": "https://ballchasing.com/replay/1d507433-d66e-4b83-ab40-fa630ba16819",
+    "event_name": "RLCS 2026 Paris Major · grand final · KC vs TWIS · G3",
+    "date": "2026-05-24",
+    "map": "Mannfield (Dusk)",
+    "player": "trk511",
+    "team": "orange",
+    "mechanics": [
+      "bump",
+      "backboard"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "bump_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 119.748,
+    "clip_start": 117.744,
+    "clip_end": 123.244,
+    "goal_time": 122.294,
+    "events": [
+      {
+        "stream": "speed_flip",
+        "start_time": 117.16089,
+        "end_time": 117.79407,
+        "player": "trk511"
+      },
+      {
+        "stream": "bump",
+        "time": 119.74839,
+        "player": "trk511"
+      },
+      {
+        "stream": "backboard",
+        "time": 119.993645,
+        "player": "trk511"
+      },
+      {
+        "stream": "speed_flip",
+        "start_time": 121.39374,
+        "end_time": 122.02692,
+        "player": "trk511"
+      }
+    ],
+    "why": "trk511 bumps the other car before Nwpo scores.",
+    "confidence": "verified",
+    "primary_mechanic": "bump",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "demolition-dralii-b0b25dc3-35151",
+    "track": "mined",
+    "replay": "replays/b0b25dc3-e440-43c7-808e-0c845d8531d0.replay",
+    "ballchasing_id": "b0b25dc3-e440-43c7-808e-0c845d8531d0",
+    "ballchasing_url": "https://ballchasing.com/replay/b0b25dc3-e440-43c7-808e-0c845d8531d0",
+    "event_name": "RLCS 2026 World Championship · semifinal · KC vs FLCN · G4",
+    "date": "2026-09-20",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "dralii",
+    "team": "orange",
+    "mechanics": [
+      "speed_flip",
+      "demolition"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "demo_goal",
+      "flip_into_ball_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 351.512,
+    "clip_start": 347.665,
+    "clip_end": 353.165,
+    "goal_time": 352.215,
+    "events": [
+      {
+        "stream": "speed_flip",
+        "start_time": 351.37894,
+        "end_time": 352.0133,
+        "player": "dralii"
+      },
+      {
+        "stream": "demolition",
+        "time": 351.51224,
+        "player": "dralii"
+      }
+    ],
+    "why": "dralii demolishes the other car before Kiileerrz scores.",
+    "confidence": "verified",
+    "primary_mechanic": "demolition",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "demolition-archie-341a5f01-13595",
+    "track": "mined",
+    "replay": "replays/341a5f01-22e6-4473-856e-414cae1e2181.replay",
+    "ballchasing_id": "341a5f01-22e6-4473-856e-414cae1e2181",
+    "ballchasing_url": "https://ballchasing.com/replay/341a5f01-22e6-4473-856e-414cae1e2181",
+    "event_name": "RLCS 2026 Boston Major · semifinal · FLCN vs M8 · G4",
+    "date": "2026-02-22",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "Archie",
+    "team": "orange",
+    "mechanics": [
+      "demolition"
+    ],
+    "goal_tags": [
+      "bump_goal",
+      "demo_goal",
+      "flip_into_ball_goal",
+      "high_aerial_goal",
+      "sustained_pressure_goal"
+    ],
+    "key_time": 135.95,
+    "clip_start": 132.269,
+    "clip_end": 137.769,
+    "goal_time": 136.819,
+    "events": [
+      {
+        "stream": "demolition",
+        "time": 135.9504,
+        "player": "Archie"
+      }
+    ],
+    "why": "Archie demolishes the other car before nass scores.",
+    "confidence": "verified",
+    "primary_mechanic": "demolition",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "demolition-rw9-03168ae0-6585",
+    "track": "mined",
+    "replay": "replays/03168ae0-f1c6-4488-b541-0beda66360ba.replay",
+    "ballchasing_id": "03168ae0-f1c6-4488-b541-0beda66360ba",
+    "ballchasing_url": "https://ballchasing.com/replay/03168ae0-f1c6-4488-b541-0beda66360ba",
+    "event_name": "RLCS 2026 Boston Major · semifinal · FLCN vs M8 · G6",
+    "date": "2026-02-22",
+    "map": "Neo Tokyo (Standard)",
+    "player": "Rw9",
+    "team": "blue",
+    "mechanics": [
+      "pass",
+      "demolition"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "counter_attack_goal",
+      "demo_goal",
+      "high_aerial_goal",
+      "one_timer_goal",
+      "passing_goal"
+    ],
+    "key_time": 65.851,
+    "clip_start": 61.484,
+    "clip_end": 67.701,
+    "goal_time": 66.751,
+    "events": [
+      {
+        "stream": "pass",
+        "start_time": 63.184147,
+        "end_time": 65.78471,
+        "player": "Rw9"
+      },
+      {
+        "stream": "demolition",
+        "time": 65.851364,
+        "player": "Rw9"
+      }
+    ],
+    "why": "Rw9 demolishes the other car before dralii scores.",
+    "confidence": "verified",
+    "primary_mechanic": "demolition",
+    "rank_in_mechanic": 3
+  },
+  {
+    "id": "backboard-nass-fdd4ec85-42343",
+    "track": "mined",
+    "replay": "replays/fdd4ec85-1b91-4bbc-9121-6d756c12738f.replay",
+    "ballchasing_id": "fdd4ec85-1b91-4bbc-9121-6d756c12738f",
+    "ballchasing_url": "https://ballchasing.com/replay/fdd4ec85-1b91-4bbc-9121-6d756c12738f",
+    "event_name": "RLCS 2026 World Championship · 1v1 grand final · NWPO vs NASS · G3",
+    "date": "2026-09-18",
+    "map": "Urban Central (Night)",
+    "player": "nass",
+    "team": "orange",
+    "mechanics": [
+      "backboard",
+      "double_tap"
+    ],
+    "goal_tags": [
+      "double_tap_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 423.439,
+    "clip_start": 419.925,
+    "clip_end": 425.425,
+    "goal_time": 424.475,
+    "events": [
+      {
+        "stream": "wall_aerial",
+        "start_time": 420.83994,
+        "end_time": 421.67307,
+        "player": "nass"
+      },
+      {
+        "stream": "center",
+        "start_time": 421.67307,
+        "end_time": 423.67276,
+        "player": "nass"
+      },
+      {
+        "stream": "backboard",
+        "time": 423.43948,
+        "player": "nass"
+      },
+      {
+        "stream": "double_tap",
+        "start_time": 423.43948,
+        "end_time": 424.00604,
+        "player": "nass"
+      }
+    ],
+    "why": "nass puts the ball off the opponent’s backboard and creates a follow-up before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "backboard",
+    "rank_in_mechanic": 1
+  },
+  {
+    "id": "backboard-reveal-b4c832b3-21838",
+    "track": "mined",
+    "replay": "replays/b4c832b3-b299-46a5-8def-a355f60b05dd.replay",
+    "ballchasing_id": "b4c832b3-b299-46a5-8def-a355f60b05dd",
+    "ballchasing_url": "https://ballchasing.com/replay/b4c832b3-b299-46a5-8def-a355f60b05dd",
+    "event_name": "RLCS 2026 World Championship · semifinal · FUT vs SSG · G4",
+    "date": "2026-09-20",
+    "map": "Utopia Coliseum (Dusk)",
+    "player": "reveal",
+    "team": "orange",
+    "mechanics": [
+      "backboard",
+      "double_tap"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "counter_attack_goal",
+      "double_tap_goal",
+      "high_aerial_goal"
+    ],
+    "key_time": 218.381,
+    "clip_start": 214.898,
+    "clip_end": 220.398,
+    "goal_time": 219.448,
+    "events": [
+      {
+        "stream": "wall_aerial",
+        "start_time": 215.61475,
+        "end_time": 217.0813,
+        "player": "reveal"
+      },
+      {
+        "stream": "center",
+        "start_time": 217.0813,
+        "end_time": 218.0146,
+        "player": "reveal"
+      },
+      {
+        "stream": "backboard",
+        "time": 218.38121,
+        "player": "reveal"
+      },
+      {
+        "stream": "double_tap",
+        "start_time": 218.38121,
+        "end_time": 218.91446,
+        "player": "reveal"
+      }
+    ],
+    "why": "reveal puts the ball off the opponent’s backboard and creates a follow-up before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "backboard",
+    "rank_in_mechanic": 2
+  },
+  {
+    "id": "backboard-nass-68ef5d5f-20940",
+    "track": "mined",
+    "replay": "replays/68ef5d5f-397e-472c-9385-4fd4f8941008.replay",
+    "ballchasing_id": "68ef5d5f-397e-472c-9385-4fd4f8941008",
+    "ballchasing_url": "https://ballchasing.com/replay/68ef5d5f-397e-472c-9385-4fd4f8941008",
+    "event_name": "RLCS 2026 Boston Major · grand final · M8 vs VIT · G5",
+    "date": "2026-02-22",
+    "map": "Parc de Paris",
+    "player": "nass",
+    "team": "blue",
+    "mechanics": [
+      "backboard",
+      "double_tap"
+    ],
+    "goal_tags": [
+      "aerial_goal",
+      "double_tap_goal",
+      "high_aerial_goal",
+      "kickoff_goal"
+    ],
+    "key_time": 209.404,
+    "clip_start": 205.722,
+    "clip_end": 211.222,
+    "goal_time": 210.272,
+    "events": [
+      {
+        "stream": "center",
+        "start_time": 208.13557,
+        "end_time": 208.60371,
+        "player": "nass"
+      },
+      {
+        "stream": "backboard",
+        "time": 209.40364,
+        "player": "nass"
+      },
+      {
+        "stream": "double_tap",
+        "start_time": 209.40364,
+        "end_time": 209.80357,
+        "player": "nass"
+      }
+    ],
+    "why": "nass puts the ball off the opponent’s backboard and creates a follow-up before scoring.",
+    "confidence": "verified",
+    "primary_mechanic": "backboard",
+    "rank_in_mechanic": 3
+  }
+]

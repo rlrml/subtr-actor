@@ -91,6 +91,10 @@ threat-model-train *args:
 whiff-model *args:
     {{nix_shell_bash}} 'cd scripts/whiff_model && uv run --locked python whifflab.py {{args}}'
 
+# Run a promo-video script (bakkesmod/dev/promo/README.md), e.g. `just promo assemble edit/edl.json`.
+promo *args:
+    {{nix_shell_bash}} 'bakkesmod/dev/promo/promo {{args}}'
+
 # Unit tests for the whiff-learning workflow.
 test-whiff-model:
     {{nix_shell_bash}} 'cd scripts/whiff_model && uv run --locked python -m unittest whiff_model_tests'

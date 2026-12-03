@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Run a promo script in the locked Python environment: promo <script> [args...]
+# e.g. `promo assemble edit/edl.json --draft`, `promo research/mine`.
+# Relative paths resolve against this directory.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script="${1:?usage: promo <script> [args...]}"
+shift
+cd "$here"
+exec uv run --locked --project "$here" python "scripts/${script%.py}.py" "$@"

@@ -1,0 +1,610 @@
+{
+ "clips": [
+  {
+   "id": "oski-pancake-boston-2026",
+   "candidate": "oski-pancake-boston-2026",
+   "start": 221.8,
+   "end": 230.49,
+   "slomo": [
+    [
+     226.39,
+     226.94,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "kiileerrz-backwards-worlds-2026",
+   "candidate": "kiileerrz-backwards-worlds-2026",
+   "start": 106.6,
+   "end": 117.03,
+   "slomo": [
+    [
+     112.47,
+     113.02,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "daniel-last-second-reset-copenhagen-2024",
+   "candidate": "daniel-last-second-reset-copenhagen-2024",
+   "start": 357.9,
+   "end": 367.53,
+   "slomo": [
+    [
+     363.67,
+     364.22,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "daniel-finals-reset-worlds-2025",
+   "candidate": "daniel-finals-reset-worlds-2025",
+   "start": 303.4,
+   "end": 312.35,
+   "slomo": [
+    [
+     308.09,
+     308.64,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "vatira-ceiling-backboard-boston-2026",
+   "candidate": "vatira-ceiling-backboard-boston-2026",
+   "start": 217.06,
+   "end": 224.61,
+   "slomo": [
+    [
+     219.38,
+     219.93,
+     0.4
+    ],
+    [
+     221.11,
+     221.66,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "alpha54-reset-double-boston-2023",
+   "candidate": "alpha54-reset-double-boston-2023",
+   "start": 334.95,
+   "end": 342.5,
+   "slomo": [
+    [
+     338.4,
+     339.45,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "trk-overtime-double-boston-2026",
+   "candidate": "trk-overtime-double-boston-2026",
+   "start": 464.6,
+   "end": 473.95,
+   "slomo": [
+    [
+     469.84,
+     470.39,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "zen-rule-one-ceiling-double-boston-2023",
+   "candidate": "zen-rule-one-ceiling-double-boston-2023",
+   "start": 136.5,
+   "end": 146.67,
+   "slomo": [
+    [
+     142.64,
+     143.19,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "vatira-paris-final-reset-double-2026",
+   "candidate": "vatira-paris-final-reset-double-2026",
+   "start": 184.7,
+   "end": 194.47,
+   "slomo": [
+    [
+     190.37,
+     190.92,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "zen-signature-shot-worlds-2023",
+   "candidate": "zen-signature-shot-worlds-2023",
+   "start": 410.3,
+   "end": 419.47,
+   "slomo": [
+    [
+     415.16,
+     415.71,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "joyo-ceiling-to-ground-london-2022",
+   "candidate": "joyo-ceiling-to-ground-london-2022",
+   "start": 116.9,
+   "end": 126.66,
+   "slomo": [
+    [
+     121.53,
+     122.08,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "squishy-ceiling-shot-worlds-2017",
+   "candidate": "squishy-ceiling-shot-worlds-2017",
+   "start": 316.2,
+   "end": 326.26,
+   "slomo": []
+  },
+  {
+   "id": "daniel-1v3-geng-2024",
+   "candidate": "daniel-1v3-geng-2024",
+   "start": 483.7,
+   "end": 494.17,
+   "slomo": [
+    [
+     490.66,
+     491.21,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "jstn-this-is-rocket-league-2018",
+   "candidate": "jstn-this-is-rocket-league-2018",
+   "start": 417.8,
+   "end": 427.51,
+   "slomo": []
+  },
+  {
+   "id": "joyo-reverse-wavedash-boston-2026",
+   "candidate": "joyo-reverse-wavedash-boston-2026",
+   "start": 153.0,
+   "end": 162.6,
+   "slomo": []
+  },
+  {
+   "id": "flip-reset-little-cat-758d76a0-82792",
+   "candidate": "flip-reset-little-cat-758d76a0-82792",
+   "start": 822.75,
+   "end": 834.15,
+   "slomo": [
+    [
+     823.45,
+     824.0,
+     0.4
+    ],
+    [
+     826.63,
+     827.18,
+     0.4
+    ],
+    [
+     828.79,
+     829.34,
+     0.4
+    ],
+    [
+     831.12,
+     831.67,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "flip-reset-hykrow-3-1c6b27f5-12685",
+   "candidate": "flip-reset-hykrow-3-1c6b27f5-12685",
+   "start": 120.45,
+   "end": 131.9,
+   "slomo": [
+    [
+     122.73,
+     123.28,
+     0.4
+    ],
+    [
+     125.29,
+     125.84,
+     0.4
+    ],
+    [
+     127.43,
+     127.98,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "flip-reset-twitch-tv-nixus-josh-501e02f9-14112",
+   "candidate": "flip-reset-twitch-tv-nixus-josh-501e02f9-14112",
+   "start": 133.06,
+   "end": 143.86,
+   "slomo": [
+    [
+     136.79,
+     137.34,
+     0.4
+    ],
+    [
+     139.36,
+     139.91,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "flip-reset-little-cat-53952253-63759",
+   "candidate": "flip-reset-little-cat-53952253-63759",
+   "start": 631.6,
+   "end": 642.55,
+   "slomo": [
+    [
+     633.35,
+     633.9,
+     0.4
+    ],
+    [
+     636.3,
+     636.85,
+     0.4
+    ],
+    [
+     638.69,
+     639.51,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "double-tap-dralii-1494f495-13343",
+   "candidate": "double-tap-dralii-1494f495-13343",
+   "start": 128.34,
+   "end": 136.04,
+   "slomo": [
+    [
+     131.57,
+     132.12,
+     0.4
+    ],
+    [
+     133.1,
+     133.65,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "double-tap-diaz-ff03e24e-44756",
+   "candidate": "double-tap-diaz-ff03e24e-44756",
+   "start": 443.05,
+   "end": 450.6,
+   "slomo": [
+    [
+     447.26,
+     447.81,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "double-tap-nass-31bc65a4-48623",
+   "candidate": "double-tap-nass-31bc65a4-48623",
+   "start": 481.39,
+   "end": 488.94,
+   "slomo": [
+    [
+     485.77,
+     486.32,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "double-tap-cheese-b4c832b3-41551",
+   "candidate": "double-tap-cheese-b4c832b3-41551",
+   "start": 410.8,
+   "end": 418.35,
+   "slomo": [
+    [
+     413.75,
+     414.3,
+     0.4
+    ],
+    [
+     414.75,
+     415.3,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "ceiling-shot-rw9-d32c3cd5-8101",
+   "candidate": "ceiling-shot-rw9-d32c3cd5-8101",
+   "start": 76.8,
+   "end": 84.35,
+   "slomo": [
+    [
+     79.85,
+     80.4,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "ceiling-shot-alpha54-2a09f8f7-25829",
+   "candidate": "ceiling-shot-alpha54-2a09f8f7-25829",
+   "start": 255.13,
+   "end": 262.76,
+   "slomo": [
+    [
+     257.23,
+     257.78,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "ceiling-shot-rw9-c864a1e4-17939",
+   "candidate": "ceiling-shot-rw9-c864a1e4-17939",
+   "start": 175.15,
+   "end": 182.7,
+   "slomo": [
+    [
+     178.0,
+     178.55,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "ceiling-shot-nass-68ef5d5f-30797",
+   "candidate": "ceiling-shot-nass-68ef5d5f-30797",
+   "start": 303.44,
+   "end": 312.17,
+   "slomo": [
+    [
+     305.54,
+     306.09,
+     0.4
+    ],
+    [
+     307.31,
+     307.86,
+     0.4
+    ],
+    [
+     308.71,
+     309.26,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "air-dribble-dralii-12b00b9b-14023",
+   "candidate": "air-dribble-dralii-12b00b9b-14023",
+   "start": 138.39,
+   "end": 149.34,
+   "slomo": [
+    [
+     143.17,
+     143.72,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "air-dribble-nass-2da9cf38-26109",
+   "candidate": "air-dribble-nass-2da9cf38-26109",
+   "start": 259.08,
+   "end": 270.03,
+   "slomo": [
+    [
+     265.36,
+     265.91,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "air-dribble-nwpo-cd6d1203-25295",
+   "candidate": "air-dribble-nwpo-cd6d1203-25295",
+   "start": 250.97,
+   "end": 261.92,
+   "slomo": []
+  },
+  {
+   "id": "air-dribble-nixus-dan-2e58f4e9-1998",
+   "candidate": "air-dribble-nixus-dan-2e58f4e9-1998",
+   "start": 18.3,
+   "end": 29.25,
+   "slomo": [
+    [
+     23.49,
+     24.04,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "flick-nwpo-31bc65a4-7666",
+   "candidate": "flick-nwpo-31bc65a4-7666",
+   "start": 72.6,
+   "end": 80.43,
+   "slomo": [
+    [
+     74.7,
+     75.25,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "flick-dralii-ff03e24e-55887",
+   "candidate": "flick-dralii-ff03e24e-55887",
+   "start": 554.53,
+   "end": 562.08,
+   "slomo": [
+    [
+     557.93,
+     558.48,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "flick-nwpo-8751c5fc-37432",
+   "candidate": "flick-nwpo-8751c5fc-37432",
+   "start": 369.69,
+   "end": 377.53,
+   "slomo": [
+    [
+     371.79,
+     372.34,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "flick-nwpo-cd6d1203-46481",
+   "candidate": "flick-nwpo-cd6d1203-46481",
+   "start": 460.35,
+   "end": 468.09,
+   "slomo": [
+    [
+     462.45,
+     463.0,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "wall-aerial-shot-exotiik-88ae216a-30318",
+   "candidate": "wall-aerial-shot-exotiik-88ae216a-30318",
+   "start": 298.84,
+   "end": 306.39,
+   "slomo": [
+    [
+     301.02,
+     301.57,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "wall-aerial-shot-rw9-c8e1c067-4486",
+   "candidate": "wall-aerial-shot-rw9-c8e1c067-4486",
+   "start": 41.62,
+   "end": 49.17,
+   "slomo": [
+    [
+     44.4,
+     44.95,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "wall-aerial-shot-archie-fe7c520c-23667",
+   "candidate": "wall-aerial-shot-archie-fe7c520c-23667",
+   "start": 232.88,
+   "end": 240.45,
+   "slomo": [
+    [
+     234.98,
+     235.53,
+     0.4
+    ],
+    [
+     235.81,
+     236.36,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "one-timer-diaz-824957ed-13780",
+   "candidate": "one-timer-diaz-824957ed-13780",
+   "start": 132.99,
+   "end": 140.54,
+   "slomo": [
+    [
+     136.45,
+     137.0,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "one-timer-kiileerrz-e1f9f5c7-17347",
+   "candidate": "one-timer-kiileerrz-e1f9f5c7-17347",
+   "start": 169.29,
+   "end": 176.84,
+   "slomo": [
+    [
+     171.45,
+     172.0,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "one-timer-nass-6a057075-43904",
+   "candidate": "one-timer-nass-6a057075-43904",
+   "start": 434.7,
+   "end": 442.25,
+   "slomo": [
+    [
+     437.08,
+     437.63,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "pass-atow-a80a8f5e-49958",
+   "candidate": "pass-atow-a80a8f5e-49958",
+   "start": 493.91,
+   "end": 502.62,
+   "slomo": [
+    [
+     496.01,
+     496.56,
+     0.4
+    ]
+   ]
+  },
+  {
+   "id": "pass-m0nkey-m00n-7b0ba899-40844",
+   "candidate": "pass-m0nkey-m00n-7b0ba899-40844",
+   "start": 403.79,
+   "end": 411.34,
+   "slomo": []
+  },
+  {
+   "id": "pass-nass-d32c3cd5-13190",
+   "candidate": "pass-nass-d32c3cd5-13190",
+   "start": 127.8,
+   "end": 135.34,
+   "slomo": []
+  }
+ ]
+}

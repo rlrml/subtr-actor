@@ -9,6 +9,9 @@ It reads the wine prefix, Proton build, and install path from Heroic's config
 (`~/.config/heroic`, app `Sugar`), launches the game offline with `-noeac`, and
 controls it through BakkesMod's RCON plugin.
 
+The test-bed build also has a replay director (`subtr_actor_director`) for
+scripted replay captures; [`promo/`](promo/README.md) uses it to make the promo video.
+
 ## Requirements
 
 - Rocket League installed through Heroic, and BakkesMod installed in the same

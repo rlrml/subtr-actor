@@ -1,0 +1,284 @@
+{
+  "plays": [
+    {
+      "id": "oski-pancake-boston-2026",
+      "ballchasing_id": "c5c469f7-6538-4c3b-b15a-95b1144df828",
+      "player": "Oski",
+      "goal": 228.09,
+      "primary": "flip_reset",
+      "matching": {
+        "flip_reset": 227.19,
+        "dodge_reset": 226.59
+      },
+      "clip": [
+        222.4,
+        229.8
+      ],
+      "why": "Oski’s Game 7 equalizer, BLAST’s top Boston Major goal, traps the ball against the backboard and uses the reset to force it through.",
+      "source": "https://blast.tv/rl/news/boston-major-highlights"
+    },
+    {
+      "id": "kiileerrz-backwards-worlds-2026",
+      "ballchasing_id": "c01eca0f-108d-47b7-a836-7e02aa104755",
+      "player": "Kiileerrz",
+      "goal": 114.634,
+      "primary": "flip_reset",
+      "matching": {
+        "air_dribble": 109.47,
+        "flip_reset": 113.434,
+        "dodge_reset": 112.67
+      },
+      "clip": [
+        107.2,
+        115.9
+      ],
+      "why": "Kiileerrz launches backwards, carries the ball out of the corner and resets over the defender for the eventual 2026 championship-winning goal.",
+      "source": "https://www.reddit.com/r/RocketLeagueEsports/comments/1wluazs/kiileerrz_starting_backwards_and_goes_up_and_over/"
+    },
+    {
+      "id": "daniel-last-second-reset-copenhagen-2024",
+      "ballchasing_id": "a357352e-80a6-487a-8a0d-45cfacd02b17",
+      "player": "Daniel",
+      "goal": 365.132,
+      "primary": "flip_reset",
+      "matching": {
+        "air_dribble": 361.63,
+        "flip_reset": 363.87,
+        "dodge_reset": 363.87
+      },
+      "clip": [
+        358.5,
+        366.6
+      ],
+      "why": "Daniel’s tight-angle flip reset sends Game 2 against Vitality to overtime with the regulation clock about to expire.",
+      "source": "https://www.reddit.com/r/RocketLeagueEsports/comments/1nkuwar/most_random_rlcs_goal_you_cant_forget/"
+    },
+    {
+      "id": "daniel-finals-reset-worlds-2025",
+      "ballchasing_id": "079aeaab-c0d3-4739-962f-03c054fc4ab6",
+      "player": "Daniel",
+      "goal": 309.953,
+      "primary": "flip_reset",
+      "matching": {
+        "flip_reset": 309.319,
+        "dodge_reset": 308.29
+      },
+      "clip": [
+        304.0,
+        311.1
+      ],
+      "why": "Daniel opens the 2025 World Championship grand final scoring with the flip reset singled out in the tournament’s highlight discussion.",
+      "source": "https://www.reddit.com/r/RocketLeagueEsports/comments/1ngyvk3/"
+    },
+    {
+      "id": "vatira-ceiling-backboard-boston-2026",
+      "ballchasing_id": "fee0e559-fe9a-47a4-9955-6ba34a8363cb",
+      "player": "vatira",
+      "goal": 222.213,
+      "primary": "double_tap",
+      "matching": {
+        "wall_aerial_shot": 221.712,
+        "backboard": 221.31,
+        "double_tap": 221.712
+      },
+      "why": "Vatira opens the series against NRG with the ceiling-to-backboard sequence BLAST called “Three is the magic number.”",
+      "source": "https://blast.tv/rl/news/boston-major-highlights"
+    },
+    {
+      "id": "alpha54-reset-double-boston-2023",
+      "ballchasing_id": "2a09f8f7-0f37-4b37-90c8-20633f9f1838",
+      "player": "Alpha54",
+      "goal": 340.096,
+      "primary": "double_tap",
+      "matching": {
+        "double_tap": 339.098,
+        "flip_reset": 339.862,
+        "dodge_reset": 339.098,
+        "backboard": 338.6
+      },
+      "why": "Alpha54 threatens a conventional double tap, takes a flip reset at the rebound and finishes it in the Boston bracket-reset clincher.",
+      "source": "https://www.reddit.com/r/RocketLeagueEsports/comments/1ly72fd/"
+    },
+    {
+      "id": "trk-overtime-double-boston-2026",
+      "ballchasing_id": "435d3b9a-1790-4c90-966f-740b986cb12a",
+      "player": "trk511",
+      "goal": 471.546,
+      "primary": "double_tap",
+      "matching": {
+        "double_tap": 470.443,
+        "backboard": 470.04
+      },
+      "clip": [
+        465.2,
+        473.1
+      ],
+      "why": "Trk survives the contact and doubles the rebound back toward the near post while falling away from net to win Game 4 in overtime.",
+      "source": "https://blast.tv/rl/news/boston-major-highlights"
+    },
+    {
+      "id": "zen-rule-one-ceiling-double-boston-2023",
+      "ballchasing_id": "614bb2e1-9c37-4c1f-8684-cb48eb62a7f4",
+      "player": "zen",
+      "goal": 144.272,
+      "primary": "double_tap",
+      "matching": {
+        "double_tap": 143.239,
+        "dodge_reset": 142.07,
+        "backboard": 142.84
+      },
+      "clip": [
+        137.1,
+        145.6
+      ],
+      "why": "Zen’s ceiling double against Rule One drops behind the defense in the 2023 Boston lower semifinal.",
+      "source": "https://www.reddit.com/r/RocketLeagueEsports/comments/14v5nyk/"
+    },
+    {
+      "id": "vatira-paris-final-reset-double-2026",
+      "ballchasing_id": "be1128ae-9059-4bd5-be1a-53a901aa30d2",
+      "player": "vatira",
+      "goal": 192.069,
+      "primary": "double_tap",
+      "matching": {
+        "flip_reset": 191.368,
+        "dodge_reset": 190.57,
+        "backboard": 191.068
+      },
+      "key_time": 192.036,
+      "clip": [
+        185.3,
+        193.5
+      ],
+      "why": "Vatira takes the reset and finishes through a contested backboard rebound in Paris, with the detector confirming the reset and backboard instead of the double-tap label.",
+      "source": "https://www.reddit.com/r/RocketLeagueEsports/comments/1wat9ov/top_10_plays_of_the_rlcs_season_made_by_you/"
+    },
+    {
+      "id": "zen-signature-shot-worlds-2023",
+      "ballchasing_id": "cd7ccc4d-331e-48b4-a430-a20aa8ed7f42",
+      "player": "zen",
+      "goal": 417.069,
+      "primary": "ceiling_shot",
+      "matching": {
+        "air_dribble": 412.25,
+        "ceiling_shot": 416.7
+      },
+      "clip": [
+        410.9,
+        418.7
+      ],
+      "why": "Zen brings out his signature air dribble into a ceiling shot in the last game of Vitality’s world-title sweep.",
+      "source": "https://www.reddit.com/r/RocketLeagueEsports/comments/15q7g9c/"
+    },
+    {
+      "id": "joyo-ceiling-to-ground-london-2022",
+      "ballchasing_id": "27e4ae3a-5b1c-4bec-84a5-b43b5fa98422",
+      "player": "Joyo",
+      "goal": 124.26,
+      "primary": "ceiling_shot",
+      "matching": {
+        "ceiling_shot": 122.89
+      },
+      "clip": [
+        117.5,
+        125.9
+      ],
+      "why": "Joyo’s London Major ceiling-to-ground double beats all three Falcons defenders with a follow-up off the floor at zero boost.",
+      "source": "https://www.reddit.com/r/RocketLeagueEsports/comments/vqqgck/rlcs_major_joyo/"
+    },
+    {
+      "id": "squishy-ceiling-shot-worlds-2017",
+      "ballchasing_id": "00842343-8cfd-4330-bc69-4defab69ab88",
+      "player": "C9 Squishy",
+      "goal": 323.857,
+      "primary": "ceiling_shot",
+      "matching": {},
+      "key_time": 323.243,
+      "clip": [
+        316.8,
+        325.3
+      ],
+      "why": "Squishy’s landmark Season 4 ceiling-shot equalizer against Method is present at 323.857 s, with the high-profile finish absent from the ceiling-shot stream.",
+      "source": "https://www.rocketleague.com/news/community-spotlight-unforgettable-moments?lang=en"
+    },
+    {
+      "id": "daniel-1v3-geng-2024",
+      "ballchasing_id": "d9ca011a-d028-40d6-bf20-15d17e27eb60",
+      "player": "Daniel",
+      "goal": 491.772,
+      "primary": "air_dribble",
+      "matching": {
+        "air_dribble": 485.69,
+        "flip_reset": 490.89,
+        "dodge_reset": 490.86,
+        "ball_carry": 490.6
+      },
+      "clip": [
+        484.3,
+        493.0
+      ],
+      "why": "Daniel turns a half-flip recovery into the famous solo air dribble and flip-reset overtime winner against Gen.G.",
+      "source": "https://www.reddit.com/r/RocketLeagueEsports/comments/1bjda83/"
+    },
+    {
+      "id": "jstn-this-is-rocket-league-2018",
+      "ballchasing_id": "b179ff00-73a6-4b26-b186-971319479097",
+      "player": "jstn.",
+      "goal": 425.11,
+      "primary": "one_timer",
+      "key_time": 424.045,
+      "clip": [
+        418.4,
+        427.0
+      ],
+      "why": "The “This is Rocket League!” zero-second equalizer has a high-aerial goal tag, while the aerial finish has no one-timer event.",
+      "source": "https://www.rocketleague.com/news/rlcs-x-games-pre-jump--weekend--1?lang=en"
+    },
+    {
+      "id": "joyo-reverse-wavedash-boston-2026",
+      "ballchasing_id": "4d94e854-62a0-4a27-ba6d-bb52fc57fe3f",
+      "player": "Joyo",
+      "goal": 160.203,
+      "primary": "wavedash",
+      "matching": {
+        "wavedash": 159.5,
+        "half_volley": 159.7
+      },
+      "clip": [
+        153.6,
+        161.7
+      ],
+      "why": "Joyo spins 180 degrees into the reverse wavedash under two defenders, the play BLAST dubbed “Put it in reverse, Terry!”",
+      "source": "https://blast.tv/rl/news/boston-major-highlights"
+    }
+  ],
+  "overrides": {
+    "flick": [
+      "flick-nwpo-31bc65a4-7666",
+      "flick-dralii-ff03e24e-55887",
+      "flick-nwpo-8751c5fc-37432"
+    ],
+    "double_tap": [
+      "double-tap-dralii-1494f495-13343",
+      "double-tap-diaz-ff03e24e-44756",
+      "double-tap-nass-31bc65a4-48623"
+    ],
+    "air_dribble": [
+      "air-dribble-dralii-12b00b9b-14023",
+      "air-dribble-nass-2da9cf38-26109",
+      "air-dribble-nwpo-cd6d1203-25295"
+    ],
+    "flip_reset": [
+      "flip-reset-little-cat-758d76a0-82792",
+      "flip-reset-hykrow-3-1c6b27f5-12685",
+      "flip-reset-twitch-tv-nixus-josh-501e02f9-14112",
+      "flip-reset-little-cat-53952253-63759"
+    ]
+  },
+  "dropped": [
+    "Daniel’s Copenhagen “impossible angle” against BDS. The quarterfinal files are public and were scanned, but the broadcast clip could not be confidently matched to one detector touch.",
+    "Daniel’s 73 mph reset musty at 2026 Worlds. The available FUT series files contain several Daniel solo goals, and the clip could not be tied to a unique replay touch with enough confidence.",
+    "Squishy’s Season 6 flip-reset setup for Torment. The grand-final replay group was found, but the exact game and touch were left unverified.",
+    "Deevo’s Season 3 double touch. Public event groups were found, but the clip’s exact replay and timestamp were left unverified."
+  ]
+}

@@ -1,0 +1,1324 @@
+[
+ {
+  "id": "oski-pancake-boston-2026",
+  "replay": "replays/c5c469f7-6538-4c3b-b15a-95b1144df828.replay",
+  "player": "Oski",
+  "camera": "PlayerView",
+  "start_frame": 5810,
+  "end_frame": 6030,
+  "cues": [
+   [
+    5948,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    5965,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 221.8,
+   "end": 230.49
+  }
+ },
+ {
+  "id": "kiileerrz-backwards-worlds-2026",
+  "replay": "replays/c01eca0f-108d-47b7-a836-7e02aa104755.replay",
+  "player": "Kiileerrz",
+  "camera": "PlayerView",
+  "start_frame": 2340,
+  "end_frame": 2612,
+  "cues": [
+   [
+    2516,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    2533,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 106.6,
+   "end": 117.03
+  }
+ },
+ {
+  "id": "daniel-last-second-reset-copenhagen-2024",
+  "replay": "replays/a357352e-80a6-487a-8a0d-45cfacd02b17.replay",
+  "player": "Daniel",
+  "camera": "PlayerView",
+  "start_frame": 9536,
+  "end_frame": 9784,
+  "cues": [
+   [
+    9709,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    9726,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 357.9,
+   "end": 367.53
+  }
+ },
+ {
+  "id": "daniel-finals-reset-worlds-2025",
+  "replay": "replays/079aeaab-c0d3-4739-962f-03c054fc4ab6.replay",
+  "player": "Daniel",
+  "camera": "PlayerView",
+  "start_frame": 3198,
+  "end_frame": 3374,
+  "cues": [
+   [
+    3308,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    3321,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 303.4,
+   "end": 312.35
+  }
+ },
+ {
+  "id": "vatira-ceiling-backboard-boston-2026",
+  "replay": "replays/fee0e559-fe9a-47a4-9955-6ba34a8363cb.replay",
+  "player": "vatira",
+  "camera": "PlayerView",
+  "start_frame": 2811,
+  "end_frame": 2996,
+  "cues": [
+   [
+    2880,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    2897,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    2932,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    2949,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 217.06,
+   "end": 224.61
+  }
+ },
+ {
+  "id": "alpha54-reset-double-boston-2023",
+  "replay": "replays/2a09f8f7-0f37-4b37-90c8-20633f9f1838.replay",
+  "player": "Alpha54",
+  "camera": "PlayerView",
+  "start_frame": 8170,
+  "end_frame": 8355,
+  "cues": [
+   [
+    8274,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    8305,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 334.95,
+   "end": 342.5
+  }
+ },
+ {
+  "id": "trk-overtime-double-boston-2026",
+  "replay": "replays/435d3b9a-1790-4c90-966f-740b986cb12a.replay",
+  "player": "trk511",
+  "camera": "PlayerView",
+  "start_frame": 12599,
+  "end_frame": 12806,
+  "cues": [
+   [
+    12756,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    12772,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 464.6,
+   "end": 473.95
+  }
+ },
+ {
+  "id": "zen-rule-one-ceiling-double-boston-2023",
+  "replay": "replays/614bb2e1-9c37-4c1f-8684-cb48eb62a7f4.replay",
+  "player": "zen",
+  "camera": "PlayerView",
+  "start_frame": 3264,
+  "end_frame": 3528,
+  "cues": [
+   [
+    3448,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    3465,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 136.5,
+   "end": 146.67
+  }
+ },
+ {
+  "id": "vatira-paris-final-reset-double-2026",
+  "replay": "replays/be1128ae-9059-4bd5-be1a-53a901aa30d2.replay",
+  "player": "vatira",
+  "camera": "PlayerView",
+  "start_frame": 4697,
+  "end_frame": 4949,
+  "cues": [
+   [
+    4867,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    4884,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 184.7,
+   "end": 194.47
+  }
+ },
+ {
+  "id": "zen-signature-shot-worlds-2023",
+  "replay": "replays/cd7ccc4d-331e-48b4-a430-a20aa8ed7f42.replay",
+  "player": "zen",
+  "camera": "PlayerView",
+  "start_frame": 1499,
+  "end_frame": 1732,
+  "cues": [
+   [
+    1644,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    1660,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 410.3,
+   "end": 419.47
+  }
+ },
+ {
+  "id": "joyo-ceiling-to-ground-london-2022",
+  "replay": "replays/27e4ae3a-5b1c-4bec-84a5-b43b5fa98422.replay",
+  "player": "Joyo",
+  "camera": "PlayerView",
+  "start_frame": 2904,
+  "end_frame": 3155,
+  "cues": [
+   [
+    3042,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    3059,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 116.9,
+   "end": 126.66
+  }
+ },
+ {
+  "id": "squishy-ceiling-shot-worlds-2017",
+  "replay": "replays/00842343-8cfd-4330-bc69-4defab69ab88.replay",
+  "player": "C9 Squishy",
+  "camera": "PlayerView",
+  "start_frame": 7635,
+  "end_frame": 7885,
+  "cues": [],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 316.2,
+   "end": 326.26
+  }
+ },
+ {
+  "id": "daniel-1v3-geng-2024",
+  "replay": "replays/d9ca011a-d028-40d6-bf20-15d17e27eb60.replay",
+  "player": "Daniel",
+  "camera": "PlayerView",
+  "start_frame": 9889,
+  "end_frame": 10108,
+  "cues": [
+   [
+    10079,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    10094,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 483.7,
+   "end": 494.17
+  }
+ },
+ {
+  "id": "jstn-this-is-rocket-league-2018",
+  "replay": "replays/b179ff00-73a6-4b26-b186-971319479097.replay",
+  "player": "jstn.",
+  "camera": "PlayerView",
+  "start_frame": 7390,
+  "end_frame": 7563,
+  "cues": [],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 417.8,
+   "end": 427.51
+  }
+ },
+ {
+  "id": "joyo-reverse-wavedash-boston-2026",
+  "replay": "replays/4d94e854-62a0-4a27-ba6d-bb52fc57fe3f.replay",
+  "player": "Joyo",
+  "camera": "PlayerView",
+  "start_frame": 3990,
+  "end_frame": 4235,
+  "cues": [],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 153.0,
+   "end": 162.6
+  }
+ },
+ {
+  "id": "flip-reset-little-cat-758d76a0-82792",
+  "replay": "replays/758d76a0-738a-4dca-9cca-f8709796912d.replay",
+  "player": "LITTLE CAT",
+  "camera": "PlayerView",
+  "start_frame": 21581,
+  "end_frame": 21851,
+  "cues": [
+   [
+    21602,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    21619,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    21698,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    21714,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    21763,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    21779,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    21833,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    21850,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 822.75,
+   "end": 834.15
+  }
+ },
+ {
+  "id": "flip-reset-hykrow-3-1c6b27f5-12685",
+  "replay": "replays/1c6b27f5-9c75-4c15-aa26-e15fd8e355d7.replay",
+  "player": "hykrow :3",
+  "camera": "PlayerView",
+  "start_frame": 2446,
+  "end_frame": 2748,
+  "cues": [
+   [
+    2514,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    2531,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    2591,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    2607,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    2655,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    2672,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 120.45,
+   "end": 131.9
+  }
+ },
+ {
+  "id": "flip-reset-twitch-tv-nixus-josh-501e02f9-14112",
+  "replay": "replays/501e02f9-bee3-426a-980e-f15593306e54.replay",
+  "player": "Twitch.tv/nixus_josh",
+  "camera": "PlayerView",
+  "start_frame": 3393,
+  "end_frame": 3676,
+  "cues": [
+   [
+    3505,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    3521,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    3582,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    3599,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 133.06,
+   "end": 143.86
+  }
+ },
+ {
+  "id": "flip-reset-little-cat-53952253-63759",
+  "replay": "replays/53952253-80fe-4c7f-a90e-40b5bf93a753.replay",
+  "player": "LITTLE CAT",
+  "camera": "PlayerView",
+  "start_frame": 16198,
+  "end_frame": 16487,
+  "cues": [
+   [
+    16251,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    16268,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    16340,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    16357,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    16412,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    16437,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 631.6,
+   "end": 642.55
+  }
+ },
+ {
+  "id": "double-tap-dralii-1494f495-13343",
+  "replay": "replays/1494f495-b8d4-42c7-acef-0dce6feb4307.replay",
+  "player": "dralii",
+  "camera": "PlayerView",
+  "start_frame": 3413,
+  "end_frame": 3603,
+  "cues": [
+   [
+    3510,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    3527,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    3556,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    3572,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 128.34,
+   "end": 136.04
+  }
+ },
+ {
+  "id": "double-tap-diaz-ff03e24e-44756",
+  "replay": "replays/ff03e24e-b4be-47ee-b74d-56734ee4d4fc.replay",
+  "player": "diaz",
+  "camera": "PlayerView",
+  "start_frame": 7236,
+  "end_frame": 7421,
+  "cues": [
+   [
+    7362,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    7378,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 443.05,
+   "end": 450.6
+  }
+ },
+ {
+  "id": "double-tap-nass-31bc65a4-48623",
+  "replay": "replays/31bc65a4-b1da-4f78-8ccb-5b2beb98bf07.replay",
+  "player": "nass",
+  "camera": "PlayerView",
+  "start_frame": 11627,
+  "end_frame": 11818,
+  "cues": [
+   [
+    11758,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    11774,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 481.39,
+   "end": 488.94
+  }
+ },
+ {
+  "id": "double-tap-cheese-b4c832b3-41551",
+  "replay": "replays/b4c832b3-b299-46a5-8def-a355f60b05dd.replay",
+  "player": "CHEESE.",
+  "camera": "PlayerView",
+  "start_frame": 8572,
+  "end_frame": 8757,
+  "cues": [
+   [
+    8661,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    8677,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    8690,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    8707,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 410.8,
+   "end": 418.35
+  }
+ },
+ {
+  "id": "ceiling-shot-rw9-d32c3cd5-8101",
+  "replay": "replays/d32c3cd5-b113-4c87-b052-fde3fb266d18.replay",
+  "player": "Rw9",
+  "camera": "PlayerView",
+  "start_frame": 1722,
+  "end_frame": 1907,
+  "cues": [
+   [
+    1813,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    1830,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 76.8,
+   "end": 84.35
+  }
+ },
+ {
+  "id": "ceiling-shot-alpha54-2a09f8f7-25829",
+  "replay": "replays/2a09f8f7-0f37-4b37-90c8-20633f9f1838.replay",
+  "player": "Alpha54",
+  "camera": "PlayerView",
+  "start_frame": 6317,
+  "end_frame": 6505,
+  "cues": [
+   [
+    6380,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    6397,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 255.13,
+   "end": 262.76
+  }
+ },
+ {
+  "id": "ceiling-shot-rw9-c864a1e4-17939",
+  "replay": "replays/c864a1e4-d21f-49fb-8556-31a48c7758b3.replay",
+  "player": "Rw9",
+  "camera": "PlayerView",
+  "start_frame": 4344,
+  "end_frame": 4528,
+  "cues": [
+   [
+    4428,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    4445,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 175.15,
+   "end": 182.7
+  }
+ },
+ {
+  "id": "ceiling-shot-nass-68ef5d5f-30797",
+  "replay": "replays/68ef5d5f-397e-472c-9385-4fd4f8941008.replay",
+  "player": "nass",
+  "camera": "PlayerView",
+  "start_frame": 5482,
+  "end_frame": 5703,
+  "cues": [
+   [
+    5545,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    5561,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    5598,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    5615,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    5640,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    5657,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 303.44,
+   "end": 312.17
+  }
+ },
+ {
+  "id": "air-dribble-dralii-12b00b9b-14023",
+  "replay": "replays/12b00b9b-39c0-4097-bc39-cdd09ed723e7.replay",
+  "player": "dralii",
+  "camera": "PlayerView",
+  "start_frame": 3543,
+  "end_frame": 3829,
+  "cues": [
+   [
+    3686,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    3702,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 138.39,
+   "end": 149.34
+  }
+ },
+ {
+  "id": "air-dribble-nass-2da9cf38-26109",
+  "replay": "replays/2da9cf38-5af3-4165-904b-7824dc2e2c37.replay",
+  "player": "nass",
+  "camera": "PlayerView",
+  "start_frame": 6658,
+  "end_frame": 6948,
+  "cues": [
+   [
+    6846,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    6862,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 259.08,
+   "end": 270.03
+  }
+ },
+ {
+  "id": "air-dribble-nwpo-cd6d1203-25295",
+  "replay": "replays/cd6d1203-bfa0-4138-8789-39793ca74000.replay",
+  "player": "Nwpo",
+  "camera": "PlayerView",
+  "start_frame": 3493,
+  "end_frame": 3780,
+  "cues": [],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 250.97,
+   "end": 261.92
+  }
+ },
+ {
+  "id": "air-dribble-nixus-dan-2e58f4e9-1998",
+  "replay": "replays/2e58f4e9-eb69-4ef7-aff3-74828c58c948.replay",
+  "player": "Nixus Dan",
+  "camera": "PlayerView",
+  "start_frame": 274,
+  "end_frame": 562,
+  "cues": [
+   [
+    430,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    447,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 18.3,
+   "end": 29.25
+  }
+ },
+ {
+  "id": "flick-nwpo-31bc65a4-7666",
+  "replay": "replays/31bc65a4-b1da-4f78-8ccb-5b2beb98bf07.replay",
+  "player": "Nwpo",
+  "camera": "PlayerView",
+  "start_frame": 1586,
+  "end_frame": 1781,
+  "cues": [
+   [
+    1648,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    1665,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 72.6,
+   "end": 80.43
+  }
+ },
+ {
+  "id": "flick-dralii-ff03e24e-55887",
+  "replay": "replays/ff03e24e-b4be-47ee-b74d-56734ee4d4fc.replay",
+  "player": "dralii",
+  "camera": "PlayerView",
+  "start_frame": 10026,
+  "end_frame": 10210,
+  "cues": [
+   [
+    10127,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    10143,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 554.53,
+   "end": 562.08
+  }
+ },
+ {
+  "id": "flick-nwpo-8751c5fc-37432",
+  "replay": "replays/8751c5fc-a802-4934-8c99-be8bbbae74da.replay",
+  "player": "Nwpo",
+  "camera": "PlayerView",
+  "start_frame": 8043,
+  "end_frame": 8244,
+  "cues": [
+   [
+    8106,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    8123,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 369.69,
+   "end": 377.53
+  }
+ },
+ {
+  "id": "flick-nwpo-cd6d1203-46481",
+  "replay": "replays/cd6d1203-bfa0-4138-8789-39793ca74000.replay",
+  "player": "Nwpo",
+  "camera": "PlayerView",
+  "start_frame": 7886,
+  "end_frame": 8077,
+  "cues": [
+   [
+    7949,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    7965,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 460.35,
+   "end": 468.09
+  }
+ },
+ {
+  "id": "wall-aerial-shot-exotiik-88ae216a-30318",
+  "replay": "replays/88ae216a-9ee2-4980-bbf0-8fed625243ca.replay",
+  "player": "ExoTiiK",
+  "camera": "PlayerView",
+  "start_frame": 6774,
+  "end_frame": 6959,
+  "cues": [
+   [
+    6839,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    6856,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 298.84,
+   "end": 306.39
+  }
+ },
+ {
+  "id": "wall-aerial-shot-rw9-c8e1c067-4486",
+  "replay": "replays/c8e1c067-045f-4696-8fc5-ee4652aab57c.replay",
+  "player": "Rw9",
+  "camera": "PlayerView",
+  "start_frame": 669,
+  "end_frame": 854,
+  "cues": [
+   [
+    752,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    768,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 41.62,
+   "end": 49.17
+  }
+ },
+ {
+  "id": "wall-aerial-shot-archie-fe7c520c-23667",
+  "replay": "replays/fe7c520c-4a21-487f-8d74-fb36c75747c8.replay",
+  "player": "Archie",
+  "camera": "PlayerView",
+  "start_frame": 3957,
+  "end_frame": 4143,
+  "cues": [
+   [
+    4020,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    4036,
+    "slomo",
+    "1",
+    7
+   ],
+   [
+    4045,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    4061,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 232.88,
+   "end": 240.45
+  }
+ },
+ {
+  "id": "one-timer-diaz-824957ed-13780",
+  "replay": "replays/824957ed-465c-481d-bbb0-047edfff62ff.replay",
+  "player": "diaz",
+  "camera": "PlayerView",
+  "start_frame": 3127,
+  "end_frame": 3312,
+  "cues": [
+   [
+    3231,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    3247,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 132.99,
+   "end": 140.54
+  }
+ },
+ {
+  "id": "one-timer-kiileerrz-e1f9f5c7-17347",
+  "replay": "replays/e1f9f5c7-b50b-4c06-84f3-2adcd3d5c778.replay",
+  "player": "Kiileerrz",
+  "camera": "PlayerView",
+  "start_frame": 3555,
+  "end_frame": 3735,
+  "cues": [
+   [
+    3618,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    3634,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 169.29,
+   "end": 176.84
+  }
+ },
+ {
+  "id": "one-timer-nass-6a057075-43904",
+  "replay": "replays/6a057075-ec08-4663-966c-11d0ac7d9ada.replay",
+  "player": "nass",
+  "camera": "PlayerView",
+  "start_frame": 8673,
+  "end_frame": 8858,
+  "cues": [
+   [
+    8744,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    8761,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 434.7,
+   "end": 442.25
+  }
+ },
+ {
+  "id": "pass-atow-a80a8f5e-49958",
+  "replay": "replays/a80a8f5e-5685-4500-9770-18a2e12ec897.replay",
+  "player": "Atow",
+  "camera": "PlayerView",
+  "start_frame": 9832,
+  "end_frame": 10052,
+  "cues": [
+   [
+    9895,
+    "slomo",
+    "0.4",
+    5
+   ],
+   [
+    9912,
+    "slomo",
+    "1",
+    7
+   ]
+  ],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 493.91,
+   "end": 502.62
+  }
+ },
+ {
+  "id": "pass-m0nkey-m00n-7b0ba899-40844",
+  "replay": "replays/7b0ba899-3618-4ba2-bd88-be26b64a2670.replay",
+  "player": "M0nkey M00n",
+  "camera": "PlayerView",
+  "start_frame": 10173,
+  "end_frame": 10358,
+  "cues": [],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 403.79,
+   "end": 411.34
+  }
+ },
+ {
+  "id": "pass-nass-d32c3cd5-13190",
+  "replay": "replays/d32c3cd5-b113-4c87-b052-fde3fb266d18.replay",
+  "player": "nass",
+  "camera": "PlayerView",
+  "start_frame": 2984,
+  "end_frame": 3169,
+  "cues": [],
+  "hud": {},
+  "set": {},
+  "seconds": {
+   "start": 127.8,
+   "end": 135.34
+  }
+ }
+]
