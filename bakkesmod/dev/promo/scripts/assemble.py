@@ -22,7 +22,7 @@ ROOT = paths.WORK
 SEGS = ROOT / "edit/segs"
 FPS = 60
 # The sync strip sits in the top-left corner; a slight push-in crops it away.
-CROP = "crop=1908:1073:12:7,scale=1920:1080:flags=lanczos,setsar=1"
+CROP = "crop=iw-12:ih-7:12:7,scale=1920:1080:flags=lanczos,setsar=1"
 
 
 def run(args):

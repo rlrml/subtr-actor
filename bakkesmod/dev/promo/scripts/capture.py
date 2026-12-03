@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Record scripted replay shots from the headless rl-testbed game.
 
-Usage: capture.py <shots.json> [shot_id ...] [--force]
+Usage: capture.py <shots.json> [shot_id ...] [--force] [--nvenc]
+
+`--nvenc` encodes on the GPU; CPU x264 cannot keep up with 4K60 (RL_TESTBED_RESOLUTION).
 
 Each shot names a replay, a focus player, a replay-frame range and optional
 director cues. The recording carries the director's sync strip, so every video
@@ -26,11 +28,38 @@ RAW = paths.WORK / "shots"
 TESTBED = REPO / "bakkesmod/dev/rl-testbed"
 SINK_MONITOR = "rl_testbed_null.monitor"
 PREROLL_FRAMES = 50
+ENCODERS = {
+    "x264": ["-c", "libx264", "-p", "crf=12", "-p", "preset=veryfast"],
+    "nvenc": [
+        "-c",
+        "h264_nvenc",
+        "-p",
+        "preset=p5",
+        "-p",
+        "tune=hq",
+        "-p",
+        "rc=constqp",
+        "-p",
+        "qp=18",
+    ],
+}
 POSTROLL_FRAMES = 20
 
 
+def testbed_env():
+    # rl-testbed runs rcon.py with the first python3 on PATH, which needs websockets;
+    # this script's virtualenv does not have it.
+    env = dict(os.environ)
+    venv = env.pop("VIRTUAL_ENV", None)
+    if venv:
+        env["PATH"] = os.pathsep.join(
+            entry for entry in env["PATH"].split(os.pathsep) if not entry.startswith(venv)
+        )
+    return env
+
+
 def sh(*args, **kwargs):
-    return subprocess.run(args, capture_output=True, text=True, **kwargs)
+    return subprocess.run(args, capture_output=True, text=True, env=testbed_env(), **kwargs)
 
 
 def bakkesmod_log():
@@ -135,7 +164,7 @@ def check_focus(log, player):
         raise SystemExit(f"focus is {focus}, wanted {player}")
 
 
-def record_shot(shot, recorder, display, force):
+def record_shot(shot, recorder, display, force, encoder):
     out = RAW / f"{shot['id']}.mkv"
     sidecar = RAW / f"{shot['id']}.json"
     if out.exists() and sidecar.exists() and not force:
@@ -185,12 +214,7 @@ def record_shot(shot, recorder, display, force):
             "-r",
             "60",
             f"--audio={SINK_MONITOR}",
-            "-c",
-            "libx264",
-            "-p",
-            "crf=12",
-            "-p",
-            "preset=veryfast",
+            *ENCODERS[encoder],
             "-x",
             "yuv420p",
             "-f",
@@ -227,6 +251,7 @@ def record_shot(shot, recorder, display, force):
 def main():
     args = [arg for arg in sys.argv[1:] if not arg.startswith("--")]
     force = "--force" in sys.argv
+    encoder = "nvenc" if "--nvenc" in sys.argv else "x264"
     shots = json.load(open(args[0]))
     wanted = set(args[1:])
     RAW.mkdir(parents=True, exist_ok=True)
@@ -238,7 +263,7 @@ def main():
             continue
         for attempt in range(3):
             try:
-                record_shot(shot, recorder, display, force)
+                record_shot(shot, recorder, display, force, encoder)
                 break
             except SystemExit as error:
                 # Seeks occasionally land before the viewer is ready; reload and retry.

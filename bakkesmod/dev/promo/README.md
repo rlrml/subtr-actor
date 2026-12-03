@@ -47,6 +47,14 @@ their versions are pinned by `flake.lock`.
    at 540p; `--only 3,16` re-renders just those segments and reuses the rest;
    `--no-mix` stops before the music.
 
+For sharper footage, capture at 4K and let the edit downsample: set `ResX=3840`
+and `ResY=2160` in the game's `TASystemSettings.ini` (`MaxAnisotropy=16` helps
+too), start the test bed with `RL_TESTBED_RESOLUTION=3840x2160`, raise
+`subtr_actor_overlay_scale` to about 2.0 so the HUD reads at the same size, and
+pass `--nvenc` to `capture`; CPU x264 drops to about 40 fps at 4K. Run
+`capture` outside `nix develop`, whose Python lacks the `websockets` module
+that `rl-testbed rcon` needs.
+
 Steps 1, 2 and 4 are deterministic. Capture runs the game in real time, so a new
 take matches the old one frame for frame in replay time (the sync strip maps
 every video frame to a replay frame) but not bit for bit.
