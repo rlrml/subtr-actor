@@ -160,7 +160,7 @@ fn wall_joints_are_rounded_by_each_arenas_own_radius() {
     // would make by `radius * (1 / cos(turn / 2) - 1)`.
     let assert_rounded = |arena: &ArenaGeometry, corner: glam::Vec2, outward: f32, turn: f32| {
         let outward = glam::Vec2::new(outward.cos(), outward.sin());
-        let rounding = arena.wall_joint_radius * (1.0 / (turn / 2.0).cos() - 1.0);
+        let rounding = arena.side_joint_radius * (1.0 / (turn / 2.0).cos() - 1.0);
         let (_, normal, distance) = arena.nearest_wall((corner - outward * 400.0).extend(500.0));
         assert!((distance - (400.0 - rounding)).abs() < 1.0, "{distance}");
         assert!((normal.truncate() - outward).length() < 1e-3, "{normal}");
@@ -183,4 +183,31 @@ fn wall_joints_are_rounded_by_each_arenas_own_radius() {
         22.5f32.to_radians(),
         45f32.to_radians(),
     );
+}
+
+#[test]
+fn badlands_wall_rides_sit_on_its_bowed_side_walls() {
+    // Car pivots from recorded Badlands wall rides, with the wall's outward
+    // direction there (degrees from +x). A riding car's pivot is ~17uu off
+    // the wall.
+    let rides = [
+        ((4508.0, 710.0, 717.0), 3.0),
+        ((4165.0, 3042.0, 615.0), 14.3),
+        ((3715.0, 4214.0, 845.0), 28.9),
+        ((3388.0, 4674.0, 810.0), 43.7),
+        ((3028.0, 4967.0, 679.0), 60.0),
+        ((1407.0, 5103.0, 482.0), 89.5),
+    ];
+    let arena = ArenaGeometry::BADLANDS;
+    for ((x, y, z), wall_degrees) in rides {
+        let position = glam::Vec3::new(x, y, z);
+        let (_, normal, distance) = arena.nearest_wall(position);
+        assert!((distance - 17.0).abs() < 40.0, "{position}: {distance}");
+        let degrees = normal.y.atan2(normal.x).to_degrees();
+        assert!(
+            (degrees - wall_degrees).abs() < 6.0,
+            "{position}: {degrees}"
+        );
+        assert!(arena.is_on_wall(position), "{position}");
+    }
 }
