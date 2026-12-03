@@ -351,9 +351,9 @@ impl PlayerPossessionCalculator {
         }
     }
 
-    fn field_third(ball: &BallFrameState) -> Option<String> {
+    fn field_third(arena: &ArenaGeometry, ball: &BallFrameState) -> Option<String> {
         ball.sample().map(|sample| {
-            BallThirdLabel::from_ball(sample)
+            BallThirdLabel::from_ball(arena, sample)
                 .as_label_value()
                 .to_owned()
         })
@@ -416,7 +416,7 @@ impl PlayerPossessionCalculator {
 
         let current_player =
             Self::holder_within_reach(possession_state.current_player.clone(), ball, players);
-        let field_third = Self::field_third(ball);
+        let field_third = Self::field_third(&self.arena, ball);
 
         if let Some(active) = self.active.as_ref()
             && current_player.as_ref() != Some(&active.player_id)

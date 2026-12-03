@@ -95,7 +95,8 @@ impl AirDribblePolicy {
     pub(crate) fn origin(arena: &ArenaGeometry, start_position: glam::Vec3) -> AirDribbleOrigin {
         if start_position.z >= WALL_TAKEOFF_MIN_Z
             && (start_position.x.abs() >= arena.side_wall_x - SIDE_WALL_START_MARGIN
-                || start_position.y.abs() >= arena.back_wall_y - BACK_WALL_START_MARGIN)
+                || start_position.y.abs() >= arena.back_wall_y - BACK_WALL_START_MARGIN
+                || arena.is_in_corner_wall_band(start_position))
         {
             AirDribbleOrigin::WallToAir
         } else {

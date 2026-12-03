@@ -274,7 +274,13 @@ pub struct FlipResetTracker {
     live_play_tracker: LivePlayTracker,
     touch_state_calculator: TouchStateCalculator,
     last_sample_time: Option<f32>,
+    arena: Option<ArenaGeometry>,
 }
+
+/// Distances inside a wall at which a car counts as touching it.
+const WALL_SEQUENCE_SIDE_WALL_MARGIN: f32 = 496.0;
+const WALL_SEQUENCE_BACK_WALL_MARGIN: f32 = 120.0;
+const WALL_SEQUENCE_MIN_WALL_Z: f32 = 120.0;
 
 impl FlipResetTracker {
     pub fn new() -> Self {
@@ -525,16 +531,19 @@ impl FlipResetTracker {
         player_rigid_body.location.z * Self::wall_sequence_scale_factor(player_rigid_body) <= 80.0
     }
 
-    fn player_is_touching_wall(player_rigid_body: &boxcars::RigidBody) -> bool {
+    fn player_is_touching_wall(
+        arena: &ArenaGeometry,
+        player_rigid_body: &boxcars::RigidBody,
+    ) -> bool {
         let scale_factor = Self::wall_sequence_scale_factor(player_rigid_body);
         let location = &player_rigid_body.location;
         let x = location.x.abs() * scale_factor;
         let y = location.y.abs() * scale_factor;
         let z = location.z * scale_factor;
-        z >= 120.0
-            && (x >= 3600.0
-                || y >= 5000.0
-                || ArenaGeometry::STANDARD_SOCCAR.is_in_corner_wall_band(glam::Vec3::new(x, y, z)))
+        z >= arena.floor_z + WALL_SEQUENCE_MIN_WALL_Z
+            && (x >= arena.side_wall_x - WALL_SEQUENCE_SIDE_WALL_MARGIN
+                || y >= arena.back_wall_y - WALL_SEQUENCE_BACK_WALL_MARGIN
+                || arena.is_in_corner_wall_band(glam::Vec3::new(x, y, z)))
     }
 
     fn update_post_wall_dodge_events(
@@ -547,6 +556,12 @@ impl FlipResetTracker {
         const MAX_DELAY_AFTER_WALL_SECONDS: f32 = 1.10;
 
         self.current_frame_post_wall_dodge_events.clear();
+        let arena = *self.arena.get_or_insert_with(|| {
+            processor
+                .get_replay_meta()
+                .map(|meta| ArenaGeometry::from_replay_meta(&meta))
+                .unwrap_or_default()
+        });
         let current_time = frame.time;
         let player_ids: Vec<_> = processor.iter_player_ids_in_order().cloned().collect();
 
@@ -560,7 +575,7 @@ impl FlipResetTracker {
             let is_grounded = Self::player_is_grounded_for_wall_sequence(&player_rigid_body);
             if is_grounded {
                 self.recent_wall_contact_time.remove(player_id);
-            } else if Self::player_is_touching_wall(&player_rigid_body) {
+            } else if Self::player_is_touching_wall(&arena, &player_rigid_body) {
                 self.recent_wall_contact_time
                     .insert(player_id.clone(), current_time);
             }
@@ -586,7 +601,7 @@ impl FlipResetTracker {
             {
                 continue;
             }
-            if Self::player_is_touching_wall(&player_rigid_body) {
+            if Self::player_is_touching_wall(&arena, &player_rigid_body) {
                 continue;
             }
 

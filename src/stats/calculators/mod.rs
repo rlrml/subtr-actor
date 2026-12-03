@@ -46,9 +46,8 @@ pub use beaten_to_ball::*;
 pub mod boost;
 pub use crate::boost_pad_locations::standard_soccar_boost_pad_layout;
 pub(crate) use crate::boost_pad_locations::{
-    BOOST_PAD_BACK_CORNER_X, BOOST_PAD_BACK_CORNER_Y, BOOST_PAD_MIDFIELD_TOLERANCE_Y,
-    BOOST_PAD_SIDE_LANE_Y, PadPositionEstimate, STANDARD_PAD_MATCH_RADIUS_BIG,
-    STANDARD_PAD_MATCH_RADIUS_SMALL, STANDARD_SOCCAR_BOOST_PAD_LAYOUT,
+    BOOST_PAD_MIDFIELD_TOLERANCE_Y, PadPositionEstimate, STANDARD_PAD_MATCH_RADIUS_BIG,
+    STANDARD_PAD_MATCH_RADIUS_SMALL, STANDARD_SOCCAR_BOOST_PAD_LAYOUT, boost_pad_layout_for_arena,
     standard_soccar_boost_pad_position,
 };
 pub use boost::*;
@@ -203,7 +202,6 @@ const BALL_CARRY_MAX_VERTICAL_GAP: f32 = 220.0;
 const BALL_CARRY_MIN_DURATION: f32 = 1.0;
 const WALL_CONTACT_MIN_PLAYER_Z: f32 = 120.0;
 const GOAL_MOUTH_TRAJECTORY_MARGIN: f32 = BALL_RADIUS_Z * 1.5;
-const FIELD_ZONE_BOUNDARY_Y: f32 = BOOST_PAD_SIDE_LANE_Y;
 const DEFAULT_MOST_BACK_FORWARD_THRESHOLD_Y: f32 = 236.0;
 const SMALL_PAD_AMOUNT_RAW: f32 = BOOST_MAX_AMOUNT * 12.0 / 100.0;
 const BOOST_FULL_BAND_MIN_RAW: f32 = BOOST_MAX_AMOUNT - 1.0;

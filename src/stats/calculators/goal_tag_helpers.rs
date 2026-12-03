@@ -450,22 +450,28 @@ pub(super) fn air_dribble_event_matches_goal(
         && event.end_frame <= goal.frame
 }
 
-pub(crate) fn bump_event_matches_goal(event: &BumpEvent, goal: &GoalContextEvent) -> bool {
+pub(crate) fn bump_event_matches_goal(
+    arena: &ArenaGeometry,
+    event: &BumpEvent,
+    goal: &GoalContextEvent,
+) -> bool {
     !event.is_team_bump
         && event.initiator_is_team_0 == goal.scoring_team_is_team_0
         && event.victim_is_team_0 != goal.scoring_team_is_team_0
         && event_time_is_in_goal_play(event.time, goal)
         && event.frame <= goal.frame
-        && bump_precedes_or_clears_scoring_touch(event, goal)
+        && bump_precedes_or_clears_scoring_touch(arena, event, goal)
 }
-
-const SOCCAR_GOAL_LINE_Y: f32 = 5120.0;
 
 /// A bump can only have enabled the goal if it came before the scoring touch,
 /// or, after it, took out a defender nearer the goal than the ball was. The
 /// ball between the scoring touch and the goal is taken on the straight line
 /// from its touch position to its goal position.
-fn bump_precedes_or_clears_scoring_touch(event: &BumpEvent, goal: &GoalContextEvent) -> bool {
+fn bump_precedes_or_clears_scoring_touch(
+    arena: &ArenaGeometry,
+    event: &BumpEvent,
+    goal: &GoalContextEvent,
+) -> bool {
     let Some(touch) = goal.scorer_last_touch.as_ref() else {
         return false;
     };
@@ -481,7 +487,7 @@ fn bump_precedes_or_clears_scoring_touch(event: &BumpEvent, goal: &GoalContextEv
     let distance_to_goal = |position: glam::Vec3| {
         glam::Vec2::new(
             position.x,
-            SOCCAR_GOAL_LINE_Y - normalized_y(goal.scoring_team_is_team_0, position),
+            arena.goal_y() - normalized_y(goal.scoring_team_is_team_0, position),
         )
         .length()
     };
