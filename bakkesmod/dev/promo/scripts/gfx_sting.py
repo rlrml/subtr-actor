@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Logo sting: the graph draws on, lights the boost, and launches the car.
+"""Logo sting: the graph draws on, lights the boost, and launches the rocket sense car.
 
 Usage: gfx_sting.py [frame_index ...]   (no arguments renders every frame)
 """
@@ -26,8 +26,8 @@ MARK_SCALE = 0.56
 MARK_X = 180.0
 MARK_Y = 200.0
 WORD_X = 915.0
-WORD_Y = 590.0
-PARTS = gfx.logo_parts()
+WORD_Y = 560.0
+PARTS = gfx.logo_parts("rocket-sense")
 
 DEFS = (
     f'<g id="flame">{PARTS["flame"]}</g><g id="car">{PARTS["car"]}</g>'
@@ -163,14 +163,20 @@ def frame(t):
             f'width="{1100 * word:.1f}" height="300"/></clipPath>'
             f'<g clip-path="url(#wordclip)" transform="translate({slide:.1f} 0)">'
             + gfx.text(
-                WORD_X, WORD_Y, f'subtr<tspan fill="{gfx.RED}">-</tspan>actor', 232, italic=True
+                WORD_X,
+                WORD_Y,
+                "rocket sense",
+                140,
+                family="Inter",
+                weight=800,
+                spacing=-4.5,
             )
             + "</g>"
         )
     rule = ease_out_cubic(ramp(t, 1.62, 2.0))
     if rule > 0:
         body.append(
-            f'<rect x="{WORD_X + 6}" y="{WORD_Y + 38}" width="{760 * rule:.1f}" height="5" '
+            f'<rect x="{WORD_X + 6}" y="{WORD_Y + 38}" width="{560 * rule:.1f}" height="4" '
             f'fill="{gfx.RED}"/>'
         )
     tag = ease_out_cubic(ramp(t, 1.78, 2.2))
@@ -179,11 +185,11 @@ def frame(t):
             gfx.text(
                 WORD_X + 8,
                 WORD_Y + 108 + (1 - tag) * 18,
-                "EVERY MECHANIC, LABELED AS IT HAPPENS",
+                "Every mechanic, labeled as it happens",
                 46,
+                family="Inter",
                 weight=500,
                 fill="#d5dbe4",
-                spacing=5.5,
                 opacity=tag,
             )
         )

@@ -19,7 +19,7 @@ default `~/Videos/subtr-actor-promo`, and is about 8 GB for the current cut.
 | `research/candidates.json` | Every clip the research step found, with the detector events in it (`candidates.md` is the readable version). |
 | `research/iconic.json` | Hand-picked iconic plays the research step looks up. |
 | `research/replays.json` | Ballchasing replay IDs with sha256; `used` marks the ones the shot lists need. |
-| `assets/rocket-sense-logo.svg` | Rocket Sense mark (from the rocket-sense repo). The subtr-actor mark is the repo's `favicon.svg`. |
+| `assets/rocket-sense-logo.svg` | rocket sense mark (from the rocket-sense repo), used by the sting and end card. The subtr-actor mark is the repo's `favicon.svg`. |
 | `scripts/` | The pipeline, below. `paths.py` holds the source/work split and the pinned tools. |
 
 ## Rebuilding
@@ -43,7 +43,7 @@ their versions are pinned by `flake.lock`.
    plus a `.json` sync map. Existing takes are skipped unless `--force`.
 4. **Assemble.** `./promo assemble edit/edl.json` renders any missing graphics
    (logo sting, end card, lower thirds, captions), cuts the segments, mixes the
-   music and writes `$PROMO_WORK/out/subtr-actor-promo.mp4`. `--draft` renders
+   music and writes `$PROMO_WORK/out/subtr-actor-promo.mp4` plus a smaller `-share.mp4`. `--draft` renders
    at 540p; `--only 3,16` re-renders just those segments and reuses the rest;
    `--no-mix` stops before the music.
 

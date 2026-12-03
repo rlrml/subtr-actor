@@ -426,6 +426,37 @@ def final_mix(edl, assembly, seconds, draft):
         ]
     )
     print(f"final: {out}")
+    if not draft:
+        # A smaller copy for sharing; the master stays near-lossless.
+        share = out.with_name("subtr-actor-promo-share.mp4")
+        run(
+            [
+                paths.ffmpeg(),
+                "-v",
+                "error",
+                "-y",
+                "-i",
+                str(out),
+                "-c:v",
+                "libx264",
+                "-crf",
+                "23",
+                "-maxrate",
+                "12M",
+                "-bufsize",
+                "24M",
+                "-preset",
+                "slow",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "copy",
+                "-movflags",
+                "+faststart",
+                str(share),
+            ]
+        )
+        print(f"share: {share}")
 
 
 if __name__ == "__main__":
