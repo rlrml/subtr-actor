@@ -4,7 +4,13 @@ void SubtrActorPlugin::Render() {
     ImGui::SetCurrentContext(reinterpret_cast<ImGuiContext *>(imguiContext));
   }
 
+  const auto hudStarted = std::chrono::steady_clock::now();
   renderHud();
+  hudProfileDrawNanos += static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now() - hudStarted)
+          .count());
+  hudProfileDrawFrames += 1;
   if (!workbenchRequested) {
     return;
   }

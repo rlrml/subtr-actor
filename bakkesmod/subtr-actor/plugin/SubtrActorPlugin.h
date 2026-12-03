@@ -499,6 +499,12 @@ private:
   double profileSamplingMs = 0.0;
   double profileProcessingMs = 0.0;
   double profileDrainMs = 0.0;
+  uint64_t hudProfileFrames = 0;
+  double hudProfileBuildMs = 0.0;
+  double hudProfileBuildMaxMs = 0.0;
+  // Written by the render thread.
+  std::atomic<uint64_t> hudProfileDrawFrames = 0;
+  std::atomic<uint64_t> hudProfileDrawNanos = 0;
   std::chrono::steady_clock::time_point nextFrameTickAt = std::chrono::steady_clock::time_point{};
   bool loaded = false;
   bool wasInGame = false;
@@ -754,6 +760,7 @@ private:
   uint64_t profileLogEvery();
   void recordProfileTiming(double samplingMs, double processingMs, double drainMs);
   void resetProfileTiming();
+  void recordHudProfileTiming(double buildMs);
   void render(CanvasWrapper canvas);
   void renderHud();
   void publishHudFrame(HudFrame frame);

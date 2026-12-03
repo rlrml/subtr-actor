@@ -1223,6 +1223,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
 }
 
 void SubtrActorPlugin::render(CanvasWrapper canvas) {
+  const auto started = std::chrono::steady_clock::now();
   HudFrame frame;
   {
     std::lock_guard<std::recursive_mutex> lock(stateMutex);
@@ -1286,5 +1287,12 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
     }
   }
 
+  const bool visible = frame.visible;
   publishHudFrame(std::move(frame));
+  if (visible) {
+    std::lock_guard<std::recursive_mutex> lock(stateMutex);
+    recordHudProfileTiming(
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
+            .count());
+  }
 }

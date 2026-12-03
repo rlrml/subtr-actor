@@ -114,6 +114,34 @@ void SubtrActorPlugin::resetProfileTiming() {
   profileDrainMs = 0.0;
 }
 
+void SubtrActorPlugin::recordHudProfileTiming(double buildMs) {
+  if (!profileTimingEnabled()) {
+    hudProfileFrames = 0;
+    hudProfileBuildMs = 0.0;
+    hudProfileBuildMaxMs = 0.0;
+    return;
+  }
+  hudProfileFrames += 1;
+  hudProfileBuildMs += buildMs;
+  hudProfileBuildMaxMs = std::max(hudProfileBuildMaxMs, buildMs);
+  if (hudProfileFrames < profileLogEvery()) {
+    return;
+  }
+  const uint64_t drawFrames = hudProfileDrawFrames.exchange(0);
+  const uint64_t drawNanos = hudProfileDrawNanos.exchange(0);
+  cvarManager->log(std::format(
+      "subtr-actor: hud profile over {} frames: build={:.3f}ms max={:.3f}ms draw={:.3f}ms "
+      "events={}",
+      hudProfileFrames,
+      hudProfileBuildMs / static_cast<double>(hudProfileFrames),
+      hudProfileBuildMaxMs,
+      drawFrames == 0 ? 0.0 : static_cast<double>(drawNanos) / 1e6 / static_cast<double>(drawFrames),
+      hudEvents.size()));
+  hudProfileFrames = 0;
+  hudProfileBuildMs = 0.0;
+  hudProfileBuildMaxMs = 0.0;
+}
+
 void SubtrActorPlugin::resetReplayAnnotations() {
   if (replayAnnotationJob) {
     // Never block the game thread on a running analysis; reap it later.
