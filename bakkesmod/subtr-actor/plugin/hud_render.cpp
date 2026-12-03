@@ -334,13 +334,18 @@ void hudDrawStatsTimeline(
     const float centerY = laneTop + laneHeight * 0.5f;
 
     const std::string name = hudFitText(valueFont, lane.name, nameColWidth);
+    const float nameTop = laneTop + (laneHeight - valueFont.pixels) * 0.5f - scale;
     hudDrawText(
         drawList,
         valueFont,
-        ImVec2{nameLeft, laneTop + (laneHeight - valueFont.pixels) * 0.5f - scale},
+        ImVec2{nameLeft, lane.pingMs ? laneTop : nameTop},
         team.name,
         1.0f,
         name);
+    if (lane.pingMs) {
+      hudDrawText(drawList, monoFont, {nameLeft, laneBottom - monoFont.pixels - 2.0f * scale},
+                  HUD_TEXT, 0.65f, std::format("{} ms", *lane.pingMs));
+    }
 
     drawList->AddRectFilled(
         ImVec2{trackLeft, laneTop},
@@ -612,6 +617,17 @@ ImVec2 hudDrawStatsPanel(
     const float left = display.x * 0.25f;
     min.x = std::clamp(
         display.x * 0.607f - width * 0.5f, left, std::max(left, display.x * 0.985f - width));
+  } else if (panel.replacingScoreboard) {
+    // The native team tables grow down past the shortest pages.
+    const float boardBottom =
+        display.y * std::min(0.95f, 0.56f + 0.031f * static_cast<float>(columnCount));
+    width = std::max(width, display.x * 0.68f);
+    if (columnCount != 0) {
+      columnWidth =
+          (width - padding * 2.0f - labelColumnWidth) / static_cast<float>(columnCount);
+    }
+    min.x = (display.x - width) * 0.5f;
+    height = std::max(height, boardBottom - min.y);
   }
   min.x = std::round(viewportLeft + min.x);
   if (!drawList) {
@@ -620,12 +636,13 @@ ImVec2 hudDrawStatsPanel(
   const ImVec2 max{min.x + width, min.y + height};
   const float rounding = 6.0f * scale;
 
-  drawList->AddRectFilled(min, max, hudColor(HUD_PANEL, panel.postGame ? 1.0f : 0.96f), rounding);
+  const bool coveringScoreboard = panel.postGame || panel.replacingScoreboard;
+  drawList->AddRectFilled(min, max, hudColor(HUD_PANEL, coveringScoreboard ? 1.0f : 0.96f), rounding);
   constexpr int titleBand[3] = {16, 21, 30};
   drawList->AddRectFilled(
       min,
       ImVec2{max.x, min.y + titleHeight},
-      hudColor(titleBand, panel.postGame ? 1.0f : 0.98f),
+      hudColor(titleBand, coveringScoreboard ? 1.0f : 0.98f),
       rounding,
       ImDrawCornerFlags_Top);
   drawList->AddRectFilled(
@@ -758,16 +775,26 @@ ImVec2 hudDrawStatsPanel(
           hudColor(team.accent, 1.0f));
       const std::string name =
           hudFitText(valueFont, panel.columns[column].name, columnWidth - 12.0f * scale);
+      const auto ping = panel.columns[column].pingMs;
+      const float nameTop = ping ? headerTop + 2.0f * scale
+                                 : headerTop + (columnHeaderHeight - valueFont.pixels) * 0.5f -
+                                       3.0f * scale;
       hudDrawText(
           drawList,
           valueFont,
           ImVec2{
               left + (columnWidth - hudTextWidth(valueFont, name)) * 0.5f,
-              headerTop + (columnHeaderHeight - valueFont.pixels) * 0.5f - 3.0f * scale,
+              nameTop,
           },
           team.name,
           1.0f,
           name);
+      if (ping) {
+        const std::string text = std::format("{} ms", *ping);
+        const float x = left + (columnWidth - hudTextWidth(monoFont, text)) * 0.5f;
+        hudDrawText(drawList, monoFont, {x, rowsTop - monoFont.pixels - 8.0f * scale},
+                    HUD_TEXT, 0.65f, text);
+      }
     }
 
     if (panel.rows.empty()) {
@@ -1175,9 +1202,10 @@ void SubtrActorPlugin::renderHud() {
   if (frame.stats.open) {
     const HudFont valueFont = resolveFont(frame.valueFont, 23.0f * scale);
     const HudFont monoFont = resolveFont(frame.monoFont, 14.0f * scale);
-    // The native post-game scoreboard uses a centered 16:9 viewport on ultrawide displays.
+    // Rocket League's scoreboards use a centered 16:9 viewport on ultrawide displays.
     const ImVec2 statsViewport{
-        frame.stats.postGame ? hudReferenceWidth(display) : display.x,
+        frame.stats.postGame || frame.stats.replacingScoreboard ? hudReferenceWidth(display)
+                                                               : display.x,
         display.y,
     };
     const float viewportLeft = (display.x - statsViewport.x) * 0.5f;

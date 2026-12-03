@@ -150,6 +150,9 @@ void SubtrActorPlugin::applyUiConfigJson(
     } else if (hasRenderEffects) {
       setCvarBool("subtr_actor_overlay_enabled", anyRenderEffect);
     }
+    if (const auto replaceScoreboard = parseJsonBoolProperty(*overlays, "pluginReplaceScoreboard")) {
+      setCvarBool("subtr_actor_stats_replace_scoreboard", *replaceScoreboard);
+    }
     if (hasPluginRenderEffects || hasRenderEffects) {
       setCvarBool(
           "subtr_actor_overlay_mechanics_enabled",

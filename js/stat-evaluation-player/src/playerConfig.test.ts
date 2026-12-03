@@ -173,6 +173,7 @@ test("stats player config preserves plugin-only overlay extension fields", () =>
       ...CONFIG.overlays,
       pluginRenderEffects: ["mechanics", "team", "goal_context"],
       pluginHudOverlay: false,
+      pluginReplaceScoreboard: false,
     },
   };
 
