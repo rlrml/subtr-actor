@@ -1110,3 +1110,134 @@ fn rejects_dodge_started_upside_down() {
         calculator.events()
     );
 }
+
+#[test]
+fn counts_half_flip_during_kickoff_waiting_for_touch() {
+    let player_id = boxcars::RemoteId::Steam(1);
+    let mut calculator = HalfFlipCalculator::new();
+    let kickoff_waiting = LivePlayState::new(GameplayPhase::KickoffWaitingForTouch);
+
+    calculator
+        .update(
+            &frame(1, 1.00),
+            &players(player(1, glam::Vec3::new(-600.0, 0.0, 0.0), 0.0, 0.0, true)),
+            &kickoff_waiting,
+        )
+        .unwrap();
+    calculator
+        .update(
+            &frame(8, 1.35),
+            &players(player(
+                1,
+                glam::Vec3::new(-900.0, 0.0, 0.0),
+                0.0,
+                std::f32::consts::FRAC_PI_2,
+                true,
+            )),
+            &kickoff_waiting,
+        )
+        .unwrap();
+    calculator
+        .update(
+            &frame(15, 1.70),
+            &players(player(
+                1,
+                glam::Vec3::new(-1300.0, 0.0, 0.0),
+                std::f32::consts::PI,
+                0.0,
+                false,
+            )),
+            &kickoff_waiting,
+        )
+        .unwrap();
+
+    let stats = calculator.player_stats().get(&player_id).unwrap();
+    assert_eq!(stats.count, 1);
+    assert_eq!(calculator.events().len(), 1);
+    assert_eq!(calculator.events()[0].frame, 15);
+}
+
+#[test]
+fn counts_half_flip_spanning_kickoff_waiting_into_active_play() {
+    let mut calculator = HalfFlipCalculator::new();
+    let kickoff_waiting = LivePlayState::new(GameplayPhase::KickoffWaitingForTouch);
+
+    calculator
+        .update(
+            &frame(1, 1.00),
+            &players(player(1, glam::Vec3::new(-600.0, 0.0, 0.0), 0.0, 0.0, true)),
+            &kickoff_waiting,
+        )
+        .unwrap();
+    calculator
+        .update(
+            &frame(8, 1.35),
+            &players(player(
+                1,
+                glam::Vec3::new(-900.0, 0.0, 0.0),
+                0.0,
+                std::f32::consts::FRAC_PI_2,
+                true,
+            )),
+            &kickoff_waiting,
+        )
+        .unwrap();
+    calculator
+        .update(
+            &frame(15, 1.70),
+            &players(player(
+                1,
+                glam::Vec3::new(-1300.0, 0.0, 0.0),
+                std::f32::consts::PI,
+                0.0,
+                false,
+            )),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    assert_eq!(calculator.events().len(), 1);
+    assert_eq!(calculator.events()[0].frame, 15);
+}
+
+#[test]
+fn clears_candidates_during_kickoff_countdown() {
+    let mut calculator = HalfFlipCalculator::new();
+    let countdown = LivePlayState::new(GameplayPhase::KickoffCountdown);
+
+    calculator
+        .update(
+            &frame(1, 1.00),
+            &players(player(1, glam::Vec3::new(-600.0, 0.0, 0.0), 0.0, 0.0, true)),
+            &countdown,
+        )
+        .unwrap();
+    calculator
+        .update(
+            &frame(8, 1.35),
+            &players(player(
+                1,
+                glam::Vec3::new(-900.0, 0.0, 0.0),
+                0.0,
+                std::f32::consts::FRAC_PI_2,
+                true,
+            )),
+            &countdown,
+        )
+        .unwrap();
+    calculator
+        .update(
+            &frame(15, 1.70),
+            &players(player(
+                1,
+                glam::Vec3::new(-1300.0, 0.0, 0.0),
+                std::f32::consts::PI,
+                0.0,
+                false,
+            )),
+            &countdown,
+        )
+        .unwrap();
+
+    assert!(calculator.events().is_empty());
+}

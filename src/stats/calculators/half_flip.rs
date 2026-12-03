@@ -392,9 +392,10 @@ impl HalfFlipCalculator {
         live_play_state: &LivePlayState,
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
-        if !live_play_state.is_live_play {
+        if !live_play_state.counts_toward_player_motion() {
             self.active_candidates.clear();
             self.previous_dodge_active.clear();
+            self.pre_dodge_snapshot.clear();
             return Ok(());
         }
 

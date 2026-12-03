@@ -450,6 +450,7 @@ pub struct StatsProjectionNode {
     possession_frame_buffer: Vec<PossessionFrameSample>,
     territorial_pressure_tracked_time: f32,
     previous_live_play: Option<bool>,
+    previous_player_motion: Option<bool>,
 }
 
 /// A buffered live frame's possession-zone sample, held until the resolver
@@ -543,7 +544,12 @@ impl StatsProjectionNode {
         self.drain_possession_buffer_through(usize::MAX, "neutral");
     }
 
-    fn begin_sample(&mut self, frame: &FrameInfo, live_play: bool) {
+    fn begin_sample(
+        &mut self,
+        frame: &FrameInfo,
+        live_play: bool,
+        counts_toward_player_motion: bool,
+    ) {
         self.state.backboard.begin_sample(frame);
         self.state.center.begin_sample(frame);
         self.state.double_tap.begin_sample(frame);
@@ -567,17 +573,23 @@ impl StatsProjectionNode {
         if live_play && self.previous_live_play == Some(false) {
             self.state.ceiling_shot.reset_current_last_event_marker();
             self.state.flick.reset_current_last_event_marker();
-            self.state.half_flip.reset_current_last_event_marker();
             self.state.wavedash.reset_current_last_event_marker();
             self.state.whiff.reset_current_last_event_marker();
+        }
+
+        if counts_toward_player_motion && self.previous_player_motion == Some(false) {
+            self.state.half_flip.reset_current_last_event_marker();
         }
 
         if live_play {
             self.state.ceiling_shot.begin_sample(frame);
             self.state.flick.begin_sample(frame);
-            self.state.half_flip.begin_sample(frame);
             self.state.wavedash.begin_sample(frame);
             self.state.whiff.begin_sample(frame);
+        }
+
+        if counts_toward_player_motion {
+            self.state.half_flip.begin_sample(frame);
         }
     }
 
@@ -648,16 +660,13 @@ impl StatsProjectionNode {
         let players = ctx.get::<PlayerFrameState>()?;
         let live_play_state = ctx.get::<LivePlayState>()?;
         let live_play = live_play_state.is_live_play;
-        let counts_toward_powerslide_motion = matches!(
-            live_play_state.gameplay_phase,
-            GameplayPhase::ActivePlay | GameplayPhase::KickoffWaitingForTouch
-        );
+        let counts_toward_player_motion = live_play_state.counts_toward_player_motion();
         let gameplay = ctx.get::<GameplayState>()?;
         let speed_flip = ctx.get::<SpeedFlipCalculator>()?;
         let speed_flip_stats_advance = live_play || gameplay.ball_has_been_hit == Some(false);
         let should_sample_powerslide =
             self.last_powerslide_sample_frame != Some(frame.frame_number);
-        self.begin_sample(frame, live_play);
+        self.begin_sample(frame, live_play, counts_toward_player_motion);
 
         let match_stats = ctx.get::<MatchStatsCalculator>()?;
         for event in Self::events_since(
@@ -815,7 +824,7 @@ impl StatsProjectionNode {
             }
         }
         let half_flip = ctx.get::<HalfFlipCalculator>()?;
-        if live_play {
+        if counts_toward_player_motion {
             for event in Self::events_since(&mut self.cursors.half_flip, half_flip.events()) {
                 self.state.half_flip.apply_event(event);
             }
@@ -881,7 +890,7 @@ impl StatsProjectionNode {
                 &mut self.state.powerslide,
                 frame,
                 powerslide_events,
-                counts_toward_powerslide_motion,
+                counts_toward_player_motion,
             );
             self.last_powerslide_sample_frame = Some(frame.frame_number);
         }
@@ -923,6 +932,7 @@ impl StatsProjectionNode {
 
         self.finish_sample();
         self.previous_live_play = Some(live_play);
+        self.previous_player_motion = Some(counts_toward_player_motion);
         Ok(())
     }
 }

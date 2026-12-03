@@ -27,7 +27,7 @@ fn assert_quality_mechanic_events_reconstruct_serialized_partial_sums(
     let mut last_wavedash_player: Option<PlayerId> = None;
 
     for frame in &timeline.frames {
-        if frame.is_live_play {
+        if frame.gameplay_phase.counts_toward_player_motion() {
             while half_flip_event_index < half_flip_events.len()
                 && half_flip_events[half_flip_event_index].frame <= frame.frame_number
             {
@@ -47,6 +47,41 @@ fn assert_quality_mechanic_events_reconstruct_serialized_partial_sums(
                 half_flip_event_index += 1;
             }
 
+            for player in &frame.players {
+                let half_flip_expected = DerivedQualityMechanicFrameStats::from_accumulator(
+                    half_flip_players.get(&player.player_id),
+                    frame,
+                    last_half_flip_player.as_ref() == Some(&player.player_id),
+                );
+                half_flip_frame_stats.insert(player.player_id.clone(), half_flip_expected.clone());
+                assert_half_flip_derived_stats_match(
+                    &format!(
+                        "{replay_path} player {} frame {}",
+                        player.name, frame.frame_number
+                    ),
+                    &player.half_flip,
+                    &half_flip_expected,
+                );
+            }
+        } else {
+            for player in &frame.players {
+                let half_flip_expected = half_flip_frame_stats
+                    .get(&player.player_id)
+                    .cloned()
+                    .unwrap_or_default();
+                assert_half_flip_derived_stats_match(
+                    &format!(
+                        "{replay_path} player {} inactive frame {}",
+                        player.name, frame.frame_number
+                    ),
+                    &player.half_flip,
+                    &half_flip_expected,
+                );
+            }
+            last_half_flip_player = None;
+        }
+
+        if frame.is_live_play {
             while wavedash_event_index < wavedash_events.len()
                 && wavedash_events[wavedash_event_index].frame <= frame.frame_number
             {
@@ -67,21 +102,6 @@ fn assert_quality_mechanic_events_reconstruct_serialized_partial_sums(
             }
 
             for player in &frame.players {
-                let half_flip_expected = DerivedQualityMechanicFrameStats::from_accumulator(
-                    half_flip_players.get(&player.player_id),
-                    frame,
-                    last_half_flip_player.as_ref() == Some(&player.player_id),
-                );
-                half_flip_frame_stats.insert(player.player_id.clone(), half_flip_expected.clone());
-                assert_half_flip_derived_stats_match(
-                    &format!(
-                        "{replay_path} player {} frame {}",
-                        player.name, frame.frame_number
-                    ),
-                    &player.half_flip,
-                    &half_flip_expected,
-                );
-
                 let wavedash_expected = DerivedQualityMechanicFrameStats::from_accumulator(
                     wavedash_players.get(&player.player_id),
                     frame,
@@ -99,19 +119,6 @@ fn assert_quality_mechanic_events_reconstruct_serialized_partial_sums(
             }
         } else {
             for player in &frame.players {
-                let half_flip_expected = half_flip_frame_stats
-                    .get(&player.player_id)
-                    .cloned()
-                    .unwrap_or_default();
-                assert_half_flip_derived_stats_match(
-                    &format!(
-                        "{replay_path} player {} inactive frame {}",
-                        player.name, frame.frame_number
-                    ),
-                    &player.half_flip,
-                    &half_flip_expected,
-                );
-
                 let wavedash_expected = wavedash_frame_stats
                     .get(&player.player_id)
                     .cloned()
@@ -125,7 +132,6 @@ fn assert_quality_mechanic_events_reconstruct_serialized_partial_sums(
                     &wavedash_expected,
                 );
             }
-            last_half_flip_player = None;
             last_wavedash_player = None;
         }
     }

@@ -7,11 +7,12 @@
 mod common;
 
 use subtr_actor::{
-    EventPayload, HalfFlipEvent, ReplayStatsTimelineScaffold, StatsTimelineEventCollector,
-    clip_replay_around_times,
+    EventPayload, GameplayPhase, HalfFlipEvent, ReplayStatsTimelineScaffold,
+    StatsTimelineCollector, StatsTimelineEventCollector, clip_replay_around_times,
 };
 
 const HALF_FLIP_RECALL_REPLAY: &str = "assets/half-flip-recall-drill-2026-06-20.replay";
+const HALF_FLIP_KICKOFF_REPLAY: &str = "assets/half-flip-kickoff-2026-12-03.replay";
 
 fn half_flip_events(timeline: &ReplayStatsTimelineScaffold) -> Vec<&HalfFlipEvent> {
     timeline
@@ -72,5 +73,97 @@ fn clip_late_half_flip_drill_detects_substantial_recall() {
         events.iter().any(|event| event.start_position[2] > 70.0),
         "the regression clip should include low-air half flips, not only fully grounded starts; \
          found: [{event_summary}]"
+    );
+}
+
+#[test]
+fn clip_kickoff_half_flip_detected_before_first_touch() {
+    let replay = common::parse_replay(HALF_FLIP_KICKOFF_REPLAY);
+
+    // On the last kickoff (countdown ends at ~330.44s), ShortLemur277 half-flips
+    // backward for corner boost before the opponent touches the ball (~332.58s).
+    let clip = clip_replay_around_times(&replay, 327.0, 334.0, 90, 60)
+        .expect("kickoff half-flip clip should build");
+    let timeline = StatsTimelineCollector::new()
+        .get_legacy_replay_stats_timeline(&clip.to_replay())
+        .expect("stats timeline should build from the kickoff half-flip clip");
+
+    let lemur_id = timeline
+        .replay_meta
+        .player_order()
+        .find(|player| player.name.eq_ignore_ascii_case("ShortLemur277"))
+        .map(|player| player.remote_id.clone())
+        .expect("ShortLemur277 should appear in replay metadata");
+
+    let kickoff_half_flips: Vec<&HalfFlipEvent> = timeline
+        .events
+        .events
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::HalfFlip(hf)
+                if hf.player == lemur_id && (330.5..332.5).contains(&hf.time) =>
+            {
+                Some(hf)
+            }
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(
+        kickoff_half_flips.len(),
+        1,
+        "expected ShortLemur277's kickoff half-flip before first touch to be detected; \
+         found: {kickoff_half_flips:#?}"
+    );
+    let hf = kickoff_half_flips[0];
+    assert!(
+        hf.confidence >= 0.9,
+        "expected high confidence for clean kickoff half-flip, got {}",
+        hf.confidence
+    );
+
+    let hf_frame = timeline
+        .frames
+        .iter()
+        .find(|frame| frame.frame_number == hf.frame)
+        .expect("half-flip frame should exist in timeline");
+    assert_eq!(
+        hf_frame.gameplay_phase,
+        GameplayPhase::KickoffWaitingForTouch,
+        "kickoff half-flip should resolve during KickoffWaitingForTouch"
+    );
+    let hf_stats = &hf_frame
+        .players
+        .iter()
+        .find(|player| player.player_id == lemur_id)
+        .expect("ShortLemur277 should be present on half-flip frame")
+        .half_flip;
+    assert_eq!(
+        hf_stats.count, 1,
+        "projected HalfFlipStats should record the kickoff half-flip immediately"
+    );
+    assert!(
+        hf_stats.is_last_half_flip,
+        "ShortLemur277 should be marked as the last half-flip player on the kickoff frame"
+    );
+
+    let first_active_frame = timeline
+        .frames
+        .iter()
+        .find(|frame| frame.frame_number > hf.frame && frame.is_live_play)
+        .expect("active play should begin after kickoff touch");
+    let active_stats = &first_active_frame
+        .players
+        .iter()
+        .find(|player| player.player_id == lemur_id)
+        .expect("ShortLemur277 should be present on first active frame")
+        .half_flip;
+    assert_eq!(
+        active_stats.count, 1,
+        "HalfFlipStats count should persist into ActivePlay"
+    );
+    assert!(
+        active_stats.is_last_half_flip,
+        "is_last_half_flip should not be cleared when KickoffWaitingForTouch transitions to ActivePlay"
     );
 }
