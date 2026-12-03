@@ -93,10 +93,7 @@ fn wall_surface_contact_at_position(
         return None;
     }
     let is_back_surface = outward.y.abs() > outward.x.abs();
-    if is_back_surface
-        && position.x.abs() <= arena.goal_mouth_reach_x()
-        && position.z <= arena.goal_mouth_height_z
-    {
+    if is_back_surface && arena.is_in_goal_mouth_opening(position, 0.0) {
         return None;
     }
     let surface = if is_back_surface {
@@ -207,7 +204,7 @@ pub(crate) fn wall_aerial_goal_alignment(
     ball_position: glam::Vec3,
     ball_velocity: glam::Vec3,
 ) -> f32 {
-    let target_y = arena.attacking_goal_line_y(is_team_0);
+    let target_y = arena.attacking_goal_y(is_team_0);
     let goal_direction =
         (glam::Vec3::new(0.0, target_y, ball_position.z) - ball_position).normalize_or_zero();
     goal_direction.dot(ball_velocity.normalize_or_zero())

@@ -275,9 +275,8 @@ fn ball_contacts_wall_or_ceiling(
     previous_velocity: Option<glam::Vec3>,
 ) -> bool {
     let (wall, outward, wall_distance) = arena.nearest_wall(position);
-    let in_goal_mouth = wall == ArenaWall::Back
-        && position.x.abs() <= arena.goal_mouth_reach_x()
-        && position.z <= arena.goal_mouth_height_z + BALL_RADIUS_Z;
+    let in_goal_mouth =
+        wall == ArenaWall::Back && arena.is_in_goal_mouth_opening(position, BALL_RADIUS_Z);
     let ceiling = (glam::Vec3::Z, arena.ceiling_z - position.z);
     let wall = (!in_goal_mouth).then_some((outward, wall_distance));
     std::iter::once(ceiling)

@@ -121,7 +121,7 @@ impl OneTimerCalculator {
             return None;
         }
 
-        let target_y = arena.attacking_goal_line_y(pass.is_team_0);
+        let target_y = arena.attacking_goal_y(pass.is_team_0);
         let goal_direction = glam::Vec3::new(0.0, target_y, strike_origin.z) - strike_origin;
         let goal_alignment = goal_direction
             .normalize_or_zero()
@@ -130,7 +130,7 @@ impl OneTimerCalculator {
             return None;
         }
 
-        if !Self::trajectory_on_net(arena, ball_position, ball_velocity, target_y) {
+        if !Self::trajectory_on_net(arena, ball_position, ball_velocity, pass.is_team_0) {
             return None;
         }
 
@@ -160,19 +160,27 @@ impl OneTimerCalculator {
         arena: &ArenaGeometry,
         position: glam::Vec3,
         velocity: glam::Vec3,
-        target_goal_y: f32,
+        is_team_0: bool,
     ) -> bool {
+        let Some(mouth) = arena.goal_mouth() else {
+            return arena.free_flight_enters_goal(
+                is_team_0,
+                position,
+                velocity,
+                ONE_TIMER_MAX_TIME_TO_GOAL_SECONDS,
+            );
+        };
         if velocity.y.abs() <= f32::EPSILON {
             return false;
         }
-        let time_to_goal_line = (target_goal_y - position.y) / velocity.y;
+        let time_to_goal_line = (arena.attacking_goal_y(is_team_0) - position.y) / velocity.y;
         if !time_to_goal_line.is_finite()
             || !(0.0..=ONE_TIMER_MAX_TIME_TO_GOAL_SECONDS).contains(&time_to_goal_line)
         {
             return false;
         }
         let projected = position + velocity * time_to_goal_line;
-        projection_is_in_goal_mouth(arena, projected.x, projected.z)
+        projection_is_in_goal_mouth(&mouth, projected.x, projected.z)
     }
 
     /// Largest gravity-compensated ball velocity change from the previous

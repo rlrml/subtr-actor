@@ -9,10 +9,10 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    ArenaGeometry, BallFrame, PlayerFrame, ReplayData, ReplayDataCollector,
-    STANDARD_ARENA_BACK_WALL_Y, STANDARD_ARENA_CEILING_Z, STANDARD_ARENA_CORNER_WALL_OFFSET,
-    STANDARD_ARENA_MATCH_TOLERANCE, STANDARD_ARENA_SIDE_WALL_X, STANDARD_BALL_GRAVITY_Z,
-    SubtrActorResult, quat_to_glam, vec_to_glam,
+    ArenaGeometry, ArenaGoal, ArenaGoalMouth, BallFrame, PlayerFrame, ReplayData,
+    ReplayDataCollector, STANDARD_ARENA_BACK_WALL_Y, STANDARD_ARENA_CEILING_Z,
+    STANDARD_ARENA_CORNER_WALL_OFFSET, STANDARD_ARENA_MATCH_TOLERANCE, STANDARD_ARENA_SIDE_WALL_X,
+    STANDARD_BALL_GRAVITY_Z, SubtrActorResult, quat_to_glam, vec_to_glam,
 };
 
 /// Height of a car's rigid-body origin above the surface it is driving on.
@@ -185,20 +185,31 @@ impl ArenaGeometryEstimate {
             ceiling_z: differing(self.ceiling_z, base.ceiling_z).unwrap_or(base.ceiling_z),
             side_wall_x: differing(self.side_wall_x, base.side_wall_x).unwrap_or(base.side_wall_x),
             back_wall_y: differing(self.back_wall_y, base.back_wall_y).unwrap_or(base.back_wall_y),
-            goal_line_y: self
-                .goal_line_y()
-                .filter(|line| (line - base.goal_line_y).abs() > STANDARD_ARENA_MATCH_TOLERANCE)
-                .unwrap_or(base.goal_line_y),
+            goal: match base.goal {
+                ArenaGoal::Mouth(mouth) => ArenaGoal::Mouth(ArenaGoalMouth {
+                    line_y: self
+                        .goal_line_y()
+                        .filter(|line| (line - mouth.line_y).abs() > STANDARD_ARENA_MATCH_TOLERANCE)
+                        .unwrap_or(mouth.line_y),
+                    ..mouth
+                }),
+                goal => goal,
+            },
             ..base
         };
-        // An unmeasured corner keeps its cut out of the moved walls.
-        let corner_cut = differing(self.corner_wall_offset, moved.corner_wall_offset())
+        // An unmeasured corner keeps its cut out of the moved walls. Only 45°
+        // corner walls are measured.
+        let Some(corner_cut) = differing(self.corner_wall_offset, moved.corner_wall_offset())
+            .filter(|_| base.corner_cut_x == base.corner_cut_y)
             .map(|offset| {
                 (moved.side_wall_x + moved.back_wall_y - offset * std::f32::consts::SQRT_2).max(0.0)
             })
-            .unwrap_or(base.corner_cut);
+        else {
+            return moved;
+        };
         ArenaGeometry {
-            corner_cut,
+            corner_cut_x: corner_cut,
+            corner_cut_y: corner_cut,
             ..moved
         }
     }

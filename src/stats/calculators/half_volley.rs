@@ -280,7 +280,7 @@ impl HalfVolleyCalculator {
     ) -> (f32, f32) {
         let ball_position = ball.position();
         let ball_velocity = ball.velocity();
-        let target_y = arena.attacking_goal_line_y(team_is_team_0);
+        let target_y = arena.attacking_goal_y(team_is_team_0);
         let goal_direction = glam::Vec3::new(0.0, target_y, ball_position.z) - ball_position;
         let goal_alignment = goal_direction
             .normalize_or_zero()

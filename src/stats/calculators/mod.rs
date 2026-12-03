@@ -225,10 +225,10 @@ pub fn wall_outward_normal_and_distance(position: glam::Vec3) -> (glam::Vec3, f3
 
 /// Whether a straight or ballistic projection that reaches the goal line at
 /// `(x, z)` passes through the goal mouth, allowing a ball-radius margin.
-fn projection_is_in_goal_mouth(arena: &ArenaGeometry, x: f32, z: f32) -> bool {
-    x.abs() <= arena.goal_mouth_reach_x() + GOAL_MOUTH_TRAJECTORY_MARGIN
+fn projection_is_in_goal_mouth(mouth: &ArenaGoalMouth, x: f32, z: f32) -> bool {
+    x.abs() <= mouth.reach_x() + GOAL_MOUTH_TRAJECTORY_MARGIN
         && (BALL_RADIUS_Z - GOAL_MOUTH_TRAJECTORY_MARGIN
-            ..=arena.goal_mouth_height_z + GOAL_MOUTH_TRAJECTORY_MARGIN)
+            ..=mouth.height_z + GOAL_MOUTH_TRAJECTORY_MARGIN)
             .contains(&z)
 }
 

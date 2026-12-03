@@ -326,7 +326,7 @@ impl TouchIntentionClassifier {
                 &self.arena,
                 position,
                 velocity,
-                self.arena.attacking_goal_line_y(!is_team_0),
+                !is_team_0,
                 SAVE_MAX_TIME_TO_GOAL_SECONDS,
             )
     }
@@ -340,7 +340,7 @@ impl TouchIntentionClassifier {
                 &self.arena,
                 position,
                 velocity,
-                self.arena.attacking_goal_line_y(is_team_0),
+                is_team_0,
                 SHOT_MAX_TIME_TO_GOAL_SECONDS,
             )
     }
@@ -351,15 +351,14 @@ impl TouchIntentionClassifier {
         };
         let team_forward_sign = if is_team_0 { 1.0 } else { -1.0 };
         if position.y * team_forward_sign
-            > -self.arena.goal_line_y * CLEAR_MIN_DEFENSIVE_DEPTH_FRACTION
+            > -self.arena.field_half_length_y() * CLEAR_MIN_DEFENSIVE_DEPTH_FRACTION
         {
             return false;
         }
         if velocity.length() < CLEAR_MIN_BALL_SPEED {
             return false;
         }
-        let own_goal_center =
-            glam::Vec3::new(0.0, self.arena.attacking_goal_line_y(!is_team_0), 0.0);
+        let own_goal_center = glam::Vec3::new(0.0, self.arena.attacking_goal_y(!is_team_0), 0.0);
         let away_from_own_goal = (position - own_goal_center).normalize_or_zero();
         velocity.normalize_or_zero().dot(away_from_own_goal)
             >= CLEAR_MIN_AWAY_FROM_OWN_GOAL_ALIGNMENT
@@ -396,7 +395,7 @@ impl TouchIntentionClassifier {
             return false;
         }
         let opponent_goal_center =
-            glam::Vec3::new(0.0, self.arena.attacking_goal_line_y(is_team_0), 0.0);
+            glam::Vec3::new(0.0, self.arena.attacking_goal_y(is_team_0), 0.0);
         let toward_opponent_goal = (opponent_goal_center - position).normalize_or_zero();
         velocity.normalize_or_zero().dot(toward_opponent_goal) >= BOOM_MIN_DOWNFIELD_ALIGNMENT
     }
@@ -625,7 +624,7 @@ impl ShotProjectionWindow {
                 &self.arena,
                 sample.position,
                 sample.velocity,
-                self.arena.attacking_goal_line_y(self.is_team_0),
+                self.is_team_0,
                 SHOT_MAX_TIME_TO_GOAL_SECONDS,
             )
     }
@@ -752,8 +751,9 @@ pub(crate) fn fifty_fifty_involves_player(
 }
 
 /// Returns true when a ballistic projection of the trajectory crosses the goal
-/// line at `target_goal_y` inside the goal mouth (with a ball-radius margin)
-/// within `max_seconds`.
+/// line `attacking_is_team_0` attacks inside the goal mouth (with a ball-radius
+/// margin) within `max_seconds`. In an arena without goal mouths, whether it
+/// enters that team's goal instead.
 ///
 /// The horizontal (x/y) path is a straight line — gravity is purely vertical,
 /// so it does not change when the ball reaches the goal line nor its lateral
@@ -765,13 +765,16 @@ fn trajectory_crosses_goal_mouth(
     arena: &ArenaGeometry,
     position: glam::Vec3,
     velocity: glam::Vec3,
-    target_goal_y: f32,
+    attacking_is_team_0: bool,
     max_seconds: f32,
 ) -> bool {
+    let Some(mouth) = arena.goal_mouth() else {
+        return arena.free_flight_enters_goal(attacking_is_team_0, position, velocity, max_seconds);
+    };
     if velocity.length_squared() <= f32::EPSILON {
         return false;
     }
-    let time_to_goal_line = (target_goal_y - position.y) / velocity.y;
+    let time_to_goal_line = (arena.attacking_goal_y(attacking_is_team_0) - position.y) / velocity.y;
     if !time_to_goal_line.is_finite() || !(0.0..=max_seconds).contains(&time_to_goal_line) {
         return false;
     }
@@ -782,7 +785,7 @@ fn trajectory_crosses_goal_mouth(
             * crate::util::ballistics::STANDARD_BALL_GRAVITY_Z
             * time_to_goal_line
             * time_to_goal_line;
-    projection_is_in_goal_mouth(arena, projected_x, projected_z)
+    projection_is_in_goal_mouth(&mouth, projected_x, projected_z)
 }
 
 #[cfg(test)]
