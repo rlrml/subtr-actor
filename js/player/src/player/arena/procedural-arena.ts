@@ -26,7 +26,23 @@ const FLOOR_COLOR = 0x1a222d;
 const LINE_COLOR = 0xd8e4f2;
 const WALL_COLOR = 0x8fb0d8;
 const GOAL_DEPTH = 880;
+const GOAL_AREA_DEPTH = 1000;
+const GOAL_AREA_EXTRA_HALF_WIDTH = 500;
 const CENTER_CIRCLE_RADIUS = 1000;
+/** Distance from midfield over which trim fades from neutral to team color. */
+const MIDFIELD_BLEND = 700;
+const FLOOR_TEXTURE_WIDTH = 128;
+const FLOOR_TEXTURE_LENGTH = 512;
+/** Mown bands from midfield to each end. */
+const FLOOR_STRIPES_PER_HALF = 7;
+const FLOOR_STRIPE_SHADE = 0.84;
+/** How far each team's color is mixed into the floor: at midfield, added by the
+ * far end, and added again at the goal. */
+const FLOOR_TINT_MIDFIELD = 0.035;
+const FLOOR_TINT_END = 0.085;
+const FLOOR_TINT_GOAL = 0.2;
+/** Reach of the glow round each goal, as a fraction of the half length. */
+const FLOOR_GOAL_GLOW_REACH = 0.42;
 const OPEN_GROUND_SIZE = 24000;
 const OPEN_GROUND_GRID_SPACING = 1000;
 
@@ -52,6 +68,43 @@ function lineMaterial(color: number, opacity: number): THREE.LineBasicMaterial {
   return new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity });
 }
 
+/** A color that is `neutral` at midfield and leans to the team defending `y`. */
+function teamTint(y: number, neutral: number, mix: number): THREE.Color {
+  const amount = mix * THREE.MathUtils.smoothstep(Math.abs(y), 0, MIDFIELD_BLEND);
+  return new THREE.Color(neutral).lerp(new THREE.Color(TEAM_COLORS[defendingTeam(y > 0)]), amount);
+}
+
+/** Scene-space points colored by the half each is in. */
+function teamTintAttribute(
+  points: readonly THREE.Vector3[],
+  neutral: number,
+  mix: number,
+): THREE.Float32BufferAttribute {
+  return new THREE.Float32BufferAttribute(
+    points.flatMap((point) => teamTint(point.z, neutral, mix).toArray()),
+    3,
+  );
+}
+
+/** A line that takes on the color of the team whose half it runs through. */
+function teamLine(
+  points: THREE.Vector3[],
+  opacity: number,
+  mix: number,
+  closed = true,
+): THREE.Line {
+  const geometry = new THREE.BufferGeometry().setFromPoints(points);
+  geometry.setAttribute("color", teamTintAttribute(points, WALL_COLOR, mix));
+  const material = new THREE.LineBasicMaterial({
+    vertexColors: true,
+    transparent: opacity < 1,
+    opacity,
+  });
+  return closed
+    ? new THREE.LineLoop(geometry, material)
+    : new THREE.LineSegments(geometry, material);
+}
+
 function closedLine(points: THREE.Vector3[], material: THREE.Material): THREE.LineLoop {
   return new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points), material);
 }
@@ -67,6 +120,58 @@ function floorGeometry(outline: readonly ArenaPoint[], z: number): THREE.BufferG
   geometry.rotateX(Math.PI / 2);
   geometry.translate(0, z, 0);
   return geometry;
+}
+
+/**
+ * The floor as a pitch lit from each end: mown bands, each half leaning to its
+ * team's color toward the end wall, and a glow round each goal at `goalY`.
+ */
+function floorTexture(halfWidth: number, halfLength: number, goalY: number): THREE.DataTexture {
+  const base = new THREE.Color(FLOOR_COLOR);
+  const teams = TEAM_COLORS.map((color) => new THREE.Color(color));
+  const glowReach = halfLength * FLOOR_GOAL_GLOW_REACH;
+  const data = new Uint8Array(FLOOR_TEXTURE_WIDTH * FLOOR_TEXTURE_LENGTH * 4);
+  const pixel = new THREE.Color();
+  for (let row = 0; row < FLOOR_TEXTURE_LENGTH; row += 1) {
+    const y = (((row + 0.5) / FLOOR_TEXTURE_LENGTH) * 2 - 1) * halfLength;
+    const along = Math.abs(y) / halfLength;
+    const stripe = Math.floor(along * FLOOR_STRIPES_PER_HALF) % 2 === 0 ? 1 : FLOOR_STRIPE_SHADE;
+    for (let column = 0; column < FLOOR_TEXTURE_WIDTH; column += 1) {
+      const x = (((column + 0.5) / FLOOR_TEXTURE_WIDTH) * 2 - 1) * halfWidth;
+      const glow = Math.exp(-(x * x + (Math.abs(y) - goalY) ** 2) / glowReach ** 2);
+      const tint =
+        FLOOR_TINT_MIDFIELD +
+        FLOOR_TINT_END * THREE.MathUtils.smoothstep(along, 0, 1) +
+        FLOOR_TINT_GOAL * glow;
+      pixel
+        .copy(base)
+        .lerp(teams[defendingTeam(y > 0)]!, tint)
+        .multiplyScalar(stripe)
+        .convertLinearToSRGB();
+      const offset = (row * FLOOR_TEXTURE_WIDTH + column) * 4;
+      data[offset] = Math.round(THREE.MathUtils.clamp(pixel.r, 0, 1) * 255);
+      data[offset + 1] = Math.round(THREE.MathUtils.clamp(pixel.g, 0, 1) * 255);
+      data[offset + 2] = Math.round(THREE.MathUtils.clamp(pixel.b, 0, 1) * 255);
+      data[offset + 3] = 255;
+    }
+  }
+  const texture = new THREE.DataTexture(data, FLOOR_TEXTURE_WIDTH, FLOOR_TEXTURE_LENGTH);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** Maps a floor's texture over its extents: u across x, v along y. */
+function setFloorUvs(geometry: THREE.BufferGeometry, halfWidth: number, halfLength: number): void {
+  const positions = geometry.getAttribute("position");
+  const uvs = new Float32Array(positions.count * 2);
+  for (let index = 0; index < positions.count; index += 1) {
+    uvs[index * 2] = (positions.getX(index) / halfWidth + 1) / 2;
+    uvs[index * 2 + 1] = (positions.getZ(index) / halfLength + 1) / 2;
+  }
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
 }
 
 /** The walls as a surface swept round the arena along their cross-section. */
@@ -90,14 +195,19 @@ function wallMesh(
   });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  const colors: number[] = [];
+  for (let index = 2; index < positions.length; index += 3) {
+    colors.push(...teamTint(positions[index]!, WALL_COLOR, 0.7).toArray());
+  }
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return new THREE.Mesh(
     geometry,
     new THREE.MeshBasicMaterial({
-      color: WALL_COLOR,
+      vertexColors: true,
       transparent: true,
-      opacity: 0.07,
+      opacity: 0.09,
       side: THREE.DoubleSide,
       depthWrite: false,
     }),
@@ -165,6 +275,21 @@ function goalMouth(
     geometry.setIndex([0, 1, 2, 0, 2, 3]);
     return new THREE.Mesh(geometry, panelMaterial);
   };
+  const areaHalfWidth = halfWidth + GOAL_AREA_EXTRA_HALF_WIDTH;
+  const areaY = sign * (mouth.line_y - GOAL_AREA_DEPTH);
+  const areaZ = floorZ + 2;
+  group.add(
+    new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        corner(-areaHalfWidth, frontY, areaZ),
+        corner(-areaHalfWidth, areaY, areaZ),
+        corner(areaHalfWidth, areaY, areaZ),
+        corner(areaHalfWidth, frontY, areaZ),
+      ]),
+      lineMaterial(color, 0.7),
+    ),
+  );
+
   group.add(panel(back));
   group.add(panel([front[0]!, front[1]!, back[1]!, back[0]!]));
   group.add(panel([front[3]!, front[2]!, back[2]!, back[3]!]));
@@ -203,6 +328,12 @@ function hoop(
     netBottomZ,
   );
   group.add(closedLine(netBottom, lineMaterial(color, 0.5)));
+  group.add(
+    closedLine(
+      ellipsePoints(centerY, rim.half_width_x, rim.half_depth_y, arena.floor_z + 2),
+      lineMaterial(color, 0.7),
+    ),
+  );
   const netStrands: THREE.Vector3[] = [];
   for (let index = 0; index < rimPoints.length; index += 4) {
     netStrands.push(rimPoints[index]!, netBottom[index]!);
@@ -277,10 +408,8 @@ function disposeGroup(group: THREE.Group): void {
   group.traverse((child) => {
     const object = child as THREE.Mesh;
     object.geometry?.dispose();
-    const material = object.material;
-    if (Array.isArray(material)) {
-      material.forEach((entry) => entry.dispose());
-    } else {
+    for (const material of [object.material].flat()) {
+      (material as THREE.MeshBasicMaterial | undefined)?.map?.dispose();
       material?.dispose();
     }
   });
@@ -309,12 +438,10 @@ export function buildProceduralArena(
   const outline = insetWallOutline(wallOutline, 0);
   const ringAt = ({ inset, z }: ArenaWallProfilePoint, lift = 0) =>
     insetWallOutline(wallOutline, inset).map(([x, y]) => toScene(x, y, z + lift));
-  const scoresThroughFloor = arena.goal === "Floor";
-  const floorTint = scoresThroughFloor ? 0.26 : 0.08;
 
   const markingZ = arena.floor_z + 2;
   const markings = lineMaterial(LINE_COLOR, 0.55);
-  group.add(closedLine(ringAt(wallProfile[0]!, 2), markings));
+  group.add(teamLine(ringAt(wallProfile[0]!, 2), 0.85, 0.8));
 
   const tiledFloor = dropshotFloor
     ? buildDropshotFloor(
@@ -332,18 +459,26 @@ export function buildProceduralArena(
   } else {
     // The floor is unlit so its colors read the same under every environment;
     // a shadow-only layer on top still grounds the cars and ball.
-    for (const positiveY of [false, true]) {
-      const color = new THREE.Color(FLOOR_COLOR).lerp(
-        new THREE.Color(TEAM_COLORS[defendingTeam(positiveY)]),
-        floorTint,
-      );
-      const half = new THREE.Mesh(
-        floorGeometry(clipOutlineToHalf(outline, positiveY), arena.floor_z),
-        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false }),
-      );
-      group.add(half);
-      raycastMeshes.push(half);
-    }
+    const halfWidth = Math.max(...outline.map(([x]) => Math.abs(x)));
+    const halfLength = Math.max(...outline.map(([, y]) => Math.abs(y)));
+    const goalY =
+      typeof arena.goal !== "object"
+        ? halfLength
+        : "Mouth" in arena.goal
+          ? arena.goal.Mouth.line_y
+          : arena.goal.Hoop.center_y;
+    const geometry = floorGeometry(outline, arena.floor_z);
+    setFloorUvs(geometry, halfWidth, halfLength);
+    const floor = new THREE.Mesh(
+      geometry,
+      new THREE.MeshBasicMaterial({
+        map: floorTexture(halfWidth, halfLength, goalY),
+        side: THREE.DoubleSide,
+        toneMapped: false,
+      }),
+    );
+    group.add(floor);
+    raycastMeshes.push(floor);
     const shadows = new THREE.Mesh(
       floorGeometry(outline, arena.floor_z + 1),
       new THREE.ShadowMaterial({ opacity: 0.4, side: THREE.DoubleSide }),
@@ -378,19 +513,18 @@ export function buildProceduralArena(
   const curveSteps = wallProfile.length / 2 - 1;
   const flatBottom = wallProfile[curveSteps]!;
   const flatTop = wallProfile[curveSteps + 1]!;
-  const cage = lineMaterial(WALL_COLOR, 0.22);
   for (const ring of [
     flatBottom,
     { inset: 0, z: flatBottom.z + (flatTop.z - flatBottom.z) / 2 },
     flatTop,
   ]) {
-    group.add(closedLine(ringAt(ring), cage));
+    group.add(teamLine(ringAt(ring), 0.3, 0.7));
   }
-  group.add(closedLine(ringAt(wallProfile.at(-1)!), lineMaterial(WALL_COLOR, 0.6)));
+  group.add(teamLine(ringAt(wallProfile.at(-1)!), 0.65, 0.7));
 
   // Ribs following the wall's cross-section at each joint.
   group.add(
-    lineSegments(
+    teamLine(
       arenaWallCorners(arena).flatMap(([x, y]) => {
         // Wall corners sit outside the rounded outline; pull each rib onto it.
         const nearest = wallOutline.reduce((best, candidate) =>
@@ -408,7 +542,9 @@ export function buildProceduralArena(
         );
         return rib.slice(1).flatMap((point, index) => [rib[index]!, point]);
       }),
-      lineMaterial(WALL_COLOR, 0.32),
+      0.38,
+      0.7,
+      false,
     ),
   );
 
