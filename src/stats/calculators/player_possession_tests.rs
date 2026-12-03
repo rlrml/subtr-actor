@@ -157,8 +157,15 @@ fn emits_single_enriched_span_for_continuous_possession() {
             &state,
             touches,
         );
+        if step < 4 {
+            assert_eq!(calculator.player_totals(&player_id(1)), (0, 0.0));
+        }
     }
+    let live_totals = calculator.player_totals(&player_id(1));
+    assert_eq!(live_totals.0, 1);
+    assert!((live_totals.1 - 5.0 * DT).abs() < 1e-4);
     calculator.finish();
+    assert_eq!(calculator.player_totals(&player_id(1)), live_totals);
 
     let events = calculator.events();
     assert_eq!(events.len(), 1);

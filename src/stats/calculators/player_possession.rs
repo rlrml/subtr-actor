@@ -271,6 +271,7 @@ impl ActivePlayerPossession {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PlayerPossessionCalculator {
     events: EventStream<PlayerPossessionEvent>,
+    completed_totals: HashMap<PlayerId, (u32, f32)>,
     active: Option<ActivePlayerPossession>,
     suspended: Option<(ActivePlayerPossession, f32)>,
     previous_ball_y: Option<f32>,
@@ -289,6 +290,26 @@ impl PlayerPossessionCalculator {
         self.events.new_events()
     }
 
+    /// Count and duration of qualified holds, including an open hold through its last touch.
+    pub fn player_totals(&self, player: &PlayerId) -> (u32, f32) {
+        let mut totals = self
+            .completed_totals
+            .get(player)
+            .copied()
+            .unwrap_or_default();
+        for span in self
+            .active
+            .iter()
+            .chain(self.suspended.iter().map(|(span, _)| span))
+        {
+            if &span.player_id == player && span.touch_count >= MIN_POSSESSION_TOUCHES {
+                totals.0 += 1;
+                totals.1 += span.at_last_touch.duration;
+            }
+        }
+        totals
+    }
+
     fn finalize(&mut self, span: ActivePlayerPossession) {
         // Possession requires the holder to have actually played the ball more
         // than once. A span finalizes only when an opponent takes over or the
@@ -297,7 +318,14 @@ impl PlayerPossessionCalculator {
         if span.touch_count < MIN_POSSESSION_TOUCHES {
             return;
         }
-        self.events.push(span.into_event());
+        let event = span.into_event();
+        let totals = self
+            .completed_totals
+            .entry(event.player_id.clone())
+            .or_default();
+        totals.0 += 1;
+        totals.1 += event.duration;
+        self.events.push(event);
     }
 
     fn finalize_all(&mut self) {
