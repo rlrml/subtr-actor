@@ -231,3 +231,86 @@ test("flick event derivation clears prior player is_last_flick during continuous
   assert.equal(timeline.frames[1]?.players[0]?.flick.is_last_flick, false);
   assert.equal(timeline.frames[1]?.players[1]?.flick.is_last_flick, true);
 });
+
+test("flick event derivation preserves musty and breezi kind labels", () => {
+  const timeline = createStatsTimeline({
+    events: {
+      flick: [
+        {
+          time: 1,
+          frame: 10,
+          sample_time: 1,
+          sample_frame: 10,
+          player: bluePlayer,
+          is_team_0: true,
+          dodge_time: 0.85,
+          dodge_frame: 8,
+          time_since_dodge: 0.15,
+          setup_start_time: 0.3,
+          setup_start_frame: 3,
+          setup_duration: 0.7,
+          setup_touch_count: 2,
+          average_horizontal_gap: 110,
+          average_vertical_gap: 120,
+          ball_speed_change: 920,
+          ball_impulse: [750, 0, 520],
+          impulse_away_alignment: 0.9,
+          vertical_impulse: 520,
+          kind: "musty",
+          direction: "center",
+          confidence: 0.82,
+        },
+        {
+          time: 2,
+          frame: 20,
+          sample_time: 2,
+          sample_frame: 20,
+          player: orangePlayer,
+          is_team_0: false,
+          dodge_time: 1.85,
+          dodge_frame: 18,
+          time_since_dodge: 0.15,
+          setup_start_time: 1.1,
+          setup_start_frame: 11,
+          setup_duration: 0.9,
+          setup_touch_count: 2,
+          average_horizontal_gap: 115,
+          average_vertical_gap: 125,
+          ball_speed_change: 820,
+          ball_impulse: [690, 0, 440],
+          impulse_away_alignment: 0.88,
+          vertical_impulse: 440,
+          kind: "breezi",
+          direction: "right",
+          confidence: 0.76,
+        },
+      ],
+    },
+    frames: [
+      createStatsFrame({
+        frame_number: 10,
+        time: 1,
+        is_live_play: true,
+        players: [
+          { player_id: bluePlayer, is_team_0: true },
+          { player_id: orangePlayer, is_team_0: false },
+        ],
+      }),
+      createStatsFrame({
+        frame_number: 20,
+        time: 2,
+        is_live_play: true,
+        players: [
+          { player_id: bluePlayer, is_team_0: true },
+          { player_id: orangePlayer, is_team_0: false },
+        ],
+      }),
+    ],
+  });
+
+  applyFlickEventDerivedStats(timeline);
+
+  assert.equal(labeledCount(timeline.frames[0]?.players[0]?.flick ?? {}, "kind", "musty"), 1);
+  assert.equal(labeledCount(timeline.frames[1]?.players[1]?.flick ?? {}, "kind", "breezi"), 1);
+  assert.equal(labeledCount(timeline.frames[1]?.players[1]?.flick ?? {}, "direction", "right"), 1);
+});

@@ -253,7 +253,7 @@ typedef enum SaMechanicKind {
 #define SA_PROCESS_FRAME_ENGINE_UNUSABLE -3
 
 /* Must equal subtr_actor_bakkesmod_abi_version() of the loaded library. */
-#define SA_ABI_VERSION 3
+#define SA_ABI_VERSION 4
 
 /* subtr_actor_bakkesmod_set_frame_history_limit's initial value. */
 #define SA_DEFAULT_FRAME_HISTORY_LIMIT 150000
@@ -380,6 +380,8 @@ typedef enum SaFlickKind {
   SaFlickKindForward = 1,
   SaFlickKindReverse = 2,
   SaFlickKindSide = 3,
+  SaFlickKindMusty = 4,
+  SaFlickKindBreezi = 5,
 } SaFlickKind;
 
 typedef enum SaFlickDirection {
@@ -403,6 +405,8 @@ typedef struct SaFlickStats {
   uint32_t forward_count;
   uint32_t reverse_count;
   uint32_t side_count;
+  uint32_t musty_count;
+  uint32_t breezi_count;
   uint32_t other_count;
   uint32_t left_count;
   uint32_t right_count;

@@ -332,9 +332,101 @@ fn replay_flick_detail_and_stats_match_classified_clip_flicks() {
     assert_eq!(full_stats.side_count, 2);
     assert_eq!(full_stats.reverse_count, 1);
     assert_eq!(full_stats.forward_count, 0);
+    assert_eq!(full_stats.musty_count, 0);
+    assert_eq!(full_stats.breezi_count, 0);
     assert_eq!(full_stats.left_count, 2);
     assert_eq!(full_stats.right_count, 1);
     assert!(full_stats.average_ball_speed_change > 325.0);
     assert!(full_stats.best_ball_speed_change >= full_stats.average_ball_speed_change);
     assert!(full_stats.average_setup_duration >= 0.2);
+}
+
+#[test]
+fn replay_flick_detail_and_stats_expose_musty_and_breezi_kinds() {
+    let cases = [
+        (
+            "../../../assets/ranked-standard-state-name-index-collision-2024-08-25.replay",
+            5670usize,
+            5745usize,
+            SaFlickKind::Musty,
+        ),
+        (
+            "../../../assets/recent-ranked-standard-2026-03-10-a.replay",
+            5005usize,
+            5080usize,
+            SaFlickKind::Breezi,
+        ),
+    ];
+
+    for (rel_path, start_frame, end_frame, expected_kind) in cases {
+        let replay_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel_path);
+        let replay_bytes = std::fs::read(&replay_path).expect("replay asset should read");
+        let replay = parse_replay_bytes(&replay_bytes).expect("replay should parse");
+        let clip = subtr_actor::clip_replay_around(&replay, start_frame, end_frame, 120, 120)
+            .expect("clip should build");
+        let clipped_replay = clip.to_replay();
+
+        let timeline = StatsTimelineEventCollector::new()
+            .get_replay_stats_timeline_scaffold(&clipped_replay)
+            .expect("scaffold should build");
+        let annotations_vec =
+            replay_annotations_from_timeline(&timeline.replay_meta, &timeline.events);
+        let flick_details =
+            replay_flick_details_from_timeline(&timeline.replay_meta, &timeline.events);
+        let events = replay_annotation_mechanic_events(&annotations_vec);
+        let (player_names, players) = replay_annotation_players(&timeline.replay_meta);
+        let annotations = SaReplayAnnotations {
+            events,
+            annotations: annotations_vec,
+            flick_details,
+            replay_bytes: Vec::new(),
+            frames: std::sync::OnceLock::new(),
+            players,
+            _player_names: player_names,
+            cursor: 0,
+            last_poll_time: 0.0,
+            initialized: false,
+        };
+
+        let matching_annotation = annotations
+            .annotations
+            .iter()
+            .filter(|annotation| annotation.kind == SaMechanicKind::Flick)
+            .find(|annotation| {
+                let mut detail = SaFlickDetail::default();
+                let ok = unsafe {
+                    subtr_actor_bakkesmod_read_replay_flick_detail(
+                        &annotations,
+                        annotation.end_frame,
+                        annotation.player_index,
+                        &mut detail,
+                    )
+                };
+                ok == 1 && detail.kind == expected_kind
+            })
+            .unwrap_or_else(|| {
+                panic!("expected {expected_kind:?} flick annotation in {rel_path}")
+            });
+
+        let replay_stats =
+            build_replay_stats_from_replay(&clipped_replay).expect("replay stats should build");
+        let after_all = *replay_stats.times.last().expect("replay frames");
+        let mut stats = SaFlickStats::default();
+        assert_eq!(
+            unsafe {
+                subtr_actor_bakkesmod_read_replay_flick_stats(
+                    &replay_stats,
+                    after_all,
+                    matching_annotation.player_index,
+                    &mut stats,
+                )
+            },
+            1
+        );
+        match expected_kind {
+            SaFlickKind::Musty => assert_eq!(stats.musty_count, 1),
+            SaFlickKind::Breezi => assert_eq!(stats.breezi_count, 1),
+            _ => unreachable!(),
+        }
+    }
 }

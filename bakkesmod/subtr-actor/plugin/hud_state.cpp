@@ -1724,6 +1724,8 @@ void SubtrActorPlugin::buildFlickRows(
   addRow("Forward", &SaFlickStats::forward_count, "{:.0f}", false);
   addRow("Reverse", &SaFlickStats::reverse_count, "{:.0f}", false);
   addRow("Side", &SaFlickStats::side_count, "{:.0f}", false);
+  addRow("Musty", &SaFlickStats::musty_count, "{:.0f}", false);
+  addRow("Breezi", &SaFlickStats::breezi_count, "{:.0f}", false);
   addRow("Left", &SaFlickStats::left_count, "{:.0f}", false);
   addRow("Right", &SaFlickStats::right_count, "{:.0f}", false);
   addRow("Avg. impulse", &SaFlickStats::average_ball_speed_change, "{:.0f}uu/s", true);

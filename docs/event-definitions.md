@@ -691,9 +691,9 @@ A dodge-powered touch following a short controlled carry setup.
 
 **Approach**
 
-- Track controlled setup windows where the current controlling player keeps the ball close above the car with matching horizontal carry velocity.
-- Record dodge starts immediately after or during a qualifying setup, capturing the car-relative dodge torque along with the car's pre-dodge orientation and travel velocity.
-- Classify the flick kind directly from the car-relative dodge torque: label a backward dodge with pre-dodge turn/roll setup, non-backward launch, and non-vertical elevation as a reverse flick, a sideways-dominant dodge as a side flick, and a forward dodge as a forward flick.
+- Track controlled setup windows where the current controlling player keeps the ball close above the car with matching horizontal carry velocity, plus airborne escort setups for aerial, ceiling, and flip-reset Musty/Breezi setups.
+- Record dodge starts immediately after or during a qualifying setup, capturing the car-relative dodge torque along with the car's pre-dodge orientation, travel velocity, and airborne rotation trajectory.
+- Classify the flick kind from the car-relative dodge torque and pre-dodge orientation trajectory: label an inverted or nose-down-past-vertical backflip scoop as a Musty flick (or a Breezi flick when preceded by a tornado spin with large simultaneous yaw and roll), an upright turned/rolled backward dodge with non-backward launch and non-vertical elevation as a reverse flick, a sideways-dominant dodge as a side flick, and a forward dodge as a forward flick.
 - Tag handedness left/right from the dodge torque's sideways component.
 - Measure the peak gravity-compensated ball impulse over a short post-dodge window (anchored at the dodge when the pending touch came from an earlier jump pop) and emit when impulse, away alignment, and confidence clear thresholds.
 

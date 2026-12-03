@@ -308,19 +308,21 @@ static_assert(SA_OFFSETOF(SaFlickDetail, setup_duration) == 24);
 static_assert(SA_OFFSETOF(SaFlickDetail, confidence) == 28);
 
 static_assert(std::is_standard_layout_v<SaFlickStats>);
-static_assert(sizeof(SaFlickStats) == 44);
+static_assert(sizeof(SaFlickStats) == 52);
 static_assert(alignof(SaFlickStats) == 4);
 static_assert(SA_OFFSETOF(SaFlickStats, count) == 0);
 static_assert(SA_OFFSETOF(SaFlickStats, forward_count) == 4);
 static_assert(SA_OFFSETOF(SaFlickStats, reverse_count) == 8);
 static_assert(SA_OFFSETOF(SaFlickStats, side_count) == 12);
-static_assert(SA_OFFSETOF(SaFlickStats, other_count) == 16);
-static_assert(SA_OFFSETOF(SaFlickStats, left_count) == 20);
-static_assert(SA_OFFSETOF(SaFlickStats, right_count) == 24);
-static_assert(SA_OFFSETOF(SaFlickStats, center_count) == 28);
-static_assert(SA_OFFSETOF(SaFlickStats, average_ball_speed_change) == 32);
-static_assert(SA_OFFSETOF(SaFlickStats, best_ball_speed_change) == 36);
-static_assert(SA_OFFSETOF(SaFlickStats, average_setup_duration) == 40);
+static_assert(SA_OFFSETOF(SaFlickStats, musty_count) == 16);
+static_assert(SA_OFFSETOF(SaFlickStats, breezi_count) == 20);
+static_assert(SA_OFFSETOF(SaFlickStats, other_count) == 24);
+static_assert(SA_OFFSETOF(SaFlickStats, left_count) == 28);
+static_assert(SA_OFFSETOF(SaFlickStats, right_count) == 32);
+static_assert(SA_OFFSETOF(SaFlickStats, center_count) == 36);
+static_assert(SA_OFFSETOF(SaFlickStats, average_ball_speed_change) == 40);
+static_assert(SA_OFFSETOF(SaFlickStats, best_ball_speed_change) == 44);
+static_assert(SA_OFFSETOF(SaFlickStats, average_setup_duration) == 48);
 
 
 } // namespace

@@ -35,6 +35,10 @@ inline std::string formatLabel(const Metrics &metrics) {
     return "REVERSE FLICK";
   case SaFlickKindSide:
     return "SIDE FLICK";
+  case SaFlickKindMusty:
+    return "MUSTY FLICK";
+  case SaFlickKindBreezi:
+    return "BREEZI FLICK";
   case SaFlickKindOther:
   default:
     return "FLICK";
@@ -49,6 +53,10 @@ inline std::string formatTitleLabel(const Metrics &metrics) {
     return "Reverse flick";
   case SaFlickKindSide:
     return "Side flick";
+  case SaFlickKindMusty:
+    return "Musty flick";
+  case SaFlickKindBreezi:
+    return "Breezi flick";
   case SaFlickKindOther:
   default:
     return "Flick";

@@ -68,7 +68,13 @@ function getReplayFrameTime(
 
 function flickMarkerKindLabel(event: { kind?: string; direction?: string }): string {
   const kind = event.kind;
-  if (kind !== "forward" && kind !== "reverse" && kind !== "side") {
+  if (
+    kind !== "forward" &&
+    kind !== "reverse" &&
+    kind !== "side" &&
+    kind !== "musty" &&
+    kind !== "breezi"
+  ) {
     return "flick";
   }
   const direction =

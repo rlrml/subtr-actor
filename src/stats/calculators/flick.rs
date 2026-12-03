@@ -163,6 +163,57 @@ const FLICK_DIRECTION_MIN_SIDE: f32 = 0.25;
 /// far, not yet visually pinned.
 const FLICK_DODGE_SIDE_RIGHT_SIGN: f32 = 1.0;
 
+/// Maximum dodge-to-touch window for Musty and Breezi flicks. Because the car
+/// starts inverted / nose-down behind the ball and sweeps ~120-180° through
+/// the backflip before its hood/nose scoops the ball, contact can land slightly
+/// later than on a flat ground flick.
+const MUSTY_BREEZI_MAX_DODGE_TO_TOUCH_SECONDS: f32 = 0.42;
+/// How long after dodge start a Musty or Breezi flick's scoop impulse is
+/// measured.
+const MUSTY_BREEZI_IMPULSE_WINDOW_SECONDS: f32 = 0.42;
+/// Maximum 3D car-to-ball distance during an airborne Musty/Breezi setup.
+const MUSTY_BREEZI_MAX_SETUP_DISTANCE: f32 = 460.0;
+/// Grace period for brief distance gaps during an airborne Musty/Breezi setup.
+const MUSTY_BREEZI_SETUP_GAP_GRACE_SECONDS: f32 = 0.25;
+/// Maximum time between the end of an airborne escort setup and dodge onset.
+const MUSTY_BREEZI_MAX_CONTROL_TO_DODGE_SECONDS: f32 = 0.25;
+/// Rolling orientation history kept per player for Musty/Breezi spin detection.
+const MUSTY_BREEZI_ROTATION_HISTORY_SECONDS: f32 = 1.25;
+/// Car height below which the car is treated as grounded when bounding the
+/// airborne rotation window prior to a Musty/Breezi dodge.
+const MUSTY_BREEZI_GROUND_Z_THRESHOLD: f32 = 23.0;
+/// Minimum backward dodge component for Musty and Breezi flicks (pure or
+/// near-pure backflip).
+const MUSTY_BREEZI_MIN_BACKWARD: f32 = 0.75;
+/// The car must reach inverted (`up.z <= 0`) at some point during the airborne
+/// setup before a Musty or Breezi backflip.
+const MUSTY_BREEZI_MAX_MIN_UP_Z: f32 = 0.0;
+/// Upper bound on `up.z` at dodge onset when the nose is pitched sharply down
+/// past vertical (covers tornado-spinning Breezis mid-roll into the backflip).
+const MUSTY_BREEZI_MAX_PRE_DODGE_UP_Z_PITCHED: f32 = 0.25;
+/// Maximum pitch angle (degrees, negative = nose down) for the pitched-past-
+/// vertical Musty/Breezi entry pose.
+const MUSTY_BREEZI_MAX_PRE_DODGE_PITCH_DEGREES: f32 = -15.0;
+/// Upper bound on `up.z` at dodge onset for a deeply inverted backward-facing
+/// Musty (e.g., flip-reset Musty starting upside-down beneath the ball).
+const MUSTY_BREEZI_MAX_PRE_DODGE_UP_Z_INVERTED: f32 = -0.35;
+/// The car's horizontal forward axis must turn at least this backward relative
+/// to pre-dodge travel during the setup.
+const MUSTY_BREEZI_MAX_MIN_FWD_ALIGNMENT: f32 = -0.50;
+/// Minimum forward launch alignment (along pre-dodge travel) for a Musty or
+/// Breezi flick.
+const MUSTY_BREEZI_MIN_LAUNCH_FORWARD: f32 = 0.40;
+/// Upper bound on launch vertical fraction for Musty/Breezi scoops (higher
+/// than reverse 45s because Musty scoops naturally loft the ball upward).
+const MUSTY_BREEZI_MAX_LAUNCH_VERTICAL_FRACTION: f32 = 0.88;
+/// Breezi flick tornado-spin thresholds: large simultaneous cumulative yaw and
+/// roll plus strong roll into the backflip distinguish a Breezi from a plain
+/// pitch-over Musty.
+const BREEZI_MIN_CUMULATIVE_YAW_DEGREES: f32 = 150.0;
+const BREEZI_MIN_CUMULATIVE_ROLL_DEGREES: f32 = 90.0;
+const BREEZI_MIN_PEAK_ABS_ROLL: f32 = 0.80;
+const BREEZI_MIN_PRE_DODGE_ABS_ROLL: f32 = 0.50;
+
 /// The kind of flick detected, from the dodge direction (see
 /// [`REVERSE_FLICK_MIN_BACKWARD`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,6 +227,12 @@ pub enum FlickKind {
     Reverse,
     /// A side flick: the dodge is dominated by its sideways component.
     Side,
+    /// A Musty flick: inverted / nose-down-past-vertical pitch-over into a
+    /// backflip that scoops the ball forward.
+    Musty,
+    /// A Breezi flick: tornado spin (simultaneous air-roll + yaw) into a
+    /// Musty-style backflip scoop.
+    Breezi,
 }
 
 /// The handedness of a flick, from the dodge's own sideways component
@@ -187,11 +244,13 @@ pub enum FlickDirection {
     Right,
 }
 
-pub(crate) const FLICK_KIND_LABELS: [StatLabel; 4] = [
+pub(crate) const FLICK_KIND_LABELS: [StatLabel; 6] = [
     StatLabel::new("kind", "other"),
     StatLabel::new("kind", "forward"),
     StatLabel::new("kind", "reverse"),
     StatLabel::new("kind", "side"),
+    StatLabel::new("kind", "musty"),
+    StatLabel::new("kind", "breezi"),
 ];
 
 pub(crate) const FLICK_DIRECTION_LABELS: [StatLabel; 3] = [
@@ -207,6 +266,8 @@ impl FlickKind {
             Self::Forward => "forward",
             Self::Reverse => "reverse",
             Self::Side => "side",
+            Self::Musty => "musty",
+            Self::Breezi => "breezi",
         }
     }
 
@@ -230,6 +291,8 @@ pub(crate) fn flick_kind_label(value: &str) -> StatLabel {
         "forward" => StatLabel::new("kind", "forward"),
         "reverse" => StatLabel::new("kind", "reverse"),
         "side" => StatLabel::new("kind", "side"),
+        "musty" => StatLabel::new("kind", "musty"),
+        "breezi" => StatLabel::new("kind", "breezi"),
         _ => StatLabel::new("kind", "other"),
     }
 }
@@ -360,6 +423,46 @@ struct FlickSetupSummary {
     observed_velocity: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct OrientationSample {
+    time: f32,
+    z: f32,
+    rotation: glam::Quat,
+}
+
+/// Airborne pre-dodge orientation summary used to identify Musty (inverted /
+/// nose-down pitch-over) and Breezi (tornado spin into Musty backflip) flicks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct MustyBreeziSignals {
+    pre_up_z: f32,
+    pre_pitch_deg: f32,
+    pre_fwd_dot_heading: f32,
+    min_up_z: f32,
+    min_fwd_dot_heading: f32,
+    peak_abs_roll: f32,
+    cum_roll_deg: f32,
+    cum_yaw_deg: f32,
+}
+
+impl MustyBreeziSignals {
+    fn pose_qualifies(self) -> bool {
+        let inverted_entry = (self.pre_up_z <= MUSTY_BREEZI_MAX_PRE_DODGE_UP_Z_PITCHED
+            && self.pre_pitch_deg <= MUSTY_BREEZI_MAX_PRE_DODGE_PITCH_DEGREES)
+            || (self.pre_up_z <= MUSTY_BREEZI_MAX_PRE_DODGE_UP_Z_INVERTED
+                && self.pre_fwd_dot_heading <= MUSTY_BREEZI_MAX_MIN_FWD_ALIGNMENT);
+        self.min_up_z <= MUSTY_BREEZI_MAX_MIN_UP_Z
+            && inverted_entry
+            && self.min_fwd_dot_heading <= MUSTY_BREEZI_MAX_MIN_FWD_ALIGNMENT
+    }
+
+    fn is_breezi_spin(self, pre_dodge_roll: f32) -> bool {
+        self.cum_yaw_deg >= BREEZI_MIN_CUMULATIVE_YAW_DEGREES
+            && self.cum_roll_deg >= BREEZI_MIN_CUMULATIVE_ROLL_DEGREES
+            && self.peak_abs_roll >= BREEZI_MIN_PEAK_ABS_ROLL
+            && pre_dodge_roll.abs() >= BREEZI_MIN_PRE_DODGE_ABS_ROLL
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct RecentDodgeStart {
     time: f32,
@@ -376,6 +479,19 @@ struct RecentDodgeStart {
     /// dodge: `y` = forward/back, `x` = left/right. `None` when the input did not
     /// replicate it. This is read directly — no travel/world frame needed.
     dodge_torque: Option<glam::Vec3>,
+    /// Airborne rotation signals snapshotted at dodge onset for Musty/Breezi
+    /// classification.
+    musty_breezi: Option<MustyBreeziSignals>,
+    /// True when this dodge start came from the relaxed airborne escort setup
+    /// rather than a ground carry setup; only `Musty` / `Breezi` may emit.
+    airborne_only: bool,
+}
+
+impl RecentDodgeStart {
+    fn has_musty_breezi_pose(&self) -> bool {
+        self.musty_breezi
+            .is_some_and(MustyBreeziSignals::pose_qualifies)
+    }
 }
 
 /// Pre-dodge car orientation and travel alignment used to distinguish a
@@ -394,6 +510,8 @@ struct ReverseSetupSignals {
     /// Pre-dodge car orientation and travel velocity, when observed prior to
     /// dodge onset.
     pre_dodge_pose: Option<(glam::Quat, glam::Vec3)>,
+    /// Airborne pre-dodge rotation signals for Musty and Breezi classification.
+    musty_breezi: Option<MustyBreeziSignals>,
 }
 
 /// A touch that looks like it could be a flick, kept alive for a short window so
@@ -445,6 +563,10 @@ pub struct FlickCalculator {
     events: EventStream<FlickEvent>,
     active_setups: HashMap<PlayerId, ActiveFlickSetup>,
     recent_setups: HashMap<PlayerId, FlickSetupSummary>,
+    /// Airborne escort setups for Musty and Breezi flicks whose car rotates
+    /// upside-down / tornado-spins outside the upright carry box.
+    airborne_setups: HashMap<PlayerId, ActiveFlickSetup>,
+    recent_airborne_setups: HashMap<PlayerId, FlickSetupSummary>,
     recent_dodge_starts: HashMap<PlayerId, RecentDodgeStart>,
     pending_flicks: Vec<PendingFlick>,
     recent_touch_times: HashMap<PlayerId, f32>,
@@ -456,6 +578,9 @@ pub struct FlickCalculator {
     /// Last non-dodge `(rotation, velocity)` observed for each player, used to
     /// snapshot pre-dodge travel heading and setup orientation at dodge onset.
     previous_non_dodge_pose: HashMap<PlayerId, (glam::Quat, glam::Vec3)>,
+    /// Rolling non-dodge orientation history per player for Musty/Breezi setup
+    /// kinematics.
+    recent_orientations: HashMap<PlayerId, VecDeque<OrientationSample>>,
     previous_ball_velocity: Option<glam::Vec3>,
     /// Frame of the dodge start behind the most recent flick emitted for each
     /// player, used to enforce one flick per dodge. Frame numbers are monotonic,
@@ -716,7 +841,25 @@ impl FlickCalculator {
             None => true,
         };
 
-        let kind = if dodge_forward_back <= -REVERSE_FLICK_MIN_BACKWARD
+        let musty_breezi_kind = reverse_setup.musty_breezi.and_then(|signals| {
+            if dodge_forward_back <= -MUSTY_BREEZI_MIN_BACKWARD
+                && signals.pose_qualifies()
+                && launch_forward >= MUSTY_BREEZI_MIN_LAUNCH_FORWARD
+                && launch_vertical_fraction <= MUSTY_BREEZI_MAX_LAUNCH_VERTICAL_FRACTION
+            {
+                Some(if signals.is_breezi_spin(reverse_setup.pre_dodge_roll) {
+                    FlickKind::Breezi
+                } else {
+                    FlickKind::Musty
+                })
+            } else {
+                None
+            }
+        });
+
+        let kind = if let Some(kind) = musty_breezi_kind {
+            kind
+        } else if dodge_forward_back <= -REVERSE_FLICK_MIN_BACKWARD
             && launch_forward >= REVERSE_FLICK_MIN_LAUNCH_FORWARD
             && launch_vertical_fraction <= REVERSE_FLICK_MAX_LAUNCH_VERTICAL_FRACTION
             && effective_underside_rotation >= REVERSE_FLICK_MIN_UNDERSIDE_ROTATION
@@ -1038,6 +1181,222 @@ impl FlickCalculator {
         }
     }
 
+    fn finish_airborne_setup(&mut self, player_id: &PlayerId) {
+        let Some(setup) = self.airborne_setups.remove(player_id) else {
+            return;
+        };
+        let summary = Self::setup_summary(&setup);
+        if Self::setup_qualifies(&summary) {
+            self.recent_airborne_setups
+                .insert(player_id.clone(), summary);
+        }
+    }
+
+    fn recent_airborne_setup_for_player(
+        &self,
+        player_id: &PlayerId,
+        current_time: f32,
+    ) -> Option<FlickSetupSummary> {
+        if let Some(active) = self.airborne_setups.get(player_id) {
+            return Some(Self::setup_summary(active));
+        }
+
+        self.recent_airborne_setups
+            .get(player_id)
+            .filter(|setup| current_time - setup.last_time <= FLICK_MAX_SETUP_STALE_SECONDS)
+            .cloned()
+    }
+
+    fn update_airborne_setups(
+        &mut self,
+        frame: &FrameInfo,
+        ball: &BallFrameState,
+        players: &PlayerFrameState,
+        touch_events: &[TouchEvent],
+        controlling_player: Option<&PlayerId>,
+    ) {
+        let Some(ball) = ball.sample() else {
+            let player_ids: Vec<_> = self.airborne_setups.keys().cloned().collect();
+            for player_id in player_ids {
+                self.finish_airborne_setup(&player_id);
+            }
+            return;
+        };
+
+        let ball_position = ball.position();
+        let ball_velocity = ball.rigid_body.linear_velocity.as_ref().map(vec_to_glam);
+        let mut observed_players = HashSet::new();
+        for player in &players.players {
+            if controlling_player != Some(&player.player_id)
+                || self.interrupted_carries.contains_key(&player.player_id)
+            {
+                continue;
+            }
+            let Some(player_position) = player.position() else {
+                continue;
+            };
+            if ball_position.z < ball_carry_min_ball_z(&self.ball) {
+                continue;
+            }
+            let distance = player_position.distance(ball_position);
+            if distance > MUSTY_BREEZI_MAX_SETUP_DISTANCE {
+                continue;
+            }
+            let horizontal_gap = player_position
+                .truncate()
+                .distance(ball_position.truncate());
+            let vertical_gap = (ball_position.z - player_position.z).abs();
+            let relative_horizontal_speed = ball_velocity
+                .zip(player.velocity())
+                .map(|(bv, pv)| (bv.truncate() - pv.truncate()).length());
+
+            observed_players.insert(player.player_id.clone());
+            let initial_dt = frame.dt.max(0.0);
+            let setup = self
+                .airborne_setups
+                .entry(player.player_id.clone())
+                .or_insert_with(|| ActiveFlickSetup {
+                    is_team_0: player.is_team_0,
+                    restarted: false,
+                    start_time: (frame.time - initial_dt).max(0.0),
+                    start_frame: frame.frame_number.saturating_sub(1),
+                    last_time: frame.time,
+                    last_frame: frame.frame_number,
+                    duration: initial_dt,
+                    horizontal_gap_integral: horizontal_gap * initial_dt,
+                    vertical_gap_integral: vertical_gap * initial_dt,
+                    touch_count: 0,
+                    min_relative_horizontal_speed: f32::INFINITY,
+                    observed_velocity: false,
+                });
+
+            if let Some(relative_horizontal_speed) = relative_horizontal_speed {
+                setup.observed_velocity = true;
+                if !player.dodge_active {
+                    setup.min_relative_horizontal_speed = setup
+                        .min_relative_horizontal_speed
+                        .min(relative_horizontal_speed);
+                }
+            }
+
+            if setup.last_frame != frame.frame_number {
+                let dt = frame.dt.max(0.0);
+                setup.last_time = frame.time;
+                setup.last_frame = frame.frame_number;
+                setup.duration += dt;
+                setup.horizontal_gap_integral += horizontal_gap * dt;
+                setup.vertical_gap_integral += vertical_gap * dt;
+            }
+        }
+
+        for touch_event in touch_events {
+            let Some(player_id) = touch_event.player.as_ref() else {
+                continue;
+            };
+            if let Some(setup) = self.airborne_setups.get_mut(player_id) {
+                setup.touch_count += 1;
+            }
+        }
+
+        let active_ids: Vec<_> = self.airborne_setups.keys().cloned().collect();
+        for player_id in active_ids {
+            if observed_players.contains(&player_id) {
+                continue;
+            }
+            let gap_elapsed = self
+                .airborne_setups
+                .get(&player_id)
+                .map(|setup| frame.time - setup.last_time > MUSTY_BREEZI_SETUP_GAP_GRACE_SECONDS)
+                .unwrap_or(true);
+            if gap_elapsed {
+                self.finish_airborne_setup(&player_id);
+            }
+        }
+    }
+
+    fn musty_breezi_signals(
+        &self,
+        player_id: &PlayerId,
+        dodge_time: f32,
+        pre_dodge_pose: Option<(glam::Quat, glam::Vec3)>,
+    ) -> Option<MustyBreeziSignals> {
+        let (pre_rot, pre_vel) = pre_dodge_pose?;
+        let heading = pre_vel.truncate();
+        if heading.length() <= 50.0 {
+            return None;
+        }
+        let heading = heading.normalize();
+        let pre_up_z = (pre_rot * glam::Vec3::Z).z;
+        let pre_fwd = pre_rot * glam::Vec3::X;
+        let pre_pitch_deg = pre_fwd.z.clamp(-1.0, 1.0).asin().to_degrees();
+        let pre_fwd_xy = pre_fwd.truncate();
+        let pre_fwd_dot_heading = if pre_fwd_xy.length() > 0.1 {
+            pre_fwd_xy.normalize().dot(heading)
+        } else {
+            0.0
+        };
+
+        let mut min_up_z = pre_up_z;
+        let mut min_fwd_dot_heading = pre_fwd_dot_heading;
+        let mut peak_abs_roll = (pre_rot * glam::Vec3::Y).z.abs();
+        let mut cum_roll_deg = 0.0_f32;
+        let mut cum_yaw_deg = 0.0_f32;
+
+        if let Some(history) = self.recent_orientations.get(player_id) {
+            // Walk back from dodge onset to the takeoff (first grounded sample)
+            // or up to MUSTY_BREEZI_ROTATION_HISTORY_SECONDS.
+            let mut window: Vec<OrientationSample> = Vec::new();
+            let mut seen_airborne = false;
+            for sample in history.iter().rev() {
+                if dodge_time - sample.time > MUSTY_BREEZI_ROTATION_HISTORY_SECONDS {
+                    break;
+                }
+                window.push(*sample);
+                if sample.z >= MUSTY_BREEZI_GROUND_Z_THRESHOLD {
+                    seen_airborne = true;
+                } else if seen_airborne {
+                    break;
+                }
+            }
+            window.reverse();
+
+            let mut prev_rot: Option<glam::Quat> = None;
+            for sample in &window {
+                let r = sample.rotation;
+                min_up_z = min_up_z.min((r * glam::Vec3::Z).z);
+                peak_abs_roll = peak_abs_roll.max((r * glam::Vec3::Y).z.abs());
+                let fwd_xy = (r * glam::Vec3::X).truncate();
+                if fwd_xy.length() > 0.1 {
+                    min_fwd_dot_heading = min_fwd_dot_heading.min(fwd_xy.normalize().dot(heading));
+                }
+                if let Some(pr) = prev_rot {
+                    let dq = pr.inverse() * r;
+                    let (axis, angle) = dq.to_axis_angle();
+                    let (angle_deg, sign) = if angle > std::f32::consts::PI {
+                        ((2.0 * std::f32::consts::PI - angle).to_degrees(), -1.0)
+                    } else {
+                        (angle.to_degrees(), 1.0)
+                    };
+                    let delta = axis * (angle_deg * sign);
+                    cum_roll_deg += delta.x.abs();
+                    cum_yaw_deg += delta.z.abs();
+                }
+                prev_rot = Some(r);
+            }
+        }
+
+        Some(MustyBreeziSignals {
+            pre_up_z,
+            pre_pitch_deg,
+            pre_fwd_dot_heading,
+            min_up_z,
+            min_fwd_dot_heading,
+            peak_abs_roll,
+            cum_roll_deg,
+            cum_yaw_deg,
+        })
+    }
+
     fn track_dodge_starts(&mut self, frame: &FrameInfo, players: &PlayerFrameState) {
         for player in &players.players {
             let was_dodge_active = self
@@ -1048,10 +1407,23 @@ impl FlickCalculator {
                 if let (Some(rigid_body), Some(velocity)) =
                     (player.rigid_body.as_ref(), player.velocity())
                 {
-                    self.previous_non_dodge_pose.insert(
-                        player.player_id.clone(),
-                        (quat_to_glam(&rigid_body.rotation), velocity),
-                    );
+                    let rotation = quat_to_glam(&rigid_body.rotation);
+                    self.previous_non_dodge_pose
+                        .insert(player.player_id.clone(), (rotation, velocity));
+                    let history = self
+                        .recent_orientations
+                        .entry(player.player_id.clone())
+                        .or_default();
+                    history.push_back(OrientationSample {
+                        time: frame.time,
+                        z: rigid_body.location.z,
+                        rotation,
+                    });
+                    while history.front().is_some_and(|sample| {
+                        frame.time - sample.time > MUSTY_BREEZI_ROTATION_HISTORY_SECONDS
+                    }) {
+                        history.pop_front();
+                    }
                 }
                 continue;
             }
@@ -1066,20 +1438,37 @@ impl FlickCalculator {
                 continue;
             }
 
-            let Some(setup) = self.recent_setup_for_player(&player.player_id, frame.time) else {
+            let pre_dodge_pose = self.previous_non_dodge_pose.get(&player.player_id).copied();
+            let musty_breezi =
+                self.musty_breezi_signals(&player.player_id, frame.time, pre_dodge_pose);
+
+            let ground_setup = self
+                .recent_setup_for_player(&player.player_id, frame.time)
+                .filter(|setup| {
+                    Self::setup_qualifies(setup)
+                        && Self::setup_shows_carry(setup)
+                        && frame.time - setup.last_time <= FLICK_MAX_CONTROL_TO_DODGE_SECONDS
+                });
+
+            let (setup, airborne_only) = if let Some(setup) = ground_setup {
+                (setup, false)
+            } else if musty_breezi.is_some_and(MustyBreeziSignals::pose_qualifies) {
+                let Some(airborne) = self
+                    .recent_airborne_setup_for_player(&player.player_id, frame.time)
+                    .filter(|setup| {
+                        Self::setup_qualifies(setup)
+                            && Self::setup_shows_carry(setup)
+                            && frame.time - setup.last_time
+                                <= MUSTY_BREEZI_MAX_CONTROL_TO_DODGE_SECONDS
+                    })
+                else {
+                    continue;
+                };
+                (airborne, true)
+            } else {
                 continue;
             };
-            if !Self::setup_qualifies(&setup) {
-                continue;
-            }
-            if !Self::setup_shows_carry(&setup) {
-                continue;
-            }
-            if frame.time - setup.last_time > FLICK_MAX_CONTROL_TO_DODGE_SECONDS {
-                continue;
-            }
 
-            let pre_dodge_pose = self.previous_non_dodge_pose.get(&player.player_id).copied();
             self.recent_dodge_starts.insert(
                 player.player_id.clone(),
                 Self::dodge_start(
@@ -1088,6 +1477,8 @@ impl FlickCalculator {
                     setup,
                     player,
                     pre_dodge_pose,
+                    musty_breezi,
+                    airborne_only,
                 ),
             );
         }
@@ -1102,6 +1493,8 @@ impl FlickCalculator {
         setup: FlickSetupSummary,
         player: &PlayerSample,
         pre_dodge_pose: Option<(glam::Quat, glam::Vec3)>,
+        musty_breezi: Option<MustyBreeziSignals>,
+        airborne_only: bool,
     ) -> RecentDodgeStart {
         RecentDodgeStart {
             time,
@@ -1114,14 +1507,24 @@ impl FlickCalculator {
             pre_dodge_rotation: pre_dodge_pose.map(|(rotation, _)| rotation),
             pre_dodge_velocity: pre_dodge_pose.map(|(_, velocity)| velocity),
             dodge_torque: player.dodge_torque,
+            musty_breezi,
+            airborne_only,
         }
     }
 
     fn prune_recent_state(&mut self, current_time: f32) {
         self.recent_setups
             .retain(|_, setup| current_time - setup.last_time <= FLICK_MAX_SETUP_STALE_SECONDS);
-        self.recent_dodge_starts
-            .retain(|_, dodge| current_time - dodge.time <= FLICK_MAX_DODGE_TO_TOUCH_SECONDS);
+        self.recent_airborne_setups
+            .retain(|_, setup| current_time - setup.last_time <= FLICK_MAX_SETUP_STALE_SECONDS);
+        self.recent_dodge_starts.retain(|_, dodge| {
+            let max_window = if dodge.has_musty_breezi_pose() || dodge.airborne_only {
+                MUSTY_BREEZI_MAX_DODGE_TO_TOUCH_SECONDS
+            } else {
+                FLICK_MAX_DODGE_TO_TOUCH_SECONDS
+            };
+            current_time - dodge.time <= max_window
+        });
     }
 
     fn candidate_event(
@@ -1137,9 +1540,13 @@ impl FlickCalculator {
         let player_rigid_body = player.rigid_body.as_ref()?;
         let player_position = player.position()?;
         let time_since_dodge = touch_event.time - dodge_start.time;
-        if !(-FLICK_DODGE_LEAD_TOLERANCE_SECONDS..=FLICK_MAX_DODGE_TO_TOUCH_SECONDS)
-            .contains(&time_since_dodge)
+        let max_dodge_to_touch = if dodge_start.has_musty_breezi_pose() || dodge_start.airborne_only
         {
+            MUSTY_BREEZI_MAX_DODGE_TO_TOUCH_SECONDS
+        } else {
+            FLICK_MAX_DODGE_TO_TOUCH_SECONDS
+        };
+        if !(-FLICK_DODGE_LEAD_TOLERANCE_SECONDS..=max_dodge_to_touch).contains(&time_since_dodge) {
             return None;
         }
 
@@ -1229,6 +1636,7 @@ impl FlickCalculator {
                 .map(|rotation| -(rotation * glam::Vec3::Y).z)
                 .unwrap_or(0.0),
             pre_dodge_pose,
+            musty_breezi: dodge_start.musty_breezi,
         };
         let (kind, direction, dodge_forward_back, dodge_side) = Self::classify_dodge(
             dodge_start.dodge_torque,
@@ -1237,6 +1645,10 @@ impl FlickCalculator {
             underside_rotation,
             reverse_setup,
         );
+        let is_musty_or_breezi = matches!(kind, FlickKind::Musty | FlickKind::Breezi);
+        if dodge_start.airborne_only && !is_musty_or_breezi {
+            return None;
+        }
         let setup = &dodge_start.setup;
         // The contact can fall anywhere within the submitted sample interval.
         let timing_uncertainty = if setup.restarted {
@@ -1244,16 +1656,24 @@ impl FlickCalculator {
         } else {
             0.0
         };
-        let timing_score = 1.0
-            - ((time_since_dodge - timing_uncertainty) / FLICK_MAX_DODGE_TO_TOUCH_SECONDS)
-                .clamp(0.0, 1.0);
+        let timing_score =
+            1.0 - ((time_since_dodge - timing_uncertainty) / max_dodge_to_touch).clamp(0.0, 1.0);
         let setup_duration_score =
             Self::normalize_score(setup.duration, FLICK_MIN_SETUP_SECONDS, 0.75);
-        let horizontal_control_score = 1.0
-            - (setup.average_horizontal_gap / self.max_control_horizontal_gap()).clamp(0.0, 1.0);
-        let vertical_control_score = 1.0
-            - ((setup.average_vertical_gap - 110.0).abs() / FLICK_MAX_CONTROL_VERTICAL_GAP)
-                .clamp(0.0, 1.0);
+        let horizontal_gap_scale = if is_musty_or_breezi {
+            MUSTY_BREEZI_MAX_SETUP_DISTANCE
+        } else {
+            self.max_control_horizontal_gap()
+        };
+        let vertical_gap_scale = if is_musty_or_breezi {
+            MUSTY_BREEZI_MAX_SETUP_DISTANCE
+        } else {
+            FLICK_MAX_CONTROL_VERTICAL_GAP
+        };
+        let horizontal_control_score =
+            1.0 - (setup.average_horizontal_gap / horizontal_gap_scale).clamp(0.0, 1.0);
+        let vertical_control_score =
+            1.0 - ((setup.average_vertical_gap - 110.0).abs() / vertical_gap_scale).clamp(0.0, 1.0);
         let impulse_score =
             Self::normalize_score(ball_speed_change, FLICK_MIN_BALL_SPEED_CHANGE, 1450.0);
         let away_score = Self::normalize_score(
@@ -1354,12 +1774,17 @@ impl FlickCalculator {
         if !Self::setup_shows_carry(&setup) {
             return None;
         }
+        let pre_dodge_pose = self.previous_non_dodge_pose.get(&player.player_id).copied();
+        let musty_breezi =
+            self.musty_breezi_signals(&player.player_id, touch_event.time, pre_dodge_pose);
         Some(Self::dodge_start(
             touch_event.time,
             touch_event.frame,
             setup,
             player,
-            self.previous_non_dodge_pose.get(&player.player_id).copied(),
+            pre_dodge_pose,
+            musty_breezi,
+            false,
         ))
     }
 
@@ -1386,11 +1811,16 @@ impl FlickCalculator {
             // its existing window rather than resetting it.
             return;
         }
-        // Require at least the loose pending-setup threshold; the stricter
+        // Require at least the loose pending-setup threshold (or an active
+        // Musty/Breezi dodge start from an airborne escort setup); the stricter
         // dodge/confidence gates are enforced when the window resolves.
         let has_setup = self
             .recent_setup_for_player(&player.player_id, touch_event.time)
-            .is_some_and(|setup| setup.duration >= FLICK_MIN_PENDING_DODGE_SETUP_SECONDS);
+            .is_some_and(|setup| setup.duration >= FLICK_MIN_PENDING_DODGE_SETUP_SECONDS)
+            || self
+                .recent_dodge_starts
+                .get(&player.player_id)
+                .is_some_and(|dodge| dodge.has_musty_breezi_pose() || dodge.airborne_only);
         if !has_setup {
             return;
         }
@@ -1520,8 +1950,15 @@ impl FlickCalculator {
                 return elapsed <= FLICK_PENDING_RETENTION_SECONDS;
             };
             let dodge_anchor_time = self.dodge_impulse_anchor_time(dodge_start.time);
-            let measured_from_dodge = dodge_anchor_time > flick.measure_start_time;
-            let dodge_window_end = dodge_start.time + FLICK_DODGE_IMPULSE_WINDOW_SECONDS;
+            let is_musty_breezi_pose = dodge_start.has_musty_breezi_pose();
+            let measured_from_dodge =
+                dodge_anchor_time > flick.measure_start_time || is_musty_breezi_pose;
+            let dodge_window_end = dodge_start.time
+                + if is_musty_breezi_pose {
+                    MUSTY_BREEZI_IMPULSE_WINDOW_SECONDS
+                } else {
+                    FLICK_DODGE_IMPULSE_WINDOW_SECONDS
+                };
             if elapsed > FLICK_PENDING_RETENTION_SECONDS
                 && !(measured_from_dodge && frame.time <= dodge_window_end)
             {
@@ -1653,6 +2090,8 @@ impl FlickCalculator {
     fn reset_live_play_state(&mut self, ball: &BallFrameState) {
         self.active_setups.clear();
         self.recent_setups.clear();
+        self.airborne_setups.clear();
+        self.recent_airborne_setups.clear();
         self.recent_dodge_starts.clear();
         self.pending_flicks.clear();
         self.recent_touch_times.clear();
@@ -1661,6 +2100,7 @@ impl FlickCalculator {
         self.recent_ball_velocities.clear();
         self.previous_dodge_active.clear();
         self.previous_non_dodge_pose.clear();
+        self.recent_orientations.clear();
         self.last_emitted_dodge.clear();
         self.previous_ball_velocity = ball.velocity();
     }
@@ -1682,6 +2122,13 @@ impl FlickCalculator {
         self.prune_recent_state(frame.time);
         self.update_carry_challenges(frame, ball, players, &touch_state.touch_events);
         self.update_control_setups(
+            frame,
+            ball,
+            players,
+            &touch_state.touch_events,
+            touch_state.last_touch_player.as_ref(),
+        );
+        self.update_airborne_setups(
             frame,
             ball,
             players,
