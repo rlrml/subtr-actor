@@ -4,6 +4,189 @@ This is a rough changelog derived from git tags and commit history. It focuses o
 notable user-visible or maintenance-relevant changes rather than every formatting,
 README, or refactor-only commit.
 
+## v2.0.0 - 2026-12-03
+
+### Breaking changes
+
+- Rust API changes flagged by `cargo semver-checks` against v1.5.1:
+  - Public structs that could be built with a literal gained fields:
+    `SpeedFlipStats` (quality, cancel, dodge-angle, and boost breakdowns),
+    `SpeedFlipEvent.quality`, `DodgeEvent.dodge_physics`,
+    `BumpEvent.resolved_time` / `resolved_frame`, `ReplayData.arena` /
+    `dropshot_floor`, and `ReplayGameTypeDetails.game_mode` /
+    `game_info_class` / `ball_archetype`. `PlayerVerticalStateCalculator` is
+    no longer a unit struct.
+  - `PassKind::FiftyFifty` and `PassKind::FiftyFiftyBackboard` are removed: a
+    ball that pops out of a 50/50 is no longer a pass
+    ([#326](https://github.com/rlrml/subtr-actor/pull/326)).
+  - `FlickKind` (not `#[non_exhaustive]`) gains `Musty` and `Breezi`
+    ([#405](https://github.com/rlrml/subtr-actor/pull/405)).
+  - `SpeedFlipCalculator::update_parts` / `finalize_parts` are removed, and the
+    `update` methods of `OneTimerCalculator`, `PassCalculator`,
+    `ContinuousBallControlTracker`, `WallAerialShotCalculator`,
+    `OneTimerGoalCalculator`, `OwnHalfGoalCalculator`, and
+    `LongDistanceGoalCalculator` take different parameters (mostly the
+    replay's arena geometry).
+- Stat and event output changes broadly: detector fixes add and remove events
+  across most mechanics (see below), and non-Soccar replays are now judged
+  against their own arena instead of standard Soccar.
+- Python: `fps` must be finite and greater than 0; other values now raise
+  `ValueError` ([#304](https://github.com/rlrml/subtr-actor/pull/304)).
+- BakkesMod live ABI moves to v3 with capture format `SAFRAME6`; older
+  `SAFRAME1`–`5` captures still load.
+
+### Alternate arenas and game modes
+
+- Detect the game mode (`Soccar`, `Hoops`, `Dropshot`, `SnowDay`, `Rumble`,
+  `Heatseeker`, `Gridiron`, `Knockout`, ...) and process modes whose cars spawn
+  under their own archetypes
+  ([#390](https://github.com/rlrml/subtr-actor/pull/390)).
+- Add `ArenaGeometry`, read from the replay's map, with per-arena walls,
+  ceilings, corner joints, ramps, goals (mouth, hoop, or Dropshot floor), field
+  thirds, ball shape, and boost pad layouts. Stats judge each replay against
+  its own arena and ball; standard Soccar output is unchanged
+  ([#389](https://github.com/rlrml/subtr-actor/pull/389),
+  [#391](https://github.com/rlrml/subtr-actor/pull/391),
+  [#396](https://github.com/rlrml/subtr-actor/pull/396),
+  [#397](https://github.com/rlrml/subtr-actor/pull/397),
+  [#398](https://github.com/rlrml/subtr-actor/pull/398)).
+- Model non-flat floors (Badlands, Tokyo Underpass), Dropshot's curved walls
+  and breakable tiles, Throwback's solid back wall, Rocket Labs arenas, and
+  alternate boost pad layouts; fit Badlands and Tokyo Underpass walls to
+  recorded wall rides
+  ([#401](https://github.com/rlrml/subtr-actor/pull/401),
+  [#402](https://github.com/rlrml/subtr-actor/pull/402)).
+- Expected goals and whiffs are withheld on arenas unlike their training data.
+- The replay player plays each replay in its own arena with its own ball and
+  boost pads, including procedurally drawn arenas and Dropshot's hex floor
+  ([#393](https://github.com/rlrml/subtr-actor/pull/393)).
+
+### Mechanics detection
+
+- Detect speed flips from 120 Hz dodge-physics inverse dynamics, unify them
+  with dodge events, and add execution-quality scoring, distributions, and
+  coaching flaws ([#306](https://github.com/rlrml/subtr-actor/pull/306),
+  [#317](https://github.com/rlrml/subtr-actor/pull/317)). Ordinary dodges are
+  no longer credited as speed flips or half flips
+  ([#324](https://github.com/rlrml/subtr-actor/pull/324)).
+- Detect Musty and Breezi flicks, and make reverse 45° flicks more reliable
+  with dodge-anchored launch impulse and pre-dodge heading
+  ([#403](https://github.com/rlrml/subtr-actor/pull/403),
+  [#405](https://github.com/rlrml/subtr-actor/pull/405)).
+- Confirm bumps from swept hitbox contact and synchronized impulses, with
+  separate contact and confirmation times
+  ([#320](https://github.com/rlrml/subtr-actor/pull/320)).
+- Remove false positives found by auditing bot matches against 148 human
+  replays: half volleys after another player's touch, double-counted bumps,
+  passes from idle cars, a player's own shot counted as a center, and others
+  ([#318](https://github.com/rlrml/subtr-actor/pull/318),
+  [#321](https://github.com/rlrml/subtr-actor/pull/321),
+  [#326](https://github.com/rlrml/subtr-actor/pull/326)).
+- Count double taps that skim across the goal face, bridge brief off-car gaps
+  in ground carries, detect half flips during the kickoff approach, credit
+  near-wall aerial touches, and count a second flip reset while holding the
+  first ([#357](https://github.com/rlrml/subtr-actor/pull/357),
+  [#384](https://github.com/rlrml/subtr-actor/pull/384),
+  [#387](https://github.com/rlrml/subtr-actor/pull/387),
+  [#394](https://github.com/rlrml/subtr-actor/pull/394),
+  [#399](https://github.com/rlrml/subtr-actor/pull/399)).
+- Flip resets require the ball against the car's underside (or four-wheel
+  contact live), and a used reset is a separate `FlipResetUsed` event
+  ([#307](https://github.com/rlrml/subtr-actor/pull/307),
+  [#314](https://github.com/rlrml/subtr-actor/pull/314),
+  [#316](https://github.com/rlrml/subtr-actor/pull/316)).
+
+### Replay processing and live/replay parity
+
+- Add a CI check that runs a paired live capture and its saved replay through
+  both pipelines and compares events stream by stream, with cases for dodges,
+  flicks, flip resets, and off-ball dodge refreshes
+  ([#327](https://github.com/rlrml/subtr-actor/pull/327),
+  [#342](https://github.com/rlrml/subtr-actor/pull/342),
+  [#347](https://github.com/rlrml/subtr-actor/pull/347),
+  [#350](https://github.com/rlrml/subtr-actor/pull/350)).
+- Make detectors agree across sample rates and between live play and replays:
+  touch inference ignores balls resting on the floor or a car's roof, contest
+  and possession windows are measured in time, kickoffs, 50/50s, and contested
+  flicks use the game's own touch reports, and one-timers, half volleys, and
+  dodge directions are measured independently of sample timing
+  ([#328](https://github.com/rlrml/subtr-actor/pull/328)–[#378](https://github.com/rlrml/subtr-actor/pull/378)).
+- Replays: track offline drivers that never replicate a network id, start live
+  play at the opening kickoff's first touch, end demolished state at respawn,
+  stop interpolating stationary cars through impossible jumps, and stop
+  extrapolating parked cars into the air
+  ([#325](https://github.com/rlrml/subtr-actor/pull/325),
+  [#330](https://github.com/rlrml/subtr-actor/pull/330),
+  [#338](https://github.com/rlrml/subtr-actor/pull/338),
+  [#354](https://github.com/rlrml/subtr-actor/pull/354),
+  [#356](https://github.com/rlrml/subtr-actor/pull/356)).
+- Fix bugs and hot-path allocations across the processor, collectors, stats
+  DAG, accumulators, and timeline
+  ([#297](https://github.com/rlrml/subtr-actor/pull/297),
+  [#299](https://github.com/rlrml/subtr-actor/pull/299),
+  [#300](https://github.com/rlrml/subtr-actor/pull/300)).
+- Live server: explicit session and match ids, analysis coverage tracking, and
+  reconnect/restart handling; older servers still parse
+  ([#302](https://github.com/rlrml/subtr-actor/pull/302)).
+
+### BakkesMod plugin
+
+- Add a mechanics HUD for replay playback and live play, with per-event
+  routing to a feed or center callout, presets, and live air-dribble previews
+  ([#298](https://github.com/rlrml/subtr-actor/pull/298),
+  [#301](https://github.com/rlrml/subtr-actor/pull/301),
+  [#305](https://github.com/rlrml/subtr-actor/pull/305),
+  [#310](https://github.com/rlrml/subtr-actor/pull/310),
+  [#392](https://github.com/rlrml/subtr-actor/pull/392)).
+- Add an advanced stats panel with Touches, Possession, Positioning, Boost,
+  Flicks, and Timeline pages, a bars style, mouse and controller paging, and an
+  option to replace the in-match scoreboard. Every page works live and during
+  replay playback
+  ([#308](https://github.com/rlrml/subtr-actor/pull/308),
+  [#385](https://github.com/rlrml/subtr-actor/pull/385),
+  [#386](https://github.com/rlrml/subtr-actor/pull/386),
+  [#388](https://github.com/rlrml/subtr-actor/pull/388),
+  [#395](https://github.com/rlrml/subtr-actor/pull/395),
+  [#400](https://github.com/rlrml/subtr-actor/pull/400)).
+- Support read-only analysis as a match client (including LAN), deriving
+  touches, boost pickups, demolitions, scorers, and remote car mechanics from
+  replicated state ([#322](https://github.com/rlrml/subtr-actor/pull/322),
+  [#323](https://github.com/rlrml/subtr-actor/pull/323),
+  [#366](https://github.com/rlrml/subtr-actor/pull/366)–[#374](https://github.com/rlrml/subtr-actor/pull/374)).
+- Fix live rotation and angular-velocity conventions, pass dodge torque to the
+  detectors, skip goal-replay playback frames, and attribute pad pickups to the
+  car the game names
+  ([#313](https://github.com/rlrml/subtr-actor/pull/313),
+  [#334](https://github.com/rlrml/subtr-actor/pull/334),
+  [#358](https://github.com/rlrml/subtr-actor/pull/358),
+  [#359](https://github.com/rlrml/subtr-actor/pull/359)).
+- Keep live frame cost flat over a match (mean 1.30 ms → 0.31 ms in a 3v3) and
+  cut peak memory on a recorded match from 2.09 GiB to 132 MiB
+  ([#312](https://github.com/rlrml/subtr-actor/pull/312),
+  [#315](https://github.com/rlrml/subtr-actor/pull/315)).
+- Fix crashes, races, and stale state: render/game-thread replay seeks, unload
+  races on the key hook, non-ASCII paths, font atlas growth, stale HUD over
+  loading screens, layout on ultrawide displays, and the replay viewer showing
+  no detections
+  ([#303](https://github.com/rlrml/subtr-actor/pull/303),
+  [#311](https://github.com/rlrml/subtr-actor/pull/311),
+  [#319](https://github.com/rlrml/subtr-actor/pull/319),
+  [#375](https://github.com/rlrml/subtr-actor/pull/375)–[#383](https://github.com/rlrml/subtr-actor/pull/383)).
+
+### Bindings and tooling
+
+- Fix JS player camera, playlist, and timeline bugs, Rust/TS stats derivation
+  parity, typegen, and WASM bindings; the WASM module no longer logs on load
+  ([#304](https://github.com/rlrml/subtr-actor/pull/304)).
+- Fix `subtr-actor-training` and `subtr-actor-tools` parser and validation
+  issues ([#303](https://github.com/rlrml/subtr-actor/pull/303)).
+- Add a headless Rocket League test bed with scripted mechanics, LAN host and
+  client sessions, and paired live/replay recording
+  ([#309](https://github.com/rlrml/subtr-actor/pull/309),
+  [#336](https://github.com/rlrml/subtr-actor/pull/336),
+  [#365](https://github.com/rlrml/subtr-actor/pull/365),
+  [#382](https://github.com/rlrml/subtr-actor/pull/382)).
+
 ## v1.5.1 - 2026-10-19
 
 - Fix Linux aarch64 Python wheel builds by enabling maturin's Zig support.
