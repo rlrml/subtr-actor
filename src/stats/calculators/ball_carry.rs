@@ -142,6 +142,13 @@ impl BallCarryCalculator {
         }
     }
 
+    pub(crate) fn max_gap_for_kind(kind: BallCarryKind) -> f32 {
+        match kind {
+            BallCarryKind::Carry => BALL_CARRY_MAX_GAP_SECONDS,
+            BallCarryKind::AirDribble => 0.0,
+        }
+    }
+
     pub(crate) fn control_candidate(
         arena: &ArenaGeometry,
         ball_shape: &BallShape,

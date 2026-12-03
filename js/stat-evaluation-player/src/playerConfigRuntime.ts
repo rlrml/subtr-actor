@@ -161,6 +161,9 @@ export function getStatsPlayerConfigSnapshot({
       ...(initialConfig?.overlays.pluginHudOverlay !== undefined
         ? { pluginHudOverlay: initialConfig.overlays.pluginHudOverlay }
         : {}),
+      ...(initialConfig?.overlays.pluginReplaceScoreboard !== undefined
+        ? { pluginReplaceScoreboard: initialConfig.overlays.pluginReplaceScoreboard }
+        : {}),
       followedPlayerHud: false,
       boostPads: boostPadOverlayEnabled,
       boostPickupAnimation: replayPlayer?.getState().boostPickupAnimationEnabled ?? false,

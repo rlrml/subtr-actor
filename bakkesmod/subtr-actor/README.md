@@ -12,7 +12,7 @@ The mechanic feed is passive. The advanced stats panel has its own navigation sh
   running duration; a flip reset shows how long the player held it before
   using it. A goal lists how it was scored (aerial, counter attack, double
   tap, ...).
-- **Callout** (top centre, under the scoreboard): one large announcement at a
+- **Callout** (upper left of the scoreboard): one large announcement at a
   time, for the most recent event routed to it, with the player and the
   detail (a goal's tags, a span's duration). The bar under it is a clock: it
   fills while a ball carry, air dribble, or held flip reset is in progress,
@@ -22,11 +22,11 @@ The mechanic feed is passive. The advanced stats panel has its own navigation sh
 
 ### Routing events
 
-Every event kind is shown in the `feed`, as a `callout`, or `off`; routing is
-the only thing that decides how prominently an event is shown. Every feed line
-looks the same and stays up for `subtr_actor_overlay_message_seconds`, and
-every label over a car uses the player's team colour. The callout is the
-emphasis.
+`feed` shows the event in the side feed. `callout` shows it in the side feed
+and makes it eligible for the center highlight. `off` hides it from both.
+Feed lines stay up for `subtr_actor_overlay_message_seconds`, with callout
+events staying at least as long as the center highlight. A live air dribble
+keeps its own line in the feed while another mechanic takes the center.
 
 By default (the `standard` preset) goals, flip resets, ceiling shots, double
 taps, air dribbles, flicks, and wall shots are callouts; boost pickups, 50/50s,
@@ -102,10 +102,19 @@ cvars:
 | `subtr_actor_overlay_message_seconds` | `3` | How long an event stays in the feed |
 | `subtr_actor_overlay_max_messages` | `8` | Most feed lines at once |
 | `subtr_actor_overlay_event_types` | `all` | Comma-separated filter for the workbench windows (see `subtr_actor_overlay_options`) |
+| `subtr_actor_stats_replace_scoreboard` | `1` | Show advanced stats while holding the in-match scoreboard binding |
 | `subtr_actor_stats_style` | `table` | Stats panel view: `table` or `bars` |
 | `subtr_actor_stats_timeline_events` | (empty) | Per-event timeline filter, see [Timeline](#timeline) |
 
 ## Advanced stats panel
+
+With live analysis and the HUD enabled, hold Rocket League's scoreboard binding
+to open the advanced stats panel and release it to close. The panel uses the
+binding from the game's keyboard or controller settings. Each player header shows
+their ping in milliseconds from the game's player record. In **Mechanics HUD**,
+clear **Replace in-match scoreboard** to use the native board again, or set
+`subtr_actor_stats_replace_scoreboard 0`. The corresponding web config field is
+`overlays.pluginReplaceScoreboard`.
 
 `subtr_actor_stats_toggle` opens a table of per-player totals built from the
 same detections, one column per player. Bind it to a key or controller button,

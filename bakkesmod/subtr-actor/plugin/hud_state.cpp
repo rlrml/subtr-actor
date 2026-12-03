@@ -560,8 +560,10 @@ void SubtrActorPlugin::publishHudFrame(HudFrame frame) {
   hudFramePublishedAt = std::chrono::steady_clock::now();
 }
 
-void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now, bool showAirDribblePreview) {
+void SubtrActorPlugin::buildHudToasts(
+    HudFrame &frame, float now, bool showAirDribblePreview, const HudEvent *highlight) {
   const float holdSeconds = overlayMessageSeconds();
+  std::optional<size_t> highlightIndex;
 
   const auto windowBegin = std::lower_bound(
       hudEvents.begin(),
@@ -575,11 +577,13 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now, bool showAirDr
       [](float time, const HudEvent &event) { return time < event.shownStart; });
 
   for (auto event = windowBegin; event != windowEnd; ++event) {
-    if (hudGoalTagKind(event->kind) || !hudKindEnabled(event->kind) ||
-        hudRouteFor(event->kind) == HudRoute::Callout) {
+    if (hudGoalTagKind(event->kind) || !hudKindEnabled(event->kind)) {
       continue;
     }
-    const float visibleUntil = event->shownEnd + holdSeconds;
+    const float eventHold = hudRouteFor(event->kind) == HudRoute::Callout
+                                ? std::max(holdSeconds, HUD_CALLOUT_HOLD_SECONDS)
+                                : holdSeconds;
+    const float visibleUntil = event->shownEnd + eventHold;
     if (now >= visibleUntil) {
       continue;
     }
@@ -603,11 +607,14 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now, bool showAirDr
     } else if (event->kind == SaMechanicKindGoal) {
       toast.detail = hudGoalDetail(*event, windowBegin, windowEnd);
     }
+    if (&*event == highlight) {
+      highlightIndex = frame.toasts.size();
+    }
     frame.toasts.push_back(std::move(toast));
   }
 
   if (showAirDribblePreview && liveAirDribblePreview.active &&
-      hudRouteFor(SaMechanicKindAirDribble) == HudRoute::Feed) {
+      hudKindEnabled(SaMechanicKindAirDribble)) {
     const hud_air_dribble::ActivePreview &preview = *liveAirDribblePreview.active;
     HudToast toast;
     toast.label = hudLabel(SaMechanicKindAirDribble);
@@ -624,11 +631,19 @@ void SubtrActorPlugin::buildHudToasts(HudFrame &frame, float now, bool showAirDr
 
   const size_t maxToasts = static_cast<size_t>(overlayMaxMessages());
   if (frame.toasts.size() > maxToasts) {
-    frame.toasts.erase(frame.toasts.begin(), frame.toasts.end() - maxToasts);
+    const size_t overflow = frame.toasts.size() - maxToasts;
+    auto firstKept = frame.toasts.begin() + overflow;
+    if (highlightIndex && *highlightIndex < overflow) {
+      // A timed highlight can finish after its feed slot would be trimmed.
+      auto highlighted = frame.toasts.begin() + *highlightIndex;
+      std::rotate(highlighted, highlighted + 1, firstKept + 1);
+    }
+    frame.toasts.erase(frame.toasts.begin(), firstKept);
   }
 }
 
-void SubtrActorPlugin::buildHudCallout(HudFrame &frame, float now, bool showAirDribblePreview) {
+const SubtrActorPlugin::HudEvent *SubtrActorPlugin::buildHudCallout(
+    HudFrame &frame, float now, bool showAirDribblePreview) {
   const auto windowBegin = std::lower_bound(
       hudEvents.begin(),
       hudEvents.end(),
@@ -671,11 +686,11 @@ void SubtrActorPlugin::buildHudCallout(HudFrame &frame, float now, bool showAirD
     callout.rule = hud_air_dribble::previewCalloutRule(activePreview->snapshot);
     callout.detail = hud_air_dribble::formatDetail(
         hud_air_dribble::metricsFromSnapshot(activePreview->snapshot, activePreview->freeplay));
-    return;
+    return nullptr;
   }
 
   if (selection.source != hud_air_dribble::CalloutSource::Event) {
-    return;
+    return nullptr;
   }
 
   const HudEvent &event = *selection.event;
@@ -702,6 +717,7 @@ void SubtrActorPlugin::buildHudCallout(HudFrame &frame, float now, bool showAirD
   } else if (event.kind == SaMechanicKindGoal) {
     callout.detail = hudGoalDetail(event, windowBegin, windowEnd);
   }
+  return &event;
 }
 
 void SubtrActorPlugin::buildHudWorldTags(
@@ -926,6 +942,21 @@ void SubtrActorPlugin::handleStatsPanelKey(void *params) {
   }
 }
 
+bool SubtrActorPlugin::statsScoreboardAvailable(ServerWrapper game) {
+  return loaded && !liveMatchEnded && !liveEngineUnusable && liveProcessingEnabled() &&
+      !game.IsNull() && !game.GetbMatchEnded() &&
+      (game.HasAuthority() || game.GetMatchWinner().IsNull()) &&
+      !gameWrapper->IsInFreeplay() && !gameWrapper->IsInCustomTraining() &&
+      !workbenchRequested && gameWrapper->IsCursorVisible() == 0 &&
+      cvarBool("subtr_actor_overlay_enabled", true) &&
+      cvarBool("subtr_actor_stats_replace_scoreboard", true);
+}
+
+bool SubtrActorPlugin::statsScoreboardReplacing(ServerWrapper game) {
+  return statsScoreboardGame && statsScoreboardGame == game.memory_address &&
+      statsScoreboardAvailable(game);
+}
+
 SubtrActorPlugin::StatsPanelKeys SubtrActorPlugin::statsPanelSessionKeys(LiveMode mode) const {
   if (gameWrapper->IsInReplay() || mode == LiveMode::Host) {
     return StatsPanelKeys::All;
@@ -936,7 +967,7 @@ SubtrActorPlugin::StatsPanelKeys SubtrActorPlugin::statsPanelSessionKeys(LiveMod
   return StatsPanelKeys::None;
 }
 
-SubtrActorPlugin::StatsPanelKeys SubtrActorPlugin::statsPanelKeysAccepted() {
+SubtrActorPlugin::StatsPanelKeys SubtrActorPlugin::statsPanelKeysAccepted(bool open) {
   if (workbenchRequested || !cvarBool("subtr_actor_overlay_enabled", true)) {
     return StatsPanelKeys::None;
   }
@@ -948,7 +979,7 @@ SubtrActorPlugin::StatsPanelKeys SubtrActorPlugin::statsPanelKeysAccepted() {
     return StatsPanelKeys::None;
   }
   const bool replay = gameWrapper->IsInReplay();
-  if (!statsPanelOpen && (liveMatchEnded || replay || !liveProcessingEnabled())) {
+  if (!open && (liveMatchEnded || replay || !liveProcessingEnabled())) {
     return StatsPanelKeys::None;
   }
   // 1: a game menu. Let stats paging work while the game is paused.
@@ -976,16 +1007,21 @@ bool SubtrActorPlugin::routeStatsKey(std::string_view key, unsigned type) {
     return true;
   }
   const bool keyboardPage = key == "PageUp" || key == "PageDown";
-  if (type != 0 || (!statsPanelOpen && !keyboardPage)) {
+  if (type != 0) {
     return false;
   }
-  const StatsPanelKeys accepted = statsPanelKeysAccepted();
+  const bool open =
+      statsPanelOpen || (statsScoreboardGame && statsScoreboardReplacing(liveMatch().game));
+  if (!open && !keyboardPage) {
+    return false;
+  }
+  const StatsPanelKeys accepted = statsPanelKeysAccepted(open);
   if (accepted == StatsPanelKeys::None) {
     return false;
   }
-  if (!statsPanelOpen) {
+  if (!open) {
     statsPanelOpen = true;
-  } else if (key == "Escape" && accepted == StatsPanelKeys::All &&
+  } else if (key == "Escape" && statsPanelOpen && accepted == StatsPanelKeys::All &&
              !liveMatchEnded && !gameWrapper->IsInReplay()) {
     statsPanelOpen = false;
   } else if (key == "PageDown" || key == "XboxTypeS_DPad_Right") {
@@ -1078,6 +1114,7 @@ bool SubtrActorPlugin::routeStatsClick(HWND window, UINT message, LPARAM positio
 void SubtrActorPlugin::syncStatsKeyWindow(bool wanted) {
   if (!wanted) {
     statsPanelHeldKeys.clear();
+    statsScoreboardGame = 0;
     hudStatsMousePress.reset();
     detachStatsKeyWindow();
     return;
@@ -1146,6 +1183,7 @@ LRESULT CALLBACK SubtrActorPlugin::statsKeyMessage(
   } else if (message == WM_KILLFOCUS) {
     std::lock_guard<std::recursive_mutex> lock(plugin.stateMutex);
     plugin.statsPanelHeldKeys.clear();
+    plugin.statsScoreboardGame = 0;
     plugin.hudStatsMousePress.reset();
   } else if (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP || message == WM_LBUTTONDBLCLK) {
     std::lock_guard<std::recursive_mutex> lock(plugin.stateMutex);
@@ -1184,8 +1222,9 @@ LRESULT CALLBACK SubtrActorPlugin::statsKeyMessage(
   return DefSubclassProc(window, message, key, flags);
 }
 
-void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
-  if (!statsPanelOpen) {
+void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now, ServerWrapper game) {
+  const bool replacingScoreboard = statsScoreboardReplacing(game);
+  if (!statsPanelOpen && !replacingScoreboard) {
     return;
   }
   const std::vector<HudStatPageSpec> &pages = hudStatPages();
@@ -1194,10 +1233,9 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
 
   HudStatsPanel &panel = frame.stats;
   panel.open = true;
+  panel.replacingScoreboard = replacingScoreboard;
   panel.clickable = gameWrapper->IsCursorVisible() == 1 && !workbenchRequested;
   panel.postGame = statsPanelBeforeAutoShow.has_value();
-  ServerWrapper game =
-      hudEventsAreReplay ? ServerWrapper(0) : liveMatch().game;
   if (panel.postGame && !game.IsNull()) {
     std::array<std::optional<int>, 2> scores;
     ArrayWrapper<TeamWrapper> teams = game.GetTeams();
@@ -1228,7 +1266,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
 
   // Blue players first, then orange, each in scoreboard order.
   std::vector<uint32_t> playerIndices;
-  if (clientSampling() && !panel.isTimeline) {
+  if ((replacingScoreboard || clientSampling()) && !panel.isTimeline) {
     for (const auto &player : sampledPlayers) {
       playerIndices.push_back(player.player_index);
     }
@@ -1246,10 +1284,32 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
   for (const uint32_t playerIndex : playerIndices) {
     columnForPlayer[playerIndex] = panel.columns.size();
     const uint8_t isTeam0 = playerTeamsByIndex.at(playerIndex);
-    panel.columns.push_back(HudStatsColumn{playerLabel(playerIndex, isTeam0), isTeam0 != 0});
+    panel.columns.push_back(HudStatsColumn{playerLabel(playerIndex, isTeam0), isTeam0 != 0, {}});
   }
   if (panel.columns.empty()) {
     return;
+  }
+  if (!game.IsNull()) {
+    auto pris = game.GetPRIs();
+    for (int i = 0; !pris.IsNull() && i < pris.Count(); ++i) {
+      auto pri = pris.Get(i);
+      if (pri.IsNull()) {
+        continue;
+      }
+      const auto index = priPlayerIndices.find(pri.memory_address);
+      if (index == priPlayerIndices.end()) {
+        continue;
+      }
+      const auto column = columnForPlayer.find(index->second);
+      if (column == columnForPlayer.end()) {
+        continue;
+      }
+      // ExactPing is not replicated. The fallback byte uses 4 ms units.
+      const float exactSeconds = pri.GetExactPing();
+      panel.columns[column->second].pingMs = exactSeconds > 0.0f && exactSeconds <= 5.0f
+          ? static_cast<int>(std::lround(exactSeconds * 1000.0f))
+          : 4 * pri.GetPing();
+    }
   }
 
   const float horizon = fullMatch ? std::numeric_limits<float>::max() : now;
@@ -1258,7 +1318,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
     timeline.isReplay = hudEventsAreReplay;
     timeline.lanes.reserve(panel.columns.size());
     for (const HudStatsColumn &column : panel.columns) {
-      timeline.lanes.push_back(HudTimelineLane{column.name, column.isTeam0, {}, 0});
+      timeline.lanes.push_back(HudTimelineLane{column.name, column.isTeam0, {}, 0, column.pingMs});
     }
     if (hudEvents.empty()) {
       statsTimelineKeyKinds.clear();
@@ -1604,7 +1664,8 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
     std::lock_guard<std::recursive_mutex> lock(stateMutex);
     const Vector2 canvasSize = canvas.GetSize();
     const bool overlayEnabled = cvarBool("subtr_actor_overlay_enabled", true);
-    const auto mode = liveMatch().mode;
+    const auto match = liveMatch();
+    const auto mode = match.mode;
     const bool inSession = gameWrapper->IsInReplay() || mode != LiveMode::None;
     const bool livePageToOpen = mode != LiveMode::None && !liveMatchEnded && liveProcessingEnabled();
     syncStatsKeyWindow(overlayEnabled && (statsPanelOpen || livePageToOpen) && !workbenchRequested &&
@@ -1632,10 +1693,10 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
         clearLiveAirDribblePreview();
       }
       if (const std::optional<HudClock> now = hudNowSeconds()) {
-        buildHudToasts(frame, now->shown, showAirDribblePreview);
-        buildHudCallout(frame, now->shown, showAirDribblePreview);
+        const HudEvent *highlight = buildHudCallout(frame, now->shown, showAirDribblePreview);
+        buildHudToasts(frame, now->shown, showAirDribblePreview, highlight);
         buildHudWorldTags(frame, now->shown, canvas, showAirDribblePreview);
-        buildHudStatsPanel(frame, now->match);
+        buildHudStatsPanel(frame, now->match, match.game);
       }
 
       if (mode == LiveMode::Waiting && cvarBool("subtr_actor_status_overlay_enabled", true)) {

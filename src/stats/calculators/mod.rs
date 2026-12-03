@@ -202,6 +202,9 @@ const BALL_CARRY_MAX_BALL_Z: f32 = 600.0;
 const BALL_CARRY_MAX_HORIZONTAL_GAP_RADII: f32 = 1.4;
 const BALL_CARRY_MAX_VERTICAL_GAP: f32 = 220.0;
 const BALL_CARRY_MIN_DURATION: f32 = 1.0;
+/// Longest run of off-car frames a ground carry bridges, so the ball briefly
+/// sliding past the car's footprint does not split one carry into two.
+const BALL_CARRY_MAX_GAP_SECONDS: f32 = 0.3;
 const WALL_CONTACT_MIN_PLAYER_Z: f32 = 120.0;
 const GOAL_MOUTH_TRAJECTORY_MARGIN: f32 = BALL_RADIUS_Z * 1.5;
 const DEFAULT_MOST_BACK_FORWARD_THRESHOLD_Y: f32 = 236.0;

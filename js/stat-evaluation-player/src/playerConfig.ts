@@ -92,6 +92,7 @@ export interface PlayerOverlayConfig {
   readonly renderEffects: string[];
   readonly pluginRenderEffects?: string[];
   readonly pluginHudOverlay?: boolean;
+  readonly pluginReplaceScoreboard?: boolean;
   readonly followedPlayerHud: boolean;
   readonly boostPads: boolean;
   readonly boostPickupAnimation: boolean;
@@ -356,6 +357,7 @@ function normalizeOverlayConfig(value: unknown): PlayerOverlayConfig {
   const record = isRecord(value) ? value : {};
   const hasPluginRenderEffects = Object.hasOwn(record, "pluginRenderEffects");
   const hasPluginHudOverlay = Object.hasOwn(record, "pluginHudOverlay");
+  const pluginReplaceScoreboard = booleanValue(record.pluginReplaceScoreboard);
   return {
     timelineEvents: stringArray(record.timelineEvents),
     timelineRanges: stringArray(record.timelineRanges),
@@ -367,6 +369,7 @@ function normalizeOverlayConfig(value: unknown): PlayerOverlayConfig {
     ...(hasPluginHudOverlay
       ? { pluginHudOverlay: booleanValue(record.pluginHudOverlay) ?? false }
       : {}),
+    ...(pluginReplaceScoreboard !== undefined ? { pluginReplaceScoreboard } : {}),
     followedPlayerHud: booleanValue(record.followedPlayerHud) ?? false,
     boostPads: booleanValue(record.boostPads) ?? true,
     boostPickupAnimation: booleanValue(record.boostPickupAnimation) ?? false,
