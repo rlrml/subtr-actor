@@ -1042,7 +1042,7 @@ fn expired_deferred_reported_pickup_preserves_original_frame_and_time() {
         ball_has_been_hit: Some(true),
         ..GameplayState::default()
     };
-    let pickup_position = standard_soccar_boost_pad_position(0);
+    let pickup_position = standard_soccar_boost_pad_layout()[0].0;
     let later_position = glam::Vec3::new(0.0, 0.0, 17.0);
 
     // Frame 1: establish player at 100 boost (no visible boost jump will occur on pickup).
@@ -1319,4 +1319,273 @@ fn unread_meter_reports_the_kickoff_respawn_once_without_a_grant() {
             .amount_respawned,
         BOOST_KICKOFF_START_AMOUNT
     );
+}
+
+#[test]
+fn throwback_behind_goal_big_pad_resolves_against_throwback_layout() {
+    let mut calculator = BoostCalculator::new();
+    calculator.set_arena_geometry(ArenaGeometry::THROWBACK_STADIUM);
+    let player_id = PlayerId::Steam(101);
+    let active_gameplay = GameplayState {
+        ball_has_been_hit: Some(true),
+        ..GameplayState::default()
+    };
+    let behind_goal_pos = glam::Vec3::new(-40.0, 6510.0, 17.0);
+
+    // Start near full boost so the observed gain (< 12 raw) cannot trigger the
+    // big-pad delta fallback; classification must come from Throwback's layout.
+    let initial_boost = BOOST_MAX_AMOUNT - 5.0;
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 1,
+                time: 1.0,
+                dt: 1.0 / 30.0,
+                seconds_remaining: None,
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    player_id.clone(),
+                    initial_boost,
+                    initial_boost,
+                    behind_goal_pos,
+                )],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 2,
+                time: 1.1,
+                dt: 1.0 / 30.0,
+                seconds_remaining: None,
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    player_id.clone(),
+                    BOOST_MAX_AMOUNT,
+                    initial_boost,
+                    behind_goal_pos,
+                )],
+            },
+            &FrameEventsState {
+                boost_pad_events: vec![BoostPadEvent {
+                    time: 1.1,
+                    frame: 2,
+                    pad_id: "throwback-behind-goal-big".to_string(),
+                    player: Some(player_id.clone()),
+                    player_position: Some(glam_to_vec(&behind_goal_pos)),
+                    kind: BoostPadEventKind::PickedUp { sequence: 1 },
+                }],
+                ..FrameEventsState::default()
+            },
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    let stats = calculator.player_boost_stats_for(&player_id);
+    assert_eq!(stats.big_pads_collected, 1);
+    assert_eq!(stats.small_pads_collected, 0);
+
+    let resolved = calculator.resolved_boost_pads();
+    assert_eq!(resolved.len(), 44);
+    let pad = resolved
+        .iter()
+        .find(|pad| pad.pad_id.as_deref() == Some("throwback-behind-goal-big"))
+        .expect("behind-goal pickup should resolve onto Throwback's layout");
+    assert_eq!(pad.size, BoostPadSize::Big);
+    assert_eq!((pad.position.x, pad.position.y), (0.0, 6528.0));
+}
+
+#[test]
+fn hoops_corner_big_pad_resolves_against_hoops_layout() {
+    let mut calculator = BoostCalculator::new();
+    calculator.set_arena_geometry(ArenaGeometry::HOOPS);
+    let player_id = PlayerId::Steam(102);
+    let active_gameplay = GameplayState {
+        ball_has_been_hit: Some(true),
+        ..GameplayState::default()
+    };
+    // Closest standard Soccar pad to (2150, 2900) is a small pad, whereas Hoops has a big corner pad at (2176, 2944).
+    let hoops_corner_pos = glam::Vec3::new(2150.0, 2900.0, 17.0);
+    let initial_boost = BOOST_MAX_AMOUNT - 5.0;
+
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 1,
+                time: 1.0,
+                dt: 1.0 / 30.0,
+                seconds_remaining: None,
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    player_id.clone(),
+                    initial_boost,
+                    initial_boost,
+                    hoops_corner_pos,
+                )],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 2,
+                time: 1.1,
+                dt: 1.0 / 30.0,
+                seconds_remaining: None,
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    player_id.clone(),
+                    BOOST_MAX_AMOUNT,
+                    initial_boost,
+                    hoops_corner_pos,
+                )],
+            },
+            &FrameEventsState {
+                boost_pad_events: vec![BoostPadEvent {
+                    time: 1.1,
+                    frame: 2,
+                    pad_id: "hoops-corner-big".to_string(),
+                    player: Some(player_id.clone()),
+                    player_position: Some(glam_to_vec(&hoops_corner_pos)),
+                    kind: BoostPadEventKind::PickedUp { sequence: 1 },
+                }],
+                ..FrameEventsState::default()
+            },
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    let stats = calculator.player_boost_stats_for(&player_id);
+    assert_eq!(stats.big_pads_collected, 1);
+    assert_eq!(stats.small_pads_collected, 0);
+
+    let resolved = calculator.resolved_boost_pads();
+    assert_eq!(resolved.len(), 20);
+    let pad = resolved
+        .iter()
+        .find(|pad| pad.pad_id.as_deref() == Some("hoops-corner-big"))
+        .expect("corner pickup should resolve onto Hoops' layout");
+    assert_eq!(pad.size, BoostPadSize::Big);
+    assert_eq!((pad.position.x, pad.position.y), (2176.0, 2944.0));
+}
+
+#[test]
+fn dropshot_arena_does_not_attribute_pickups_to_standard_pads() {
+    let mut calculator = BoostCalculator::new();
+    calculator.set_arena_geometry(ArenaGeometry::DROPSHOT);
+    let player_id = PlayerId::Steam(103);
+    let active_gameplay = GameplayState {
+        ball_has_been_hit: Some(true),
+        ..GameplayState::default()
+    };
+    let standard_corner = glam::Vec3::new(3072.0, 4096.0, 17.0);
+
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 1,
+                time: 1.0,
+                dt: 1.0 / 30.0,
+                seconds_remaining: None,
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    player_id.clone(),
+                    220.0,
+                    220.0,
+                    standard_corner,
+                )],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Boost reaches full via Dropshot regen (and even with a stray pad event at a standard pad location).
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 2,
+                time: 1.1,
+                dt: 1.0 / 30.0,
+                seconds_remaining: None,
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    player_id.clone(),
+                    BOOST_MAX_AMOUNT,
+                    220.0,
+                    standard_corner,
+                )],
+            },
+            &FrameEventsState {
+                boost_pad_events: vec![BoostPadEvent {
+                    time: 1.1,
+                    frame: 2,
+                    pad_id: "stray-pad".to_string(),
+                    player: Some(player_id.clone()),
+                    player_position: Some(glam_to_vec(&standard_corner)),
+                    kind: BoostPadEventKind::PickedUp { sequence: 1 },
+                }],
+                ..FrameEventsState::default()
+            },
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Advance past the inferred-pickup flush window.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 10,
+                time: 1.5,
+                dt: 1.0 / 30.0,
+                seconds_remaining: None,
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    player_id.clone(),
+                    BOOST_MAX_AMOUNT,
+                    BOOST_MAX_AMOUNT,
+                    standard_corner,
+                )],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+    calculator.finish_calculation().unwrap();
+
+    assert!(calculator.resolved_boost_pads().is_empty());
+    assert!(calculator.pickup_events().is_empty());
+    let stats = calculator.player_boost_stats_for(&player_id);
+    assert_eq!(stats.big_pads_collected, 0);
+    assert_eq!(stats.small_pads_collected, 0);
+    assert_eq!(stats.amount_collected, 0.0);
+    assert!(stats.tracked_time > 0.0);
 }

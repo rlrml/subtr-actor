@@ -152,15 +152,11 @@ fn build_standard_soccar_boost_pad_layout() -> Vec<(glam::Vec3, BoostPadSize)> {
     pads
 }
 
-pub(crate) static STANDARD_SOCCAR_BOOST_PAD_LAYOUT: LazyLock<Vec<(glam::Vec3, BoostPadSize)>> =
+static STANDARD_SOCCAR_BOOST_PAD_LAYOUT: LazyLock<Vec<(glam::Vec3, BoostPadSize)>> =
     LazyLock::new(build_standard_soccar_boost_pad_layout);
 
 pub fn standard_soccar_boost_pad_layout() -> &'static [(glam::Vec3, BoostPadSize)] {
     STANDARD_SOCCAR_BOOST_PAD_LAYOUT.as_slice()
-}
-
-pub(crate) fn standard_soccar_boost_pad_position(index: usize) -> glam::Vec3 {
-    STANDARD_SOCCAR_BOOST_PAD_LAYOUT[index].0
 }
 
 const HOOPS_BOOST_PAD_SMALL_Z: f32 = 64.0;
