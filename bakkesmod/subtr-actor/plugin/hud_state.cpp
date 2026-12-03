@@ -488,6 +488,41 @@ void SubtrActorPlugin::reapAbandonedReplayAnnotationJobs(bool wait) {
     }
     return true;
   });
+  std::erase_if(abandonedReplayStatsJobs, [this, wait](ReplayStatsJob &job) {
+    if (!wait &&
+        job.result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+      return false;
+    }
+    if (SaReplayStats *result = job.result.get(); result && replayStatsDestroy) {
+      replayStatsDestroy(result);
+    }
+    return true;
+  });
+}
+
+void SubtrActorPlugin::tickReplayStatsJob() {
+  if (replayStats || replayStatsLoadFailed || replayAnnotationPath.empty()) {
+    return;
+  }
+  if (!replayStatsJob) {
+    const auto create = replayStatsCreate;
+    const std::string path = replayAnnotationPath;
+    replayStatsJob = ReplayStatsJob{
+        path,
+        std::async(std::launch::async, [create, path]() { return create(path.c_str()); }),
+    };
+    return;
+  }
+  if (replayStatsJob->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    return;
+  }
+  replayStats = replayStatsJob->result.get();
+  replayStatsLoadFailed = replayStats == nullptr;
+  if (replayStatsLoadFailed) {
+    cvarManager->log(
+        std::format("subtr-actor: failed to process replay stats for {}", replayStatsJob->path));
+  }
+  replayStatsJob.reset();
 }
 
 void SubtrActorPlugin::ensureHudMenuOpen() {
@@ -1412,15 +1447,21 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now, ServerWrap
   }
 
   const auto data = pages[statsPanelPage].data;
-  if (data == HudStatsPageData::Boost && !hudEventsAreReplay) {
-    buildLiveBoostRows(panel, playerIndices);
-    return;
-  }
-  if (data != HudStatsPageData::Events && data != HudStatsPageData::Boost) {
-    if (gameWrapper->IsInReplay()) {
-      panel.emptyText = "Available in live matches";
+  if (data != HudStatsPageData::Events) {
+    std::optional<float> replayTime;
+    if (hudEventsAreReplay || gameWrapper->IsInReplay()) {
+      if (!replayStats || !hudEventsAreReplay) {
+        panel.emptyText = replayStatsLoadFailed || replayAnnotationLoadFailed
+                              ? "Replay analysis failed"
+                              : "Analyzing replay...";
+        return;
+      }
+      replayTime = horizon;
+    }
+    if (data == HudStatsPageData::Boost) {
+      buildBoostRows(panel, playerIndices, replayTime);
     } else {
-      buildLiveActivityRows(panel, playerIndices, data);
+      buildActivityRows(panel, playerIndices, data, replayTime);
     }
     return;
   }
@@ -1558,17 +1599,18 @@ void appendHudNumericRow(
 }
 } // namespace
 
-void SubtrActorPlugin::buildLiveBoostRows(
-    HudStatsPanel &panel, const std::vector<uint32_t> &players) {
+void SubtrActorPlugin::buildBoostRows(
+    HudStatsPanel &panel, const std::vector<uint32_t> &players, std::optional<float> replayTime) {
   std::vector<std::optional<SaBoostStats>> snapshots;
   snapshots.reserve(players.size());
   for (const uint32_t player : players) {
     SaBoostStats stats{};
-    snapshots.push_back(readBoostStats && readBoostStats(engine, player, &stats)
-                            ? std::optional{stats} : std::nullopt);
+    const bool read = replayTime ? readReplayBoostStats(replayStats, *replayTime, player, &stats)
+                                 : readBoostStats(engine, player, &stats);
+    snapshots.push_back(read ? std::optional{stats} : std::nullopt);
   }
 
-  const bool padData = !clientSampling() || clientFeeds.pads || clientFeeds.cars;
+  const bool padData = replayTime || !clientSampling() || clientFeeds.pads || clientFeeds.cars;
   auto addRow = [&](const char *label, auto field, const char *format, bool needsMeter) {
     appendHudNumericRow(panel, label, snapshots.size(), format, [&](size_t index) -> std::optional<float> {
       const auto &stats = snapshots[index];
@@ -1593,17 +1635,23 @@ void SubtrActorPlugin::buildLiveBoostRows(
   addRow("Time full", &SaBoostStats::full_seconds, "{:.1f}s", true);
 }
 
-void SubtrActorPlugin::buildLiveActivityRows(
-    HudStatsPanel &panel, const std::vector<uint32_t> &players, HudStatsPageData data) {
+void SubtrActorPlugin::buildActivityRows(
+    HudStatsPanel &panel,
+    const std::vector<uint32_t> &players,
+    HudStatsPageData data,
+    std::optional<float> replayTime) {
   std::vector<std::optional<SaPlayerActivityStats>> snapshots;
   snapshots.reserve(players.size());
   for (const uint32_t player : players) {
     SaPlayerActivityStats stats{};
-    snapshots.push_back(readPlayerActivityStats && readPlayerActivityStats(engine, player, &stats)
-                            ? std::optional{stats} : std::nullopt);
+    const bool read = replayTime
+                          ? readReplayPlayerActivityStats(replayStats, *replayTime, player, &stats)
+                          : readPlayerActivityStats(engine, player, &stats);
+    snapshots.push_back(read ? std::optional{stats} : std::nullopt);
   }
 
-  const bool ballData = !clientSampling() || (clientMechanics && clientFeeds.ball && clientFeeds.cars);
+  const bool ballData =
+      replayTime || !clientSampling() || (clientMechanics && clientFeeds.ball && clientFeeds.cars);
   const bool positioning = data == HudStatsPageData::Positioning;
   auto addRow = [&](const char *label, auto field, const char *format = "{:.0f}") {
     appendHudNumericRow(panel, label, snapshots.size(), format, [&](size_t index) -> std::optional<float> {
@@ -1634,7 +1682,9 @@ void SubtrActorPlugin::buildLiveActivityRows(
   }
 
   SaTeamActivityStats team{};
-  if (readTeamActivityStats) {
+  if (replayTime) {
+    readReplayTeamActivityStats(replayStats, *replayTime, &team);
+  } else {
     readTeamActivityStats(engine, &team);
   }
   auto addTeamRow = [&](const char *label, const float (&values)[3], float seconds, bool available) {
@@ -1652,7 +1702,7 @@ void SubtrActorPlugin::buildLiveActivityRows(
   addTeamRow("Confirmed team possession", team.possession_seconds,
              team.possession_tracked_seconds, ballData);
   addTeamRow("Ball time by third", team.ball_third_seconds,
-             team.ball_tracked_seconds, !clientSampling() || clientFeeds.ball);
+             team.ball_tracked_seconds, replayTime || !clientSampling() || clientFeeds.ball);
   addRow("Player possessions", &SaPlayerActivityStats::possessions);
   addRow("Player possession time", &SaPlayerActivityStats::possession_seconds, "{:.1f}s");
 }

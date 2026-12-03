@@ -220,7 +220,11 @@ fn header_exported_function_names() -> BTreeSet<String> {
 }
 
 fn rust_exported_function_names() -> BTreeSet<String> {
-    [include_str!("../ffi.rs"), include_str!("../ffi_graph_output.rs")]
+    [
+        include_str!("../ffi.rs"),
+        include_str!("../ffi_graph_output.rs"),
+        include_str!("../replay_stats.rs"),
+    ]
         .into_iter()
         .flat_map(str::lines)
         .filter_map(|line| {

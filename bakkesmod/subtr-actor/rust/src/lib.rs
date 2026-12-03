@@ -72,6 +72,7 @@ mod ffi_raw;
 mod graph_output;
 mod live_events;
 mod live_processor;
+mod replay_stats;
 mod timeline_drain;
 
 pub use abi::*;
@@ -83,6 +84,7 @@ pub(crate) use ffi_raw::*;
 pub(crate) use graph_output::*;
 pub(crate) use live_events::*;
 pub(crate) use live_processor::*;
+pub use replay_stats::*;
 pub(crate) use timeline_drain::*;
 
 pub struct SaEngine {

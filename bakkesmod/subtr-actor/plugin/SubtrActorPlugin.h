@@ -356,6 +356,11 @@ private:
     std::future<SaReplayAnnotations *> result;
   };
 
+  struct ReplayStatsJob {
+    std::string path;
+    std::future<SaReplayStats *> result;
+  };
+
   struct UiEventRecord {
     std::string category;
     std::string type;
@@ -517,6 +522,14 @@ private:
   decltype(&subtr_actor_bakkesmod_read_boost_stats) readBoostStats = nullptr;
   decltype(&subtr_actor_bakkesmod_read_player_activity_stats) readPlayerActivityStats = nullptr;
   decltype(&subtr_actor_bakkesmod_read_team_activity_stats) readTeamActivityStats = nullptr;
+  decltype(&subtr_actor_bakkesmod_replay_stats_create) replayStatsCreate = nullptr;
+  decltype(&subtr_actor_bakkesmod_replay_stats_destroy) replayStatsDestroy = nullptr;
+  decltype(&subtr_actor_bakkesmod_read_replay_player_activity_stats)
+      readReplayPlayerActivityStats = nullptr;
+  using ReadReplayTeamActivityStats =
+      decltype(&subtr_actor_bakkesmod_read_replay_team_activity_stats);
+  ReadReplayTeamActivityStats readReplayTeamActivityStats = nullptr;
+  decltype(&subtr_actor_bakkesmod_read_replay_boost_stats) readReplayBoostStats = nullptr;
   ReadActiveAirDribble readActiveAirDribble = nullptr;
   using ReadCompletedAirDribble = decltype(&subtr_actor_bakkesmod_read_completed_air_dribble);
   ReadCompletedAirDribble readCompletedAirDribble = nullptr;
@@ -617,6 +630,11 @@ private:
   uint64_t nextHudEventArrivalOrder = 1;
   std::optional<ReplayAnnotationJob> replayAnnotationJob;
   std::vector<ReplayAnnotationJob> abandonedReplayAnnotationJobs;
+  // Replay-time stats pages; built after the annotations so events show first.
+  SaReplayStats *replayStats = nullptr;
+  bool replayStatsLoadFailed = false;
+  std::optional<ReplayStatsJob> replayStatsJob;
+  std::vector<ReplayStatsJob> abandonedReplayStatsJobs;
   std::string hudStatusText;
   bool hudStatusBusy = false;
   float hudStatusHoldSeconds = 0.0f;
@@ -821,9 +839,14 @@ private:
   void ensureHudFonts(HudFrame &frame, float pixelScale);
   void ensureHudMenuOpen();
   void buildHudStatsPanel(HudFrame &frame, float now, ServerWrapper game);
-  void buildLiveBoostRows(HudStatsPanel &panel, const std::vector<uint32_t> &players);
-  void buildLiveActivityRows(
-      HudStatsPanel &panel, const std::vector<uint32_t> &players, HudStatsPageData data);
+  // A replay time reads the replay's stats at that time; otherwise the live engine.
+  void buildBoostRows(
+      HudStatsPanel &panel, const std::vector<uint32_t> &players, std::optional<float> replayTime);
+  void buildActivityRows(
+      HudStatsPanel &panel,
+      const std::vector<uint32_t> &players,
+      HudStatsPageData data,
+      std::optional<float> replayTime);
   bool routeStatsClick(HWND window, UINT message, LPARAM position);
   void handleStatsPanelKey(void *params);
   bool statsScoreboardAvailable(ServerWrapper game);
@@ -871,6 +894,7 @@ private:
   void startReplayAnnotationJob(const std::string &replayPath);
   void finishReplayAnnotationJob();
   void reapAbandonedReplayAnnotationJobs(bool wait);
+  void tickReplayStatsJob();
   void renderLauncherToggleChrome();
   void applyLauncherMenuPlacement();
   void renderLauncherWindow();
