@@ -44,6 +44,7 @@
 #include "bakkesmod/wrappers/items/ItemsWrapper.h"
 #include "subtr_actor_bakkesmod.h"
 #include "hud_air_dribble.h"
+#include "hud_flick.h"
 
 class SubtrActorPlugin : public BakkesMod::Plugin::BakkesModPlugin,
                          public BakkesMod::Plugin::PluginWindow,
@@ -67,7 +68,7 @@ public:
     Bars,
   };
 
-  enum class HudStatsPageData { Events, Boost, Touches, Possession, Positioning };
+  enum class HudStatsPageData { Events, Boost, Touches, Possession, Positioning, Flicks };
 
   // Where an event kind is shown.
   enum class HudRoute : uint8_t {
@@ -200,6 +201,7 @@ public:
     float arrivedAt = 0.0f;
     uint64_t arrivalOrder = 0;
     std::optional<hud_air_dribble::Metrics> airDribble = std::nullopt;
+    std::optional<hud_flick::Metrics> flick = std::nullopt;
   };
 
   struct HudClock {
@@ -530,6 +532,10 @@ private:
       decltype(&subtr_actor_bakkesmod_read_replay_team_activity_stats);
   ReadReplayTeamActivityStats readReplayTeamActivityStats = nullptr;
   decltype(&subtr_actor_bakkesmod_read_replay_boost_stats) readReplayBoostStats = nullptr;
+  decltype(&subtr_actor_bakkesmod_read_flick_detail) readFlickDetail = nullptr;
+  decltype(&subtr_actor_bakkesmod_read_replay_flick_detail) readReplayFlickDetail = nullptr;
+  decltype(&subtr_actor_bakkesmod_read_flick_stats) readFlickStats = nullptr;
+  decltype(&subtr_actor_bakkesmod_read_replay_flick_stats) readReplayFlickStats = nullptr;
   ReadActiveAirDribble readActiveAirDribble = nullptr;
   using ReadCompletedAirDribble = decltype(&subtr_actor_bakkesmod_read_completed_air_dribble);
   ReadCompletedAirDribble readCompletedAirDribble = nullptr;
@@ -841,6 +847,8 @@ private:
   void buildHudStatsPanel(HudFrame &frame, float now, ServerWrapper game);
   // A replay time reads the replay's stats at that time; otherwise the live engine.
   void buildBoostRows(
+      HudStatsPanel &panel, const std::vector<uint32_t> &players, std::optional<float> replayTime);
+  void buildFlickRows(
       HudStatsPanel &panel, const std::vector<uint32_t> &players, std::optional<float> replayTime);
   void buildActivityRows(
       HudStatsPanel &panel,

@@ -3,14 +3,15 @@ use subtr_actor::stats::analysis_graph::{
     AnalysisNodeCollector, StatsProjectionState, graph_with_builtin_analysis_nodes,
 };
 use subtr_actor::{
-    BoostCalculator, Collector, PlayerId, PlayerPossessionCalculator, ProcessorView,
-    ReplayProcessor, TimeAdvance,
+    BoostCalculator, Collector, FlickCalculator, PlayerId, PlayerPossessionCalculator,
+    ProcessorView, ReplayProcessor, TimeAdvance,
 };
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ReplayPlayerStats {
     pub(crate) activity: SaPlayerActivityStats,
     pub(crate) boost: Option<SaBoostStats>,
+    pub(crate) flick: SaFlickStats,
 }
 
 /// A replay's cumulative stats at every frame, computed with the same graph
@@ -122,12 +123,14 @@ impl Collector for ReplayStatsCollector {
         if let Some(projection) = graph.state::<StatsProjectionState>() {
             let possession = graph.state::<PlayerPossessionCalculator>();
             let boost = graph.state::<BoostCalculator>();
+            let flick = graph.state::<FlickCalculator>();
             self.rows.push(
                 self.seen_players
                     .iter()
                     .map(|id| ReplayPlayerStats {
                         activity: player_activity_snapshot(projection, possession, id),
                         boost: boost.and_then(|boost| boost_stats_snapshot(boost, id)),
+                        flick: flick_stats_snapshot(projection, flick, id),
                     })
                     .collect(),
             );
@@ -148,11 +151,17 @@ impl Collector for ReplayStatsCollector {
     }
 }
 
+pub(crate) fn build_replay_stats_from_replay(
+    replay: &boxcars::Replay,
+) -> SubtrActorResult<SaReplayStats> {
+    let mut collector = ReplayStatsCollector::new()?;
+    ReplayProcessor::new(replay)?.process(&mut collector)?;
+    Ok(collector.into_stats())
+}
+
 pub(crate) fn build_replay_stats(replay_bytes: &[u8]) -> SubtrActorResult<SaReplayStats> {
     let replay = parse_replay_bytes(replay_bytes)?;
-    let mut collector = ReplayStatsCollector::new()?;
-    ReplayProcessor::new(&replay)?.process(&mut collector)?;
-    Ok(collector.into_stats())
+    build_replay_stats_from_replay(&replay)
 }
 
 /// Builds a replay's per-frame cumulative stats (touches, possession,
@@ -255,5 +264,28 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_read_replay_boost_stats(
             return 0;
         };
         u8::from(unsafe { write_one(out_stats, boost) })
+    })
+}
+
+/// Copies a replay player's cumulative flick stats as of `replay_time`.
+/// `player_index` uses the replay annotation player indices.
+///
+/// # Safety
+/// `stats` must be null or a valid handle. `out_stats` must be null or point
+/// to writable storage for one `SaFlickStats`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn subtr_actor_bakkesmod_read_replay_flick_stats(
+    stats: *const SaReplayStats,
+    replay_time: f32,
+    player_index: u32,
+    out_stats: *mut SaFlickStats,
+) -> u8 {
+    crate::ffi_guard(0, || {
+        let Some(player) = (unsafe { raw_ref(stats) })
+            .and_then(|stats| stats.player_at(replay_time, player_index))
+        else {
+            return 0;
+        };
+        u8::from(unsafe { write_one(out_stats, player.flick) })
     })
 }

@@ -218,11 +218,13 @@ pub(crate) fn build_replay_annotations(path: &CStr) -> SubtrActorResult<SaReplay
     let timeline =
         StatsTimelineEventCollector::new().get_replay_stats_timeline_scaffold(&replay)?;
     let annotations = replay_annotations_from_timeline(&timeline.replay_meta, &timeline.events);
+    let flick_details = replay_flick_details_from_timeline(&timeline.replay_meta, &timeline.events);
     let events = replay_annotation_mechanic_events(&annotations);
     let (player_names, players) = replay_annotation_players(&timeline.replay_meta);
     Ok(SaReplayAnnotations {
         events,
         annotations,
+        flick_details,
         replay_bytes,
         frames: std::sync::OnceLock::new(),
         players,
@@ -290,6 +292,45 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_write_replay_annotations(
             return 0;
         };
         unsafe { copy_to_raw(&annotations.annotations, out_annotations, max_annotations) }
+    })
+}
+
+/// Reads detailed classification and launch metrics for a replay flick matching
+/// `frame_number` (either launch touch frame or setup start frame) and
+/// `player_index`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn subtr_actor_bakkesmod_read_replay_flick_detail(
+    annotations: *const SaReplayAnnotations,
+    frame_number: u64,
+    player_index: u32,
+    out_detail: *mut SaFlickDetail,
+) -> u8 {
+    crate::ffi_guard(0, || {
+        let Some(annotations) = (unsafe { raw_ref(annotations) }) else {
+            return 0;
+        };
+        if out_detail.is_null() {
+            return 0;
+        }
+        let detail = annotations
+            .flick_details
+            .iter()
+            .find(|(_, detail)| {
+                detail.player_index == player_index && detail.frame_number == frame_number
+            })
+            .or_else(|| {
+                annotations
+                    .flick_details
+                    .iter()
+                    .find(|(setup_frame, detail)| {
+                        detail.player_index == player_index && *setup_frame == frame_number
+                    })
+            })
+            .map(|(_, detail)| *detail);
+        let Some(detail) = detail else {
+            return 0;
+        };
+        u8::from(unsafe { write_one(out_detail, detail) })
     })
 }
 

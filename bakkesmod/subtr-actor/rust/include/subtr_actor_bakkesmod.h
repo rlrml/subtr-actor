@@ -375,6 +375,43 @@ typedef struct SaTeamActivityStats {
   float ball_third_seconds[3]; /* Blue third, neutral third, orange third. */
 } SaTeamActivityStats;
 
+typedef enum SaFlickKind {
+  SaFlickKindOther = 0,
+  SaFlickKindForward = 1,
+  SaFlickKindReverse = 2,
+  SaFlickKindSide = 3,
+} SaFlickKind;
+
+typedef enum SaFlickDirection {
+  SaFlickDirectionCenter = 0,
+  SaFlickDirectionLeft = 1,
+  SaFlickDirectionRight = 2,
+} SaFlickDirection;
+
+typedef struct SaFlickDetail {
+  uint64_t frame_number;
+  uint32_t player_index;
+  SaFlickKind kind;
+  SaFlickDirection direction;
+  float ball_speed_change;
+  float setup_duration;
+  float confidence;
+} SaFlickDetail;
+
+typedef struct SaFlickStats {
+  uint32_t count;
+  uint32_t forward_count;
+  uint32_t reverse_count;
+  uint32_t side_count;
+  uint32_t other_count;
+  uint32_t left_count;
+  uint32_t right_count;
+  uint32_t center_count;
+  float average_ball_speed_change;
+  float best_ball_speed_change;
+  float average_setup_duration;
+} SaFlickStats;
+
 SaEngine *subtr_actor_bakkesmod_engine_create(void);
 SaReplayAnnotations *subtr_actor_bakkesmod_replay_annotations_create(
     const char *replay_path);
@@ -588,6 +625,20 @@ uint8_t subtr_actor_bakkesmod_read_replay_team_activity_stats(
     const SaReplayStats *stats, float replay_time, SaTeamActivityStats *out_stats);
 uint8_t subtr_actor_bakkesmod_read_replay_boost_stats(
     const SaReplayStats *stats, float replay_time, uint32_t player_index, SaBoostStats *out_stats);
+uint8_t subtr_actor_bakkesmod_read_flick_detail(
+    const SaEngine *engine,
+    uint64_t frame_number,
+    uint32_t player_index,
+    SaFlickDetail *out_detail);
+uint8_t subtr_actor_bakkesmod_read_replay_flick_detail(
+    const SaReplayAnnotations *annotations,
+    uint64_t frame_number,
+    uint32_t player_index,
+    SaFlickDetail *out_detail);
+uint8_t subtr_actor_bakkesmod_read_flick_stats(
+    const SaEngine *engine, uint32_t player_index, SaFlickStats *out_stats);
+uint8_t subtr_actor_bakkesmod_read_replay_flick_stats(
+    const SaReplayStats *stats, float replay_time, uint32_t player_index, SaFlickStats *out_stats);
 
 #ifdef __cplusplus
 }

@@ -118,6 +118,7 @@ pub struct SaEngine {
 pub struct SaReplayAnnotations {
     events: Vec<SaMechanicEvent>,
     annotations: Vec<SaReplayAnnotation>,
+    flick_details: Vec<(u64, SaFlickDetail)>,
     replay_bytes: Vec<u8>,
     // The per-frame stats timeline costs several times more than the event
     // scaffold and only the workbench windows read it, so it is built on

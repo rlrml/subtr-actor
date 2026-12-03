@@ -472,3 +472,52 @@ pub struct SaTeamActivityStats {
     pub ball_tracked_seconds: f32,
     pub ball_third_seconds: [f32; 3],
 }
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SaFlickKind {
+    #[default]
+    Other = 0,
+    Forward = 1,
+    Reverse = 2,
+    Side = 3,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SaFlickDirection {
+    #[default]
+    Center = 0,
+    Left = 1,
+    Right = 2,
+}
+
+/// Detailed classification and launch metrics for a detected flick event.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SaFlickDetail {
+    pub frame_number: u64,
+    pub player_index: u32,
+    pub kind: SaFlickKind,
+    pub direction: SaFlickDirection,
+    pub ball_speed_change: f32,
+    pub setup_duration: f32,
+    pub confidence: f32,
+}
+
+/// Cumulative per-player flick breakdown and launch metrics.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SaFlickStats {
+    pub count: u32,
+    pub forward_count: u32,
+    pub reverse_count: u32,
+    pub side_count: u32,
+    pub other_count: u32,
+    pub left_count: u32,
+    pub right_count: u32,
+    pub center_count: u32,
+    pub average_ball_speed_change: f32,
+    pub best_ball_speed_change: f32,
+    pub average_setup_duration: f32,
+}

@@ -1126,6 +1126,14 @@ bool SubtrActorPlugin::bindRustLibrary(const std::filesystem::path &dllPath) {
       resolveRustSymbol("subtr_actor_bakkesmod_read_replay_team_activity_stats"));
   readReplayBoostStats = reinterpret_cast<decltype(readReplayBoostStats)>(
       resolveRustSymbol("subtr_actor_bakkesmod_read_replay_boost_stats"));
+  readFlickDetail = reinterpret_cast<decltype(readFlickDetail)>(
+      resolveRustSymbol("subtr_actor_bakkesmod_read_flick_detail"));
+  readReplayFlickDetail = reinterpret_cast<decltype(readReplayFlickDetail)>(
+      resolveRustSymbol("subtr_actor_bakkesmod_read_replay_flick_detail"));
+  readFlickStats = reinterpret_cast<decltype(readFlickStats)>(
+      resolveRustSymbol("subtr_actor_bakkesmod_read_flick_stats"));
+  readReplayFlickStats = reinterpret_cast<decltype(readReplayFlickStats)>(
+      resolveRustSymbol("subtr_actor_bakkesmod_read_replay_flick_stats"));
   replayAnnotationsCreate = reinterpret_cast<ReplayAnnotationsCreate>(
       resolveRustSymbol("subtr_actor_bakkesmod_replay_annotations_create"));
   replayAnnotationsDestroy = reinterpret_cast<ReplayAnnotationsDestroy>(
@@ -1165,7 +1173,8 @@ bool SubtrActorPlugin::bindRustLibrary(const std::filesystem::path &dllPath) {
       !readActiveAirDribble || !readCompletedAirDribble || !readBoostStats ||
       !readPlayerActivityStats || !readTeamActivityStats || !replayStatsCreate ||
       !replayStatsDestroy || !readReplayPlayerActivityStats || !readReplayTeamActivityStats ||
-      !readReplayBoostStats ||
+      !readReplayBoostStats || !readFlickDetail || !readReplayFlickDetail || !readFlickStats ||
+      !readReplayFlickStats ||
       !replayAnnotationsCreate || !replayAnnotationsDestroy || !replayAnnotationCount ||
       !writeReplayAnnotations || !replayAnnotationPlayerCount ||
       !writeReplayAnnotationPlayers ||
@@ -1250,6 +1259,10 @@ void SubtrActorPlugin::unloadRustLibrary() {
   readReplayPlayerActivityStats = nullptr;
   readReplayTeamActivityStats = nullptr;
   readReplayBoostStats = nullptr;
+  readFlickDetail = nullptr;
+  readReplayFlickDetail = nullptr;
+  readFlickStats = nullptr;
+  readReplayFlickStats = nullptr;
   replayAnnotationsCreate = nullptr;
   replayAnnotationsDestroy = nullptr;
   replayAnnotationCount = nullptr;
