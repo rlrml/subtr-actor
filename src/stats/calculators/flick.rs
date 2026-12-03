@@ -21,7 +21,9 @@ const FLICK_IMPULSE_WINDOW_SECONDS: f32 = 0.15;
 /// the ball followed by a dodge that misses it counted as a flick.
 const FLICK_DODGE_IMPULSE_LEAD_SECONDS: f32 = 0.05;
 /// How long after the dodge start the dodge-anchored impulse is measured.
-const FLICK_DODGE_IMPULSE_WINDOW_SECONDS: f32 = 0.25;
+/// Matches [`FLICK_MAX_DODGE_TO_TOUCH_SECONDS`] so late scoop launches near
+/// the end of a dodge still land inside the dodge-anchored window.
+const FLICK_DODGE_IMPULSE_WINDOW_SECONDS: f32 = 0.32;
 /// Ball velocity history kept for dodge-anchored impulse measurement.
 const FLICK_BALL_HISTORY_SECONDS: f32 = 1.0;
 /// A touch-synthesized dodge start and the real start of the same dodge can be
@@ -109,30 +111,44 @@ const FLICK_COUNTER_TOUCH_MIN_IMPULSE_ALIGNMENT: f32 = 0.5;
 const REVERSE_FLICK_MIN_BACKWARD: f32 = 0.25;
 /// A reverse flick must also actually *rotate the car onto its side/back* — a
 /// plain backflip (end-over-end, no roll) is a different mechanic. Gated on
-/// `|underside_rotation|`. Calibrated from the `reverse-flick-vs-backflip`
-/// controlled replay (reviewed ground truth: no pre-goal dodge is a reverse
-/// flick, every post-goal dodge is): the pre-goal backflips sit at
-/// `|rotation| ≈ 0.00-0.13`, the post-goal reverse flicks at `≥ 0.27`. `0.2`
-/// separates them with margin.
+/// `|underside_rotation|` (checked across touch, dodge onset, and pre-dodge).
+/// Calibrated from the `reverse-flick-vs-backflip` controlled replay (reviewed
+/// ground truth: no pre-goal dodge is a reverse flick, every post-goal dodge
+/// is): the pre-goal backflips sit at `|rotation| ≈ 0.00-0.17` pre-dodge, the
+/// post-goal reverse flicks at `≥ 0.27`. `0.2` separates them with margin.
 const REVERSE_FLICK_MIN_UNDERSIDE_ROTATION: f32 = 0.2;
-/// A reverse flick drives the ball *forward*, not backward — the dodge is
-/// backward but the carried ball is thrown out ahead of the car. Gated on
-/// `launch_forward_alignment` (horizontal launch direction vs travel heading).
-/// A mild `0.4` keeps every reviewed reverse flick (all launched `≥ 0.82`) while
-/// rejecting backward pops; the precise discriminator is the verticality gate
-/// below.
-const REVERSE_FLICK_MIN_LAUNCH_FORWARD: f32 = 0.4;
-/// The defining tell of a reverse flick vs a plain backflip "flick": a reverse
-/// flick sends the ball *forward and flat*, while a backflip pops it nearly
-/// straight up. Gated on the launch impulse's vertical fraction
-/// (`impulse.z / |impulse|` = sin of the launch elevation). In the
-/// `reverse-flick-vs-backflip` controlled replay (reviewed ground truth) this
-/// separates the two cleanly with a wide margin: the reviewed reverse flicks
-/// launched at vertical fraction `0.30-0.43` (elevation 17-26°), every reviewed
-/// non-reverse pop at `0.82-0.99` (elevation 55-82°). `0.6` (elevation ~37°)
-/// sits in the gap. This is what excludes the ~57s pre-goal vertical pop that
-/// the forward/rotation gates alone let through.
-const REVERSE_FLICK_MAX_LAUNCH_VERTICAL_FRACTION: f32 = 0.6;
+/// A reverse flick does not send the ball backward relative to the pre-dodge
+/// travel heading. Because `launch_forward_alignment` measures the *impulse
+/// delta* (`v_after - v_before`) rather than `v_after` itself, a sharp cutting
+/// reverse 45° off a fast carry (redirecting a 1500+ uu/s dribble 30-45° across
+/// a defender) has a near-perpendicular delta (`-0.09..+0.28`) even though the
+/// resulting ball velocity is strongly forward. Allowing down to `-0.10` keeps
+/// cutting reverse 45s while still rejecting backward deflections; plain
+/// backflips are rejected primarily by `pre_dodge_setup_ok` and
+/// [`REVERSE_FLICK_MAX_LAUNCH_VERTICAL_FRACTION`].
+const REVERSE_FLICK_MIN_LAUNCH_FORWARD: f32 = -0.10;
+/// Upper bound on the launch impulse's vertical fraction
+/// (`impulse.z / |impulse|` = sin of launch elevation). High-arc reverse 45s
+/// (lobbing a defender / shooting top-shelf) commonly launch up to ~45-48°
+/// (`0.61-0.74`), whereas plain backflip vertical pops go nearly straight up
+/// (`0.81-0.98`, 54-80°). `0.75` (~48.6°) keeps real match reverse 45s while
+/// excluding vertical pops; pre-dodge car setup orientation (below) handles the
+/// primary plain-backflip rejection.
+const REVERSE_FLICK_MAX_LAUNCH_VERTICAL_FRACTION: f32 = 0.75;
+/// Maximum backward alignment of the car's world-frame dodge direction with the
+/// pre-dodge travel heading for a reverse flick. In a plain backflip (car
+/// pointed along travel, `pre_dodge_yaw ≈ 0`), the dodge pushes straight
+/// backward (`world_dodge_forward ≈ -0.92..-0.49`). In a reverse 45/90/180,
+/// rotating the car before dodging turns the world-frame dodge sideways or
+/// forward (`world_dodge_forward ≈ -0.33..+0.99`).
+const REVERSE_FLICK_MAX_WORLD_BACKWARD: f32 = 0.35;
+/// Minimum pre-dodge yaw off the travel heading (radians, ~15°) when the car
+/// has not already rolled onto its side before the dodge (e.g. a flat-turned
+/// 180 reverse flick). Paired with [`REVERSE_FLICK_MIN_PRE_DODGE_ROLL`].
+const REVERSE_FLICK_MIN_PRE_DODGE_YAW_RADIANS: f32 = 15.0_f32.to_radians();
+/// Minimum pre-dodge roll (`|-(pre_rot * Y).z|`) showing that the player
+/// actively rolled into a reverse-45 setup before dodging.
+const REVERSE_FLICK_MIN_PRE_DODGE_ROLL: f32 = 0.20;
 /// A side flick's dodge is dominated by its sideways (roll) component.
 const SIDE_FLICK_MIN_SIDE: f32 = 0.6;
 /// A forward flick's dodge is sufficiently forward (front flip).
@@ -350,10 +366,34 @@ struct RecentDodgeStart {
     frame: usize,
     setup: FlickSetupSummary,
     rotation_at_dodge: Option<glam::Quat>,
+    /// Car rotation from the last non-dodge frame immediately preceding this
+    /// dodge, before the dodge torque began spinning the car.
+    pre_dodge_rotation: Option<glam::Quat>,
+    /// Car linear velocity from the last non-dodge frame immediately preceding
+    /// this dodge, before the dodge impulse braked or deflected the car.
+    pre_dodge_velocity: Option<glam::Vec3>,
     /// Car-relative dodge torque (the flip's rotation axis) captured at the
     /// dodge: `y` = forward/back, `x` = left/right. `None` when the input did not
     /// replicate it. This is read directly — no travel/world frame needed.
     dodge_torque: Option<glam::Vec3>,
+}
+
+/// Pre-dodge car orientation and travel alignment used to distinguish a
+/// reverse flick (car turned/rolled before a backward dodge so the flip
+/// sweeps the ball forward) from a plain backflip (car pointed along travel
+/// and braking backward).
+#[derive(Debug, Clone, Copy, Default)]
+struct ReverseSetupSignals {
+    /// Horizontal angle (radians) from car facing to pre-dodge travel heading
+    /// just before the dodge started.
+    pre_dodge_travel_offset: f32,
+    /// Car roll (`-(rot * Y).z`) just before the dodge started.
+    pre_dodge_roll: f32,
+    /// Car roll (`-(rot * Y).z`) at dodge onset.
+    dodge_roll: f32,
+    /// Pre-dodge car orientation and travel velocity, when observed prior to
+    /// dodge onset.
+    pre_dodge_pose: Option<(glam::Quat, glam::Vec3)>,
 }
 
 /// A touch that looks like it could be a flick, kept alive for a short window so
@@ -413,6 +453,9 @@ pub struct FlickCalculator {
     /// `(time, velocity)` ball samples over [`FLICK_BALL_HISTORY_SECONDS`].
     recent_ball_velocities: VecDeque<(f32, glam::Vec3)>,
     previous_dodge_active: HashMap<PlayerId, bool>,
+    /// Last non-dodge `(rotation, velocity)` observed for each player, used to
+    /// snapshot pre-dodge travel heading and setup orientation at dodge onset.
+    previous_non_dodge_pose: HashMap<PlayerId, (glam::Quat, glam::Vec3)>,
     previous_ball_velocity: Option<glam::Vec3>,
     /// Frame of the dodge start behind the most recent flick emitted for each
     /// player, used to enforce one flick per dodge. Frame numbers are monotonic,
@@ -605,11 +648,24 @@ impl FlickCalculator {
     /// [`REVERSE_FLICK_MIN_UNDERSIDE_ROTATION`]); a side flick is
     /// sideways-dominant; a forward flick is forward. Returns
     /// `(kind, direction, dodge_forward_back, dodge_side)`.
+    fn horizontal_travel_offset_radians(rotation: glam::Quat, velocity: glam::Vec3) -> f32 {
+        let forward = (rotation * glam::Vec3::X).truncate();
+        let heading = velocity.truncate();
+        if forward.length() > 0.3 && heading.length() > 50.0 {
+            let forward = forward.normalize();
+            let heading = heading.normalize();
+            (forward.x * heading.y - forward.y * heading.x).atan2(forward.dot(heading))
+        } else {
+            0.0
+        }
+    }
+
     fn classify_dodge(
         dodge_torque: Option<glam::Vec3>,
         launch_forward: f32,
         launch_vertical_fraction: f32,
         underside_rotation: f32,
+        reverse_setup: ReverseSetupSignals,
     ) -> (FlickKind, FlickDirection, f32, f32) {
         let Some(torque) = dodge_torque else {
             return (FlickKind::Other, FlickDirection::Center, 0.0, 0.0);
@@ -636,10 +692,35 @@ impl FlickCalculator {
             FlickDirection::Center
         };
 
+        let effective_underside_rotation = underside_rotation
+            .abs()
+            .max(reverse_setup.dodge_roll.abs())
+            .max(reverse_setup.pre_dodge_roll.abs());
+        let pre_dodge_setup_ok = match reverse_setup.pre_dodge_pose {
+            Some((pre_rot, pre_vel)) => {
+                let heading = pre_vel.truncate();
+                let local_dodge_dir =
+                    glam::Vec3::new(dodge_forward_back, dodge_side, 0.0).normalize_or_zero();
+                let world_dodge_xy = (pre_rot * local_dodge_dir).truncate();
+                let world_dodge_ok = if world_dodge_xy.length() > 0.25 && heading.length() > 50.0 {
+                    world_dodge_xy.normalize().dot(heading.normalize())
+                        >= -REVERSE_FLICK_MAX_WORLD_BACKWARD
+                } else {
+                    true
+                };
+                let pre_rotated = reverse_setup.pre_dodge_travel_offset.abs()
+                    >= REVERSE_FLICK_MIN_PRE_DODGE_YAW_RADIANS
+                    || reverse_setup.pre_dodge_roll.abs() >= REVERSE_FLICK_MIN_PRE_DODGE_ROLL;
+                world_dodge_ok && pre_rotated
+            }
+            None => true,
+        };
+
         let kind = if dodge_forward_back <= -REVERSE_FLICK_MIN_BACKWARD
             && launch_forward >= REVERSE_FLICK_MIN_LAUNCH_FORWARD
             && launch_vertical_fraction <= REVERSE_FLICK_MAX_LAUNCH_VERTICAL_FRACTION
-            && underside_rotation.abs() >= REVERSE_FLICK_MIN_UNDERSIDE_ROTATION
+            && effective_underside_rotation >= REVERSE_FLICK_MIN_UNDERSIDE_ROTATION
+            && pre_dodge_setup_ok
         {
             FlickKind::Reverse
         } else if dodge_side.abs() >= SIDE_FLICK_MIN_SIDE {
@@ -963,7 +1044,25 @@ impl FlickCalculator {
                 .previous_dodge_active
                 .insert(player.player_id.clone(), player.dodge_active)
                 .unwrap_or(false);
-            if !player.dodge_active || was_dodge_active {
+            if !player.dodge_active {
+                if let (Some(rigid_body), Some(velocity)) =
+                    (player.rigid_body.as_ref(), player.velocity())
+                {
+                    self.previous_non_dodge_pose.insert(
+                        player.player_id.clone(),
+                        (quat_to_glam(&rigid_body.rotation), velocity),
+                    );
+                }
+                continue;
+            }
+            if was_dodge_active {
+                // Backfill dodge_torque if it replicated a frame after dodge_active.
+                if let Some(torque) = player.dodge_torque
+                    && let Some(recent) = self.recent_dodge_starts.get_mut(&player.player_id)
+                    && recent.dodge_torque.is_none()
+                {
+                    recent.dodge_torque = Some(torque);
+                }
                 continue;
             }
 
@@ -980,21 +1079,29 @@ impl FlickCalculator {
                 continue;
             }
 
+            let pre_dodge_pose = self.previous_non_dodge_pose.get(&player.player_id).copied();
             self.recent_dodge_starts.insert(
                 player.player_id.clone(),
-                Self::dodge_start(frame.time, frame.frame_number, setup, player),
+                Self::dodge_start(
+                    frame.time,
+                    frame.frame_number,
+                    setup,
+                    player,
+                    pre_dodge_pose,
+                ),
             );
         }
     }
 
     /// Build a [`RecentDodgeStart`] from the player's state at the dodge,
-    /// snapshotting the dodge reference rotation, the world-frame dodge torque,
-    /// and the horizontal travel direction the dodge is measured against.
+    /// snapshotting the dodge reference rotation, pre-dodge pose/velocity,
+    /// and the car-relative dodge torque.
     fn dodge_start(
         time: f32,
         frame: usize,
         setup: FlickSetupSummary,
         player: &PlayerSample,
+        pre_dodge_pose: Option<(glam::Quat, glam::Vec3)>,
     ) -> RecentDodgeStart {
         RecentDodgeStart {
             time,
@@ -1004,6 +1111,8 @@ impl FlickCalculator {
                 .rigid_body
                 .as_ref()
                 .map(|rigid_body| quat_to_glam(&rigid_body.rotation)),
+            pre_dodge_rotation: pre_dodge_pose.map(|(rotation, _)| rotation),
+            pre_dodge_velocity: pre_dodge_pose.map(|(_, velocity)| velocity),
             dodge_torque: player.dodge_torque,
         }
     }
@@ -1060,28 +1169,17 @@ impl FlickCalculator {
             ball.position() - player_position,
             ball_impulse,
         );
-        // How far the car was turned off its line of travel at the launch touch
-        // (x/y plane): signed angle from the car's facing to its velocity
-        // heading. + = velocity is to the car's left of where it points.
-        let travel_offset_radians = player
-            .velocity()
-            .map(|velocity| {
-                let forward = (player_rotation * glam::Vec3::X).truncate();
-                let heading = velocity.truncate();
-                if forward.length() > 0.3 && heading.length() > 50.0 {
-                    let forward = forward.normalize();
-                    let heading = heading.normalize();
-                    (forward.x * heading.y - forward.y * heading.x).atan2(forward.dot(heading))
-                } else {
-                    0.0
-                }
-            })
+        // Measure travel offset and forward launch alignment against the
+        // pre-dodge travel heading (when available) so a backflip's braking
+        // impulse does not flip the reference velocity backward.
+        let run_velocity = dodge_start.pre_dodge_velocity.or_else(|| player.velocity());
+        let travel_offset_radians = run_velocity
+            .map(|velocity| Self::horizontal_travel_offset_radians(player_rotation, velocity))
             .unwrap_or(0.0);
         // How forward the ball was launched, along the run's travel heading
         // (x/y). Distinguishes a reverse flick (ball thrown forward) from a plain
         // backflip (ball not thrown forward); gates the reverse classification.
-        let launch_forward_alignment = player
-            .velocity()
+        let launch_forward_alignment = run_velocity
             .map(|velocity| {
                 let launch = ball_impulse.truncate();
                 let heading = velocity.truncate();
@@ -1105,13 +1203,39 @@ impl FlickCalculator {
         };
         // How far the car has rotated onto its side/back at the touch: + = rolled
         // to its right (right axis dips below horizontal), magnitude ~sin(roll).
-        // Distinguishes a reverse flick (car rolled) from a plain backflip.
-        let underside_rotation = -(player_rotation * glam::Vec3::Y).z;
+        // When the touch preceded the dodge byte (`time_since_dodge < 0`), use
+        // the dodge-onset rotation when available so pre-roll jump touches do not
+        // mask the car's roll at the dodge.
+        let underside_rotation = if time_since_dodge < 0.0 {
+            -(dodge_start.rotation_at_dodge.unwrap_or(player_rotation) * glam::Vec3::Y).z
+        } else {
+            -(player_rotation * glam::Vec3::Y).z
+        };
+        let pre_dodge_pose = dodge_start
+            .pre_dodge_rotation
+            .zip(dodge_start.pre_dodge_velocity);
+        let reverse_setup = ReverseSetupSignals {
+            pre_dodge_travel_offset: pre_dodge_pose
+                .map(|(rotation, velocity)| {
+                    Self::horizontal_travel_offset_radians(rotation, velocity)
+                })
+                .unwrap_or(0.0),
+            pre_dodge_roll: dodge_start
+                .pre_dodge_rotation
+                .map(|rotation| -(rotation * glam::Vec3::Y).z)
+                .unwrap_or(0.0),
+            dodge_roll: dodge_start
+                .rotation_at_dodge
+                .map(|rotation| -(rotation * glam::Vec3::Y).z)
+                .unwrap_or(0.0),
+            pre_dodge_pose,
+        };
         let (kind, direction, dodge_forward_back, dodge_side) = Self::classify_dodge(
             dodge_start.dodge_torque,
             launch_forward_alignment,
             launch_vertical_fraction,
             underside_rotation,
+            reverse_setup,
         );
         let setup = &dodge_start.setup;
         // The contact can fall anywhere within the submitted sample interval.
@@ -1235,6 +1359,7 @@ impl FlickCalculator {
             touch_event.frame,
             setup,
             player,
+            self.previous_non_dodge_pose.get(&player.player_id).copied(),
         ))
     }
 
@@ -1426,20 +1551,22 @@ impl FlickCalculator {
                 return false;
             }
 
-            if measured_from_dodge
-                && self
-                    .ball_impulse_since(dodge_anchor_time, dodge_window_end)
-                    .length()
-                    < FLICK_MIN_BALL_SPEED_CHANGE
-            {
-                return true;
-            }
+            let resolved_impulse = if measured_from_dodge {
+                let dodge_impulse =
+                    self.ball_impulse_since(dodge_anchor_time, frame.time.min(dodge_window_end));
+                if dodge_impulse.length() < FLICK_MIN_BALL_SPEED_CHANGE {
+                    return true;
+                }
+                dodge_impulse
+            } else {
+                flick.peak_impulse
+            };
             if let Some(event) = self.candidate_event(
                 &flick.ball,
                 &flick.player,
                 &flick.touch_event,
                 &dodge_start,
-                flick.peak_impulse,
+                resolved_impulse,
                 flick.sample_dt,
             ) {
                 emitted.push(event);
@@ -1533,6 +1660,7 @@ impl FlickCalculator {
         self.interrupted_carries.clear();
         self.recent_ball_velocities.clear();
         self.previous_dodge_active.clear();
+        self.previous_non_dodge_pose.clear();
         self.last_emitted_dodge.clear();
         self.previous_ball_velocity = ball.velocity();
     }

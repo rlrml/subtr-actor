@@ -691,11 +691,11 @@ A dodge-powered touch following a short controlled carry setup.
 
 **Approach**
 
-- Track controlled setup windows where the current controlling player keeps the ball close above the car within local-position and gap thresholds.
-- Record dodge starts that happen immediately after, or during, a qualifying setup, capturing the dodge torque (the flip axis) and the run's travel direction.
-- Classify the flick kind from the dodge direction: decompose the dodge torque in the travel frame into forward/back and side components, labeling a backflip that still launches the ball forward as a reverse flick, a sideways-dominant dodge as a side flick, and a forward dodge as a forward flick.
-- Tag handedness left/right from the ball's lateral deflection relative to travel.
-- Emit on a same-player touch shortly after the dodge when the ball impulse is large and directed away from the player, with confidence from setup duration, timing, impulse, and separation.
+- Track controlled setup windows where the current controlling player keeps the ball close above the car with matching horizontal carry velocity.
+- Record dodge starts immediately after or during a qualifying setup, capturing the car-relative dodge torque along with the car's pre-dodge orientation and travel velocity.
+- Classify the flick kind directly from the car-relative dodge torque: label a backward dodge with pre-dodge turn/roll setup, non-backward launch, and non-vertical elevation as a reverse flick, a sideways-dominant dodge as a side flick, and a forward dodge as a forward flick.
+- Tag handedness left/right from the dodge torque's sideways component.
+- Measure the peak gravity-compensated ball impulse over a short post-dodge window (anchored at the dodge when the pending touch came from an earlier jump pop) and emit when impulse, away alignment, and confidence clear thresholds.
 
 **Limitations**
 

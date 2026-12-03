@@ -93,18 +93,17 @@ fn clip_detects_all_three_flicks_in_calemacar_dribble() {
 fn clip_classifies_flick_kinds_from_dodge_direction() {
     // All three dodges are read from the car-relative dodge torque (the old
     // "forward/reverse/side" labels here were an artifact of the buggy
-    // travel-frame decomposition; see `FlickCalculator::classify_dodge`). All
-    // three are side-dominant (|tq_x| ~= 2.4-2.5 vs |tq_y| ~= 0.5-0.9):
-    //   ~225.96s  tq=(-2.40, 0.86) -> side, right
-    //   ~230.52s  tq=( 2.46,-0.73) -> side, left
-    //   ~235.90s  tq=( 2.53,-0.52) -> side, left
-    // The middle one's dodge leans backward (fb=-0.28, just past the -0.25
-    // reverse threshold), but it is not a reverse flick: it pops the ball nearly
-    // straight up (launch_vertical_fraction ~= 0.94) and barely rolls the car
-    // (underside_rotation ~= -0.06), so the reverse gate rejects it and it falls
-    // through to side. Handedness is corroborated by the independent dodge-impulse
-    // direction. Reverse classification itself is pinned by `reverse_flick_test`
-    // and the synthetic unit tests.
+    // travel-frame decomposition; see `FlickCalculator::classify_dodge`):
+    //   ~225.96s  tq=(-2.40,  0.86) -> side, right
+    //   ~230.52s  tq=( 2.46, -0.73) -> reverse, left
+    //   ~235.90s  tq=( 2.53, -0.52) -> side, left
+    // The middle flick is a reverse 45° left: CaleMaCar yaws ~28° and rolls
+    // ~-0.48 before dodging back-left (fb=-0.28), then launches the ball from
+    // 1453 to 2001 uu/s. Previously it fell through to `side` because its
+    // anchor touch was the jump pop 0.23s earlier, which inflated
+    // `launch_vertical_fraction` (~0.94) and read pre-roll `underside_rotation`
+    // (~-0.06). Measuring the impulse from the dodge and reading roll at dodge
+    // onset classifies it accurately as `reverse`, `left`.
     let timeline = clip_timeline(SEQUENCE_START_FRAME, SEQUENCE_END_FRAME);
     let flicks: Vec<&FlickEvent> =
         common::event_payloads_by_stream(&timeline, "flick", |payload| match payload {
@@ -114,7 +113,7 @@ fn clip_classifies_flick_kinds_from_dodge_direction() {
 
     for (label, dodge_time, kind, direction) in [
         ("first", FIRST_FLICK_DODGE_TIME, "side", "right"),
-        ("middle", MISSED_FLICK_DODGE_TIME, "side", "left"),
+        ("middle", MISSED_FLICK_DODGE_TIME, "reverse", "left"),
         ("third", THIRD_FLICK_DODGE_TIME, "side", "left"),
     ] {
         let flick = flick_near(&flicks, dodge_time)

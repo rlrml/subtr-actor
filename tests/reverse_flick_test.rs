@@ -11,7 +11,9 @@
 
 mod common;
 
-use subtr_actor::{EventPayload, FlickEvent, GoalContextEvent, StatsTimelineEventCollector};
+use subtr_actor::{
+    EventPayload, FlickEvent, GoalContextEvent, StatsTimelineEventCollector, clip_replay_around,
+};
 
 const REVERSE_FLICK_REPLAY: &str = "assets/reverse-flick-vs-backflip-2026-06-26.replay";
 
@@ -79,5 +81,68 @@ fn reverse_flicks_only_occur_after_the_first_goal() {
                 flick.launch_forward_alignment,
             );
         }
+    }
+}
+
+#[test]
+fn clip_detects_real_match_reverse_45_flicks() {
+    // Pins real match reverse 45° flicks that cover the three failure modes we
+    // fixed: a sharp cutting reverse 45 (AYYJAYY ~59.54s, low delta-lfwd), a
+    // high-arc reverse 45 (AYYJAYY ~205.37s, vfrac ~0.63), and a jump-popped
+    // reverse 45 (likudo ~181.91s, jump touch inflated vfrac before dodge
+    // anchoring).
+    let cases = [
+        (
+            "assets/rocket-sense-019f05c8-goal-5-flip-reset.replay",
+            1320usize,
+            1400usize,
+            59.54f32,
+            "left",
+        ),
+        (
+            "assets/rocket-sense-019f05c8-goal-5-flip-reset.replay",
+            4920usize,
+            5000usize,
+            205.37f32,
+            "left",
+        ),
+        (
+            "assets/post-eac-private-2026-04-28.replay",
+            4190usize,
+            4270usize,
+            181.91f32,
+            "left",
+        ),
+    ];
+
+    for (replay_path, start_frame, end_frame, expected_dodge_time, expected_direction) in cases {
+        let replay = common::parse_replay(replay_path);
+        let clip = clip_replay_around(&replay, start_frame, end_frame, 120, 120)
+            .expect("clip should build");
+        let timeline = StatsTimelineEventCollector::new()
+            .get_replay_stats_timeline_scaffold(&clip.to_replay())
+            .expect("stats timeline should build from reverse-45 clip");
+        let flicks: Vec<&FlickEvent> =
+            common::event_payloads_by_stream(&timeline, "flick", |payload| match payload {
+                EventPayload::Flick(event) => Some(event),
+                _ => None,
+            });
+        let flick = flicks
+            .iter()
+            .copied()
+            .find(|event| (event.dodge_time - expected_dodge_time).abs() < 0.15)
+            .unwrap_or_else(|| {
+                panic!(
+                    "expected flick near {expected_dodge_time:.2}s in {replay_path}; got {flicks:#?}"
+                )
+            });
+        assert_eq!(
+            flick.kind, "reverse",
+            "expected reverse flick near {expected_dodge_time:.2}s in {replay_path}; got {flick:#?}"
+        );
+        assert_eq!(
+            flick.direction, expected_direction,
+            "expected {expected_direction} flick near {expected_dodge_time:.2}s in {replay_path}; got {flick:#?}"
+        );
     }
 }
