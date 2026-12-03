@@ -33,6 +33,7 @@ export type {
   RawPlayerInfo,
   RawPlayerStatEvent,
   RawPlayerStatEventKind,
+  RawReplayGameMode,
   RawReplayGameType,
   RawReplayGameTypeDetails,
   RawReplayTickMark,

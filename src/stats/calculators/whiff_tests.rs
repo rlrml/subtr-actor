@@ -261,6 +261,15 @@ fn finish_resolves_pending_candidate_with_observed_frames() {
 }
 
 #[test]
+fn candidate_is_dropped_when_a_frame_gap_ages_its_anchor_out_of_history() {
+    let mut scenario = Scenario::new(clean);
+    scenario.run_until(1.4, drive_by_x);
+    scenario.frame += (10.0 * FPS) as usize;
+    scenario.step_with(drive_by_x(1.4), &TouchState::default(), true);
+    assert!(scenario.calculator.events().is_empty());
+}
+
+#[test]
 fn whiff_stats_keep_clean_breakdown_and_disrupted_counts_separate() {
     let event = |kind, aerial, dodge_active, closest_approach_distance| WhiffEvent {
         kind,

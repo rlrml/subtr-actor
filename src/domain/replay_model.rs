@@ -612,12 +612,60 @@ pub enum ReplayGameType {
     Unknown,
 }
 
+/// The rule set a replay was played under, independent of how the match was
+/// made ([`ReplayGameType`]) and of the arena it was played in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub enum ReplayGameMode {
+    /// Standard goals and ball, including offline season matches. Mutators
+    /// and cosmetic ball variants do not change the mode.
+    Soccar,
+    /// Hoops: the goals are raised hoops.
+    Hoops,
+    /// Dropshot: goals are scored through the opponents' breakable floor.
+    Dropshot,
+    /// Snow Day: Soccar goals with a puck.
+    SnowDay,
+    /// Rumble: Soccar with power-ups.
+    Rumble,
+    /// Heatseeker: the ball homes in on the opposing goal.
+    Heatseeker,
+    /// Gridiron: the football is carried on the car's roof.
+    Gridiron,
+    /// Knockout: a free-for-all with no ball and no goals.
+    Knockout,
+    /// A recognized rule set without its own variant, such as a limited-time
+    /// mode or the tutorial.
+    Other,
+    /// The replay did not expose enough recognized metadata to tell.
+    #[default]
+    Unknown,
+}
+
+impl ReplayGameMode {
+    /// Whether teams score by putting a ball through a Soccar-style goal
+    /// mouth in the end wall.
+    pub fn has_soccar_goals(self) -> bool {
+        matches!(
+            self,
+            Self::Soccar | Self::SnowDay | Self::Rumble | Self::Heatseeker | Self::Gridiron
+        )
+    }
+}
+
 /// Raw and normalized game-type metadata for a replay.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[ts(export)]
 pub struct ReplayGameTypeDetails {
     /// Easy-to-use normalized classification.
     pub game_type: ReplayGameType,
+    /// The rule set being played.
+    pub game_mode: ReplayGameMode,
+    /// Network game-info class naming the rule set, such as
+    /// `GameInfo_Basketball`, when present.
+    pub game_info_class: Option<String>,
+    /// Archetype of the ball in play, such as `Ball_Puck`, when present.
+    pub ball_archetype: Option<String>,
     /// Header `MatchType`, when present. Post-EAC online replays often only say `Online`.
     pub header_match_type: Option<String>,
     /// Network `ProjectX.GRI_X:ReplicatedGamePlaylist`, when present.
@@ -642,17 +690,13 @@ impl ReplayGameTypeDetails {
         playlist_id: Option<i32>,
         match_type_class: Option<String>,
     ) -> Self {
-        let game_type = infer_replay_game_type(
-            header_match_type.as_deref(),
-            playlist_id,
-            match_type_class.as_deref(),
-        );
         Self {
-            game_type,
             header_match_type,
             playlist_id,
             match_type_class,
+            ..Self::default()
         }
+        .resolved()
     }
 
     pub fn with_network_signals(
@@ -660,11 +704,106 @@ impl ReplayGameTypeDetails {
         playlist_id: Option<i32>,
         match_type_class: Option<String>,
     ) -> Self {
-        Self::from_signals(
-            self.header_match_type.clone(),
-            playlist_id.or(self.playlist_id),
-            match_type_class.or_else(|| self.match_type_class.clone()),
-        )
+        Self {
+            playlist_id: playlist_id.or(self.playlist_id),
+            match_type_class: match_type_class.or_else(|| self.match_type_class.clone()),
+            ..self.clone()
+        }
+        .resolved()
+    }
+
+    /// Adds the signals that identify the rule set: the game-info class and
+    /// the archetype of the ball in play.
+    pub fn with_game_mode_signals(
+        &self,
+        game_info_class: Option<String>,
+        ball_archetype: Option<String>,
+    ) -> Self {
+        Self {
+            game_info_class: game_info_class.or_else(|| self.game_info_class.clone()),
+            ball_archetype: ball_archetype.or_else(|| self.ball_archetype.clone()),
+            ..self.clone()
+        }
+        .resolved()
+    }
+
+    fn resolved(mut self) -> Self {
+        self.game_type = infer_replay_game_type(
+            self.header_match_type.as_deref(),
+            self.playlist_id,
+            self.match_type_class.as_deref(),
+        );
+        self.game_mode = infer_replay_game_mode(
+            self.game_info_class.as_deref(),
+            self.ball_archetype.as_deref(),
+            self.playlist_id,
+        );
+        self
+    }
+}
+
+fn infer_replay_game_mode(
+    game_info_class: Option<&str>,
+    ball_archetype: Option<&str>,
+    playlist_id: Option<i32>,
+) -> ReplayGameMode {
+    let from_playlist = || playlist_id.and_then(replay_game_mode_from_playlist_id);
+    match game_info_class.map(replay_game_mode_from_game_info_class) {
+        // Rumble and other variants ran on the Soccar game info in older
+        // replays, so only the playlist tells them apart.
+        Some(ReplayGameMode::Soccar) => from_playlist().unwrap_or(ReplayGameMode::Soccar),
+        Some(game_mode) => game_mode,
+        None => ball_archetype
+            .and_then(replay_game_mode_from_ball_archetype)
+            .or_else(from_playlist)
+            .unwrap_or_default(),
+    }
+}
+
+fn replay_game_mode_from_game_info_class(class_name: &str) -> ReplayGameMode {
+    let normalized = class_name.to_ascii_lowercase();
+    match normalized
+        .strip_prefix("gameinfo_")
+        .unwrap_or(normalized.as_str())
+    {
+        "soccar" | "season" => ReplayGameMode::Soccar,
+        "basketball" => ReplayGameMode::Hoops,
+        "breakout" => ReplayGameMode::Dropshot,
+        "hockey" => ReplayGameMode::SnowDay,
+        "items" => ReplayGameMode::Rumble,
+        "godball" => ReplayGameMode::Heatseeker,
+        "football" => ReplayGameMode::Gridiron,
+        "knockout" => ReplayGameMode::Knockout,
+        _ => ReplayGameMode::Other,
+    }
+}
+
+fn replay_game_mode_from_ball_archetype(ball_archetype: &str) -> Option<ReplayGameMode> {
+    let normalized = ball_archetype.to_ascii_lowercase();
+    if normalized.starts_with("ball_basketball") {
+        Some(ReplayGameMode::Hoops)
+    } else {
+        match normalized.as_str() {
+            "ball_breakout" => Some(ReplayGameMode::Dropshot),
+            "ball_puck" => Some(ReplayGameMode::SnowDay),
+            "ball_god" => Some(ReplayGameMode::Heatseeker),
+            "ball_football" => Some(ReplayGameMode::Gridiron),
+            _ => None,
+        }
+    }
+}
+
+fn replay_game_mode_from_playlist_id(playlist_id: i32) -> Option<ReplayGameMode> {
+    match playlist_id {
+        1..=4 | 10..=13 => Some(ReplayGameMode::Soccar),
+        15 | 30 => Some(ReplayGameMode::SnowDay),
+        17 | 27 => Some(ReplayGameMode::Hoops),
+        18 | 28 => Some(ReplayGameMode::Rumble),
+        23 | 29 => Some(ReplayGameMode::Dropshot),
+        38 => Some(ReplayGameMode::Heatseeker),
+        46 => Some(ReplayGameMode::Gridiron),
+        54 => Some(ReplayGameMode::Knockout),
+        _ => None,
     }
 }
 
@@ -716,8 +855,8 @@ fn replay_game_type_from_playlist_id(playlist_id: i32) -> Option<ReplayGameType>
         10 | 11 | 13 => Some(ReplayGameType::Ranked),
         // Tournament-style fixtures observed across older and current replays.
         22 | 34 => Some(ReplayGameType::Tournament),
-        // Older public playlist observed in the fixture corpus.
-        23 => Some(ReplayGameType::Casual),
+        // Unranked Snow Day, Hoops, Rumble, and Dropshot.
+        15 | 17 | 18 | 23 => Some(ReplayGameType::Casual),
         // Ranked extra modes.
         27..=30 => Some(ReplayGameType::Ranked),
         _ => None,

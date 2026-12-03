@@ -238,11 +238,10 @@ macro_rules! get_derived_attribute {
 #[derive(Clone, Default)]
 struct CachedObjectIds {
     player_types: Vec<boxcars::ObjectId>,
-    car_type: Option<boxcars::ObjectId>,
-    boost_type: Option<boxcars::ObjectId>,
-    dodge_type: Option<boxcars::ObjectId>,
-    jump_type: Option<boxcars::ObjectId>,
-    double_jump_type: Option<boxcars::ObjectId>,
+    /// Car and car-component archetypes, in object id order.
+    car_actor_kinds: Vec<(boxcars::ObjectId, CarActorKind)>,
+    /// Ball archetypes, the ball in play ahead of auxiliary props.
+    ball_types: Vec<boxcars::ObjectId>,
     unique_id: Option<boxcars::ObjectId>,
     team: Option<boxcars::ObjectId>,
     bot: Option<boxcars::ObjectId>,
@@ -266,6 +265,13 @@ struct CachedObjectIds {
 }
 
 impl CachedObjectIds {
+    fn car_actor_kind(&self, object_id: boxcars::ObjectId) -> Option<CarActorKind> {
+        self.car_actor_kinds
+            .iter()
+            .find(|(kind_object_id, _)| *kind_object_id == object_id)
+            .map(|(_, kind)| *kind)
+    }
+
     fn from_name_map(name_to_object_id: &HashMap<String, boxcars::ObjectId>) -> Self {
         let cached = |name| name_to_object_id.get(name).copied();
         let mut player_types = name_to_object_id
@@ -273,13 +279,25 @@ impl CachedObjectIds {
             .filter_map(|(name, object_id)| is_player_type_object_name(name).then_some(*object_id))
             .collect::<Vec<_>>();
         player_types.sort_by_key(|object_id| object_id.0);
+        let mut car_actor_kinds = name_to_object_id
+            .iter()
+            .filter_map(|(name, object_id)| Some((*object_id, car_actor_kind(name)?)))
+            .collect::<Vec<_>>();
+        car_actor_kinds.sort_by_key(|(object_id, _)| object_id.0);
+        let mut ball_types = name_to_object_id
+            .iter()
+            .filter(|(name, _)| name.starts_with(BALL_TYPE_PREFIX))
+            .map(|(name, object_id)| (is_auxiliary_ball_type_object_name(name), *object_id))
+            .collect::<Vec<_>>();
+        ball_types.sort_by_key(|(is_auxiliary, object_id)| (*is_auxiliary, object_id.0));
+        let ball_types = ball_types
+            .into_iter()
+            .map(|(_, object_id)| object_id)
+            .collect();
         Self {
             player_types,
-            car_type: cached(CAR_TYPE),
-            boost_type: cached(BOOST_TYPE),
-            dodge_type: cached(DODGE_TYPE),
-            jump_type: cached(JUMP_TYPE),
-            double_jump_type: cached(DOUBLE_JUMP_TYPE),
+            car_actor_kinds,
+            ball_types,
             unique_id: cached(UNIQUE_ID_KEY),
             team: cached(TEAM_KEY),
             bot: cached(BOT_KEY),
@@ -503,7 +521,20 @@ impl<'a> ReplayProcessor<'a> {
             name_to_object_id.insert(name.clone(), object_id);
         }
         let cached_object_ids = CachedObjectIds::from_name_map(&name_to_object_id);
-        let game_type_details = ReplayGameTypeDetails::from_headers(&replay.properties);
+        let game_type_details = ReplayGameTypeDetails::from_headers(&replay.properties)
+            .with_game_mode_signals(
+                replay
+                    .objects
+                    .iter()
+                    .find_map(|name| game_info_class_name(name))
+                    .map(ToOwned::to_owned),
+                cached_object_ids
+                    .ball_types
+                    .first()
+                    .and_then(|object_id| object_id_to_name.get(object_id))
+                    .and_then(|name| name.strip_prefix(BALL_TYPE_PREFIX))
+                    .map(ToOwned::to_owned),
+            );
         let mut processor = Self {
             actor_state: ActorStateModeler::new(),
             replay,

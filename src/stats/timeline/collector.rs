@@ -619,7 +619,13 @@ impl Collector for StatsTimelineCollector {
         Ok(TimeAdvance::NextFrame)
     }
 
-    fn finish_replay(&mut self, _processor: &dyn ProcessorView) -> SubtrActorResult<()> {
+    fn finish_replay(&mut self, processor: &dyn ProcessorView) -> SubtrActorResult<()> {
+        // A replay without network frames never reaches `process_frame`.
+        if self.replay_meta.is_none() {
+            self.replay_meta = self
+                .replay_meta_tracker
+                .refresh(processor, &mut self.graph)?;
+        }
         self.graph.finish()?;
         let Some(_) = self.replay_meta.as_ref() else {
             return Ok(());
@@ -694,7 +700,13 @@ impl Collector for StatsTimelineEventCollector {
         Ok(TimeAdvance::NextFrame)
     }
 
-    fn finish_replay(&mut self, _processor: &dyn ProcessorView) -> SubtrActorResult<()> {
+    fn finish_replay(&mut self, processor: &dyn ProcessorView) -> SubtrActorResult<()> {
+        // A replay without network frames never reaches `process_frame`.
+        if self.replay_meta.is_none() {
+            self.replay_meta = self
+                .replay_meta_tracker
+                .refresh(processor, &mut self.graph)?;
+        }
         self.graph.finish()?;
         let Some(_) = self.replay_meta.as_ref() else {
             return Ok(());

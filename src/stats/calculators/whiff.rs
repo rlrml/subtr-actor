@@ -261,20 +261,28 @@ impl WhiffCalculator {
             return;
         };
         let now = self.history.frame(last_seq).expect("last frame").time;
-        let (mut due, waiting): (Vec<_>, Vec<_>) = self.pending.drain(..).partition(|candidate| {
+        let (due, waiting): (Vec<_>, Vec<_>) = self.pending.drain(..).partition(|candidate| {
             force || now >= candidate.anchor_time + WHIFF_RESOLUTION_DELAY_SECONDS
         });
         self.pending = waiting;
+        let mut due: Vec<_> = due
+            .into_iter()
+            // A gap in the replay's frames can age an anchor out of the history.
+            .filter(|candidate| self.history.frame(candidate.anchor_seq).is_some())
+            .map(|candidate| {
+                let (start, _) =
+                    whiff_attempt_start(&self.history, candidate.slot, candidate.anchor_seq);
+                (start, candidate)
+            })
+            .collect();
         // Emit simultaneous resolutions in timeline order (attempt start).
-        due.sort_by(|a, b| {
-            let start =
-                |c: &PendingCandidate| whiff_attempt_start(&self.history, c.slot, c.anchor_seq).0;
-            start(a)
-                .total_cmp(&start(b))
+        due.sort_by(|(start_a, a), (start_b, b)| {
+            start_a
+                .total_cmp(start_b)
                 .then(a.anchor_seq.cmp(&b.anchor_seq))
                 .then(a.slot.cmp(&b.slot))
         });
-        for candidate in due {
+        for (_, candidate) in due {
             self.resolve(candidate, last_seq);
         }
     }
