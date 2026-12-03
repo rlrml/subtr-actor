@@ -21,7 +21,6 @@ const HALF_VOLLEY_FLOOR_CONTACT_WINDOW_SECONDS: f32 = 0.05;
 const HALF_VOLLEY_IMPULSE_WINDOW_SECONDS: f32 = 0.05;
 const HALF_VOLLEY_MAX_DODGE_TO_TOUCH_SECONDS: f32 = 0.35;
 const HALF_VOLLEY_MAX_GROUND_TO_DODGE_SECONDS: f32 = 0.45;
-const HALF_VOLLEY_GOAL_CENTER_Y: f32 = 5120.0;
 
 /// Configuration thresholds for half-volley detection.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ts_rs::TS)]
@@ -121,6 +120,7 @@ struct PendingStrike {
 /// Detects half-volleys from ball/player state and touches.
 #[derive(Debug, Clone, Default)]
 pub struct HalfVolleyCalculator {
+    arena: ArenaGeometry,
     config: HalfVolleyCalculatorConfig,
     events: EventStream<HalfVolleyEvent>,
     last_floor_bounce: Option<FloorBounce>,
@@ -136,6 +136,10 @@ pub struct HalfVolleyCalculator {
 }
 
 impl HalfVolleyCalculator {
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     pub fn new() -> Self {
         Self::with_config(HalfVolleyCalculatorConfig::default())
     }
@@ -248,7 +252,8 @@ impl HalfVolleyCalculator {
         }
 
         let ball = ball.sample()?;
-        let (ball_speed, goal_alignment) = Self::strike_measurement(ball, touch.team_is_team_0);
+        let (ball_speed, goal_alignment) =
+            Self::strike_measurement(&self.arena, ball, touch.team_is_team_0);
 
         Some(HalfVolleyEvent {
             time: touch.time,
@@ -268,14 +273,14 @@ impl HalfVolleyCalculator {
         })
     }
 
-    fn strike_measurement(ball: &BallSample, team_is_team_0: bool) -> (f32, f32) {
+    fn strike_measurement(
+        arena: &ArenaGeometry,
+        ball: &BallSample,
+        team_is_team_0: bool,
+    ) -> (f32, f32) {
         let ball_position = ball.position();
         let ball_velocity = ball.velocity();
-        let target_y = if team_is_team_0 {
-            HALF_VOLLEY_GOAL_CENTER_Y
-        } else {
-            -HALF_VOLLEY_GOAL_CENTER_Y
-        };
+        let target_y = arena.attacking_goal_line_y(team_is_team_0);
         let goal_direction = glam::Vec3::new(0.0, target_y, ball_position.z) - ball_position;
         let goal_alignment = goal_direction
             .normalize_or_zero()
@@ -292,6 +297,7 @@ impl HalfVolleyCalculator {
         ball: &BallFrameState,
         touched_this_frame: bool,
     ) {
+        let arena = self.arena;
         let mut settled = Vec::new();
         let mut still_pending = Vec::new();
         for mut strike in std::mem::take(&mut self.pending_strikes) {
@@ -304,7 +310,8 @@ impl HalfVolleyCalculator {
             }
             if let Some(ball) = ball.sample() {
                 let event = &mut strike.event;
-                let (ball_speed, goal_alignment) = Self::strike_measurement(ball, event.is_team_0);
+                let (ball_speed, goal_alignment) =
+                    Self::strike_measurement(&arena, ball, event.is_team_0);
                 if ball_speed > event.ball_speed {
                     event.ball_speed = ball_speed;
                     event.goal_alignment = goal_alignment;

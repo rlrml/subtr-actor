@@ -1,8 +1,5 @@
 use super::*;
 
-const GOAL_LINE_Y: f32 = 5120.0;
-const GOAL_MOUTH_HEIGHT_Z: f32 = 642.775;
-const GOAL_MOUTH_TRAJECTORY_MARGIN: f32 = BALL_RADIUS_Z * 1.5;
 /// A post-touch trajectory must cross the opponent goal mouth within this many
 /// seconds for the touch to read as a shot.
 const SHOT_MAX_TIME_TO_GOAL_SECONDS: f32 = 2.5;
@@ -15,8 +12,9 @@ const SAVE_MIN_INBOUND_BALL_SPEED: f32 = 250.0;
 /// events are matched looking backward only; the touch sample itself can lag
 /// the stat event by a few frames because of touch-candidate scoring.
 const STAT_EVENT_MATCH_WINDOW_SECONDS: f32 = 0.75;
-/// Clears must start inside the toucher's defensive third.
-const CLEAR_MAX_ATTACKING_Y: f32 = -GOAL_LINE_Y / 3.0;
+/// Clears must start inside the toucher's defensive third: this fraction of
+/// the way from midfield to the own goal line.
+const CLEAR_MIN_DEFENSIVE_DEPTH_FRACTION: f32 = 1.0 / 3.0;
 const CLEAR_MIN_BALL_SPEED: f32 = 1300.0;
 const CLEAR_MIN_AWAY_FROM_OWN_GOAL_ALIGNMENT: f32 = 0.2;
 /// A boom is a hard hit sent a long way downfield into space. It only gets
@@ -180,11 +178,16 @@ struct RecentStatEvent {
 /// classification).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TouchIntentionClassifier {
+    arena: ArenaGeometry,
     reception: Option<Reception>,
     recent_stat_events: VecDeque<RecentStatEvent>,
 }
 
 impl TouchIntentionClassifier {
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     /// Clear cross-frame state at a live-play boundary so each kickoff starts
     /// a fresh reception sequence.
     pub fn reset(&mut self) {
@@ -243,15 +246,15 @@ impl TouchIntentionClassifier {
             } else if self.has_matching_stat_event(PlayerStatEventKind::Shot, player_id, touch.time)
             {
                 Some(TouchAction::Shot)
-            } else if Self::is_geometric_save(ctx, is_team_0) {
+            } else if self.is_geometric_save(ctx, is_team_0) {
                 Some(TouchAction::Save)
-            } else if Self::is_geometric_shot(ctx, is_team_0) {
+            } else if self.is_geometric_shot(ctx, is_team_0) {
                 Some(TouchAction::Shot)
-            } else if Self::is_clear(ctx, is_team_0) {
+            } else if self.is_clear(ctx, is_team_0) {
                 Some(TouchAction::Clear)
             } else if Self::is_pass(ctx) {
                 Some(TouchAction::Pass)
-            } else if Self::is_boom(ctx, is_team_0) {
+            } else if self.is_boom(ctx, is_team_0) {
                 Some(TouchAction::Boom)
             } else {
                 None
@@ -312,7 +315,7 @@ impl TouchIntentionClassifier {
         })
     }
 
-    fn is_geometric_save(ctx: &TouchIntentionFrameContext, is_team_0: bool) -> bool {
+    fn is_geometric_save(&self, ctx: &TouchIntentionFrameContext, is_team_0: bool) -> bool {
         let (Some(position), Some(velocity)) =
             (ctx.previous_ball_position, ctx.previous_ball_velocity)
         else {
@@ -320,38 +323,43 @@ impl TouchIntentionClassifier {
         };
         velocity.length() >= SAVE_MIN_INBOUND_BALL_SPEED
             && trajectory_crosses_goal_mouth(
+                &self.arena,
                 position,
                 velocity,
-                own_goal_line_y(is_team_0),
+                self.arena.attacking_goal_line_y(!is_team_0),
                 SAVE_MAX_TIME_TO_GOAL_SECONDS,
             )
     }
 
-    fn is_geometric_shot(ctx: &TouchIntentionFrameContext, is_team_0: bool) -> bool {
+    fn is_geometric_shot(&self, ctx: &TouchIntentionFrameContext, is_team_0: bool) -> bool {
         let (Some(position), Some(velocity)) = (ctx.ball_position, ctx.ball_velocity) else {
             return false;
         };
         velocity.length() >= SHOT_MIN_BALL_SPEED
             && trajectory_crosses_goal_mouth(
+                &self.arena,
                 position,
                 velocity,
-                opponent_goal_line_y(is_team_0),
+                self.arena.attacking_goal_line_y(is_team_0),
                 SHOT_MAX_TIME_TO_GOAL_SECONDS,
             )
     }
 
-    fn is_clear(ctx: &TouchIntentionFrameContext, is_team_0: bool) -> bool {
+    fn is_clear(&self, ctx: &TouchIntentionFrameContext, is_team_0: bool) -> bool {
         let (Some(position), Some(velocity)) = (ctx.ball_position, ctx.ball_velocity) else {
             return false;
         };
         let team_forward_sign = if is_team_0 { 1.0 } else { -1.0 };
-        if position.y * team_forward_sign > CLEAR_MAX_ATTACKING_Y {
+        if position.y * team_forward_sign
+            > -self.arena.goal_line_y * CLEAR_MIN_DEFENSIVE_DEPTH_FRACTION
+        {
             return false;
         }
         if velocity.length() < CLEAR_MIN_BALL_SPEED {
             return false;
         }
-        let own_goal_center = glam::Vec3::new(0.0, own_goal_line_y(is_team_0), 0.0);
+        let own_goal_center =
+            glam::Vec3::new(0.0, self.arena.attacking_goal_line_y(!is_team_0), 0.0);
         let away_from_own_goal = (position - own_goal_center).normalize_or_zero();
         velocity.normalize_or_zero().dot(away_from_own_goal)
             >= CLEAR_MIN_AWAY_FROM_OWN_GOAL_ALIGNMENT
@@ -380,14 +388,15 @@ impl TouchIntentionClassifier {
     /// clear, and pass have been ruled out, so this captures the deliberate
     /// "boom it forward / dump it in" hit that isn't on goal, isn't a defensive
     /// clear, and isn't aimed at a teammate.
-    fn is_boom(ctx: &TouchIntentionFrameContext, is_team_0: bool) -> bool {
+    fn is_boom(&self, ctx: &TouchIntentionFrameContext, is_team_0: bool) -> bool {
         let (Some(position), Some(velocity)) = (ctx.ball_position, ctx.ball_velocity) else {
             return false;
         };
         if velocity.length() < BOOM_MIN_BALL_SPEED {
             return false;
         }
-        let opponent_goal_center = glam::Vec3::new(0.0, opponent_goal_line_y(is_team_0), 0.0);
+        let opponent_goal_center =
+            glam::Vec3::new(0.0, self.arena.attacking_goal_line_y(is_team_0), 0.0);
         let toward_opponent_goal = (opponent_goal_center - position).normalize_or_zero();
         velocity.normalize_or_zero().dot(toward_opponent_goal) >= BOOM_MIN_DOWNFIELD_ALIGNMENT
     }
@@ -591,6 +600,7 @@ struct ShotProjectionWindow {
     /// Recent free-flight samples, oldest first. Bounded to the look-back the
     /// next-touch guard needs, so it never grows with window length.
     samples: VecDeque<ShotProjectionSample>,
+    arena: ArenaGeometry,
 }
 
 impl ShotProjectionWindow {
@@ -612,9 +622,10 @@ impl ShotProjectionWindow {
         sample.time - self.touch_time >= SHOT_PROJECTION_MIN_FREE_FLIGHT_SECONDS
             && sample.velocity.length() >= SHOT_MIN_BALL_SPEED
             && trajectory_crosses_goal_mouth(
+                &self.arena,
                 sample.position,
                 sample.velocity,
-                opponent_goal_line_y(self.is_team_0),
+                self.arena.attacking_goal_line_y(self.is_team_0),
                 SHOT_MAX_TIME_TO_GOAL_SECONDS,
             )
     }
@@ -661,10 +672,15 @@ impl ShotProjectionWindow {
 /// window.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ShotProjectionTracker {
+    arena: ArenaGeometry,
     window: Option<ShotProjectionWindow>,
 }
 
 impl ShotProjectionTracker {
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     pub(crate) fn window_touch_index(&self) -> Option<usize> {
         self.window.as_ref().map(|window| window.touch_index)
     }
@@ -676,6 +692,7 @@ impl ShotProjectionTracker {
             is_team_0,
             touch_time: time,
             samples: VecDeque::new(),
+            arena: self.arena,
         });
     }
 
@@ -734,14 +751,6 @@ pub(crate) fn fifty_fifty_involves_player(
     contestant == Some(player_id)
 }
 
-fn own_goal_line_y(is_team_0: bool) -> f32 {
-    if is_team_0 { -GOAL_LINE_Y } else { GOAL_LINE_Y }
-}
-
-fn opponent_goal_line_y(is_team_0: bool) -> f32 {
-    -own_goal_line_y(is_team_0)
-}
-
 /// Returns true when a ballistic projection of the trajectory crosses the goal
 /// line at `target_goal_y` inside the goal mouth (with a ball-radius margin)
 /// within `max_seconds`.
@@ -753,6 +762,7 @@ fn opponent_goal_line_y(is_team_0: bool) -> f32 {
 /// being projected straight over the crossbar. Wall bounces and later touches
 /// are still deliberately ignored.
 fn trajectory_crosses_goal_mouth(
+    arena: &ArenaGeometry,
     position: glam::Vec3,
     velocity: glam::Vec3,
     target_goal_y: f32,
@@ -772,10 +782,7 @@ fn trajectory_crosses_goal_mouth(
             * crate::util::ballistics::STANDARD_BALL_GRAVITY_Z
             * time_to_goal_line
             * time_to_goal_line;
-    projected_x.abs() <= BACK_WALL_GOAL_MOUTH_HALF_WIDTH_X + GOAL_MOUTH_TRAJECTORY_MARGIN
-        && (BALL_RADIUS_Z - GOAL_MOUTH_TRAJECTORY_MARGIN
-            ..=GOAL_MOUTH_HEIGHT_Z + GOAL_MOUTH_TRAJECTORY_MARGIN)
-            .contains(&projected_z)
+    projection_is_in_goal_mouth(arena, projected_x, projected_z)
 }
 
 #[cfg(test)]

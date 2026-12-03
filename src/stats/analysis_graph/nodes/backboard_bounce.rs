@@ -29,5 +29,6 @@ impl_analysis_node! {
         touch_state_dependency() => TouchState,
         live_play_dependency() => LivePlayState,
     ],
+    arena_geometry = calculator,
     update_state = calculator.update,
 }

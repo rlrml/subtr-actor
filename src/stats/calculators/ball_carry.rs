@@ -56,6 +56,7 @@ impl BallCarryCalculator {
     }
 
     pub(crate) fn carry_frame_sample(
+        arena: &ArenaGeometry,
         player: &PlayerSample,
         ball: &BallSample,
     ) -> Option<ContinuousBallControlSample<BallCarryKind>> {
@@ -66,7 +67,7 @@ impl BallCarryCalculator {
             .distance(ball_position.truncate());
         let vertical_gap = ball_position.z - player_position.z;
 
-        if player_is_on_wall(player_position) {
+        if arena.is_on_wall(player_position) {
             return None;
         }
 
@@ -96,6 +97,7 @@ impl BallCarryCalculator {
     }
 
     pub(crate) fn control_player_statuses(
+        arena: &ArenaGeometry,
         players: &PlayerFrameState,
     ) -> Vec<ContinuousBallControlPlayerStatus> {
         players
@@ -104,13 +106,14 @@ impl BallCarryCalculator {
             .filter_map(|player| {
                 Some(ContinuousBallControlPlayerStatus {
                     player_id: player.player_id.clone(),
-                    is_airborne: AirDribblePolicy::is_air_touch_position(player.position()?),
+                    is_airborne: AirDribblePolicy::is_air_touch_position(arena, player.position()?),
                 })
             })
             .collect()
     }
 
     pub(crate) fn control_touches(
+        arena: &ArenaGeometry,
         touch_state: &TouchState,
         players: &PlayerFrameState,
     ) -> Vec<ContinuousBallControlTouch> {
@@ -125,7 +128,7 @@ impl BallCarryCalculator {
                     .find(|player| player.player_id == player_id)?;
                 Some(ContinuousBallControlTouch {
                     player_id,
-                    is_airborne: AirDribblePolicy::is_air_touch_position(player.position()?),
+                    is_airborne: AirDribblePolicy::is_air_touch_position(arena, player.position()?),
                 })
             })
             .collect()
@@ -139,6 +142,7 @@ impl BallCarryCalculator {
     }
 
     pub(crate) fn control_candidate(
+        arena: &ArenaGeometry,
         ball: &BallFrameState,
         players: &PlayerFrameState,
         live_play_state: &LivePlayState,
@@ -159,7 +163,7 @@ impl BallCarryCalculator {
             .iter()
             .find(|player| &player.player_id == player_id)
             .and_then(|player| {
-                Self::carry_frame_sample(player, ball).map(|sample| {
+                Self::carry_frame_sample(arena, player, ball).map(|sample| {
                     ContinuousBallControlCandidate {
                         player_id: player.player_id.clone(),
                         is_team_0: player.is_team_0,

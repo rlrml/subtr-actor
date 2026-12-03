@@ -81,18 +81,21 @@ pub enum WallSurface {
 /// [`WALL_SURFACE_CONTACT_MAX_DISTANCE`], excluding the goal-mouth openings
 /// below [`STANDARD_GOAL_MOUTH_HEIGHT_Z`]) and at wall height. Returns the
 /// coarse surface and horizontal outward normal when in contact range.
-fn wall_surface_contact_at_position(position: glam::Vec3) -> Option<(WallSurface, glam::Vec3)> {
+fn wall_surface_contact_at_position(
+    arena: &ArenaGeometry,
+    position: glam::Vec3,
+) -> Option<(WallSurface, glam::Vec3)> {
     if position.z < WALL_CONTACT_MIN_PLAYER_Z {
         return None;
     }
-    let (outward, distance) = wall_outward_normal_and_distance(position);
+    let (_, outward, distance) = arena.nearest_wall(position);
     if distance > WALL_SURFACE_CONTACT_MAX_DISTANCE {
         return None;
     }
     let is_back_surface = outward.y.abs() > outward.x.abs();
     if is_back_surface
-        && position.x.abs() <= BACK_WALL_GOAL_MOUTH_HALF_WIDTH_X
-        && position.z <= STANDARD_GOAL_MOUTH_HEIGHT_Z
+        && position.x.abs() <= arena.goal_mouth_reach_x()
+        && position.z <= arena.goal_mouth_height_z
     {
         return None;
     }
@@ -110,8 +113,16 @@ fn wall_surface_contact_at_position(position: glam::Vec3) -> Option<(WallSurface
 /// into the field along the inward wall normal. Position alone is not enough —
 /// a car aerialing *near* the wall must not count as being *on* it.
 pub fn wall_aerial_surface_contact(rigid_body: &boxcars::RigidBody) -> Option<WallSurface> {
+    arena_wall_aerial_surface_contact(&ArenaGeometry::STANDARD_SOCCAR, rigid_body)
+}
+
+/// [`wall_aerial_surface_contact`] against the walls of `arena`.
+pub fn arena_wall_aerial_surface_contact(
+    arena: &ArenaGeometry,
+    rigid_body: &boxcars::RigidBody,
+) -> Option<WallSurface> {
     let position = vec_to_glam(&rigid_body.location);
-    let (surface, outward) = wall_surface_contact_at_position(position)?;
+    let (surface, outward) = wall_surface_contact_at_position(arena, position)?;
     let up = quat_to_glam(&rigid_body.rotation) * glam::Vec3::Z;
     if up.dot(-outward) < WALL_SURFACE_CONTACT_MIN_UP_ALIGNMENT {
         return None;
@@ -123,14 +134,15 @@ pub fn wall_aerial_surface_contact(rigid_body: &boxcars::RigidBody) -> Option<Wa
 /// contact ([`wall_aerial_surface_contact`]) and falling back to the same tight
 /// wall-surface proximity envelope when only a position is available.
 pub(crate) fn player_is_on_wall_surface(
+    arena: &ArenaGeometry,
     rigid_body: Option<&boxcars::RigidBody>,
     fallback_position: Option<glam::Vec3>,
 ) -> bool {
     if let Some(rigid_body) = rigid_body {
-        wall_aerial_surface_contact(rigid_body).is_some()
+        arena_wall_aerial_surface_contact(arena, rigid_body).is_some()
     } else {
         fallback_position
-            .is_some_and(|position| wall_surface_contact_at_position(position).is_some())
+            .is_some_and(|position| wall_surface_contact_at_position(arena, position).is_some())
     }
 }
 
@@ -138,10 +150,11 @@ pub(crate) fn player_is_on_wall_surface(
 /// position is on, from the outward normal of the nearest wall surface, so
 /// field position alone determines the wall, independent of car orientation.
 pub(crate) fn wall_aerial_wall_classification(
+    arena: &ArenaGeometry,
     is_team_0: bool,
     position: glam::Vec3,
 ) -> WallAerialWall {
-    let (outward, _) = wall_outward_normal_and_distance(position);
+    let (_, outward, _) = arena.nearest_wall(position);
     wall_aerial_wall_from_axes(is_team_0, outward.x, outward.y)
 }
 
@@ -189,17 +202,12 @@ pub(crate) fn wall_aerial_normalize_score(value: f32, min_value: f32, max_value:
 }
 
 pub(crate) fn wall_aerial_goal_alignment(
+    arena: &ArenaGeometry,
     is_team_0: bool,
     ball_position: glam::Vec3,
     ball_velocity: glam::Vec3,
 ) -> f32 {
-    const GOAL_CENTER_Y: f32 = 5120.0;
-
-    let target_y = if is_team_0 {
-        GOAL_CENTER_Y
-    } else {
-        -GOAL_CENTER_Y
-    };
+    let target_y = arena.attacking_goal_line_y(is_team_0);
     let goal_direction =
         (glam::Vec3::new(0.0, target_y, ball_position.z) - ball_position).normalize_or_zero();
     goal_direction.dot(ball_velocity.normalize_or_zero())
@@ -274,6 +282,7 @@ struct ArmedWallAerial {
 /// Detects wall aerials during live play.
 #[derive(Debug, Clone, Default)]
 pub struct WallAerialCalculator {
+    arena: ArenaGeometry,
     events: EventStream<WallAerialEvent>,
     wall_contacts: HashMap<PlayerId, WallContactSpan>,
     armed_aerials: HashMap<PlayerId, ArmedWallAerial>,
@@ -282,6 +291,10 @@ pub struct WallAerialCalculator {
 }
 
 impl WallAerialCalculator {
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -303,6 +316,7 @@ impl WallAerialCalculator {
     /// The attack-relative wall label is read from the field position at the
     /// last on-wall frame (`wall_aerial_wall_classification`).
     fn update_wall_contacts_and_takeoffs(&mut self, frame: &FrameInfo, players: &PlayerFrameState) {
+        let arena = self.arena;
         for player in &players.players {
             let Some(position) = player.position() else {
                 continue;
@@ -312,9 +326,10 @@ impl WallAerialCalculator {
             if let Some(surface) = player
                 .rigid_body
                 .as_ref()
-                .and_then(wall_aerial_surface_contact)
+                .and_then(|body| arena_wall_aerial_surface_contact(&arena, body))
             {
-                let wall_direction = wall_aerial_wall_classification(player.is_team_0, position);
+                let wall_direction =
+                    wall_aerial_wall_classification(&arena, player.is_team_0, position);
                 match self.wall_contacts.get_mut(&player.player_id) {
                     Some(span) if span.surface == surface => {
                         span.last_time = frame.time;
@@ -434,7 +449,7 @@ impl WallAerialCalculator {
         let player_position = player
             .and_then(PlayerSample::position)
             .or_else(|| touch.player_position.as_ref().map(vec_to_glam))?;
-        if player_is_on_wall_surface(player_rigid_body, Some(player_position))
+        if player_is_on_wall_surface(&self.arena, player_rigid_body, Some(player_position))
             || player_position.z < WALL_AERIAL_MIN_TOUCH_PLAYER_Z
         {
             return None;
@@ -501,6 +516,7 @@ impl WallAerialCalculator {
             ball_speed: ball.velocity().length(),
             ball_speed_change,
             goal_alignment: wall_aerial_goal_alignment(
+                &self.arena,
                 touch.team_is_team_0,
                 ball_position,
                 ball.velocity(),

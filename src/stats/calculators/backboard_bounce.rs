@@ -37,6 +37,7 @@ const BACKBOARD_REPEAT_BOUNCE_COOLDOWN_SECONDS: f32 = 0.2;
 /// Detects backboard bounces and attributes them to the player who sent the ball.
 #[derive(Default)]
 pub struct BackboardBounceCalculator {
+    arena: ArenaGeometry,
     previous_ball_velocity: Option<glam::Vec3>,
     /// `(time, velocity)` ball samples since the last bounce, within
     /// [`BACKBOARD_CONTACT_WINDOW_SECONDS`].
@@ -47,6 +48,10 @@ pub struct BackboardBounceCalculator {
 }
 
 impl BackboardBounceCalculator {
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -58,8 +63,7 @@ impl BackboardBounceCalculator {
         touch_state: &TouchState,
     ) -> Option<BackboardBounceEvent> {
         const BACKBOARD_MIN_BALL_Z: f32 = 500.0;
-        const BACKBOARD_MIN_NORMALIZED_Y: f32 = 4700.0;
-        const BACKBOARD_SIMULTANEOUS_TOUCH_MIN_NORMALIZED_Y: f32 = 5000.0;
+        const BACKBOARD_MAX_DISTANCE: f32 = 420.0;
         const BACKBOARD_MIN_APPROACH_SPEED_Y: f32 = 350.0;
         const BACKBOARD_MIN_REBOUND_SPEED_Y: f32 = 250.0;
         const BACKBOARD_TOUCH_ATTRIBUTION_MAX_SECONDS: f32 = 2.5;
@@ -93,13 +97,13 @@ impl BackboardBounceCalculator {
         let ball_position = current_ball.position();
         // The whole opponent back wall counts; a rebound off a corner wall does not.
         if ball_position.z < BACKBOARD_MIN_BALL_Z
-            || nearest_arena_wall(ball_position).0 != ArenaWall::Back
+            || self.arena.nearest_wall(ball_position).0 != ArenaWall::Back
         {
             return None;
         }
 
         let normalized_position_y = normalized_y(last_touch.team_is_team_0, ball_position);
-        if normalized_position_y < BACKBOARD_MIN_NORMALIZED_Y {
+        if normalized_position_y < self.arena.back_wall_y - BACKBOARD_MAX_DISTANCE {
             return None;
         }
 
@@ -127,7 +131,7 @@ impl BackboardBounceCalculator {
             touch_state.primary_touch_event().is_some_and(|touch| {
                 touch.team_is_team_0 == last_touch.team_is_team_0
                     && touch.player.as_ref() == Some(&player)
-                    && normalized_position_y >= BACKBOARD_SIMULTANEOUS_TOUCH_MIN_NORMALIZED_Y
+                    && normalized_position_y >= self.arena.back_wall_contact_y()
                     && (touch.frame > last_touch.frame
                         || (touch.frame == last_touch.frame && touch.time > last_touch.time))
             });
@@ -167,7 +171,7 @@ impl BackboardBounceCalculator {
             .as_ref()
             .and_then(|touch| touch.player.as_ref())
             .and_then(|player_id| players.player(player_id))
-            .is_some_and(player_sample_is_touching_surface)
+            .is_some_and(|player| player_sample_is_touching_surface(&self.arena, player))
         {
             self.last_touch = None;
         }
@@ -183,8 +187,8 @@ impl BackboardBounceCalculator {
         } else if let (Some(bounce), Some(position)) =
             (self.last_bounce_event.as_ref(), ball.position())
             && frame.time - self.last_pinch_contact_time < BACKBOARD_REPEAT_BOUNCE_COOLDOWN_SECONDS
-            && normalized_y(bounce.is_team_0, position) >= BACK_WALL_CONTACT_ABS_Y
-            && nearest_arena_wall(position).0 == ArenaWall::Back
+            && normalized_y(bounce.is_team_0, position) >= self.arena.back_wall_contact_y()
+            && self.arena.nearest_wall(position).0 == ArenaWall::Back
             && let Some(player) = players.player(&bounce.player)
             && let Some(body) = &player.rigid_body
             && car_hitbox_ball_contact_gap(position, body, player.hitbox).is_some_and(|gap| {

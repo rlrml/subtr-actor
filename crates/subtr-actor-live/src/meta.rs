@@ -96,7 +96,18 @@ impl LiveMatchMeta {
             team_one,
             game_type: Default::default(),
             season: None,
-            all_headers: Vec::new(),
+            // The analysis graph picks its arena geometry from this header.
+            all_headers: self
+                .context
+                .map_name
+                .iter()
+                .map(|map_name| {
+                    (
+                        "MapName".to_owned(),
+                        boxcars::HeaderProp::Name(map_name.clone()),
+                    )
+                })
+                .collect(),
         }
     }
 }

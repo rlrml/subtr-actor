@@ -33,6 +33,10 @@ impl AnalysisNode for WallAerialShotNode {
         crate::stats::calculators::WALL_AERIAL_SHOT_EMITTED_EVENTS
     }
 
+    fn on_arena_geometry(&mut self, arena: &ArenaGeometry) {
+        self.calculator.set_arena_geometry(*arena);
+    }
+
     fn dependencies(&self) -> NodeDependencies {
         vec![
             frame_info_dependency(),

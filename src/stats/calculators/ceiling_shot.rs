@@ -1,6 +1,5 @@
 use super::*;
 
-const SOCCAR_CEILING_Z: f32 = 2044.0;
 const CEILING_CONTACT_MAX_GAP: f32 = 90.0;
 const CEILING_CONTACT_MIN_ROOF_ALIGNMENT: f32 = 0.72;
 const CEILING_SHOT_MAX_TOUCH_AFTER_CONTACT_SECONDS: f32 = 1.35;
@@ -54,12 +53,17 @@ struct CeilingContactObservation {
 /// Detects ceiling shots from ball/player positions and touches.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CeilingShotCalculator {
+    arena: ArenaGeometry,
     events: EventStream<CeilingShotEvent>,
     recent_ceiling_contacts: HashMap<PlayerId, RecentCeilingContact>,
     previous_ball_velocity: Option<glam::Vec3>,
 }
 
 impl CeilingShotCalculator {
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -104,10 +108,13 @@ impl CeilingShotCalculator {
         residual_linear_impulse.length()
     }
 
-    fn ceiling_contact_observation(player: &PlayerSample) -> Option<CeilingContactObservation> {
+    fn ceiling_contact_observation(
+        arena: &ArenaGeometry,
+        player: &PlayerSample,
+    ) -> Option<CeilingContactObservation> {
         let rigid_body = player.rigid_body.as_ref()?;
         let position = player.position()?;
-        let gap_to_ceiling = SOCCAR_CEILING_Z - position.z;
+        let gap_to_ceiling = arena.ceiling_z - position.z;
         if !(0.0..=CEILING_CONTACT_MAX_GAP).contains(&gap_to_ceiling) {
             return None;
         }
@@ -126,7 +133,7 @@ impl CeilingShotCalculator {
 
     fn update_recent_ceiling_contacts(&mut self, frame: &FrameInfo, players: &PlayerFrameState) {
         for player in &players.players {
-            let observation = Self::ceiling_contact_observation(player);
+            let observation = Self::ceiling_contact_observation(&self.arena, player);
             let Some(observation) = observation else {
                 continue;
             };
@@ -175,7 +182,7 @@ impl CeilingShotCalculator {
             return None;
         }
 
-        let separation_from_ceiling = SOCCAR_CEILING_Z - player_position.z;
+        let separation_from_ceiling = self.arena.ceiling_z - player_position.z;
         if separation_from_ceiling < CEILING_SHOT_MIN_TOUCH_SEPARATION {
             return None;
         }

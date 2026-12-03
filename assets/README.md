@@ -23,6 +23,14 @@ descriptive fixture names in tests and docs.
 | `replay-format-2026-03-03-v868-32-net11-dodge-refresh-counter.replay` | former `dodges_refreshed_counter.replay` |
 | `replay-format-2026-06-02-v868-32-net11-worldcup-ball.replay` | ranked doubles played 2026-06-10 on the World Cup update (`Ball_WorldCup` archetype) |
 
+Arena fixtures cover maps whose geometry differs from standard Soccar, for
+`tests/arena_geometry_fixture_test.rs`:
+
+| Arena fixture | Map | Original source |
+| --- | --- | --- |
+| `arena-hoops-dunk-house.replay` | `HoopsStadium_P` | `boxcars/assets/replays/good/d044.replay` |
+| `arena-throwback-stadium.replay` | `throwbackstadium_P` | `boxcars/assets/replays/good/9e35b.replay` |
+
 These fixtures were downloaded from the Ballchasing API on 2026-03-10.
 
 - `recent-ranked-doubles-2026-03-10`

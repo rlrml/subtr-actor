@@ -6,6 +6,7 @@ macro_rules! impl_analysis_node {
         $(emitted_events = $emitted:expr_2021,)?
         dependencies = [$($dependency:expr_2021 => $dependency_ty:ty),* $(,)?],
         $(on_replay_meta = |$meta_self:ident, $meta:ident| $on_replay_meta:block,)?
+        $(arena_geometry = $arena_field:ident,)?
         $(project_events = |$project_self:ident| $project_events:block,)?
         $(project_new_events = |$new_self:ident, $new_cursor:ident| $project_new_events:block,)?
         call = $field:ident.$method:ident
@@ -44,6 +45,12 @@ macro_rules! impl_analysis_node {
                 ) -> SubtrActorResult<()> {
                     let $meta_self = self;
                     $on_replay_meta
+                }
+            )?
+
+            $(
+                fn on_arena_geometry(&mut self, arena: &$crate::ArenaGeometry) {
+                    self.$arena_field.set_arena_geometry(*arena);
                 }
             )?
 
@@ -100,6 +107,7 @@ macro_rules! impl_analysis_node {
         $(emitted_events = $emitted:expr_2021,)?
         dependencies = [$($dependency:expr_2021 => $dependency_ty:ty),* $(,)?],
         $(on_replay_meta = |$meta_self:ident, $meta:ident| $on_replay_meta:block,)?
+        $(arena_geometry = $arena_field:ident,)?
         $(project_events = |$project_self:ident| $project_events:block,)?
         $(project_new_events = |$new_self:ident, $new_cursor:ident| $project_new_events:block,)?
         update_state = $field:ident.$method:ident
@@ -138,6 +146,12 @@ macro_rules! impl_analysis_node {
                 ) -> SubtrActorResult<()> {
                     let $meta_self = self;
                     $on_replay_meta
+                }
+            )?
+
+            $(
+                fn on_arena_geometry(&mut self, arena: &$crate::ArenaGeometry) {
+                    self.$arena_field.set_arena_geometry(*arena);
                 }
             )?
 
@@ -196,6 +210,7 @@ macro_rules! impl_analysis_node {
         dependencies = [$($dependency:expr_2021),* $(,)?],
         inputs = {$($binding:ident : $binding_ty:ty),* $(,)?},
         $(on_replay_meta = |$meta_self:ident, $meta:ident| $on_replay_meta:block,)?
+        $(arena_geometry = $arena_field:ident,)?
         $(project_events = |$project_self:ident| $project_events:block,)?
         $(project_new_events = |$new_self:ident, $new_cursor:ident| $project_new_events:block,)?
         evaluate = |$eval_self:ident| $evaluate:block,
@@ -234,6 +249,12 @@ macro_rules! impl_analysis_node {
                 ) -> SubtrActorResult<()> {
                     let $meta_self = self;
                     $on_replay_meta
+                }
+            )?
+
+            $(
+                fn on_arena_geometry(&mut self, arena: &$crate::ArenaGeometry) {
+                    self.$arena_field.set_arena_geometry(*arena);
                 }
             )?
 
