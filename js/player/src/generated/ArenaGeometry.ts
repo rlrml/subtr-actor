@@ -21,9 +21,14 @@ corner_cut_x: number,
  */
 corner_cut_y: number,
 /**
- * Radius of the rounding where two walls join.
+ * Radius of the rounding where a side wall turns into a corner wall,
+ * or where Dropshot's corner walls meet at midfield.
  */
-wall_joint_radius: number,
+side_joint_radius: number,
+/**
+ * Radius of the rounding where a corner wall turns into an end wall.
+ */
+end_joint_radius: number,
 /**
  * Radius of the quarter pipe where the walls meet the floor.
  */

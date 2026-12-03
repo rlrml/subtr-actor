@@ -29,12 +29,14 @@ pub const STANDARD_ARENA_MATCH_TOLERANCE: f32 = 32.0;
 const WALL_CONTACT_MIN_Z: f32 = 120.0;
 const SIDE_WALL_CONTACT_MARGIN: f32 = 496.0;
 const BACK_WALL_CONTACT_MARGIN: f32 = 120.0;
-/// Corner counterpart of the side/back wall contact bands, as a distance from
-/// the corner wall surface. Cars riding a corner keep their pivot ~17uu off it.
-const CORNER_WALL_CONTACT_MAX_DISTANCE: f32 = 120.0;
+/// Contact band as a distance from the wall surface, for the corner walls and
+/// the curves either side of them, which the side/back wall bands miss on
+/// arenas with wide curves. Cars riding a wall keep their pivot ~17uu off it.
+const WALL_CONTACT_MAX_DISTANCE: f32 = 120.0;
 /// Radius of the rounding where two standard Soccar walls join, fitted to
 /// recorded wall rides (car pivots ~17uu off the surface all the way round).
-/// The collision mesh's own rounding is within 30uu of it.
+/// The collision mesh's own rounding is within 30uu of it, at both ends of
+/// each corner wall.
 pub const STANDARD_ARENA_WALL_JOINT_RADIUS: f32 = 900.0;
 /// Radius of the quarter pipe where the standard Soccar walls meet the floor.
 pub const STANDARD_ARENA_FLOOR_RAMP_RADIUS: f32 = 256.0;
@@ -131,8 +133,11 @@ pub struct ArenaGeometry {
     pub corner_cut_x: f32,
     /// Length each corner wall cuts off the side wall it joins.
     pub corner_cut_y: f32,
-    /// Radius of the rounding where two walls join.
-    pub wall_joint_radius: f32,
+    /// Radius of the rounding where a side wall turns into a corner wall,
+    /// or where Dropshot's corner walls meet at midfield.
+    pub side_joint_radius: f32,
+    /// Radius of the rounding where a corner wall turns into an end wall.
+    pub end_joint_radius: f32,
     /// Radius of the quarter pipe where the walls meet the floor.
     pub floor_ramp_radius: f32,
     /// Radius of the curve where the walls meet the ceiling.
@@ -154,7 +159,8 @@ impl ArenaGeometry {
         back_wall_y: STANDARD_ARENA_BACK_WALL_Y,
         corner_cut_x: STANDARD_ARENA_CORNER_CUT,
         corner_cut_y: STANDARD_ARENA_CORNER_CUT,
-        wall_joint_radius: STANDARD_ARENA_WALL_JOINT_RADIUS,
+        side_joint_radius: STANDARD_ARENA_WALL_JOINT_RADIUS,
+        end_joint_radius: STANDARD_ARENA_WALL_JOINT_RADIUS,
         floor_ramp_radius: STANDARD_ARENA_FLOOR_RAMP_RADIUS,
         ceiling_ramp_radius: STANDARD_ARENA_CEILING_RAMP_RADIUS,
         goal: ArenaGoal::Mouth(Self::STANDARD_GOAL_MOUTH),
@@ -178,16 +184,27 @@ impl ArenaGeometry {
         ..Self::STANDARD_SOCCAR
     };
 
-    /// Badlands (the original Wasteland), measured from replays.
+    /// Badlands (the original Wasteland), fitted to recorded wall rides. Its
+    /// side walls bow inward along their whole length, which the wide
+    /// side joint stands in for.
     pub const BADLANDS: Self = Self {
         side_wall_x: 4540.0,
+        corner_cut_x: 1121.0,
+        corner_cut_y: 2864.0,
+        side_joint_radius: 10471.0,
+        end_joint_radius: 1611.0,
         ..Self::STANDARD_SOCCAR
     };
 
-    /// Tokyo Underpass (the original Neo Tokyo), measured from replays.
+    /// Tokyo Underpass (the original Neo Tokyo), fitted to recorded wall
+    /// rides.
     pub const TOKYO_UNDERPASS: Self = Self {
         side_wall_x: 4156.0,
         back_wall_y: 5180.0,
+        corner_cut_x: 778.0,
+        corner_cut_y: 1052.0,
+        side_joint_radius: 1707.0,
+        end_joint_radius: 2205.0,
         goal: ArenaGoal::Mouth(ArenaGoalMouth {
             line_y: 5168.0,
             ..Self::STANDARD_GOAL_MOUTH
@@ -213,7 +230,8 @@ impl ArenaGeometry {
         back_wall_y: 3581.0,
         corner_cut_x: 766.0,
         corner_cut_y: 766.0,
-        wall_joint_radius: 618.0,
+        side_joint_radius: 618.0,
+        end_joint_radius: 618.0,
         floor_ramp_radius: 192.0,
         ceiling_ramp_radius: 192.0,
         goal: ArenaGoal::Hoop(ArenaHoop {
@@ -234,7 +252,8 @@ impl ArenaGeometry {
         back_wall_y: 4591.65,
         corner_cut_x: 2651.0,
         corner_cut_y: 4591.65,
-        wall_joint_radius: 1482.0,
+        side_joint_radius: 1482.0,
+        end_joint_radius: 1482.0,
         floor_ramp_radius: STANDARD_ARENA_FLOOR_RAMP_RADIUS,
         ceiling_ramp_radius: STANDARD_ARENA_CEILING_RAMP_RADIUS,
         goal: ArenaGoal::Floor,
@@ -464,15 +483,20 @@ impl ArenaGeometry {
             (ArenaWall::Back, glam::Vec2::Y, self.back_wall_y),
         ];
         for (flat_wall, flat_normal, flat_offset) in flat_walls {
+            let radius = if flat_wall == ArenaWall::Side {
+                self.side_joint_radius
+            } else {
+                self.end_joint_radius
+            };
             // The fillet's center sits one radius inside both walls it joins.
-            let along_corner = corner_offset - self.wall_joint_radius;
+            let along_corner = corner_offset - radius;
             let center = if flat_wall == ArenaWall::Side {
                 // With no side wall the corner walls join each other at
                 // midfield, and the fillet is centered on the halfway line.
                 let along_flat = if self.corner_cut_y >= self.back_wall_y {
                     along_corner / corner_normal.x
                 } else {
-                    flat_offset - self.wall_joint_radius
+                    flat_offset - radius
                 };
                 glam::Vec2::new(
                     along_flat,
@@ -482,7 +506,7 @@ impl ArenaGeometry {
                 let along_flat = if self.corner_cut_x >= self.side_wall_x {
                     along_corner / corner_normal.y
                 } else {
-                    flat_offset - self.wall_joint_radius
+                    flat_offset - radius
                 };
                 glam::Vec2::new(
                     (along_corner - corner_normal.y * along_flat) / corner_normal.x,
@@ -504,7 +528,7 @@ impl ArenaGeometry {
             } else {
                 ArenaWall::Corner
             };
-            return (wall, unfold(normal), self.wall_joint_radius - length);
+            return (wall, unfold(normal), radius - length);
         }
 
         let corner_distance = corner_offset - corner_normal.dot(folded);
@@ -520,7 +544,7 @@ impl ArenaGeometry {
     /// Whether `position` is within contact distance of a corner wall.
     pub fn is_in_corner_wall_band(&self, position: glam::Vec3) -> bool {
         let (wall, _, distance) = self.nearest_wall(position);
-        wall == ArenaWall::Corner && distance <= CORNER_WALL_CONTACT_MAX_DISTANCE
+        wall == ArenaWall::Corner && distance <= WALL_CONTACT_MAX_DISTANCE
     }
 
     /// Distance inside the back wall at which a car counts as riding it.
@@ -531,13 +555,16 @@ impl ArenaGeometry {
     /// Whether a car at `position` is high enough and close enough to a wall
     /// to be riding it.
     pub fn is_on_wall(&self, position: glam::Vec3) -> bool {
+        let beside_goal_mouth = self
+            .goal_mouth()
+            .is_none_or(|mouth| position.x.abs() > mouth.reach_x());
         let is_side_wall = position.x.abs() >= self.side_wall_x - SIDE_WALL_CONTACT_MARGIN;
-        let is_back_wall = position.y.abs() >= self.back_wall_contact_y()
-            && self
-                .goal_mouth()
-                .is_none_or(|mouth| position.x.abs() > mouth.reach_x());
+        let is_back_wall = position.y.abs() >= self.back_wall_contact_y() && beside_goal_mouth;
+        let (wall, _, distance) = self.nearest_wall(position);
+        let is_against_wall =
+            distance <= WALL_CONTACT_MAX_DISTANCE && (wall != ArenaWall::Back || beside_goal_mouth);
         position.z >= self.floor_z + WALL_CONTACT_MIN_Z
-            && (is_side_wall || is_back_wall || self.is_in_corner_wall_band(position))
+            && (is_side_wall || is_back_wall || is_against_wall)
     }
 
     pub fn is_on_ceiling(&self, position: glam::Vec3) -> bool {

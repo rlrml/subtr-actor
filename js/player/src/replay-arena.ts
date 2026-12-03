@@ -9,7 +9,8 @@ export const STANDARD_SOCCAR_ARENA: ReplayArena = {
   back_wall_y: 5120,
   corner_cut_x: 1152,
   corner_cut_y: 1152,
-  wall_joint_radius: 900,
+  side_joint_radius: 900,
+  end_joint_radius: 900,
   floor_ramp_radius: 256,
   ceiling_ramp_radius: 512,
   goal: { Mouth: { line_y: 5120, half_width_x: 892.755, height_z: 642.775 } },
@@ -86,13 +87,16 @@ export interface ArenaWallPoint {
  */
 export function arenaWallOutline(arena: ReplayArena, segmentsPerJoint = 12): ArenaWallPoint[] {
   const corners = arenaWallCorners(arena);
-  const outline: ArenaWallPoint[] = [];
-  for (let index = 0; index < corners.length; index += 1) {
-    const corner = corners[index]!;
-    const previous = corners[(index + corners.length - 1) % corners.length]!;
-    const next = corners[(index + 1) % corners.length]!;
-    const inLength = Math.hypot(corner[0] - previous[0], corner[1] - previous[1]);
-    const outLength = Math.hypot(next[0] - corner[0], next[1] - corner[1]);
+  const count = corners.length;
+  const wallLengths = corners.map((corner, index) => {
+    const next = corners[(index + 1) % count]!;
+    return Math.hypot(next[0] - corner[0], next[1] - corner[1]);
+  });
+  const joints = corners.map((corner, index) => {
+    const previous = corners[(index + count - 1) % count]!;
+    const next = corners[(index + 1) % count]!;
+    const inLength = wallLengths[(index + count - 1) % count]!;
+    const outLength = wallLengths[index]!;
     const inDirection = [
       (corner[0] - previous[0]) / inLength,
       (corner[1] - previous[1]) / inLength,
@@ -104,10 +108,27 @@ export function arenaWallOutline(arena: ReplayArena, segmentsPerJoint = 12): Are
         Math.min(1, inDirection[0]! * outDirection[0]! + inDirection[1]! * outDirection[1]!),
       ),
     );
+    const jointRadius =
+      Math.abs(Math.abs(corner[1]) - arena.back_wall_y) < 1e-3
+        ? arena.end_joint_radius
+        : arena.side_joint_radius;
+    return { inDirection, outDirection, turn, tangent: jointRadius * Math.tan(turn / 2) };
+  });
+  // Two joints that want more of a wall than it has share it in proportion.
+  const fitTangent = (tangent: number, neighbor: number, length: number) =>
+    tangent + neighbor > length ? (length * tangent) / (tangent + neighbor) : tangent;
+
+  const outline: ArenaWallPoint[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const corner = corners[index]!;
+    const { inDirection, outDirection, turn, tangent } = joints[index]!;
     const tangentLength = Math.min(
-      arena.wall_joint_radius * Math.tan(turn / 2),
-      inLength / 2,
-      outLength / 2,
+      fitTangent(
+        tangent,
+        joints[(index + count - 1) % count]!.tangent,
+        wallLengths[(index + count - 1) % count]!,
+      ),
+      fitTangent(tangent, joints[(index + 1) % count]!.tangent, wallLengths[index]!),
     );
     if (turn < 1e-3 || tangentLength < 1) {
       // The outline runs counter-clockwise, so outward is to the right.
