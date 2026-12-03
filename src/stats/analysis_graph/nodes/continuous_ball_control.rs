@@ -70,6 +70,7 @@ impl AnalysisNode for ContinuousBallControlNode {
             &touches,
             BallCarryCalculator::min_duration_for_kind,
             BallCarryCalculator::kind_requires_airborne,
+            BallCarryCalculator::max_gap_for_kind,
         ));
         Ok(())
     }

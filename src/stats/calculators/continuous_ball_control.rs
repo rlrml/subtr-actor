@@ -80,6 +80,8 @@ struct ActiveBallControlSequence<K> {
     speed_integral: f32,
     touch_count: u32,
     air_touch_count: u32,
+    /// Touches seen while bridging a gap of non-qualifying frames.
+    pending_gap_touches: Option<u32>,
 }
 
 /// Generic tracker that groups per-frame samples into continuous ball-control sequences.
@@ -125,6 +127,7 @@ where
             speed_integral: sample.speed * frame.dt,
             touch_count: candidate.touch_count + takeoff_touch_count,
             air_touch_count: candidate.air_touch_count,
+            pending_gap_touches: None,
         }
     }
 
@@ -135,16 +138,23 @@ where
         touch_count: u32,
         air_touch_count: u32,
     ) {
-        active_sequence.duration += frame.dt;
+        let dt = match active_sequence.pending_gap_touches.take() {
+            Some(gap_touches) => {
+                active_sequence.touch_count += gap_touches;
+                frame.time - active_sequence.last_time
+            }
+            None => frame.dt,
+        };
+        active_sequence.duration += dt;
         active_sequence.path_distance += sample
             .player_position
             .distance(active_sequence.last_position);
         active_sequence.last_position = sample.player_position;
         active_sequence.last_time = frame.time;
         active_sequence.last_frame = frame.frame_number;
-        active_sequence.horizontal_gap_integral += sample.horizontal_gap * frame.dt;
-        active_sequence.vertical_gap_integral += sample.vertical_gap * frame.dt;
-        active_sequence.speed_integral += sample.speed * frame.dt;
+        active_sequence.horizontal_gap_integral += sample.horizontal_gap * dt;
+        active_sequence.vertical_gap_integral += sample.vertical_gap * dt;
+        active_sequence.speed_integral += sample.speed * dt;
         active_sequence.touch_count += touch_count;
         active_sequence.air_touch_count += air_touch_count;
     }
@@ -218,6 +228,31 @@ where
             })
     }
 
+    /// Holds the active sequence open through a non-qualifying frame while the
+    /// gap stays within the kind's tolerance and no other player touches.
+    fn bridge_gap_frame<H>(
+        &mut self,
+        frame: &FrameInfo,
+        touches: &[ContinuousBallControlTouch],
+        max_gap_for_kind: H,
+    ) -> bool
+    where
+        H: Fn(K) -> f32,
+    {
+        let Some(active_sequence) = self.active_sequence.as_mut() else {
+            return false;
+        };
+        if frame.time - active_sequence.last_time >= max_gap_for_kind(active_sequence.kind)
+            || touches
+                .iter()
+                .any(|touch| touch.player_id != active_sequence.player_id)
+        {
+            return false;
+        }
+        *active_sequence.pending_gap_touches.get_or_insert(0) += touches.len() as u32;
+        true
+    }
+
     fn finish_active_sequence<F>(
         &mut self,
         min_duration_for_kind: F,
@@ -232,7 +267,8 @@ where
         Some(Self::complete_sequence(active_sequence))
     }
 
-    pub fn update<F, G>(
+    #[allow(clippy::too_many_arguments)]
+    pub fn update<F, G, H>(
         &mut self,
         frame: &FrameInfo,
         candidate: Option<ContinuousBallControlCandidate<K>>,
@@ -240,10 +276,12 @@ where
         touches: &[ContinuousBallControlTouch],
         min_duration_for_kind: F,
         requires_airborne_for_kind: G,
+        max_gap_for_kind: H,
     ) -> Vec<CompletedBallControlSequence<K>>
     where
         F: Fn(K) -> f32 + Copy,
         G: Fn(K) -> bool + Copy,
+        H: Fn(K) -> f32,
     {
         let mut completed = Vec::new();
         self.track_touch_contacts(touches);
@@ -255,7 +293,9 @@ where
         }
 
         let Some(candidate) = candidate else {
-            if let Some(sequence) = self.finish_active_sequence(min_duration_for_kind) {
+            if !self.bridge_gap_frame(frame, touches, max_gap_for_kind)
+                && let Some(sequence) = self.finish_active_sequence(min_duration_for_kind)
+            {
                 completed.push(sequence);
             }
             return completed;

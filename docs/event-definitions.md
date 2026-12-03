@@ -56,6 +56,7 @@ A sustained player-ball control sequence, covering grounded carries and air drib
 
 - Use continuous ball-control tracking to build player-owned sequences while live play is active.
 - Sample grounded carries from close horizontal/vertical ball gaps over the car, excluding wall contact.
+- Bridge brief runs of non-qualifying frames (up to 0.3s, with no other player touching) so the ball sliding past the car's footprint does not split one carry in two.
 - Sample air dribbles with the air-dribble policy, then emit completed sequences that meet the duration and validity rules for their carry kind.
 
 **Limitations**
