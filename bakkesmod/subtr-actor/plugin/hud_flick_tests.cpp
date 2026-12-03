@@ -55,6 +55,20 @@ void testFormatting() {
   assert(hud_flick::formatDetail(sideRight) == "RIGHT \xC2\xB7 +1119uu/s");
   assert(hud_flick::formatTagDetail(sideRight) == "RIGHT \xC2\xB7 +1119uu/s");
 
+  const auto mustyCenter = hud_flick::metricsFromDetail(
+      makeDetail(5709, 0, SaFlickKindMusty, SaFlickDirectionCenter, 916.2f, 2.38f, 0.81f));
+  assert(hud_flick::formatLabel(mustyCenter) == "MUSTY FLICK");
+  assert(hud_flick::formatTitleLabel(mustyCenter) == "Musty flick");
+  assert(hud_flick::formatDetail(mustyCenter) == "+916uu/s \xC2\xB7 2.4s");
+  assert(hud_flick::formatTagDetail(mustyCenter) == "+916uu/s");
+
+  const auto breeziRight = hud_flick::metricsFromDetail(
+      makeDetail(5025, 1, SaFlickKindBreezi, SaFlickDirectionRight, 818.0f, 1.67f, 0.74f));
+  assert(hud_flick::formatLabel(breeziRight) == "BREEZI FLICK");
+  assert(hud_flick::formatTitleLabel(breeziRight) == "Breezi flick");
+  assert(hud_flick::formatDetail(breeziRight) == "RIGHT \xC2\xB7 +818uu/s \xC2\xB7 1.7s");
+  assert(hud_flick::formatTagDetail(breeziRight) == "RIGHT \xC2\xB7 +818uu/s");
+
   const auto otherNonFinite = hud_flick::metricsFromDetail(makeDetail(
       3000,
       3,

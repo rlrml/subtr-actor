@@ -241,18 +241,20 @@ fn rust_event_abi_layout_matches_plugin_header_expectations() {
     assert_offset!(SaFlickDetail, setup_duration, 24);
     assert_offset!(SaFlickDetail, confidence, 28);
 
-    assert_layout!(SaFlickStats, size = 44, align = 4);
+    assert_layout!(SaFlickStats, size = 52, align = 4);
     assert_offset!(SaFlickStats, count, 0);
     assert_offset!(SaFlickStats, forward_count, 4);
     assert_offset!(SaFlickStats, reverse_count, 8);
     assert_offset!(SaFlickStats, side_count, 12);
-    assert_offset!(SaFlickStats, other_count, 16);
-    assert_offset!(SaFlickStats, left_count, 20);
-    assert_offset!(SaFlickStats, right_count, 24);
-    assert_offset!(SaFlickStats, center_count, 28);
-    assert_offset!(SaFlickStats, average_ball_speed_change, 32);
-    assert_offset!(SaFlickStats, best_ball_speed_change, 36);
-    assert_offset!(SaFlickStats, average_setup_duration, 40);
+    assert_offset!(SaFlickStats, musty_count, 16);
+    assert_offset!(SaFlickStats, breezi_count, 20);
+    assert_offset!(SaFlickStats, other_count, 24);
+    assert_offset!(SaFlickStats, left_count, 28);
+    assert_offset!(SaFlickStats, right_count, 32);
+    assert_offset!(SaFlickStats, center_count, 36);
+    assert_offset!(SaFlickStats, average_ball_speed_change, 40);
+    assert_offset!(SaFlickStats, best_ball_speed_change, 44);
+    assert_offset!(SaFlickStats, average_setup_duration, 48);
 }
 
 fn rigid_body(location: SaVec3, linear_velocity: SaVec3) -> SaRigidBody {

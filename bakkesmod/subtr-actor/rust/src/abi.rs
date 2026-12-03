@@ -321,7 +321,7 @@ pub const SA_PROCESS_FRAME_ENGINE_UNUSABLE: i32 = -3;
 /// an exported signature, a `#[repr(C)]` type, an enum value or a result code
 /// that an existing caller can observe. New exports, and fields in former
 /// padding that only new exports read, keep it.
-pub const SA_ABI_VERSION: u32 = 3;
+pub const SA_ABI_VERSION: u32 = 4;
 
 /// The initial `subtr_actor_bakkesmod_set_frame_history_limit`: about 20
 /// minutes of samples at the plugin's 8 ms cadence, a few hundred MiB.
@@ -481,6 +481,8 @@ pub enum SaFlickKind {
     Forward = 1,
     Reverse = 2,
     Side = 3,
+    Musty = 4,
+    Breezi = 5,
 }
 
 #[repr(C)]
@@ -513,6 +515,8 @@ pub struct SaFlickStats {
     pub forward_count: u32,
     pub reverse_count: u32,
     pub side_count: u32,
+    pub musty_count: u32,
+    pub breezi_count: u32,
     pub other_count: u32,
     pub left_count: u32,
     pub right_count: u32,

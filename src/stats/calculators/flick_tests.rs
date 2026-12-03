@@ -776,6 +776,7 @@ fn backward_deflected_backflip_is_not_reverse() {
         pre_dodge_roll: -(pre_rot * glam::Vec3::Y).z,
         dodge_roll: -(pre_rot * glam::Vec3::Y).z,
         pre_dodge_pose: Some((pre_rot, FLICK_CARRY_VELOCITY)),
+        musty_breezi: None,
     };
     let (kind, _, _, _) = FlickCalculator::classify_dodge(
         Some(REVERSE_LEFT_DODGE_TORQUE),
@@ -1457,4 +1458,361 @@ fn counts_flick_when_dodge_byte_lags_the_contact() {
     assert_eq!(calculator.events().len(), 1);
     assert!(calculator.events()[0].time_since_dodge < 0.0);
     assert_eq!(calculator.player_stats().get(&player_id).unwrap().count, 1);
+}
+
+fn posed_flick_players(
+    dodge_active: bool,
+    dodge_torque: Option<glam::Vec3>,
+    position: glam::Vec3,
+    rotation: glam::Quat,
+    velocity: glam::Vec3,
+) -> PlayerFrameState {
+    PlayerFrameState {
+        players: vec![PlayerSample {
+            player_id: boxcars::RemoteId::Steam(1),
+            is_team_0: true,
+            hitbox: default_car_hitbox(),
+            rigid_body: Some(boxcars::RigidBody {
+                sleeping: false,
+                location: glam_to_vec(&position),
+                rotation: glam_to_quat(&rotation),
+                linear_velocity: Some(glam_to_vec(&velocity)),
+                angular_velocity: Some(glam_to_vec(&glam::Vec3::ZERO)),
+            }),
+            boost_amount: None,
+            last_boost_amount: None,
+            boost_active: false,
+            dodge_active,
+            dodge_torque,
+            powerslide_active: false,
+            match_goals: None,
+            match_assists: None,
+            match_saves: None,
+            match_shots: None,
+            match_score: None,
+        }],
+    }
+}
+
+#[test]
+fn labels_ground_musty_flick_from_inverted_backflip() {
+    let player_id = boxcars::RemoteId::Steam(1);
+    let mut calculator = FlickCalculator::new();
+    let live_play = live_play();
+    let dt = 0.04;
+    let step = |f: usize| FrameInfo {
+        frame_number: f,
+        time: f as f32 * dt,
+        dt,
+        seconds_remaining: None,
+    };
+
+    // Frames 1..=6: ground dribble carry.
+    for f in 1..=6 {
+        calculator
+            .update(
+                &step(f),
+                &ball(glam::Vec3::new(60.0, 0.0, 112.0), FLICK_CARRY_VELOCITY),
+                &posed_flick_players(
+                    false,
+                    None,
+                    glam::Vec3::new(0.0, 0.0, 17.0),
+                    glam::Quat::IDENTITY,
+                    FLICK_CARRY_VELOCITY,
+                ),
+                &touch_state(if f == 1 {
+                    vec![carry_touch(f, f as f32 * dt)]
+                } else {
+                    Vec::new()
+                }),
+                &TouchCalculator::new(),
+                &live_play,
+            )
+            .unwrap();
+    }
+
+    // Frames 7..=14: jump and pitch nose-down past vertical (~135 deg) with no
+    // tornado roll/yaw spin, arriving inverted facing backward behind the ball.
+    for idx in 0..8usize {
+        let f = 7 + idx;
+        let pitch_rad = (17.0 * (idx as f32 + 1.0)).to_radians();
+        let rot = glam::Quat::from_rotation_y(pitch_rad);
+        calculator
+            .update(
+                &step(f),
+                &ball(
+                    glam::Vec3::new(90.0, 0.0, 180.0 + idx as f32 * 8.0),
+                    FLICK_CARRY_VELOCITY + glam::Vec3::new(0.0, 0.0, 150.0),
+                ),
+                &posed_flick_players(
+                    false,
+                    None,
+                    glam::Vec3::new(0.0, 0.0, 40.0 + idx as f32 * 10.0),
+                    rot,
+                    FLICK_CARRY_VELOCITY + glam::Vec3::new(0.0, 0.0, 150.0),
+                ),
+                &touch_state(Vec::new()),
+                &TouchCalculator::new(),
+                &live_play,
+            )
+            .unwrap();
+    }
+
+    // Frame 15: pure backflip dodge while inverted nose-down past vertical.
+    let musty_pose = glam::Quat::from_rotation_y(136.0f32.to_radians());
+    calculator
+        .update(
+            &step(15),
+            &ball(
+                glam::Vec3::new(100.0, 0.0, 240.0),
+                FLICK_CARRY_VELOCITY + glam::Vec3::new(0.0, 0.0, 120.0),
+            ),
+            &posed_flick_players(
+                true,
+                Some(BACKFLIP_DODGE_TORQUE),
+                glam::Vec3::new(0.0, 0.0, 120.0),
+                musty_pose,
+                FLICK_CARRY_VELOCITY,
+            ),
+            &touch_state(Vec::new()),
+            &TouchCalculator::new(),
+            &live_play,
+        )
+        .unwrap();
+
+    // Frame 17 (+0.08s): scoop contact launches the ball strongly forward and up.
+    calculator
+        .update(
+            &step(17),
+            &ball(
+                glam::Vec3::new(140.0, 0.0, 250.0),
+                FLICK_CARRY_VELOCITY + glam::Vec3::new(950.0, 0.0, 520.0),
+            ),
+            &posed_flick_players(
+                true,
+                Some(BACKFLIP_DODGE_TORQUE),
+                glam::Vec3::new(20.0, 0.0, 130.0),
+                musty_pose,
+                FLICK_CARRY_VELOCITY,
+            ),
+            &touch_state(vec![carry_touch(17, 17.0 * dt)]),
+            &TouchCalculator::new(),
+            &live_play,
+        )
+        .unwrap();
+
+    let event = calculator.events().first().expect("expected musty flick");
+    assert_eq!(event.kind, "musty");
+    assert_eq!(event.direction, "center");
+    let stats = calculator.player_stats().get(&player_id).unwrap();
+    assert_eq!(
+        stats.event_count_with_labels(&[StatLabel::new("kind", "musty")]),
+        1
+    );
+}
+
+#[test]
+fn labels_breezi_flick_from_tornado_spin_backflip() {
+    let player_id = boxcars::RemoteId::Steam(1);
+    let mut calculator = FlickCalculator::new();
+    let live_play = live_play();
+    let dt = 0.04;
+    let step = |f: usize| FrameInfo {
+        frame_number: f,
+        time: f as f32 * dt,
+        dt,
+        seconds_remaining: None,
+    };
+
+    // Frames 1..=6: ground dribble carry.
+    for f in 1..=6 {
+        calculator
+            .update(
+                &step(f),
+                &ball(glam::Vec3::new(60.0, 0.0, 112.0), FLICK_CARRY_VELOCITY),
+                &posed_flick_players(
+                    false,
+                    None,
+                    glam::Vec3::new(0.0, 0.0, 17.0),
+                    glam::Quat::IDENTITY,
+                    FLICK_CARRY_VELOCITY,
+                ),
+                &touch_state(if f == 1 {
+                    vec![carry_touch(f, f as f32 * dt)]
+                } else {
+                    Vec::new()
+                }),
+                &TouchCalculator::new(),
+                &live_play,
+            )
+            .unwrap();
+    }
+
+    // Frames 7..=18: airborne tornado spin (simultaneous yaw + roll) arriving
+    // pitched nose-down, facing backward, and rolled past 90 deg (`up.z < 0`).
+    let mut rot = glam::Quat::IDENTITY;
+    for idx in 0..12usize {
+        let f = 7 + idx;
+        if idx < 11 {
+            rot *= glam::Quat::from_euler(
+                glam::EulerRot::ZYX,
+                20.0f32.to_radians(),
+                3.0f32.to_radians(),
+                13.0f32.to_radians(),
+            );
+        } else {
+            // Final pre-dodge pose: backward facing, nose down -30 deg, rolled 98 deg
+            // (`up.z = cos(30)*cos(98) ~= -0.12`, `|roll| = cos(30)*sin(98) ~= 0.86`).
+            rot = glam::Quat::from_euler(
+                glam::EulerRot::ZYX,
+                std::f32::consts::PI,
+                30.0f32.to_radians(),
+                98.0f32.to_radians(),
+            );
+        }
+        calculator
+            .update(
+                &step(f),
+                &ball(
+                    glam::Vec3::new(85.0, 0.0, 175.0 + idx as f32 * 5.0),
+                    FLICK_CARRY_VELOCITY + glam::Vec3::new(0.0, 0.0, 130.0),
+                ),
+                &posed_flick_players(
+                    false,
+                    None,
+                    glam::Vec3::new(0.0, 0.0, 42.0 + idx as f32 * 7.0),
+                    rot,
+                    FLICK_CARRY_VELOCITY + glam::Vec3::new(0.0, 0.0, 130.0),
+                ),
+                &touch_state(Vec::new()),
+                &TouchCalculator::new(),
+                &live_play,
+            )
+            .unwrap();
+    }
+
+    // Frame 19: backflip dodge out of the tornado spin.
+    calculator
+        .update(
+            &step(19),
+            &ball(
+                glam::Vec3::new(95.0, 0.0, 235.0),
+                FLICK_CARRY_VELOCITY + glam::Vec3::new(0.0, 0.0, 100.0),
+            ),
+            &posed_flick_players(
+                true,
+                Some(BACKFLIP_DODGE_TORQUE),
+                glam::Vec3::new(0.0, 0.0, 125.0),
+                rot,
+                FLICK_CARRY_VELOCITY,
+            ),
+            &touch_state(Vec::new()),
+            &TouchCalculator::new(),
+            &live_play,
+        )
+        .unwrap();
+
+    // Frame 21 (+0.08s): scoop contact launches the ball strongly forward.
+    calculator
+        .update(
+            &step(21),
+            &ball(
+                glam::Vec3::new(145.0, 0.0, 245.0),
+                FLICK_CARRY_VELOCITY + glam::Vec3::new(980.0, 0.0, 460.0),
+            ),
+            &posed_flick_players(
+                true,
+                Some(BACKFLIP_DODGE_TORQUE),
+                glam::Vec3::new(20.0, 0.0, 130.0),
+                rot,
+                FLICK_CARRY_VELOCITY,
+            ),
+            &touch_state(vec![carry_touch(21, 21.0 * dt)]),
+            &TouchCalculator::new(),
+            &live_play,
+        )
+        .unwrap();
+
+    let event = calculator.events().first().expect("expected breezi flick");
+    assert_eq!(event.kind, "breezi");
+    let stats = calculator.player_stats().get(&player_id).unwrap();
+    assert_eq!(
+        stats.event_count_with_labels(&[StatLabel::new("kind", "breezi")]),
+        1
+    );
+}
+
+#[test]
+fn flat_180_reverse_flick_is_not_classified_as_musty_or_breezi() {
+    // An upright 180-degree reverse flick stays right-side-up (`up.z > 0`) and
+    // must remain classified as `reverse`, never `musty` or `breezi`.
+    let calculator = run_flick_scenario_with_setup_pose(
+        BACKFLIP_DODGE_TORQUE,
+        FLAT_FORWARD_LAUNCH,
+        REVERSE_180_YAW_RADIANS,
+        REVERSE_FLICK_ROLL,
+    );
+    let event = calculator.events().first().expect("expected reverse flick");
+    assert_eq!(event.kind, "reverse");
+}
+
+#[test]
+fn airborne_non_musty_dodge_is_not_a_flick() {
+    // High-altitude airborne escort setups exist only to support aerial/ceiling/
+    // reset Musty & Breezi flicks. An ordinary forward dodge at altitude must
+    // not emit a flick through that path.
+    let mut calculator = FlickCalculator::new();
+    let live_play = live_play();
+    let dt = 0.04;
+    let step = |f: usize| FrameInfo {
+        frame_number: f,
+        time: f as f32 * dt,
+        dt,
+        seconds_remaining: None,
+    };
+
+    for f in 1..=10 {
+        calculator
+            .update(
+                &step(f),
+                &ball(glam::Vec3::new(140.0, 0.0, 1100.0), FLICK_CARRY_VELOCITY),
+                &posed_flick_players(
+                    false,
+                    None,
+                    glam::Vec3::new(0.0, 0.0, 1000.0),
+                    glam::Quat::IDENTITY,
+                    FLICK_CARRY_VELOCITY,
+                ),
+                &touch_state(if f == 1 {
+                    vec![carry_touch(f, f as f32 * dt)]
+                } else {
+                    Vec::new()
+                }),
+                &TouchCalculator::new(),
+                &live_play,
+            )
+            .unwrap();
+    }
+
+    calculator
+        .update(
+            &step(11),
+            &ball(
+                glam::Vec3::new(160.0, 0.0, 1110.0),
+                FLICK_CARRY_VELOCITY + glam::Vec3::new(900.0, 0.0, 200.0),
+            ),
+            &posed_flick_players(
+                true,
+                Some(FORWARD_DODGE_TORQUE),
+                glam::Vec3::new(0.0, 0.0, 1000.0),
+                glam::Quat::IDENTITY,
+                FLICK_CARRY_VELOCITY,
+            ),
+            &touch_state(vec![carry_touch(11, 11.0 * dt)]),
+            &TouchCalculator::new(),
+            &live_play,
+        )
+        .unwrap();
+
+    assert!(calculator.events().is_empty());
 }

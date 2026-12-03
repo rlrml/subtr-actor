@@ -72,8 +72,16 @@ function countWithConfidenceLabel(stats: FlickStatsWithLabels, value: "standard"
   );
 }
 
-function flickKindLabelValue(value: unknown): "other" | "forward" | "reverse" | "side" {
-  return value === "forward" || value === "reverse" || value === "side" ? value : "other";
+function flickKindLabelValue(
+  value: unknown,
+): "other" | "forward" | "reverse" | "side" | "musty" | "breezi" {
+  return value === "forward" ||
+    value === "reverse" ||
+    value === "side" ||
+    value === "musty" ||
+    value === "breezi"
+    ? value
+    : "other";
 }
 
 function flickDirectionLabelValue(value: unknown): "center" | "left" | "right" {

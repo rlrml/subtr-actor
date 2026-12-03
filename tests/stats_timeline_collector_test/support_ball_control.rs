@@ -642,12 +642,24 @@ fn confidence_band_label_for_derivation(high_confidence: bool) -> StatLabel {
 
 fn flick_kind_label_for_derivation(value: &str) -> StatLabel {
     match value {
+        "forward" => StatLabel::new("kind", "forward"),
         "reverse" => StatLabel::new("kind", "reverse"),
+        "side" => StatLabel::new("kind", "side"),
+        "musty" => StatLabel::new("kind", "musty"),
+        "breezi" => StatLabel::new("kind", "breezi"),
         _ => StatLabel::new("kind", "other"),
     }
 }
 
-fn apply_flick_event(stats: &mut FlickStats, event: &FlickEvent) {
+fn flick_direction_label_for_derivation(value: &str) -> StatLabel {
+    match value {
+        "left" => StatLabel::new("direction", "left"),
+        "right" => StatLabel::new("direction", "right"),
+        _ => StatLabel::new("direction", "center"),
+    }
+}
+
+fn apply_flick_event(stats: &mut FlickStats, event: &FlickEvent, frame: &ReplayStatsFrame) {
     const FLICK_HIGH_CONFIDENCE: f32 = 0.80;
 
     stats.labeled_event_counts.increment([
@@ -655,6 +667,7 @@ fn apply_flick_event(stats: &mut FlickStats, event: &FlickEvent) {
             event.confidence >= FLICK_HIGH_CONFIDENCE,
         ),
         flick_kind_label_for_derivation(&event.kind),
+        flick_direction_label_for_derivation(&event.direction),
     ]);
     stats.count = stats.labeled_event_counts.total();
     stats.high_confidence_count = stats
@@ -663,8 +676,8 @@ fn apply_flick_event(stats: &mut FlickStats, event: &FlickEvent) {
     stats.is_last_flick = true;
     stats.last_flick_time = Some(event.time);
     stats.last_flick_frame = Some(event.frame);
-    stats.time_since_last_flick = Some(0.0);
-    stats.frames_since_last_flick = Some(0);
+    stats.time_since_last_flick = Some((frame.time - event.time).max(0.0));
+    stats.frames_since_last_flick = Some(frame.frame_number.saturating_sub(event.frame));
     stats.last_confidence = Some(event.confidence);
     stats.best_confidence = stats.best_confidence.max(event.confidence);
     stats.cumulative_confidence += event.confidence;
@@ -714,7 +727,7 @@ fn assert_flick_events_reconstruct_serialized_partial_sums(
             {
                 let event = &events[event_index];
                 let stats = players.entry(event.player.clone()).or_default();
-                apply_flick_event(stats, event);
+                apply_flick_event(stats, event, frame);
                 last_flick_player = Some(event.player.clone());
                 event_index += 1;
             }

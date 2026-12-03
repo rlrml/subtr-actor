@@ -177,6 +177,8 @@ pub(crate) fn sa_flick_kind(kind: &str) -> SaFlickKind {
         "forward" => SaFlickKind::Forward,
         "reverse" => SaFlickKind::Reverse,
         "side" => SaFlickKind::Side,
+        "musty" => SaFlickKind::Musty,
+        "breezi" => SaFlickKind::Breezi,
         _ => SaFlickKind::Other,
     }
 }
@@ -214,6 +216,8 @@ pub(crate) fn flick_stats_snapshot(
         snapshot.reverse_count =
             stats.event_count_with_labels(&[StatLabel::new("kind", "reverse")]);
         snapshot.side_count = stats.event_count_with_labels(&[StatLabel::new("kind", "side")]);
+        snapshot.musty_count = stats.event_count_with_labels(&[StatLabel::new("kind", "musty")]);
+        snapshot.breezi_count = stats.event_count_with_labels(&[StatLabel::new("kind", "breezi")]);
         snapshot.other_count = stats.event_count_with_labels(&[StatLabel::new("kind", "other")]);
         snapshot.left_count = stats.event_count_with_labels(&[StatLabel::new("direction", "left")]);
         snapshot.right_count =
