@@ -175,11 +175,39 @@ follows the ball down through the rim of a hoop and never counts Dropshot's
 floor. Calculators that only need a direction to attack use
 `attacking_goal_y`.
 
-Still on standard dimensions: the expected-goals and whiff model features,
-field thirds, kickoff classification, bump physics, the flip-reset wall
-sequence, bump-goal tagging, shot-target bounce prediction, the ball
-radius (Hoops, Dropshot and Snow Day use their own balls), and the boost pad
-layout `BoostCalculator` matches pickups against.
+Field zones that are a fraction of the field scale with the arena
+(`src/domain/arena_zones.rs`): `scale_field_y` and `scale_field_x` turn a
+length given on standard Soccar into the same fraction of the arena's own
+field (to its goal line, or its end wall where there is no mouth), and
+`field_third_boundary_y` is the thirds boundary. Field thirds, centers,
+territorial pressure, positioning thirds and shadow defense, goal buildup
+and caught-ahead zones, and the long-distance, own-half and empty-net goal
+tags go through them. Kickoff spawns are told apart by the arena's own
+spawn layout (`kickoff_spawn_zones`). Thresholds about the car or the ball
+(speeds, timings, hitbox reach, hysteresis bands such as the 200uu neutral
+zone at midfield) stay as they are.
+
+The ball in play is a `BallShape` (`src/domain/ball_shape.rs`): the
+standard ball, the larger Hoops and Dropshot balls, or Snow Day's puck. It
+comes from the replay's ball archetype (falling back to the game mode) and
+reaches nodes through `AnalysisNode::on_ball_shape`, alongside the arena.
+Touch detection, ball carry, flicks, air dribbles, half volleys, double taps
+and ball ground contact measure contact gaps and floor heights by it.
+
+The expected-goals model was trained on standard Soccar doubles with the
+standard ball. Its features are normalized by the arena's own walls, ceiling
+and goal line and taken against its own goal mouth, so arenas that only
+differ in size keep their meaning; with no goal mouth (Hoops, Dropshot) or
+another ball (Snow Day) no features are produced and no expected goals are
+reported. The whiff classifier likewise runs only with the standard ball,
+and measures its `wall_distance` feature to the arena's own walls.
+
+Still on standard dimensions: shot-goal projection in `ReplayData` (its
+bounce surfaces are standard Soccar's), the goal-mouth trajectory margin and
+the high-air band (goal height), the contact gaps of kickoff first touches,
+50/50s, backboard touches, flip resets and beaten-to-ball (standard ball
+radius), and the boost pad layout `BoostCalculator` matches pickups
+against.
 
 `ReplayData` carries the arena for playback (`ReplayData::arena`, `None` on a
 Knockout platform, which has no walls or goals to describe) and resolves
