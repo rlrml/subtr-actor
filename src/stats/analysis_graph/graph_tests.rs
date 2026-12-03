@@ -1178,3 +1178,44 @@ fn nodes_receive_the_arena_for_the_map_unless_one_is_set_explicitly() {
         &Some(ArenaGeometry::BADLANDS)
     );
 }
+
+#[derive(Default)]
+struct BallRecordingNode(Option<BallShape>);
+
+impl AnalysisNode for BallRecordingNode {
+    type State = Option<BallShape>;
+
+    fn name(&self) -> &'static str {
+        "ball_recording"
+    }
+
+    fn on_ball_shape(&mut self, ball: &BallShape) {
+        self.0 = Some(*ball);
+    }
+
+    fn evaluate(&mut self, _ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
+        Ok(())
+    }
+
+    fn state(&self) -> &Self::State {
+        &self.0
+    }
+}
+
+#[test]
+fn nodes_receive_the_ball_in_play() {
+    let mut graph = AnalysisGraph::new().with_node(BallRecordingNode::default());
+    let mut meta = replay_meta_for_map("Stadium_P");
+    graph.on_replay_meta(&meta).unwrap();
+    assert_eq!(
+        graph.state::<Option<BallShape>>().unwrap(),
+        &Some(BallShape::STANDARD)
+    );
+
+    meta.game_type.ball_archetype = Some("Ball_Puck".to_owned());
+    graph.on_replay_meta(&meta).unwrap();
+    assert_eq!(
+        graph.state::<Option<BallShape>>().unwrap(),
+        &Some(BallShape::PUCK)
+    );
+}

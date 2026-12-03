@@ -173,6 +173,10 @@ pub trait AnalysisNode: 'static {
     /// the arena the match is played in.
     fn on_arena_geometry(&mut self, _arena: &ArenaGeometry) {}
 
+    /// Called alongside [`on_replay_meta`](AnalysisNode::on_replay_meta) with
+    /// the shape of the ball in play.
+    fn on_ball_shape(&mut self, _ball: &BallShape) {}
+
     /// Dependencies required by this node.
     ///
     /// Dependencies are treated as static once [`AnalysisGraph::resolve`] runs:
@@ -299,6 +303,8 @@ pub trait AnalysisNodeDyn: 'static {
 
     fn on_arena_geometry(&mut self, arena: &ArenaGeometry);
 
+    fn on_ball_shape(&mut self, ball: &BallShape);
+
     fn dependencies(&self) -> Vec<AnalysisDependency>;
 
     fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()>;
@@ -342,6 +348,10 @@ where
 
     fn on_arena_geometry(&mut self, arena: &ArenaGeometry) {
         AnalysisNode::on_arena_geometry(self, arena)
+    }
+
+    fn on_ball_shape(&mut self, ball: &BallShape) {
+        AnalysisNode::on_ball_shape(self, ball)
     }
 
     fn dependencies(&self) -> Vec<AnalysisDependency> {
@@ -403,6 +413,7 @@ pub struct AnalysisGraph {
     event_log: TimelineTransactionLog,
     arena_geometry_override: Option<ArenaGeometry>,
     arena_geometry: ArenaGeometry,
+    ball_shape: BallShape,
 }
 
 impl AnalysisGraph {
@@ -616,9 +627,11 @@ impl AnalysisGraph {
         self.arena_geometry = self
             .arena_geometry_override
             .unwrap_or_else(|| ArenaGeometry::from_replay_meta(meta));
+        self.ball_shape = BallShape::from_replay_meta(meta);
         for node in &mut self.nodes {
             node.on_replay_meta(meta)?;
             node.on_arena_geometry(&self.arena_geometry);
+            node.on_ball_shape(&self.ball_shape);
         }
         Ok(())
     }
@@ -638,6 +651,11 @@ impl AnalysisGraph {
     /// The arena the nodes were last configured for.
     pub fn arena_geometry(&self) -> &ArenaGeometry {
         &self.arena_geometry
+    }
+
+    /// The ball the nodes were last configured for.
+    pub fn ball_shape(&self) -> &BallShape {
+        &self.ball_shape
     }
 
     pub fn evaluate(&mut self) -> SubtrActorResult<()> {

@@ -7,6 +7,7 @@ macro_rules! impl_analysis_node {
         dependencies = [$($dependency:expr_2021 => $dependency_ty:ty),* $(,)?],
         $(on_replay_meta = |$meta_self:ident, $meta:ident| $on_replay_meta:block,)?
         $(arena_geometry = $arena_field:ident,)?
+        $(ball_shape = $ball_field:ident,)?
         $(project_events = |$project_self:ident| $project_events:block,)?
         $(project_new_events = |$new_self:ident, $new_cursor:ident| $project_new_events:block,)?
         call = $field:ident.$method:ident
@@ -51,6 +52,12 @@ macro_rules! impl_analysis_node {
             $(
                 fn on_arena_geometry(&mut self, arena: &$crate::ArenaGeometry) {
                     self.$arena_field.set_arena_geometry(*arena);
+                }
+            )?
+
+            $(
+                fn on_ball_shape(&mut self, ball: &$crate::BallShape) {
+                    self.$ball_field.set_ball_shape(*ball);
                 }
             )?
 
@@ -108,6 +115,7 @@ macro_rules! impl_analysis_node {
         dependencies = [$($dependency:expr_2021 => $dependency_ty:ty),* $(,)?],
         $(on_replay_meta = |$meta_self:ident, $meta:ident| $on_replay_meta:block,)?
         $(arena_geometry = $arena_field:ident,)?
+        $(ball_shape = $ball_field:ident,)?
         $(project_events = |$project_self:ident| $project_events:block,)?
         $(project_new_events = |$new_self:ident, $new_cursor:ident| $project_new_events:block,)?
         update_state = $field:ident.$method:ident
@@ -152,6 +160,12 @@ macro_rules! impl_analysis_node {
             $(
                 fn on_arena_geometry(&mut self, arena: &$crate::ArenaGeometry) {
                     self.$arena_field.set_arena_geometry(*arena);
+                }
+            )?
+
+            $(
+                fn on_ball_shape(&mut self, ball: &$crate::BallShape) {
+                    self.$ball_field.set_ball_shape(*ball);
                 }
             )?
 
@@ -211,6 +225,7 @@ macro_rules! impl_analysis_node {
         inputs = {$($binding:ident : $binding_ty:ty),* $(,)?},
         $(on_replay_meta = |$meta_self:ident, $meta:ident| $on_replay_meta:block,)?
         $(arena_geometry = $arena_field:ident,)?
+        $(ball_shape = $ball_field:ident,)?
         $(project_events = |$project_self:ident| $project_events:block,)?
         $(project_new_events = |$new_self:ident, $new_cursor:ident| $project_new_events:block,)?
         evaluate = |$eval_self:ident| $evaluate:block,
@@ -255,6 +270,12 @@ macro_rules! impl_analysis_node {
             $(
                 fn on_arena_geometry(&mut self, arena: &$crate::ArenaGeometry) {
                     self.$arena_field.set_arena_geometry(*arena);
+                }
+            )?
+
+            $(
+                fn on_ball_shape(&mut self, ball: &$crate::BallShape) {
+                    self.$ball_field.set_ball_shape(*ball);
                 }
             )?
 
