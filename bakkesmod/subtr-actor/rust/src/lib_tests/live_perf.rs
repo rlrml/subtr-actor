@@ -554,9 +554,8 @@ fn live_perf_projection_due(last_projection: &mut Option<f32>, time: f32) -> boo
     due
 }
 
-/// The live engine as it ran before interim projections were scoped and the
-/// drain became incremental: every interim projection covers the whole graph
-/// and every refresh re-scans the whole event view.
+/// A reference that projects the whole graph on the regular cadence and
+/// re-scans the whole event view after each projection.
 struct ReferenceLiveEngine {
     engine: SaEngine,
     last_projection: Option<f32>,
@@ -583,10 +582,23 @@ impl ReferenceLiveEngine {
         let frame_input = frame_input(engine, frame, players, &explicit_events);
         engine.graph.evaluate_with_state(&frame_input).unwrap();
         self.record_timeline_frame();
+        let air_dribble_completed = self
+            .engine
+            .graph
+            .state::<AirDribbleCalculator>()
+            .is_some_and(|calculator| !calculator.new_events().is_empty());
         if live_perf_projection_due(&mut self.last_projection, frame.time) {
             self.engine.graph.project_events_now().unwrap();
-            self.refresh();
+        } else if air_dribble_completed {
+            // Completed air dribbles must reach the HUD between regular projections.
+            self.engine
+                .graph
+                .project_events_now_for_streams(&["air_dribble"])
+                .unwrap();
+        } else {
+            return;
         }
+        self.refresh();
     }
 
     fn finish(&mut self) {
