@@ -192,6 +192,7 @@ struct HudStatRowSpec {
 struct HudStatPageSpec {
   const char *title;
   std::vector<HudStatRowSpec> rows;
+  bool boost = false;
 };
 
 const std::vector<HudStatPageSpec> &hudStatPages() {
@@ -233,8 +234,8 @@ const std::vector<HudStatPageSpec> &hudStatPages() {
            {"Bumps", SaMechanicKindBump},
            {"Demos", SaMechanicKindDemo},
            {"Demolished", SaMechanicKindDeath},
-           {"Boost pickups", SaMechanicKindBoostPickup},
        }},
+      {"BOOST", {{"Boost pickups", SaMechanicKindBoostPickup}}, true},
       {"SCORING",
        {
            {"Score", SaMechanicKindGoal, HudStatMetric::MatchScore, true},
@@ -945,9 +946,9 @@ SubtrActorPlugin::StatsPanelKeys SubtrActorPlugin::statsPanelKeysAccepted() {
   if (!statsPanelOpen && (liveMatchEnded || replay || !liveProcessingEnabled())) {
     return StatsPanelKeys::None;
   }
-  // 1: a game menu. Only the post-game scoreboard and replays keep paging.
+  // 1: a game menu. Let stats paging work while the game is paused.
   if (cursor == 1) {
-    return liveMatchEnded || replay ? StatsPanelKeys::PagingOnly : StatsPanelKeys::None;
+    return StatsPanelKeys::PagingOnly;
   }
   return session;
 }
@@ -1014,9 +1015,65 @@ std::atomic<UINT_PTR> orphanedStatsKeySubclass{0};
 
 }  // namespace
 
+bool SubtrActorPlugin::routeStatsClick(HWND window, UINT message, LPARAM position) {
+  const bool released = message == WM_LBUTTONUP;
+  const auto pressed = released ? std::exchange(hudStatsMousePress, std::nullopt) : std::nullopt;
+  if ((released && !pressed) || !statsPanelOpen || workbenchRequested ||
+      gameWrapper->IsCursorVisible() != 1) {
+    return pressed.has_value();
+  }
+
+  RECT client{};
+  if (!GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0) {
+    return pressed.has_value();
+  }
+  const float x = static_cast<float>(static_cast<int16_t>(LOWORD(position))) / client.right;
+  const float y = static_cast<float>(static_cast<int16_t>(HIWORD(position))) / client.bottom;
+  std::optional<HudStatsAction> target;
+  {
+    std::lock_guard lock(hudMutex);
+    if (hudFrame.stats.clickable && hudFrame.stats.page == statsPanelPage &&
+        hudStatsControlsPage == statsPanelPage &&
+        std::chrono::steady_clock::now() - hudStatsControlsRenderedAt <=
+            std::chrono::milliseconds(250)) {
+      const auto found = std::ranges::find_if(hudStatsControls, [&](const HudStatsControl &control) {
+        return x >= control.left && x < control.right && y >= control.top && y < control.bottom;
+      });
+      if (found != hudStatsControls.end()) {
+        target = found->action;
+      }
+    }
+  }
+  if (!released) {
+    hudStatsMousePress = target;
+    return target.has_value();
+  }
+  if (target != pressed) {
+    return true;
+  }
+  switch (pressed->kind) {
+  case HudStatsAction::Kind::Page:
+    statsPanelPage = pressed->value;
+    break;
+  case HudStatsAction::Kind::TimelineEvent: {
+    const auto kind = static_cast<SaMechanicKind>(pressed->value);
+    if (std::ranges::find(statsTimelineKeyKinds, kind) != statsTimelineKeyKinds.end()) {
+      statsTimelineCursor = kind;
+      toggleStatsTimelineCursor();
+    }
+    break;
+  }
+  case HudStatsAction::Kind::Close:
+    statsPanelOpen = false;
+    break;
+  }
+  return true;
+}
+
 void SubtrActorPlugin::syncStatsKeyWindow(bool wanted) {
   if (!wanted) {
     statsPanelHeldKeys.clear();
+    hudStatsMousePress.reset();
     detachStatsKeyWindow();
     return;
   }
@@ -1084,6 +1141,12 @@ LRESULT CALLBACK SubtrActorPlugin::statsKeyMessage(
   } else if (message == WM_KILLFOCUS) {
     std::lock_guard<std::recursive_mutex> lock(plugin.stateMutex);
     plugin.statsPanelHeldKeys.clear();
+    plugin.hudStatsMousePress.reset();
+  } else if (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP || message == WM_LBUTTONDBLCLK) {
+    std::lock_guard<std::recursive_mutex> lock(plugin.stateMutex);
+    if (plugin.routeStatsClick(window, message, flags)) {
+      return 0;
+    }
   } else if (message == WM_CHAR && (key == VK_RETURN || key == VK_ESCAPE)) {
     std::lock_guard<std::recursive_mutex> lock(plugin.stateMutex);
     if (plugin.statsPanelHeldKeys.contains(key == VK_RETURN ? "Enter" : "Escape")) {
@@ -1126,6 +1189,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
 
   HudStatsPanel &panel = frame.stats;
   panel.open = true;
+  panel.clickable = gameWrapper->IsCursorVisible() == 1 && !workbenchRequested;
   panel.postGame = statsPanelBeforeAutoShow.has_value();
   ServerWrapper game =
       hudEventsAreReplay ? ServerWrapper(0) : liveMatch().game;
@@ -1243,6 +1307,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
     for (const SaMechanicKind kind : statsTimelineKeyKinds) {
       timeline.key.push_back(HudTimelineKeyEntry{
           mechanicLabel(kind),
+          kind,
           markKindFor(kind),
           kindCounts[static_cast<size_t>(kind)],
           shownKind[static_cast<size_t>(kind)],
@@ -1278,6 +1343,11 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
             lane.marks.end() - static_cast<std::ptrdiff_t>(HUD_TIMELINE_MAX_MARKS_PER_LANE));
       }
     }
+    return;
+  }
+
+  if (pages[statsPanelPage].boost && !hudEventsAreReplay) {
+    buildLiveBoostRows(panel, playerIndices);
     return;
   }
 
@@ -1385,6 +1455,54 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
     }
     panel.rows.push_back(std::move(row));
   }
+}
+
+void SubtrActorPlugin::buildLiveBoostRows(
+    HudStatsPanel &panel, const std::vector<uint32_t> &players) {
+  std::vector<std::optional<SaBoostStats>> snapshots;
+  snapshots.reserve(players.size());
+  for (const uint32_t player : players) {
+    SaBoostStats stats{};
+    snapshots.push_back(readBoostStats && readBoostStats(engine, player, &stats)
+                            ? std::optional{stats} : std::nullopt);
+  }
+
+  const bool padData = !clientSampling() || clientFeeds.pads || clientFeeds.cars;
+  auto addRow = [&](const char *label, auto field, const char *format, bool needsMeter) {
+    float best = 0.0f;
+    HudStatsRow row;
+    row.label = label;
+    std::vector<std::optional<float>> values;
+    values.reserve(snapshots.size());
+    for (const auto &stats : snapshots) {
+      if (stats && (needsMeter ? stats->tracked_seconds > 0.0f : padData)) {
+        const float value = static_cast<float>((*stats).*field);
+        values.push_back(value);
+        best = std::max(best, value);
+      } else {
+        values.push_back(std::nullopt);
+      }
+    }
+    for (const auto value : values) {
+      row.values.push_back(value ? std::vformat(format, std::make_format_args(*value)) : "N/A");
+      row.fractions.push_back(value && best > 0.0f ? *value / best : 0.0f);
+      row.best.push_back(best > 0.0f && value == best);
+    }
+    panel.rows.push_back(std::move(row));
+  };
+
+  addRow("Avg. tank", &SaBoostStats::average_boost, "{:.0f}%", true);
+  addRow("Boost used", &SaBoostStats::used, "{:.0f}", true);
+  addRow("Collected", &SaBoostStats::collected, "{:.0f}", false);
+  addRow("Collected / min", &SaBoostStats::collected_per_minute, "{:.0f}", true);
+  addRow("Stolen", &SaBoostStats::stolen, "{:.0f}", false);
+  addRow("Wasted on pickups", &SaBoostStats::wasted, "{:.0f}", false);
+  addRow("Small pads", &SaBoostStats::small_pads, "{:.0f}", false);
+  addRow("Large pads", &SaBoostStats::large_pads, "{:.0f}", false);
+  addRow("Small pads stolen", &SaBoostStats::small_steals, "{:.0f}", false);
+  addRow("Large pads stolen", &SaBoostStats::large_steals, "{:.0f}", false);
+  addRow("Time empty", &SaBoostStats::empty_seconds, "{:.1f}s", true);
+  addRow("Time full", &SaBoostStats::full_seconds, "{:.1f}s", true);
 }
 
 void SubtrActorPlugin::render(CanvasWrapper canvas) {

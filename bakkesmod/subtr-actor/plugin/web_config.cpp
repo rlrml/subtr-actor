@@ -1087,6 +1087,8 @@ bool SubtrActorPlugin::bindRustLibrary(const std::filesystem::path &dllPath) {
       resolveRustSymbol("subtr_actor_bakkesmod_read_active_air_dribble"));
   readCompletedAirDribble = reinterpret_cast<ReadCompletedAirDribble>(
       resolveRustSymbol("subtr_actor_bakkesmod_read_completed_air_dribble"));
+  readBoostStats = reinterpret_cast<decltype(readBoostStats)>(
+      resolveRustSymbol("subtr_actor_bakkesmod_read_boost_stats"));
   replayAnnotationsCreate = reinterpret_cast<ReplayAnnotationsCreate>(
       resolveRustSymbol("subtr_actor_bakkesmod_replay_annotations_create"));
   replayAnnotationsDestroy = reinterpret_cast<ReplayAnnotationsDestroy>(
@@ -1123,7 +1125,7 @@ bool SubtrActorPlugin::bindRustLibrary(const std::filesystem::path &dllPath) {
       !decodedStatsPlayerConfigJsonLen || !writeDecodedStatsPlayerConfigJson ||
       !encodedStatsPlayerConfigLen || !writeEncodedStatsPlayerConfig ||
       !drainEvents || !drainAnnotations || !drainTeamEvents || !drainGoalContextEvents ||
-      !readActiveAirDribble || !readCompletedAirDribble ||
+      !readActiveAirDribble || !readCompletedAirDribble || !readBoostStats ||
       !replayAnnotationsCreate || !replayAnnotationsDestroy || !replayAnnotationCount ||
       !writeReplayAnnotations || !replayAnnotationPlayerCount ||
       !writeReplayAnnotationPlayers ||
@@ -1200,6 +1202,7 @@ void SubtrActorPlugin::unloadRustLibrary() {
   drainGoalContextEvents = nullptr;
   readActiveAirDribble = nullptr;
   readCompletedAirDribble = nullptr;
+  readBoostStats = nullptr;
   replayAnnotationsCreate = nullptr;
   replayAnnotationsDestroy = nullptr;
   replayAnnotationCount = nullptr;

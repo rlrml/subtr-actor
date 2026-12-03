@@ -115,6 +115,7 @@ public:
 
   struct HudTimelineKeyEntry {
     std::string label;
+    SaMechanicKind mechanic;
     HudTimelineMarkKind kind = HudTimelineMarkKind::Tick;
     size_t count = 0;
     bool shown = true;
@@ -138,6 +139,7 @@ public:
     bool postGame = false;
     std::optional<std::pair<int, int>> finalScore;
     bool open = false;
+    bool clickable = false;
     HudStatsStyle style = HudStatsStyle::Table;
     bool isTimeline = false;
     std::vector<std::string> pages;
@@ -146,6 +148,21 @@ public:
     std::vector<HudStatsColumn> columns;
     std::vector<HudStatsRow> rows;
     HudStatsTimeline timeline;
+  };
+
+  struct HudStatsAction {
+    enum class Kind { Page, TimelineEvent, Close };
+    Kind kind;
+    size_t value = 0;
+    bool operator==(const HudStatsAction &) const = default;
+  };
+
+  struct HudStatsControl {
+    HudStatsAction action;
+    float left;
+    float top;
+    float right;
+    float bottom;
   };
 
   // The single large announcement under the scoreboard.
@@ -484,6 +501,7 @@ private:
   DrainTeamEvents drainTeamEvents = nullptr;
   DrainGoalContextEvents drainGoalContextEvents = nullptr;
   using ReadActiveAirDribble = decltype(&subtr_actor_bakkesmod_read_active_air_dribble);
+  decltype(&subtr_actor_bakkesmod_read_boost_stats) readBoostStats = nullptr;
   ReadActiveAirDribble readActiveAirDribble = nullptr;
   using ReadCompletedAirDribble = decltype(&subtr_actor_bakkesmod_read_completed_air_dribble);
   ReadCompletedAirDribble readCompletedAirDribble = nullptr;
@@ -570,6 +588,9 @@ private:
   uint32_t nextBoostPadId = 1;
   std::mutex hudMutex;
   HudFrame hudFrame;
+  std::vector<HudStatsControl> hudStatsControls;
+  size_t hudStatsControlsPage = 0;
+  std::chrono::steady_clock::time_point hudStatsControlsRenderedAt{};
   std::chrono::steady_clock::time_point hudFramePublishedAt{};
   // Ordered by shownStart. Replay playback loads the whole replay's
   // annotations; live play appends events as they are detected.
@@ -613,6 +634,7 @@ private:
   size_t statsPanelPage = 0;
   // Keys whose press the panel took, so their release and repeats are taken too.
   std::map<std::string, std::chrono::steady_clock::time_point, std::less<>> statsPanelHeldKeys;
+  std::optional<HudStatsAction> hudStatsMousePress;
   HWND statsKeyWindow = nullptr;
   // Set by onUnload so a HUD build still running cannot re-attach the hook.
   bool statsKeyWindowClosed = false;
@@ -782,6 +804,8 @@ private:
   void ensureHudFonts(HudFrame &frame, float pixelScale);
   void ensureHudMenuOpen();
   void buildHudStatsPanel(HudFrame &frame, float now);
+  void buildLiveBoostRows(HudStatsPanel &panel, const std::vector<uint32_t> &players);
+  bool routeStatsClick(HWND window, UINT message, LPARAM position);
   void handleStatsPanelKey(void *params);
   bool routeStatsKey(std::string_view key, unsigned type);
   enum class StatsPanelKeys { None, PagingOnly, All };

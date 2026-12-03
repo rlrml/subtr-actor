@@ -424,3 +424,22 @@ pub struct SaAirDribbleSnapshot {
     pub is_team_0: u8,
     pub qualified: u8,
 }
+
+/// Cumulative boost stats for one live player. Amounts are in HUD boost points.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SaBoostStats {
+    pub tracked_seconds: f32,
+    pub average_boost: f32,
+    pub collected: f32,
+    pub stolen: f32,
+    pub used: f32,
+    pub wasted: f32,
+    pub collected_per_minute: f32,
+    pub empty_seconds: f32,
+    pub full_seconds: f32,
+    pub small_pads: u32,
+    pub large_pads: u32,
+    pub small_steals: u32,
+    pub large_steals: u32,
+}

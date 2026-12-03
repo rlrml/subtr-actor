@@ -220,6 +220,10 @@ fn rust_event_abi_layout_matches_plugin_header_expectations() {
     assert_offset!(SaAirDribbleSnapshot, ball_distance, 24);
     assert_offset!(SaAirDribbleSnapshot, is_team_0, 28);
     assert_offset!(SaAirDribbleSnapshot, qualified, 29);
+
+    assert_layout!(SaBoostStats, size = 52, align = 4);
+    assert_offset!(SaBoostStats, small_pads, 36);
+    assert_offset!(SaBoostStats, large_steals, 48);
 }
 
 fn rigid_body(location: SaVec3, linear_velocity: SaVec3) -> SaRigidBody {

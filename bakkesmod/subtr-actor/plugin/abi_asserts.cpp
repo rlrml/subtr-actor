@@ -266,6 +266,9 @@ static_assert(SA_OFFSETOF(SaGoalContextEvent, goal_buildup) == 60);
 
 static_assert(std::is_standard_layout_v<SaAirDribbleSnapshot>);
 static_assert(sizeof(SaAirDribbleSnapshot) == 32);
+static_assert(sizeof(SaBoostStats) == 52);
+static_assert(alignof(SaBoostStats) == 4);
+static_assert(SA_OFFSETOF(SaBoostStats, small_pads) == 36);
 static_assert(alignof(SaAirDribbleSnapshot) == 8);
 static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, start_frame) == 0);
 static_assert(SA_OFFSETOF(SaAirDribbleSnapshot, player_index) == 8);
