@@ -74,13 +74,24 @@ impl BallCarryHarness {
         live_play_state: &LivePlayState,
     ) {
         let candidate = if frame.dt > 0.0 {
-            BallCarryCalculator::control_candidate(ball, players, live_play_state, touch_state)
+            BallCarryCalculator::control_candidate(
+                &ArenaGeometry::STANDARD_SOCCAR,
+                ball,
+                players,
+                live_play_state,
+                touch_state,
+            )
         } else {
             None
         };
 
-        let player_statuses = BallCarryCalculator::control_player_statuses(players);
-        let touches = BallCarryCalculator::control_touches(touch_state, players);
+        let player_statuses =
+            BallCarryCalculator::control_player_statuses(&ArenaGeometry::STANDARD_SOCCAR, players);
+        let touches = BallCarryCalculator::control_touches(
+            &ArenaGeometry::STANDARD_SOCCAR,
+            touch_state,
+            players,
+        );
         self.state.completed_sequences.extend(self.tracker.update(
             frame,
             candidate,

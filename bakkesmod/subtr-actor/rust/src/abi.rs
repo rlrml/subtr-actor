@@ -410,3 +410,65 @@ pub struct SaGoalContextEvent {
     pub ball_air_time_before_goal: f32,
     pub goal_buildup: SaGoalBuildupKind,
 }
+
+/// Snapshot of an in-progress or completed air dribble for live HUD display.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SaAirDribbleSnapshot {
+    pub start_frame: u64,
+    pub player_index: u32,
+    pub touch_count: u32,
+    pub duration: f32,
+    pub ball_advance: f32,
+    pub ball_distance: f32,
+    pub is_team_0: u8,
+    pub qualified: u8,
+}
+
+/// Cumulative boost stats for one live player. Amounts are in HUD boost points.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SaBoostStats {
+    pub tracked_seconds: f32,
+    pub average_boost: f32,
+    pub collected: f32,
+    pub stolen: f32,
+    pub used: f32,
+    pub wasted: f32,
+    pub collected_per_minute: f32,
+    pub empty_seconds: f32,
+    pub full_seconds: f32,
+    pub small_pads: u32,
+    pub large_pads: u32,
+    pub small_steals: u32,
+    pub large_steals: u32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SaPlayerActivityStats {
+    pub touches: u32,
+    pub first_touches: u32,
+    pub control_touches: u32,
+    pub ground_touches: u32,
+    pub aerial_touches: u32,
+    pub high_aerial_touches: u32,
+    pub wall_touches: u32,
+    pub possessions: u32,
+    pub possession_seconds: f32,
+    pub positioning_seconds: f32,
+    pub defensive_seconds: f32,
+    pub neutral_seconds: f32,
+    pub attacking_seconds: f32,
+    pub behind_ball_seconds: f32,
+    pub ahead_of_ball_seconds: f32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SaTeamActivityStats {
+    pub possession_tracked_seconds: f32,
+    pub possession_seconds: [f32; 3],
+    pub ball_tracked_seconds: f32,
+    pub ball_third_seconds: [f32; 3],
+}

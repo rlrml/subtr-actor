@@ -322,6 +322,58 @@ typedef struct SaGoalContextEvent {
   SaGoalBuildupKind goal_buildup;
 } SaGoalContextEvent;
 
+typedef struct SaAirDribbleSnapshot {
+  uint64_t start_frame;
+  uint32_t player_index;
+  uint32_t touch_count;
+  float duration;
+  float ball_advance;
+  float ball_distance;
+  uint8_t is_team_0;
+  uint8_t qualified;
+} SaAirDribbleSnapshot;
+
+typedef struct SaBoostStats {
+  float tracked_seconds;
+  float average_boost;
+  float collected;
+  float stolen;
+  float used;
+  float wasted;
+  float collected_per_minute;
+  float empty_seconds;
+  float full_seconds;
+  uint32_t small_pads;
+  uint32_t large_pads;
+  uint32_t small_steals;
+  uint32_t large_steals;
+} SaBoostStats;
+
+typedef struct SaPlayerActivityStats {
+  uint32_t touches;
+  uint32_t first_touches;
+  uint32_t control_touches;
+  uint32_t ground_touches;
+  uint32_t aerial_touches;
+  uint32_t high_aerial_touches;
+  uint32_t wall_touches;
+  uint32_t possessions;
+  float possession_seconds;
+  float positioning_seconds;
+  float defensive_seconds;
+  float neutral_seconds;
+  float attacking_seconds;
+  float behind_ball_seconds;
+  float ahead_of_ball_seconds;
+} SaPlayerActivityStats;
+
+typedef struct SaTeamActivityStats {
+  float possession_tracked_seconds;
+  float possession_seconds[3]; /* Blue, neutral, orange. */
+  float ball_tracked_seconds;
+  float ball_third_seconds[3]; /* Blue third, neutral third, orange third. */
+} SaTeamActivityStats;
+
 SaEngine *subtr_actor_bakkesmod_engine_create(void);
 SaReplayAnnotations *subtr_actor_bakkesmod_replay_annotations_create(
     const char *replay_path);
@@ -510,6 +562,19 @@ size_t subtr_actor_bakkesmod_drain_goal_context_events(
     SaEngine *engine,
     SaGoalContextEvent *out_events,
     size_t max_events);
+uint8_t subtr_actor_bakkesmod_read_active_air_dribble(
+    const SaEngine *engine,
+    SaAirDribbleSnapshot *out_snapshot);
+uint8_t subtr_actor_bakkesmod_read_completed_air_dribble(
+    const SaEngine *engine,
+    uint64_t start_frame,
+    SaAirDribbleSnapshot *out_snapshot);
+uint8_t subtr_actor_bakkesmod_read_boost_stats(
+    const SaEngine *engine, uint32_t player_index, SaBoostStats *out_stats);
+uint8_t subtr_actor_bakkesmod_read_player_activity_stats(
+    const SaEngine *engine, uint32_t player_index, SaPlayerActivityStats *out_stats);
+uint8_t subtr_actor_bakkesmod_read_team_activity_stats(
+    const SaEngine *engine, SaTeamActivityStats *out_stats);
 
 #ifdef __cplusplus
 }

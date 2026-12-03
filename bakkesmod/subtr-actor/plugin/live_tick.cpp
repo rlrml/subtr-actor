@@ -443,6 +443,7 @@ bool SubtrActorPlugin::processLiveSample(ServerWrapper game) {
     if (processResult == SA_PROCESS_FRAME_ENGINE_UNUSABLE) {
       cvarManager->log("subtr-actor: live analysis stopped until the next match");
       liveEngineUnusable = true;
+      clearLiveAirDribblePreview();
       clearPendingFrameEvents();
     } else {
       // A rejected frame's hook events are sent again with the next sample.
@@ -559,6 +560,7 @@ void SubtrActorPlugin::tick(std::string) {
       engineReset(engine);
       resetLiveState();
     }
+    clearLiveAirDribblePreview();
     wasInGame = false;
     clearPendingFrameEvents();
     return;
@@ -572,6 +574,7 @@ void SubtrActorPlugin::tick(std::string) {
       engineReset(engine);
       resetLiveState();
     }
+    clearLiveAirDribblePreview();
     wasInGame = false;
     return;
   }
@@ -580,6 +583,7 @@ void SubtrActorPlugin::tick(std::string) {
   // wrapper can also be briefly unavailable mid-match; that is not a new one.
   ServerWrapper gameEvent = match.game;
   if (gameEvent.IsNull()) {
+    clearLiveAirDribblePreview();
     return;
   }
   const uintptr_t gameEventAddress = gameEvent.memory_address;
@@ -620,6 +624,7 @@ void SubtrActorPlugin::tick(std::string) {
   liveGameEventAddress = gameEventAddress;
 
   if (liveEngineUnusable) {
+    clearLiveAirDribblePreview();
     return;
   }
 
@@ -635,6 +640,7 @@ void SubtrActorPlugin::tick(std::string) {
       liveMatchFinished = true;
       clearPendingFrameEvents();
     }
+    clearLiveAirDribblePreview();
     return;
   }
 

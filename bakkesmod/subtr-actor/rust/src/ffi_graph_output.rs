@@ -1,4 +1,162 @@
 use super::*;
+use subtr_actor::{
+    BoostCalculator, PlayerPossessionCalculator, StatLabel, boost_amount_to_percent,
+    stats::analysis_graph::StatsProjectionState,
+};
+
+/// Copies a live player's cumulative boost stats, including after match finish.
+/// Returns zero without writing when no stats are available.
+///
+/// # Safety
+/// `engine` must be null or a valid engine pointer. `out_stats` must be null or
+/// point to writable storage for one `SaBoostStats`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn subtr_actor_bakkesmod_read_boost_stats(
+    engine: *const SaEngine,
+    player_index: u32,
+    out_stats: *mut SaBoostStats,
+) -> u8 {
+    crate::ffi_guard(0, || {
+        let Some(engine) = (unsafe { raw_ref(engine) }) else {
+            return 0;
+        };
+        if out_stats.is_null() || engine.poisoned {
+            return 0;
+        }
+        let Some(stats) = engine
+            .graph
+            .state::<BoostCalculator>()
+            .and_then(|calculator| {
+                calculator
+                    .player_boost_stats()
+                    .get(&player_id(player_index))
+            })
+        else {
+            return 0;
+        };
+        let snapshot = SaBoostStats {
+            tracked_seconds: stats.tracked_time,
+            average_boost: boost_amount_to_percent(stats.average_boost_amount()),
+            collected: boost_amount_to_percent(stats.amount_collected),
+            stolen: boost_amount_to_percent(stats.amount_stolen),
+            used: boost_amount_to_percent(stats.amount_used),
+            wasted: boost_amount_to_percent(stats.overfill_total),
+            collected_per_minute: boost_amount_to_percent(stats.bpm()),
+            empty_seconds: stats.time_zero_boost,
+            full_seconds: stats.time_hundred_boost,
+            small_pads: stats.small_pads_collected,
+            large_pads: stats.big_pads_collected,
+            small_steals: stats.small_pads_stolen,
+            large_steals: stats.big_pads_stolen,
+        };
+        u8::from(unsafe { write_one(out_stats, snapshot) })
+    })
+}
+
+fn activity_projection(engine: &SaEngine) -> Option<&StatsProjectionState> {
+    if engine.poisoned || engine.last_frame_time.is_none() {
+        return None;
+    }
+    engine.graph.state::<StatsProjectionState>()
+}
+
+/// Copies cumulative touches, player possessions, and car positioning for a live player.
+///
+/// # Safety
+/// `engine` must be null or a valid engine pointer. `out_stats` must be null or
+/// point to writable storage for one `SaPlayerActivityStats`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn subtr_actor_bakkesmod_read_player_activity_stats(
+    engine: *const SaEngine,
+    player_index: u32,
+    out_stats: *mut SaPlayerActivityStats,
+) -> u8 {
+    crate::ffi_guard(0, || {
+        let Some(engine) = (unsafe { raw_ref(engine) }) else {
+            return 0;
+        };
+        let Some(projection) = activity_projection(engine) else {
+            return 0;
+        };
+        let player = player_id(player_index);
+        if !engine
+            .live_replay_meta
+            .as_ref()
+            .is_some_and(|meta| meta.player_order().any(|entry| entry.remote_id == player))
+        {
+            return 0;
+        }
+
+        let mut snapshot = SaPlayerActivityStats::default();
+        if let Some(touch) = projection.touch.player_stats().get(&player) {
+            snapshot.touches = touch.touch_count;
+            snapshot.first_touches = touch.first_touch_count;
+            snapshot.control_touches = touch.control_touch_count;
+            snapshot.ground_touches =
+                touch.touch_count_with_labels(&[StatLabel::new("surface", "ground")]);
+            snapshot.wall_touches =
+                touch.touch_count_with_labels(&[StatLabel::new("surface", "wall")]);
+            snapshot.aerial_touches = touch.touch_count_with_labels(&[
+                StatLabel::new("surface", "air"),
+                StatLabel::new("height_band", "low_air"),
+            ]);
+            snapshot.high_aerial_touches = touch.touch_count_with_labels(&[
+                StatLabel::new("surface", "air"),
+                StatLabel::new("height_band", "high_air"),
+            ]);
+        }
+        if let Some(calc) = engine.graph.state::<PlayerPossessionCalculator>() {
+            (snapshot.possessions, snapshot.possession_seconds) = calc.player_totals(&player);
+        }
+        if let Some(positioning) = projection.positioning.player_stats().get(&player) {
+            snapshot.positioning_seconds = positioning.tracked_time;
+            snapshot.defensive_seconds = positioning.time_defensive_zone;
+            snapshot.neutral_seconds = positioning.time_neutral_zone;
+            snapshot.attacking_seconds = positioning.time_offensive_zone;
+            snapshot.behind_ball_seconds = positioning.time_behind_ball;
+            snapshot.ahead_of_ball_seconds = positioning.time_in_front_of_ball;
+        }
+        u8::from(unsafe { write_one(out_stats, snapshot) })
+    })
+}
+
+/// Copies confirmed team possession and ball thirds for the current match.
+///
+/// # Safety
+/// `engine` must be null or a valid engine pointer. `out_stats` must be null or
+/// point to writable storage for one `SaTeamActivityStats`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn subtr_actor_bakkesmod_read_team_activity_stats(
+    engine: *const SaEngine,
+    out_stats: *mut SaTeamActivityStats,
+) -> u8 {
+    crate::ffi_guard(0, || {
+        let Some(projection) = (unsafe { raw_ref(engine) }).and_then(activity_projection) else {
+            return 0;
+        };
+        let possession = projection.possession.stats();
+        let ball = projection.ball_third.stats();
+        u8::from(unsafe {
+            write_one(
+                out_stats,
+                SaTeamActivityStats {
+                    possession_tracked_seconds: possession.tracked_time,
+                    possession_seconds: [
+                        possession.team_zero_time,
+                        possession.neutral_time,
+                        possession.team_one_time,
+                    ],
+                    ball_tracked_seconds: ball.tracked_time,
+                    ball_third_seconds: [
+                        ball.team_zero_third_time,
+                        ball.neutral_third_time,
+                        ball.team_one_third_time,
+                    ],
+                },
+            )
+        })
+    })
+}
 
 unsafe fn live_graph_output_len(engine: *const SaEngine, output_name: &str) -> usize {
     unsafe { raw_ref(engine) }
@@ -607,5 +765,93 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_drain_goal_context_events(
                 max_events,
             )
         }
+    })
+}
+
+#[unsafe(no_mangle)]
+/// Reads the currently active air-dribble preview snapshot, if available and
+/// not stale at the latest processed frame time.
+///
+/// Writes into `out_snapshot` and returns `1` on success, or returns `0`
+/// without writing if `engine` or `out_snapshot` is null, the engine is
+/// poisoned or finished, no frame has been processed, or no active preview is
+/// available.
+///
+/// # Safety
+///
+/// `engine` must either be null or a valid pointer returned by
+/// `subtr_actor_bakkesmod_engine_create`. `out_snapshot` must either be null
+/// or point to writable storage for one `SaAirDribbleSnapshot`.
+pub unsafe extern "C" fn subtr_actor_bakkesmod_read_active_air_dribble(
+    engine: *const SaEngine,
+    out_snapshot: *mut SaAirDribbleSnapshot,
+) -> u8 {
+    crate::ffi_guard(0, || {
+        let Some(engine) = (unsafe { raw_ref(engine) }) else {
+            return 0;
+        };
+        if out_snapshot.is_null() || engine.poisoned || engine.live_graph_finished {
+            return 0;
+        }
+        let Some(current_time) = engine.last_frame_time.filter(|time| time.is_finite()) else {
+            return 0;
+        };
+        let Some(snapshot) = engine
+            .graph
+            .state::<AirDribbleCalculator>()
+            .and_then(|calculator| calculator.active_preview(current_time))
+        else {
+            return 0;
+        };
+        u8::from(unsafe {
+            write_one(
+                out_snapshot,
+                sa_air_dribble_snapshot(&snapshot, current_time),
+            )
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+/// Reads the completed air-dribble snapshot matching `start_frame`.
+///
+/// Writes into `out_snapshot` and returns `1` when a completed air dribble
+/// with `start_frame` exists, or returns `0` without writing if `engine` or
+/// `out_snapshot` is null, the engine is poisoned, or no matching completed
+/// air dribble exists. Remains readable after `subtr_actor_bakkesmod_finish`.
+///
+/// # Safety
+///
+/// `engine` must either be null or a valid pointer returned by
+/// `subtr_actor_bakkesmod_engine_create`. `out_snapshot` must either be null
+/// or point to writable storage for one `SaAirDribbleSnapshot`.
+pub unsafe extern "C" fn subtr_actor_bakkesmod_read_completed_air_dribble(
+    engine: *const SaEngine,
+    start_frame: u64,
+    out_snapshot: *mut SaAirDribbleSnapshot,
+) -> u8 {
+    crate::ffi_guard(0, || {
+        let Some(engine) = (unsafe { raw_ref(engine) }) else {
+            return 0;
+        };
+        if out_snapshot.is_null() || engine.poisoned {
+            return 0;
+        }
+        let Ok(start_frame) = usize::try_from(start_frame) else {
+            return 0;
+        };
+        let Some(snapshot) = engine
+            .graph
+            .state::<AirDribbleCalculator>()
+            .and_then(|calculator| calculator.completed_preview(start_frame))
+        else {
+            return 0;
+        };
+        u8::from(unsafe {
+            write_one(
+                out_snapshot,
+                sa_air_dribble_snapshot(&snapshot, snapshot.last_touch_time),
+            )
+        })
     })
 }

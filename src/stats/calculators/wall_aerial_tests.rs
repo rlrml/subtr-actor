@@ -825,16 +825,16 @@ fn classifies_side_walls_relative_to_attack_direction() {
     let minus_x_wall = glam::Vec3::new(-4096.0, 0.0, 600.0);
     // Team 0 attacks toward +y, so the +x wall is their left.
     assert_eq!(
-        wall_aerial_wall_classification(true, plus_x_wall),
+        wall_aerial_wall_classification(&ArenaGeometry::STANDARD_SOCCAR, true, plus_x_wall),
         WallAerialWall::Left,
     );
     assert_eq!(
-        wall_aerial_wall_classification(true, minus_x_wall),
+        wall_aerial_wall_classification(&ArenaGeometry::STANDARD_SOCCAR, true, minus_x_wall),
         WallAerialWall::Right,
     );
     // Team 1 attacks toward -y, so the same +x wall is on their right.
     assert_eq!(
-        wall_aerial_wall_classification(false, plus_x_wall),
+        wall_aerial_wall_classification(&ArenaGeometry::STANDARD_SOCCAR, false, plus_x_wall),
         WallAerialWall::Right,
     );
 }
@@ -845,16 +845,16 @@ fn classifies_end_walls_as_front_or_back() {
     let minus_y_wall = glam::Vec3::new(1500.0, -5120.0, 600.0);
     // For team 0 the +y end wall is the opponent's (front) end.
     assert_eq!(
-        wall_aerial_wall_classification(true, plus_y_wall),
+        wall_aerial_wall_classification(&ArenaGeometry::STANDARD_SOCCAR, true, plus_y_wall),
         WallAerialWall::Front,
     );
     assert_eq!(
-        wall_aerial_wall_classification(true, minus_y_wall),
+        wall_aerial_wall_classification(&ArenaGeometry::STANDARD_SOCCAR, true, minus_y_wall),
         WallAerialWall::Back,
     );
     // Team 1's attack direction is flipped, so the same walls swap roles.
     assert_eq!(
-        wall_aerial_wall_classification(false, plus_y_wall),
+        wall_aerial_wall_classification(&ArenaGeometry::STANDARD_SOCCAR, false, plus_y_wall),
         WallAerialWall::Back,
     );
 }
@@ -864,11 +864,11 @@ fn classifies_corner_wall_positions_as_corners() {
     // On the +x/+y corner wall: the outward normal is a 45° diagonal.
     let mid_corner = glam::Vec3::new(3520.0, 4520.0, 600.0);
     assert_eq!(
-        wall_aerial_wall_classification(true, mid_corner),
+        wall_aerial_wall_classification(&ArenaGeometry::STANDARD_SOCCAR, true, mid_corner),
         WallAerialWall::FrontLeft,
     );
     assert_eq!(
-        wall_aerial_wall_classification(false, mid_corner),
+        wall_aerial_wall_classification(&ArenaGeometry::STANDARD_SOCCAR, false, mid_corner),
         WallAerialWall::BackRight,
     );
 }
@@ -877,17 +877,29 @@ fn classifies_corner_wall_positions_as_corners() {
 fn side_wall_positions_near_a_corner_stay_side_walls() {
     // On the flat side wall just short of the fillet into the corner.
     assert_eq!(
-        wall_aerial_wall_classification(true, glam::Vec3::new(4079.0, 3550.0, 600.0)),
+        wall_aerial_wall_classification(
+            &ArenaGeometry::STANDARD_SOCCAR,
+            true,
+            glam::Vec3::new(4079.0, 3550.0, 600.0)
+        ),
         WallAerialWall::Left,
     );
     // On the fillet, still facing mostly sideways.
     assert_eq!(
-        wall_aerial_wall_classification(true, glam::Vec3::new(4000.0, 3900.0, 600.0)),
+        wall_aerial_wall_classification(
+            &ArenaGeometry::STANDARD_SOCCAR,
+            true,
+            glam::Vec3::new(4000.0, 3900.0, 600.0)
+        ),
         WallAerialWall::Left,
     );
     // Further round the fillet, facing the corner.
     assert_eq!(
-        wall_aerial_wall_classification(true, glam::Vec3::new(3961.0, 4036.0, 600.0)),
+        wall_aerial_wall_classification(
+            &ArenaGeometry::STANDARD_SOCCAR,
+            true,
+            glam::Vec3::new(3961.0, 4036.0, 600.0)
+        ),
         WallAerialWall::FrontLeft,
     );
 }
@@ -971,17 +983,21 @@ fn recorded_corner_wall_ride_stays_in_surface_contact() {
 fn recorded_corner_positions_are_corner_walls() {
     // epic-6A2946F6… frame 7927: a car still riding the corner when it touched
     // the ball, credited as a wall aerial while the corner was modelled as an arc.
-    assert!(player_is_on_wall(glam::Vec3::new(
-        3377.71, -4662.20, 416.68
-    )));
+    assert!(ArenaGeometry::STANDARD_SOCCAR.is_on_wall(glam::Vec3::new(3377.71, -4662.20, 416.68)));
     assert_eq!(
-        wall_aerial_wall_classification(true, glam::Vec3::new(3377.71, -4662.20, 416.68)),
+        wall_aerial_wall_classification(
+            &ArenaGeometry::STANDARD_SOCCAR,
+            true,
+            glam::Vec3::new(3377.71, -4662.20, 416.68)
+        ),
         WallAerialWall::BackLeft,
     );
     // epic-38EEDB44… a ball rebounding off the corner (both vx and vy reverse),
     // which counted as a backboard bounce.
     assert_eq!(
-        nearest_arena_wall(glam::Vec3::new(-3092.0, -4807.0, 802.0)).0,
+        ArenaGeometry::STANDARD_SOCCAR
+            .nearest_wall(glam::Vec3::new(-3092.0, -4807.0, 802.0))
+            .0,
         ArenaWall::Corner
     );
 }

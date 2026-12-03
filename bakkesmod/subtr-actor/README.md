@@ -5,7 +5,7 @@ advanced stats table for the match.
 
 ## Mechanics HUD
 
-The HUD is passive: it never takes mouse or keyboard input.
+The mechanic feed is passive. The advanced stats panel has its own navigation shortcuts.
 
 - **Event feed** (top right by default): one line per detected mechanic with
   the player's name and team colour. Ball carries and air dribbles show a
@@ -69,12 +69,18 @@ While a replay plays, the plugin analyses the replay file in the background and
 shows the full offline detections, so they stay correct when you pause, seek,
 or change speed.
 
-Live play (`subtr_actor_enabled 1`) feeds sampled frames to the same detectors
-and publishes what they have found four times a second. A mechanic shows up
-once its detector is sure of it, which for spans is when they end: a ball carry
-appears with its final duration when the carry is over, and a flip reset
-appears once, at the reset. If it is used while it is still on screen, it
-switches to how long it was held; the stats panel counts the reset at the reset
+Live play (`subtr_actor_enabled 1`) feeds sampled frames to the same detectors.
+An air dribble can appear in progress after its second qualifying airborne
+touch. The display shows its duration, touch count including the setup touch,
+and the ball's net advance toward the opponent's goal. Free Play shows
+horizontal ball displacement as distance so either net can be the target.
+Completed air dribbles keep the values through their last touch and count in
+the stats panel. An attempt that falls short of the credit requirements
+disappears from the HUD.
+
+A ball carry appears with its final duration when the carry is over. A flip
+reset appears at acquisition. If it is used while it is still on screen, the
+HUD shows how long it was held. The stats panel counts the reset at acquisition
 and its use when it happens.
 
 The feed shows a live event when it is found, but the stats panel and the
@@ -103,12 +109,29 @@ cvars:
 
 `subtr_actor_stats_toggle` opens a table of per-player totals built from the
 same detections, one column per player. Bind it to a key or controller button,
-for example `bind F7 subtr_actor_stats_toggle`. While it is open, Page Up /
-Page Down or D-pad left / right change the page (Mechanics, Ball control,
-Playmaking, Physical, Scoring, Timeline); `subtr_actor_stats_next` and
+for example `bind F7 subtr_actor_stats_toggle`. During live play, Page Up or
+Page Down opens the panel with totals so far, and Esc closes it. While it is
+open, Page Up / Page Down or D-pad left / right change the page; `subtr_actor_stats_next` and
 `subtr_actor_stats_prev` do the same. In a replay the totals cover the match up
 to the current playback time; `subtr_actor_stats_scope` switches to full-match
 totals.
+
+When Rocket League shows a mouse cursor, click a tab to change pages, a
+Timeline filter to show or hide it, or **Close** to dismiss the panel. To use
+the mouse mid-match, pause the game and open the panel with Page Up or Page Down.
+
+The **Boost** page shows each player's average tank level, boost used,
+collected, stolen and wasted, small and large pad pickups and steals, and time
+at empty or full. In a live match it shows totals so far and marks unavailable
+client stats `N/A`. Replay playback shows the pickup count through the selected
+time, or across the full match when that scope is selected.
+
+**Touches**, **Possession**, and **Positioning** show live and post-game totals.
+Touch surfaces separate ground, wall, aerial, and high aerial touches. The
+Possession page separates confirmed team possession from ball time by third
+and from individual possessions, which require at least two distinct touches.
+Positioning shows time in each car's defensive third, midfield, and attacking
+third, framed relative to its own team.
 
 When a live match ends, the panel takes the place of the game's post-game
 scoreboard: it appears after the winners' podium, sits over the scoreboard,
@@ -462,6 +485,45 @@ acceptance check for live graph callability and event-generation parity.
    `graph-output-event_history.json` or `graph-event-history.json` for the
    cumulative raw event-family counts, or rerun `subtr_actor_verify_graph` and
    inspect the cumulative `event_history` counts in the console.
+
+## Playing on Linux
+
+Use the **Rocket League** Epic library entry in Heroic Games Launcher with
+GE-Proton. Rocket League's `-noeac` launch option allows BakkesMod in Free
+Play, offline matches, LAN matches, and replays. Online matches require Easy
+Anti-Cheat. [Rocket League's community mods announcement](https://www.rocketleague.com/news/easy-anti-cheat-comes-to-rocket-league-on-pc-today/)
+
+1. Install Rocket League through Heroic and launch it once. Close the game.
+2. Under the game's **Settings → Wine**, use **Run EXE in Prefix** to install
+   BakkesMod if it is missing from the Rocket League prefix. Install the
+   production SubtrActorPlugin files in that prefix's
+   `drive_c/users/steamuser/AppData/Roaming/bakkesmod/bakkesmod` directory.
+   Add `plugin load SubtrActorPlugin` to `cfg/plugins.cfg` if needed. If
+   StateExportPlugin is installed and crashes in Free Play, remove its
+   `plugin load StateExportPlugin` line from that file.
+3. Create `run_with_bakkesmod.bat` in the game install directory, next to
+   `Binaries`. Use the BakkesMod installation path in your prefix.
+
+   ```batch
+   cd /d "C:\Program Files\BakkesMod"
+   start "" BakkesMod.exe
+   cd /d "%~dp0Binaries\Win64"
+   @Launcher.exe -noeac %*
+   ```
+
+4. Under **Settings → Advanced**, set **Alternative EXE** to that batch file.
+   Wait for Heroic to connect to Epic, install any pending Rocket League update,
+   and click **Play** on the Epic entry. Heroic passes the Epic sign-in
+   arguments through the batch file. The `@` keeps the command with those
+   arguments out of the Windows console.
+5. Press Enter at the title screen and choose **No** if the game offers to
+   show instructions for enabling Easy Anti-Cheat. Use **Play → Training →
+   Free Play** or **Play → Play Offline → Exhibition**. If prompted by
+   BakkesMod, allow injection for this offline launch.
+   [Heroic Rocket League setup](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/wiki/Rocket-League#bakkesmod)
+
+Clear **Alternative EXE** and select the default launch option to play online
+with Easy Anti-Cheat. Close BakkesMod before starting that session.
 
 ## Linux/Nix support
 

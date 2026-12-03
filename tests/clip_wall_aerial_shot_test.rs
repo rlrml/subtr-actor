@@ -44,9 +44,9 @@ fn wall_aerial_shot_is_placed_at_the_shooting_touch() {
 }
 
 #[test]
-fn shot_taken_from_the_wall_is_not_a_wall_aerial_shot() {
-    // CaleMaCar shoots at 221.86s while still on the wall; the shot credit only
-    // replicates at 223.55s, after a later takeoff and while airborne.
+fn near_wall_shot_after_takeoff_counts_as_a_wall_aerial_shot() {
+    // CaleMaCar leaves the wall at 221.49s and shoots from x=-3878 at 221.86s.
+    // The shot credit replicates at 223.55s.
     let events = wall_aerial_shots(
         "assets/calemacar-dribble-flick-sequence-2026-06-22.replay",
         4420,
@@ -55,7 +55,8 @@ fn shot_taken_from_the_wall_is_not_a_wall_aerial_shot() {
     assert!(
         events
             .iter()
-            .all(|event| !(221.4..=223.6).contains(&event.time)),
+            .any(|event| (event.time - 221.857).abs() < 0.02
+                && (event.takeoff_time - 221.493).abs() < 0.02),
         "{events:?}"
     );
 }

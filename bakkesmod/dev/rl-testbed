@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs Rocket League + BakkesMod from a Heroic install on Linux so the plugins
-# in this repository can be exercised in the real game, by default on a
+# in this repository can be exercised in the real game on a
 # headless compositor (nothing appears on the desktop, audio is muted).
 # See bakkesmod/dev/README.md.
 set -uo pipefail
@@ -50,6 +50,7 @@ bm_relative="pfx/drive_c/users/steamuser/AppData/Roaming/bakkesmod/bakkesmod"
 bakkesmod_dir="$prefix/$bm_relative"
 replay_dir="$prefix/pfx/drive_c/users/steamuser/Documents/My Games/Rocket League/TAGame/DemosEpic"
 fifo="$state_dir/cmd.fifo"
+x11_dir="$state_dir/x11"
 testbed_build_dir="$repo_root/bakkesmod/subtr-actor/build-linux-msvc"
 release_build_dir="$cache_dir/build-linux-msvc-release"
 release_install="$cache_dir/release-install"
@@ -68,7 +69,18 @@ nix_path() {
   cat "$cache"
 }
 
-sway_pid() { pgrep -f "bin/swa[y] -c $state_dir/sway.conf" | head -1; }
+sway_pid() {
+  local pid
+  local -a args
+  while read -r pid; do
+    mapfile -d '' -t args <"/proc/$pid/cmdline" 2>/dev/null || continue
+    if [[ "${args[1]:-}" == "-c" && "${args[2]:-}" == "$state_dir/sway.conf" ]]; then
+      echo "$pid"
+      return 0
+    fi
+  done < <(pgrep -x 'sway|[.]sway-wrapped')
+  return 1
+}
 sway_wayland() {
   local pid lock name
   pid="$(sway_pid)"
@@ -135,6 +147,21 @@ rcon() { RL_TESTBED_RCON_PORT="$rcon_port" python3 "$script_dir/rcon.py" "$bakke
 
 start_sway() {
   [[ -n "$(sway_pid)" ]] && return 0
+  local sway_path display
+  local -a mounts=(--bind / / --dev-bind /dev /dev --tmpfs /tmp --bind "$x11_dir" /tmp/.X11-unix)
+  command -v bwrap >/dev/null || die "bubblewrap (bwrap) is required for private Xwayland sockets"
+  sway_path="$(nix_path sway)"
+  [[ -x "$sway_path/bin/sway" && -n "$sway_path" ]] || die "could not resolve sway from nixpkgs"
+  mkdir -p "$x11_dir" || die "could not create the test-bed Xwayland socket directory"
+  # wlroots may unlink a pathname socket when its display lock is absent or
+  # stale. Keep both in a private /tmp, and avoid the desktop's display names
+  # too because abstract UNIX sockets are shared across mount namespaces.
+  for display in {0..32}; do
+    if [[ "$display" == 0 || -e "/tmp/.X$display-lock" ||
+          -S "/tmp/.X11-unix/X$display" || -S "/tmp/.X11-unix/X${display}_" ]]; then
+      mounts+=(--ro-bind /dev/null "/tmp/.X$display-lock")
+    fi
+  done
   cat >"$state_dir/sway.conf" <<EOF
 output HEADLESS-1 resolution ${RL_TESTBED_RESOLUTION:-1920x1080} position 0 0 bg #101418 solid_color
 default_border none
@@ -146,7 +173,7 @@ EOF
     unset WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE
     export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1
     export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway
-    setsid nohup "$(nix_path sway)/bin/sway" -c "$state_dir/sway.conf" >"$state_dir/sway.log" 2>&1 </dev/null &
+    setsid nohup bwrap "${mounts[@]}" -- "$sway_path/bin/sway" -c "$state_dir/sway.conf" >"$state_dir/sway.log" 2>&1 </dev/null &
   )
   sleep 3
   [[ -n "$(sway_pid)" ]] || die "sway failed to start; see $state_dir/sway.log"
@@ -174,8 +201,8 @@ session() {
   # Wine needs libXcomposite to give BakkesMod a second render surface on the
   # game window ("Could not hook DirectX!" without it); steam-run lacks it.
   export LD_LIBRARY_PATH="$RL_TESTBED_XCOMPOSITE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-  [[ -n "${RL_TESTBED_MUTE:-}" ]] && export PULSE_SINK="$sink"
-  [[ -n "${RL_TESTBED_HEADLESS:-}" ]] && unset WAYLAND_DISPLAY
+  export PULSE_SINK="$sink"
+  unset WAYLAND_DISPLAY
 
   rm -f "$fifo"
   mkfifo "$fifo"
@@ -244,23 +271,18 @@ case "$cmd" in
     session
     ;;
   start)
+    [[ $# == 0 ]] || die "start takes no arguments; use Heroic for desktop play"
     game_running && die "the game is already running"
     rcon_listening && die "RCON port $rcon_port is already in use"
-    visible=""
-    [[ "${1:-}" == "--visible" ]] && visible=1
     export RL_TESTBED_XCOMPOSITE RL_TESTBED_EPIC_ARGS
     RL_TESTBED_XCOMPOSITE="$(nix_path libxcomposite)"
     RL_TESTBED_EPIC_ARGS="$(epic_launch_args)"
     [[ -n "$RL_TESTBED_EPIC_ARGS" ]] || die "could not get launch arguments from legendary"
-    if [[ -n "$visible" ]]; then
-      setsid nohup steam-run "$0" __session >"$state_dir/session.log" 2>&1 </dev/null &
-    else
-      start_sway
-      pactl list short sinks | awk -v sink="$sink" '$2 == sink {found=1} END {exit !found}' ||
-        pactl load-module module-null-sink sink_name="$sink" \
-          sink_properties=device.description="$sink" >/dev/null
-      sway_msg exec "RL_TESTBED_INSTANCE=$instance RL_TESTBED_HEADLESS=1 RL_TESTBED_MUTE=1 RL_TESTBED_XCOMPOSITE='$RL_TESTBED_XCOMPOSITE' RL_TESTBED_EPIC_ARGS='$RL_TESTBED_EPIC_ARGS' RL_TESTBED_GAME_ARGS='${RL_TESTBED_GAME_ARGS:-}' RL_TESTBED_WINEDEBUG='${RL_TESTBED_WINEDEBUG:-}' steam-run '$script_dir/rl-testbed' __session > '$state_dir/session.log' 2>&1" >/dev/null
-    fi
+    start_sway
+    pactl list short sinks | awk -v sink="$sink" '$2 == sink {found=1} END {exit !found}' ||
+      pactl load-module module-null-sink sink_name="$sink" \
+        sink_properties=device.description="$sink" >/dev/null
+    sway_msg exec "RL_TESTBED_INSTANCE=$instance RL_TESTBED_XCOMPOSITE='$RL_TESTBED_XCOMPOSITE' RL_TESTBED_EPIC_ARGS='$RL_TESTBED_EPIC_ARGS' RL_TESTBED_GAME_ARGS='${RL_TESTBED_GAME_ARGS:-}' RL_TESTBED_WINEDEBUG='${RL_TESTBED_WINEDEBUG:-}' steam-run '$script_dir/rl-testbed' __session > '$state_dir/session.log' 2>&1" >/dev/null
     for _ in $(seq 1 60); do
       sleep 2
       game_running && break
@@ -274,9 +296,10 @@ case "$cmd" in
     session_command "\$WINE '$cache_dir/inject.exe' RocketLeague.exe 'C:\\users\\steamuser\\AppData\\Roaming\\bakkesmod\\bakkesmod\\dll\\bakkesmod.dll'"
     ;;
   up)
+    [[ $# == 0 ]] || die "up takes no arguments; use Heroic for desktop play"
     # Start the game, inject BakkesMod once the title screen is up, wait for RCON.
     if ! game_running; then
-      "$0" start "$@" || exit 1
+      "$0" start || exit 1
       sleep "${RL_TESTBED_BOOT_SECONDS:-45}"
     fi
     rcon_listening || "$0" inject
@@ -412,13 +435,15 @@ case "$cmd" in
     ;;
   shot)
     out="${1:?usage: rl-testbed shot <file.png>}"
-    WAYLAND_DISPLAY="$(sway_wayland)" grim "$out" && echo "$out"
+    wayland="$(sway_wayland)" || die "the test-bed compositor is not running"
+    WAYLAND_DISPLAY="$wayland" grim "$out" && echo "$out"
     ;;
   record)
     # rl-testbed record <seconds> <file.mp4>
     seconds="${1:?usage: rl-testbed record <seconds> <file.mp4>}"
     out="${2:?usage: rl-testbed record <seconds> <file.mp4>}"
-    WAYLAND_DISPLAY="$(sway_wayland)" timeout --signal=INT "$seconds" \
+    wayland="$(sway_wayland)" || die "the test-bed compositor is not running"
+    WAYLAND_DISPLAY="$wayland" timeout --signal=INT "$seconds" \
       "$(nix_path wf-recorder)/bin/wf-recorder" -o HEADLESS-1 -r 30 -f "$out" \
       >"$state_dir/record.log" 2>&1
     echo "$out"
@@ -429,7 +454,10 @@ case "$cmd" in
     # Wayland side does not reach the game.
     game_pid="$(game_pid)"
     [[ -n "$game_pid" ]] || die "the game is not running"
-    DISPLAY="$(tr '\0' '\n' <"/proc/$game_pid/environ" | sed -n 's/^DISPLAY=//p')" xdotool "$@"
+    display="$(tr '\0' '\n' <"/proc/$game_pid/environ" | sed -n 's/^DISPLAY=//p')"
+    [[ -n "$(sway_pid)" && "$display" =~ ^:([0-9]+)$ &&
+       -S "$x11_dir/X${BASH_REMATCH[1]}" ]] || die "the game is not on the test-bed Xwayland display"
+    DISPLAY="$display" bwrap --bind / / --dev-bind /dev /dev --tmpfs /tmp --ro-bind "$x11_dir" /tmp/.X11-unix -- xdotool "$@"
     ;;
   log)
     tail -n "${1:-40}" "$bakkesmod_dir/bakkesmod.log"

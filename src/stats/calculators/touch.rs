@@ -1,3 +1,4 @@
+use super::wall_aerial::player_is_on_wall_surface;
 use super::*;
 
 const SOFT_TOUCH_BALL_SPEED_CHANGE_THRESHOLD: f32 = 320.0;
@@ -297,6 +298,7 @@ impl InFlightItem for PendingTouchBallMovementCredit {
 /// Classifies ball touches into typed touch events.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TouchCalculator {
+    arena: ArenaGeometry,
     events: EventStream<TouchClassificationEvent>,
     ball_movement: InFlightLedger<PendingTouchBallMovementCredit>,
     active_touch_index_by_player: HashMap<PlayerId, usize>,
@@ -330,6 +332,12 @@ fn action_rank(action: Option<&str>) -> u8 {
 }
 
 impl TouchCalculator {
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+        self.intention_classifier.set_arena_geometry(arena);
+        self.shot_projection.set_arena_geometry(arena);
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -470,10 +478,12 @@ impl TouchCalculator {
     }
 
     fn surface_for_touch(
-        player_position: Option<glam::Vec3>,
+        arena: &ArenaGeometry,
+        player_rigid_body: Option<&boxcars::RigidBody>,
+        fallback_position: Option<glam::Vec3>,
         height_band: PlayerVerticalBand,
     ) -> TouchSurface {
-        if player_position.is_some_and(player_is_on_wall) {
+        if player_is_on_wall_surface(arena, player_rigid_body, fallback_position) {
             TouchSurface::Wall
         } else if height_band.is_grounded() {
             TouchSurface::Ground
@@ -483,6 +493,7 @@ impl TouchCalculator {
     }
 
     fn controlled_touch_kind(
+        arena: &ArenaGeometry,
         ball: &BallFrameState,
         players: &PlayerFrameState,
         player_id: &PlayerId,
@@ -493,16 +504,22 @@ impl TouchCalculator {
             .iter()
             .find(|player| &player.player_id == player_id)
             .and_then(|player| {
-                BallCarryCalculator::carry_frame_sample(player, ball).map(|sample| sample.kind)
+                BallCarryCalculator::carry_frame_sample(arena, player, ball)
+                    .map(|sample| sample.kind)
             })
     }
 
-    fn player_position(players: &PlayerFrameState, player_id: &PlayerId) -> Option<glam::Vec3> {
+    fn player_rigid_body<'a>(
+        players: &'a PlayerFrameState,
+        player_id: &PlayerId,
+    ) -> Option<&'a boxcars::RigidBody> {
         players
-            .players
-            .iter()
-            .find(|player| &player.player_id == player_id)
-            .and_then(PlayerSample::position)
+            .player(player_id)
+            .and_then(|player| player.rigid_body.as_ref())
+    }
+
+    fn player_position(players: &PlayerFrameState, player_id: &PlayerId) -> Option<glam::Vec3> {
+        players.player(player_id).and_then(PlayerSample::position)
     }
 
     fn player_dodge_active(players: &PlayerFrameState, player_id: &PlayerId) -> bool {
@@ -546,12 +563,17 @@ impl TouchCalculator {
                 continue;
             };
             let height_band = Self::height_band_for_touch(vertical_state.sample(player_id));
-            let surface =
-                Self::surface_for_touch(Self::player_position(players, player_id), height_band);
+            let surface = Self::surface_for_touch(
+                &self.arena,
+                Self::player_rigid_body(players, player_id),
+                touch_event.player_position.as_ref().map(vec_to_glam),
+                height_band,
+            );
             let dodge_state = TouchDodgeState::from_dodge_active(
                 touch_event.dodge_contact || Self::player_dodge_active(players, player_id),
             );
-            let controlled_touch_kind = Self::controlled_touch_kind(ball, players, player_id);
+            let controlled_touch_kind =
+                Self::controlled_touch_kind(&self.arena, ball, players, player_id);
             let (role, play_depth) = rotation.current_role_and_depth(player_id);
             let classification = Self::classify_touch(
                 height_band,

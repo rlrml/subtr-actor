@@ -953,11 +953,16 @@ unsafe fn process_frame(
             if let Some(next) = next_client {
                 engine.client_sample = next;
             }
+            engine.last_frame_time = Some(frame_time);
 
             // Without interim projections nothing is published until the
             // match finishes, which is useless to a live overlay.
             let mut projected = false;
             let mut result = 0;
+            let air_dribble_completed = engine
+                .graph
+                .state::<AirDribbleCalculator>()
+                .is_some_and(|calculator| !calculator.new_events().is_empty());
             if engine.projection.due(frame_time) {
                 match engine
                     .graph
@@ -973,6 +978,26 @@ unsafe fn process_frame(
                             SA_PROCESS_FRAME_ACCEPTED_UNPUBLISHED,
                             &context,
                             format!("publishing events failed: {}", error.variant),
+                        );
+                    }
+                }
+            } else if air_dribble_completed {
+                // Project the completed air dribble immediately without
+                // disturbing the cadence or backoff of the other streams, so
+                // the live HUD can hand off from active preview to completion
+                // on the same frame without blinking.
+                match engine
+                    .graph
+                    .project_events_now_for_streams(&["air_dribble"])
+                {
+                    Ok(()) => {
+                        projected = true;
+                    }
+                    Err(error) => {
+                        result = engine.fail(
+                            SA_PROCESS_FRAME_ACCEPTED_UNPUBLISHED,
+                            &context,
+                            format!("publishing air_dribble events failed: {}", error.variant),
                         );
                     }
                 }

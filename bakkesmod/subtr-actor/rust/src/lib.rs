@@ -29,6 +29,20 @@ use subtr_actor::CorePlayerScoreboardEvent;
 use subtr_actor::EventLifecycle;
 #[cfg(test)]
 use subtr_actor::default_stats_module_names;
+use subtr_actor::{
+    AirDribbleCalculator, AirDribbleSnapshot, Event, EventPayload, EventTiming, EventTransaction,
+    FrameInput, GoalBuildupKind, GoalTagKind, ReplayMeta, ReplayStatsFrame,
+    ReplayStatsTimelineEvents, RushEvent, StatsTimelineCollector, StatsTimelineEventCollector,
+    SubtrActorError, SubtrActorErrorVariant, SubtrActorResult, TimelineEventKind,
+    TimelineTransactionLog, WhiffEventKind, builtin_analysis_node_json,
+    builtin_stats_graph_snapshot_json, builtin_stats_module_config_json,
+    builtin_stats_module_frame_json, builtin_stats_module_json, builtin_stats_module_names,
+    default_stats_timeline_config,
+    stats::analysis_graph::{
+        AnalysisGraph, StatsTimelineEventsState, StatsTimelineFrameNode, StatsTimelineFrameState,
+        builtin_analysis_node_names, graph_with_all_analysis_nodes,
+    },
+};
 #[cfg(test)]
 use subtr_actor::{
     BackboardBounceEvent, BoostPadEvent, BoostPadEventKind, BoostPickupEvent, BumpEvent,
@@ -37,19 +51,6 @@ use subtr_actor::{
     GoalEvent, GoalTag, GoalTagMetadata, LivePlayState, PlayerFrameState, PlayerStatEvent,
     PlayerStatEventKind, ProcessorView, TimelineEvent, TouchEvent, WhiffEvent,
     boost_amount_to_percent, car_hitbox_for_body_id,
-};
-use subtr_actor::{
-    Event, EventPayload, EventTiming, EventTransaction, FrameInput, GoalBuildupKind, GoalTagKind,
-    ReplayMeta, ReplayStatsFrame, ReplayStatsTimelineEvents, RushEvent, StatsTimelineCollector,
-    StatsTimelineEventCollector, SubtrActorError, SubtrActorErrorVariant, SubtrActorResult,
-    TimelineEventKind, TimelineTransactionLog, WhiffEventKind, builtin_analysis_node_json,
-    builtin_stats_graph_snapshot_json, builtin_stats_module_config_json,
-    builtin_stats_module_frame_json, builtin_stats_module_json, builtin_stats_module_names,
-    default_stats_timeline_config,
-    stats::analysis_graph::{
-        AnalysisGraph, StatsTimelineEventsState, StatsTimelineFrameNode, StatsTimelineFrameState,
-        builtin_analysis_node_names, graph_with_all_analysis_nodes,
-    },
 };
 #[cfg(test)]
 use subtr_actor::{ReplayFrameInputBuilder, ReplayStatsTimeline};
@@ -91,6 +92,7 @@ pub struct SaEngine {
     live_event_history: SaLiveEventHistory,
     live_replay_meta_initialized: bool,
     live_graph_finished: bool,
+    last_frame_time: Option<f32>,
     live_replay_meta: Option<ReplayMeta>,
     live_replay_meta_signature: Vec<(RemoteId, bool, Option<String>)>,
     emitted_mechanic_ids: HashSet<String>,
@@ -185,6 +187,7 @@ impl Default for SaEngine {
             live_event_history: SaLiveEventHistory::default(),
             live_replay_meta_initialized: false,
             live_graph_finished: false,
+            last_frame_time: None,
             live_replay_meta: None,
             live_replay_meta_signature: Vec::new(),
             emitted_mechanic_ids: HashSet::new(),

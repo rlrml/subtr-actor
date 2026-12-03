@@ -548,7 +548,7 @@ A same-player follow-up touch after an attributed backboard bounce that creates 
 
 - Arm a pending double tap from a backboard-bounce event attributed to the player who sent the ball to the backboard.
 - Require the same player and team to touch the ball again during live play within the follow-up window.
-- Accept the follow-up only when the post-touch straight-line ball trajectory projects into or close to the opponent goal mouth.
+- Accept the follow-up only when the post-touch ball trajectory (straight-line horizontally, gravity on z) reaches the opponent goal plane into or close to the goal mouth, measured where the ball surface meets the goal line so shots skimming across the goal face count.
 
 **Limitations**
 

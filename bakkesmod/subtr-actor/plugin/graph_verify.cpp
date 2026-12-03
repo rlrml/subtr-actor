@@ -689,6 +689,8 @@ void SubtrActorPlugin::selfTestGraphRuntime(std::vector<std::string> params) {
 
   SaEngine *liveEngine = engine;
   const auto liveHudEvents = hudEvents;
+  const auto savedAirDribblePreview = liveAirDribblePreview;
+  const uint64_t savedArrivalOrder = nextHudEventArrivalOrder;
   engine = selfTestEngine;
   bool processed = true;
   for (const SaLiveFrame &frame : frames) {
@@ -729,6 +731,8 @@ void SubtrActorPlugin::selfTestGraphRuntime(std::vector<std::string> params) {
     }
   }
   hudEvents = liveHudEvents;
+  liveAirDribblePreview = savedAirDribblePreview;
+  nextHudEventArrivalOrder = savedArrivalOrder;
   engine = liveEngine;
   engineDestroy(selfTestEngine);
 }

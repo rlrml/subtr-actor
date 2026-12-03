@@ -174,6 +174,10 @@
 //! println!("rush events: {rush_events}");
 //! ```
 
+#[path = "domain/arena_geometry.rs"]
+pub mod arena_geometry;
+#[path = "domain/arena_geometry_estimate.rs"]
+pub mod arena_geometry_estimate;
 #[path = "domain/boost_pad_locations.rs"]
 pub mod boost_pad_locations;
 #[path = "domain/boost_units.rs"]
@@ -234,6 +238,8 @@ pub mod ballistics {
     pub use crate::util::ballistics::*;
 }
 
+pub use crate::arena_geometry::*;
+pub use crate::arena_geometry_estimate::*;
 pub use crate::ballistics::*;
 pub use crate::boost_units::*;
 pub use crate::clip::*;

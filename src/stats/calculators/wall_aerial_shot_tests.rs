@@ -214,6 +214,34 @@ fn records_wall_aerial_shot_at_the_shooting_touch() {
 }
 
 #[test]
+fn rejects_shooting_touch_with_wheels_back_on_the_wall() {
+    let mut calculator = WallAerialShotCalculator::new();
+    take_off_from_left_wall(&mut calculator);
+    step(
+        &mut calculator,
+        3,
+        0.4,
+        &players_on_wall(glam::Vec3::new(4080.0, 0.0, 330.0)),
+        Step {
+            touches: vec![touch(1, 3, 0.4)],
+            ..Step::default()
+        },
+    );
+    step(
+        &mut calculator,
+        4,
+        0.7,
+        &players(glam::Vec3::new(3350.0, 0.0, 340.0)),
+        Step {
+            shot: true,
+            ..Step::default()
+        },
+    );
+
+    assert!(calculator.events().is_empty());
+}
+
+#[test]
 fn rejects_wall_aerial_shot_whose_shooting_touch_preceded_the_takeoff() {
     let player = boxcars::RemoteId::Steam(1);
     let mut calculator = WallAerialShotCalculator::new();

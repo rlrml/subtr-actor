@@ -2758,3 +2758,135 @@ fn bump_initiator_is_the_car_driving_into_the_other() {
         assert_eq!(events[0].victim, boxcars::RemoteId::Steam(victim));
     }
 }
+
+#[test]
+fn bump_detector_detects_oblique_corner_clip_along_converging_approach_axis() {
+    let mut calculator = BumpCalculator::new();
+    let p1 = boxcars::RemoteId::Steam(1);
+    let p2 = boxcars::RemoteId::Steam(2);
+
+    // Two cars converge head-on along Y while offset laterally in X, clipping
+    // corners at tight gap (`<= 10 uu`). The OBB closest-point normal is nearly
+    // lateral (+X), while the mutual impulse arrests their +Y/-Y approach.
+    let timeline = [
+        (
+            glam::Vec3::new(-2558.0, -1147.0, 51.0),
+            glam::Vec3::new(743.0, 1624.0, -224.0),
+            glam::Vec3::new(-2416.0, -1069.0, 17.0),
+            glam::Vec3::new(230.0, -1106.0, 0.0),
+        ),
+        (
+            glam::Vec3::new(-2531.0, -1090.0, 42.0),
+            glam::Vec3::new(743.0, 1624.0, -224.0),
+            glam::Vec3::new(-2395.0, -1085.0, 20.0),
+            glam::Vec3::new(230.0, -1106.0, 0.0),
+        ),
+        (
+            glam::Vec3::new(-2495.0, -1013.0, 31.0),
+            glam::Vec3::new(819.0, 1560.0, -231.0),
+            glam::Vec3::new(-2367.0, -1107.0, 24.0),
+            glam::Vec3::new(677.0, -131.0, 123.0),
+        ),
+        (
+            glam::Vec3::new(-2381.0, -921.0, 18.0),
+            glam::Vec3::new(1543.0, 1193.0, -100.0),
+            glam::Vec3::new(-2323.0, -1127.0, 30.0),
+            glam::Vec3::new(542.0, -356.0, 49.0),
+        ),
+        (
+            glam::Vec3::new(-2355.0, -902.0, 17.0),
+            glam::Vec3::new(1561.0, 1169.0, -55.0),
+            glam::Vec3::new(-2314.0, -1134.0, 31.0),
+            glam::Vec3::new(528.0, -390.0, 33.0),
+        ),
+    ];
+
+    for (idx, (pos1, vel1, pos2, vel2)) in timeline.into_iter().enumerate() {
+        let mut s1 = player(1, true, pos1, vel1);
+        let mut s2 = player(2, false, pos2, vel2);
+        if let Some(rb) = s1.rigid_body.as_mut() {
+            rb.rotation = glam_to_quat(&glam::Quat::from_rotation_z(1.14));
+        }
+        if let Some(rb) = s2.rigid_body.as_mut() {
+            rb.rotation = glam_to_quat(&glam::Quat::from_rotation_z(-1.37));
+        }
+        calculator
+            .update(
+                &frame_dt(idx, idx as f32 * 0.049, 0.049),
+                &players(vec![s1, s2]),
+                &FrameEventsState::default(),
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+    }
+    calculator.finish();
+
+    assert_eq!(calculator.events().len(), 1, "{:?}", calculator.events());
+    assert_eq!(calculator.events()[0].initiator, p1);
+    assert_eq!(calculator.events()[0].victim, p2);
+}
+
+#[test]
+fn bump_detector_rejects_loose_gap_overhead_ball_hit_despite_converging_approach() {
+    let mut calculator = BumpCalculator::new();
+
+    // Car 2 flies 100+ uu above Car 1 (`gap > 15 uu`) and decelerates from
+    // hitting the ball while Car 1 turns underneath. Loose-gap contacts must not
+    // use the converging approach axis to turn an overhead ball hit into a bump.
+    let timeline = [
+        (
+            glam::Vec3::new(-3531.0, 4344.0, 53.0),
+            glam::Vec3::new(1754.0, 1251.0, -221.0),
+            glam::Vec3::new(-3296.0, 4521.0, 142.0),
+            glam::Vec3::new(-1420.0, -682.0, 273.0),
+            glam::Vec3::new(-3240.0, 4660.0, 160.0),
+        ),
+        (
+            glam::Vec3::new(-3420.0, 4408.0, 39.0),
+            glam::Vec3::new(1754.0, 1251.0, -221.0),
+            glam::Vec3::new(-3366.0, 4480.0, 145.0),
+            glam::Vec3::new(-1034.0, -600.0, 3.0),
+            glam::Vec3::new(-3300.0, 4680.0, 200.0),
+        ),
+        (
+            glam::Vec3::new(-3347.0, 4452.0, 29.0),
+            glam::Vec3::new(1914.0, 918.0, -223.0),
+            glam::Vec3::new(-3397.0, 4462.0, 144.0),
+            glam::Vec3::new(-1034.0, -600.0, 3.0),
+            glam::Vec3::new(-3360.0, 4740.0, 240.0),
+        ),
+        (
+            glam::Vec3::new(-3245.0, 4489.0, 21.0),
+            glam::Vec3::new(1914.0, 918.0, -223.0),
+            glam::Vec3::new(-3444.0, 4435.0, 144.0),
+            glam::Vec3::new(-1034.0, -600.0, -15.0),
+            glam::Vec3::new(-3440.0, 4810.0, 280.0),
+        ),
+    ];
+
+    for (idx, (pos1, vel1, pos2, vel2, ball_pos)) in timeline.into_iter().enumerate() {
+        let ball = BallFrameState::Present(BallSample {
+            rigid_body: rigid_body(ball_pos, glam::Vec3::ZERO),
+        });
+        calculator
+            .update_with_context(
+                &frame_dt(idx, idx as f32 * 0.049, 0.049),
+                &ball,
+                &players(vec![
+                    player(1, true, pos1, vel1),
+                    player(2, false, pos2, vel2),
+                ]),
+                &FrameEventsState::default(),
+                &FiftyFiftyState::default(),
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+    }
+    calculator.finish();
+
+    assert!(
+        calculator.events().is_empty(),
+        "loose-gap overhead ball hit must not emit a bump: {:?}",
+        calculator.events()
+    );
+}
