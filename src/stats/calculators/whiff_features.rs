@@ -19,8 +19,6 @@ const LOOKBACK_SECONDS: f64 = 2.0;
 const HISTORY_SECONDS: f64 = LOOKBACK_SECONDS + WHIFF_RESOLUTION_DELAY_SECONDS + 0.3;
 const APPROACH_FAR_GAP: f64 = 1000.0;
 const NO_TOUCH: f64 = 9.0;
-const FIELD_HALF_X: f64 = 4096.0;
-const FIELD_HALF_Y: f64 = 5120.0;
 const AIRBORNE_Z: f64 = 60.0;
 const BALL_RADIUS: f64 = 92.75;
 const GRAVITY: DVec3 = DVec3::new(0.0, 0.0, -650.0);
@@ -212,9 +210,15 @@ pub(crate) struct WhiffHistory {
     /// Sequence number of `frames[0]`.
     base_seq: usize,
     slots: Vec<(PlayerId, bool)>,
+    arena: ArenaGeometry,
 }
 
 impl WhiffHistory {
+    /// The arena `wall_distance` is measured against.
+    pub(crate) fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
+    }
+
     pub(crate) fn slot_player(&self, slot: usize) -> &(PlayerId, bool) {
         &self.slots[slot]
     }
@@ -518,7 +522,9 @@ impl View<'_> {
         set(
             "wall_distance",
             if finite3(pos) {
-                (FIELD_HALF_X - pos.x.abs()).min(FIELD_HALF_Y - pos.y.abs())
+                let arena = &self.history.arena;
+                (f64::from(arena.side_wall_x) - pos.x.abs())
+                    .min(f64::from(arena.back_wall_y) - pos.y.abs())
             } else {
                 f64::NAN
             },

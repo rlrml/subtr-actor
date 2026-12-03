@@ -36,6 +36,10 @@ impl AnalysisNode for BallThirdNode {
         crate::stats::calculators::BALL_THIRD_EMITTED_EVENTS
     }
 
+    fn on_arena_geometry(&mut self, arena: &ArenaGeometry) {
+        self.calculator.set_arena_geometry(*arena);
+    }
+
     fn dependencies(&self) -> NodeDependencies {
         vec![
             frame_info_dependency(),

@@ -1,4 +1,4 @@
-use crate::{SubtrActorError, SubtrActorErrorVariant, SubtrActorResult};
+use crate::{BallShape, SubtrActorError, SubtrActorErrorVariant, SubtrActorResult};
 
 pub fn vec_to_glam(v: &boxcars::Vector3f) -> glam::f32::Vec3 {
     glam::f32::Vec3::new(v.x, v.y, v.z)
@@ -684,8 +684,45 @@ pub fn car_hitbox_ball_contact_gap(
     player_body: &boxcars::RigidBody,
     hitbox: CarHitbox,
 ) -> Option<f32> {
-    car_hitbox_distance(ball_position, player_body, hitbox)
-        .map(|center_distance| (center_distance - BALL_COLLISION_RADIUS).max(0.0))
+    car_hitbox_ball_shape_contact_gap(&BallShape::STANDARD, ball_position, player_body, hitbox)
+}
+
+/// Gap between the surface of `ball` centered at `ball_position` and a car's
+/// hitbox; negative when they overlap.
+pub fn car_hitbox_ball_shape_gap(
+    ball: &BallShape,
+    ball_position: glam::Vec3,
+    player_body: &boxcars::RigidBody,
+    hitbox: CarHitbox,
+) -> Option<f32> {
+    car_hitbox_contact_estimate(ball_position, player_body, hitbox)
+        .map(|estimate| contact_estimate_ball_shape_gap(ball, &estimate, player_body, hitbox))
+}
+
+/// Gap between `ball`'s surface and the hitbox of a contact estimate. The
+/// puck lies flat in the world whatever the car's rotation.
+pub(crate) fn contact_estimate_ball_shape_gap(
+    ball: &BallShape,
+    estimate: &CarHitboxContactEstimate,
+    player_body: &boxcars::RigidBody,
+    hitbox: CarHitbox,
+) -> f32 {
+    let offset = estimate.local_ball_position - estimate.local_contact_point;
+    if ball.is_sphere() {
+        return ball.surface_gap(offset);
+    }
+    let hitbox_rotation = glam::Quat::from_rotation_y(hitbox.angle.to_radians());
+    ball.surface_gap(quat_to_glam(&player_body.rotation) * (hitbox_rotation * offset))
+}
+
+/// [`car_hitbox_ball_contact_gap`] for a ball of the given shape.
+pub fn car_hitbox_ball_shape_contact_gap(
+    ball: &BallShape,
+    ball_position: glam::Vec3,
+    player_body: &boxcars::RigidBody,
+    hitbox: CarHitbox,
+) -> Option<f32> {
+    car_hitbox_ball_shape_gap(ball, ball_position, player_body, hitbox).map(|gap| gap.max(0.0))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1062,14 +1099,22 @@ pub fn touch_candidate_contact_gap_rank_with_hitbox(
     player_body: &boxcars::RigidBody,
     hitbox: CarHitbox,
 ) -> Option<(f32, f32)> {
-    touch_candidate_rank_with_hitbox(ball_body, player_body, hitbox).map(
-        |(closest_center_distance, current_center_distance)| {
-            (
-                (closest_center_distance - BALL_COLLISION_RADIUS).max(0.0),
-                (current_center_distance - BALL_COLLISION_RADIUS).max(0.0),
-            )
-        },
-    )
+    touch_candidate_contact_gap_rank_for_ball(&BallShape::STANDARD, ball_body, player_body, hitbox)
+}
+
+/// [`touch_candidate_contact_gap_rank_with_hitbox`] for a ball of the given
+/// shape: the closest and current gaps between its surface and the hitbox.
+pub fn touch_candidate_contact_gap_rank_for_ball(
+    ball: &BallShape,
+    ball_body: &boxcars::RigidBody,
+    player_body: &boxcars::RigidBody,
+    hitbox: CarHitbox,
+) -> Option<(f32, f32)> {
+    let gap = |ball_body: &boxcars::RigidBody, player_body: &boxcars::RigidBody| {
+        car_hitbox_ball_shape_gap(ball, vec_to_glam(&ball_body.location), player_body, hitbox)
+    };
+    touch_candidate_rank_by(ball_body, player_body, gap)
+        .map(|(closest_gap, current_gap)| (closest_gap.max(0.0), current_gap.max(0.0)))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1133,29 +1178,36 @@ pub fn touch_candidate_rank_with_hitbox(
     player_body: &boxcars::RigidBody,
     hitbox: CarHitbox,
 ) -> Option<(f32, f32)> {
+    touch_candidate_rank_by(ball_body, player_body, |ball_body, player_body| {
+        car_hitbox_distance(vec_to_glam(&ball_body.location), player_body, hitbox)
+    })
+}
+
+/// The closest a measure of the ball against the car gets around the current
+/// sample, extrapolating both bodies a little back and forward, and its
+/// current value.
+fn touch_candidate_rank_by(
+    ball_body: &boxcars::RigidBody,
+    player_body: &boxcars::RigidBody,
+    measure: impl Fn(&boxcars::RigidBody, &boxcars::RigidBody) -> Option<f32>,
+) -> Option<(f32, f32)> {
     const TOUCH_LOOKBACK_SECONDS: f32 = 0.12;
     const TOUCH_LOOKAHEAD_SECONDS: f32 = 0.03;
     const TOUCH_RANK_SAMPLES: usize = 9;
 
-    let current_distance =
-        car_hitbox_distance(vec_to_glam(&ball_body.location), player_body, hitbox)?;
+    let current = measure(ball_body, player_body)?;
 
-    let mut closest_distance = current_distance;
+    let mut closest = current;
     for sample_index in 0..=TOUCH_RANK_SAMPLES {
         let sample_fraction = sample_index as f32 / TOUCH_RANK_SAMPLES as f32;
         let sample_time = -TOUCH_LOOKBACK_SECONDS
             + sample_fraction * (TOUCH_LOOKBACK_SECONDS + TOUCH_LOOKAHEAD_SECONDS);
         let sample_ball_body = apply_velocities_to_rigid_body(ball_body, sample_time);
         let sample_player_body = apply_velocities_to_rigid_body(player_body, sample_time);
-        let sample_distance = car_hitbox_distance(
-            vec_to_glam(&sample_ball_body.location),
-            &sample_player_body,
-            hitbox,
-        )?;
-        closest_distance = closest_distance.min(sample_distance);
+        closest = closest.min(measure(&sample_ball_body, &sample_player_body)?);
     }
 
-    Some((closest_distance, current_distance))
+    Some((closest, current))
 }
 
 fn apply_angular_velocity(rigid_body: &boxcars::RigidBody, time_delta: f32) -> boxcars::Quaternion {

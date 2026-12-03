@@ -1469,3 +1469,23 @@ fn multiple_completed_dribbles_retain_distinct_completed_previews() {
     assert_approx(second.ball_advance, 800.0);
     assert_approx(second.ball_distance, 1000.0);
 }
+
+#[test]
+fn a_dribble_started_on_a_dropshot_slanted_wall_comes_off_the_wall() {
+    // On a slanted wall of the hexagon, far from both its x and y extents.
+    let arena = ArenaGeometry::DROPSHOT;
+    let (wall, outward, distance) = arena.nearest_wall(glam::Vec3::new(3500.0, 2000.0, 400.0));
+    assert_eq!(wall, ArenaWall::Corner);
+    let start = glam::Vec3::new(3500.0, 2000.0, 400.0) + outward * (distance - 40.0);
+    assert_eq!(
+        AirDribblePolicy::origin(&arena, start),
+        AirDribbleOrigin::WallToAir
+    );
+    assert_eq!(
+        AirDribblePolicy::origin(
+            &ArenaGeometry::STANDARD_SOCCAR,
+            glam::Vec3::new(1500.0, 2000.0, 400.0)
+        ),
+        AirDribbleOrigin::GroundToAir
+    );
+}

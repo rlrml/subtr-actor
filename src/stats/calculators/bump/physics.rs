@@ -13,16 +13,19 @@ use super::{
     BUMP_ONE_SIDED_POP_MIN_VICTIM_PUSH, BUMP_ONE_SIDED_POP_MIN_Z, BumpEvent,
     CAR_FLOOR_LANDING_MAX_Z, CAR_GRAVITY_Z, EvaluatedBumpCandidate, PendingBumpContact,
 };
-use crate::stats::calculators::wall_aerial::wall_aerial_surface_contact;
-use crate::stats::calculators::wall_outward_normal_and_distance;
-use crate::{CarHitbox, car_hitbox_min_world_z, quat_to_glam, vec_to_glam};
+use crate::stats::calculators::wall_aerial::arena_wall_aerial_surface_contact;
+use crate::{
+    ArenaGeometry, CarHitbox, STANDARD_GOAL_LINE_Y, STANDARD_GOAL_MOUTH_HALF_WIDTH_X,
+    STANDARD_GOAL_MOUTH_HEIGHT_Z, car_hitbox_min_world_z, quat_to_glam, vec_to_glam,
+};
 
-// Arena geometry constants (standard Soccar field in Unreal units).
-const ARENA_HALF_LENGTH_Y: f32 = 5120.0;
-const ARENA_GOAL_BACK_Y: f32 = 6000.0;
-const ARENA_GOAL_HALF_WIDTH_X: f32 = 893.0;
-const ARENA_GOAL_HEIGHT_Z: f32 = 642.0;
-const ARENA_CEILING_Z: f32 = 2044.0;
+/// Goal interior bounds, relative to the goal mouth.
+const GOAL_MOUTH_X_MARGIN: f32 = 893.0 - STANDARD_GOAL_MOUTH_HALF_WIDTH_X;
+const GOAL_MOUTH_Z_MARGIN: f32 = 642.0 - STANDARD_GOAL_MOUTH_HEIGHT_Z;
+const GOAL_DEPTH_Y: f32 = 6000.0 - STANDARD_GOAL_LINE_Y;
+/// How far in front of the end wall a goal line can sit and still be a mouth
+/// set into that wall.
+const GOAL_MOUTH_IN_END_WALL_TOLERANCE: f32 = 100.0;
 const WALL_SURFACE_PROXIMITY_MAX: f32 = 82.0;
 const WALL_RAMP_PROXIMITY_MAX: f32 = 135.0;
 const CEILING_SURFACE_PROXIMITY_MAX: f32 = 80.0;
@@ -52,6 +55,7 @@ struct MeasuredCarImpulse {
 /// unrelated kicks at different times can never be merged into a fake mutual
 /// collision.
 pub(super) fn evaluate_pending_bump(
+    arena: &ArenaGeometry,
     resolved_frame: usize,
     resolved_time: f32,
     pending: &PendingBumpContact,
@@ -132,6 +136,7 @@ pub(super) fn evaluate_pending_bump(
         }
 
         let imp_a = measure_car_impulse_at(
+            arena,
             &pending.pre_body_a,
             pending.pre_time,
             pending.hitbox_a,
@@ -143,6 +148,7 @@ pub(super) fn evaluate_pending_bump(
             centirad_scale,
         );
         let imp_b = measure_car_impulse_at(
+            arena,
             &pending.pre_body_b,
             pending.pre_time,
             pending.hitbox_b,
@@ -498,6 +504,7 @@ fn is_clear_one_sided_launch(
 
 #[allow(clippy::too_many_arguments)]
 fn measure_car_impulse_at(
+    arena: &ArenaGeometry,
     pre_body: &boxcars::RigidBody,
     pre_time: f32,
     hitbox: CarHitbox,
@@ -535,7 +542,7 @@ fn measure_car_impulse_at(
 
     // Remove velocity changes explained by actual floor, wall, ramp, or ceiling contact.
     dv = subtract_arena_surface_bounce(
-        pre_body, post_body, hitbox, pre_pos, pre_vel, post_pos, dt, dv,
+        arena, pre_body, post_body, hitbox, pre_pos, pre_vel, post_pos, dt, dv,
     );
 
     // Discount smooth ground steering/turning when the car stays grounded.
@@ -562,7 +569,7 @@ fn measure_car_impulse_at(
 
     // RocketSim `BumpCar` applies lift along the victim's surface up-axis when
     // grounded/on-wall, or world +Z when airborne.
-    let pre_on_wall = wall_aerial_surface_contact(pre_body).is_some();
+    let pre_on_wall = arena_wall_aerial_surface_contact(arena, pre_body).is_some();
     let lift_axis = if pre_grounded || pre_on_wall {
         let up = quat_to_glam(&pre_body.rotation) * glam::Vec3::Z;
         if up.length_squared() > 0.5 {
@@ -599,13 +606,13 @@ fn measure_car_impulse_at(
 }
 
 /// Compensates velocity changes explained by genuine contact with arena
-/// surfaces (floor landing, curved Soccar walls/corners via
-/// `wall_outward_normal_and_distance`, goal interiors, curved wall-base ramps,
+/// surfaces (floor landing, the arena's walls and corners via
+/// [`ArenaGeometry::nearest_wall`], goal interiors, curved wall-base ramps,
 /// and ceiling). Tightly gated on surface proximity so mid-field collisions
-/// ~150 uu from a wall are never falsely subtracted, and non-standard arenas
-/// outside Soccar bounds are left untouched.
+/// ~150 uu from a wall are never falsely subtracted.
 #[allow(clippy::too_many_arguments)]
-fn subtract_arena_surface_bounce(
+pub(super) fn subtract_arena_surface_bounce(
+    arena: &ArenaGeometry,
     pre_body: &boxcars::RigidBody,
     post_body: &boxcars::RigidBody,
     hitbox: CarHitbox,
@@ -627,18 +634,25 @@ fn subtract_arena_surface_bounce(
     }
 
     // 2. Walls, curved corners, and goal interior surfaces.
-    let (outward_pre, dist_pre) = wall_outward_normal_and_distance(pre_pos);
-    let (outward_post, dist_post) = wall_outward_normal_and_distance(post_pos);
+    let (_, outward_pre, dist_pre) = arena.nearest_wall(pre_pos);
+    let (_, outward_post, dist_post) = arena.nearest_wall(post_pos);
     let min_wall_dist = dist_pre.min(dist_post);
 
-    let in_goal_mouth =
-        post_pos.x.abs() < ARENA_GOAL_HALF_WIDTH_X && post_pos.z < ARENA_GOAL_HEIGHT_Z;
-    let in_goal_interior = in_goal_mouth
-        && post_pos.y.abs() > ARENA_HALF_LENGTH_Y - 60.0
-        && post_pos.y.abs() <= ARENA_GOAL_BACK_Y + 40.0;
+    let goal_mouth = arena.goal_mouth();
+    let goal_half_width_x = goal_mouth.map(|mouth| mouth.half_width_x + GOAL_MOUTH_X_MARGIN);
+    let goal_back_y = goal_mouth.map(|mouth| mouth.line_y + GOAL_DEPTH_Y);
+    let in_goal_mouth = goal_mouth.is_some_and(|mouth| {
+        post_pos.x.abs() < mouth.half_width_x + GOAL_MOUTH_X_MARGIN
+            && post_pos.z < mouth.height_z + GOAL_MOUTH_Z_MARGIN
+    });
+    let in_goal_interior = goal_mouth.is_some_and(|mouth| {
+        in_goal_mouth
+            && post_pos.y.abs() > mouth.line_y - 60.0
+            && post_pos.y.abs() <= mouth.line_y + GOAL_DEPTH_Y + 40.0
+    });
 
-    // If the car is significantly outside standard Soccar bounds and not inside
-    // a goal (e.g. Dropshot / Throwback / custom map), skip Soccar wall math.
+    // If the car is significantly outside the arena's walls and not inside a
+    // goal (e.g. a custom map), skip the wall math.
     if min_wall_dist < -35.0 && !in_goal_interior {
         return dv;
     }
@@ -652,18 +666,20 @@ fn subtract_arena_surface_bounce(
         }
     };
 
-    if in_goal_interior {
-        // Inside the goal: check the actual goal back wall (|y| = 6000) and goal
-        // side walls (|x| = 893), never the main field back-wall plane at 5120.
-        let back_pre = ARENA_GOAL_BACK_Y - pre_pos.y.abs();
-        let back_post = ARENA_GOAL_BACK_Y - post_pos.y.abs();
+    if let (true, Some(goal_half_width_x), Some(goal_back_y)) =
+        (in_goal_interior, goal_half_width_x, goal_back_y)
+    {
+        // Inside the goal: check the goal's own back and side walls, never the
+        // field's back-wall plane.
+        let back_pre = goal_back_y - pre_pos.y.abs();
+        let back_post = goal_back_y - post_pos.y.abs();
         if back_pre.min(back_post) <= WALL_SURFACE_PROXIMITY_MAX && back_pre.min(back_post) >= -25.0
         {
             let sign_y = if post_pos.y >= 0.0 { -1.0 } else { 1.0 };
             push_surface(glam::Vec3::new(0.0, sign_y, 0.0), back_pre, back_post);
         }
-        let side_pre = ARENA_GOAL_HALF_WIDTH_X - pre_pos.x.abs();
-        let side_post = ARENA_GOAL_HALF_WIDTH_X - post_pos.x.abs();
+        let side_pre = goal_half_width_x - pre_pos.x.abs();
+        let side_post = goal_half_width_x - post_pos.x.abs();
         if side_pre.min(side_post) <= WALL_SURFACE_PROXIMITY_MAX && side_pre.min(side_post) >= -25.0
         {
             let sign_x = if post_pos.x >= 0.0 { -1.0 } else { 1.0 };
@@ -676,22 +692,26 @@ fn subtract_arena_surface_bounce(
             outward_pre
         };
         let is_back_surface = outward.y.abs() > outward.x.abs();
-        let excluded_by_goal_mouth = is_back_surface && in_goal_mouth;
+        // A goal standing in front of the end wall (Throwback) leaves it solid.
+        let mouth_in_back_wall = goal_mouth.is_some_and(|mouth| {
+            mouth.line_y >= arena.back_wall_y - GOAL_MOUTH_IN_END_WALL_TOLERANCE
+        });
+        let excluded_by_goal_mouth = is_back_surface && in_goal_mouth && mouth_in_back_wall;
         if !excluded_by_goal_mouth && min_wall_dist <= WALL_RAMP_PROXIMITY_MAX {
             push_surface(-outward, dist_pre, dist_post);
         }
     }
 
     // 3. Ceiling.
-    let ceil_pre = ARENA_CEILING_Z - pre_pos.z;
-    let ceil_post = ARENA_CEILING_Z - post_pos.z;
+    let ceil_pre = arena.ceiling_z - pre_pos.z;
+    let ceil_post = arena.ceiling_z - post_pos.z;
     if ceil_pre.min(ceil_post) <= CEILING_SURFACE_PROXIMITY_MAX && ceil_pre.min(ceil_post) >= -25.0
     {
         push_surface(glam::Vec3::new(0.0, 0.0, -1.0), ceil_pre, ceil_post);
     }
 
     let post_up = quat_to_glam(&post_body.rotation) * glam::Vec3::Z;
-    let pre_on_wall = wall_aerial_surface_contact(pre_body).is_some();
+    let pre_on_wall = arena_wall_aerial_surface_contact(arena, pre_body).is_some();
 
     for &(inward_normal, pre_d, post_d) in &wall_normals[..wall_count] {
         let into_surface_speed = -pre_vel.dot(inward_normal);

@@ -19,6 +19,7 @@ import { EffectsManager } from "./managers/EffectsManager.js";
 import { HitboxManager } from "./managers/HitboxManager.js";
 import type { SubtrActorPlayer } from "./adapter/SubtrActorPlayer.js";
 import { createBoostPadsPlugin } from "./plugins/boost-pads.js";
+import { estimateGroundHeight, STANDARD_SOCCAR_ARENA, type ReplayArena } from "../replay-arena";
 // Timeline projection / skip-window semantics are @rlrml/player's own
 // ReplayModel utilities, so both players agree on what gets skipped and how
 // replay time maps onto the (skip-aware) timeline.
@@ -107,10 +108,10 @@ const FREE_CAMERA_TARGET_EPSILON_SQ = 16;
 const FREE_CAMERA_UP_EPSILON_RAD = 0.003;
 const FREE_CAMERA_FOV_EPSILON = 0.05;
 const FREE_CAMERA_FIT_MARGIN = 1.08;
-const SOCCAR_HALF_X_UU = 4120;
-const SOCCAR_HALF_Y_UU = 5140;
-const SOCCAR_CAMERA_FIT_MIN_Y_UU = 0;
-const SOCCAR_CAMERA_FIT_MAX_Y_UU = 2200;
+const CAMERA_FIT_WALL_MARGIN_UU = 24;
+const CAMERA_FIT_CEILING_MARGIN_UU = 156;
+const DEFAULT_CAMERA_OFFSET = new THREE.Vector3(0, 4000, 6000);
+const DEFAULT_CAMERA_TARGET = new THREE.Vector3(0, 200, 0);
 const OVERHEAD_TARGET = new THREE.Vector3(0, 700, 0);
 const OVERHEAD_UP = new THREE.Vector3(-1, 0, 0);
 const OVERHEAD_FORWARD = new THREE.Vector3(0, -1, 0);
@@ -118,12 +119,19 @@ const SIDE_TARGET = new THREE.Vector3(0, 900, 0);
 const SIDE_UP = new THREE.Vector3(0, 1, 0);
 const SIDE_FORWARD = new THREE.Vector3(9600, -5500, 12600).normalize();
 
-function getFreeCameraPreset(preset: PlayerFreeCameraPreset, aspect: number): FreeCameraTransition {
+function getFreeCameraPreset(
+  preset: PlayerFreeCameraPreset,
+  aspect: number,
+  arena: ReplayArena,
+): FreeCameraTransition {
   const fitAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
-  const target = preset === "overhead" ? OVERHEAD_TARGET.clone() : SIDE_TARGET.clone();
+  const target = (preset === "overhead" ? OVERHEAD_TARGET : SIDE_TARGET)
+    .clone()
+    .add(new THREE.Vector3(0, arena.floor_z, 0));
   const up = preset === "overhead" ? OVERHEAD_UP.clone() : SIDE_UP.clone();
   const forward = preset === "overhead" ? OVERHEAD_FORWARD.clone() : SIDE_FORWARD.clone();
   const distance = getFreeCameraFitDistance({
+    arena,
     aspect: fitAspect,
     fov: FREE_CAMERA_FOV,
     forward,
@@ -141,6 +149,7 @@ function getFreeCameraPreset(preset: PlayerFreeCameraPreset, aspect: number): Fr
 }
 
 function getFreeCameraFitDistance(options: {
+  arena: ReplayArena;
   aspect: number;
   fov: number;
   forward: THREE.Vector3;
@@ -148,7 +157,10 @@ function getFreeCameraFitDistance(options: {
   target: THREE.Vector3;
   up: THREE.Vector3;
 }): number {
-  const { aspect, fov, forward, margin, target, up } = options;
+  const { arena, aspect, fov, forward, margin, target, up } = options;
+  const halfX = arena.side_wall_x + CAMERA_FIT_WALL_MARGIN_UU;
+  const halfZ = arena.back_wall_y + CAMERA_FIT_WALL_MARGIN_UU;
+  const maxY = arena.ceiling_z + CAMERA_FIT_CEILING_MARGIN_UU;
   const cameraForward = forward.clone().normalize();
   const right = new THREE.Vector3().crossVectors(cameraForward, up).normalize();
   const cameraUp = new THREE.Vector3().crossVectors(right, cameraForward).normalize();
@@ -156,9 +168,9 @@ function getFreeCameraFitDistance(options: {
   const tanHorizontal = tanVertical * aspect;
   let requiredDistance = 1;
 
-  for (const x of [-SOCCAR_HALF_X_UU, SOCCAR_HALF_X_UU]) {
-    for (const y of [SOCCAR_CAMERA_FIT_MIN_Y_UU, SOCCAR_CAMERA_FIT_MAX_Y_UU]) {
-      for (const z of [-SOCCAR_HALF_Y_UU, SOCCAR_HALF_Y_UU]) {
+  for (const x of [-halfX, halfX]) {
+    for (const y of [arena.floor_z, maxY]) {
+      for (const z of [-halfZ, halfZ]) {
         const relative = new THREE.Vector3(x, y, z).sub(target);
         const horizontal = Math.abs(relative.dot(right));
         const vertical = Math.abs(relative.dot(cameraUp));
@@ -336,6 +348,7 @@ export class ReplayPlayer extends EventTarget {
     if (options.motionInterpolation) {
       this.setMotionInterpolation(options.motionInterpolation);
     }
+    this.actorManager.setBallShape(this.replay?.ballShape);
     this.actorManager.initFromFramework(adapter);
     this.actorManager.initInterpolants(adapter.getTimelines());
     // Hitbox wireframes (driven by the hitboxWireframesEnabled /
@@ -353,19 +366,12 @@ export class ReplayPlayer extends EventTarget {
     // Default zoomSpeed (1) feels glacial at field scale — viewing distances are
     // thousands of UU, so each wheel notch barely moves the camera.
     this.controls.zoomSpeed = 2.5;
-    this.camera.position.set(0, 4000, 6000);
-    this.controls.target.set(0, 200, 0);
-    this.controls.update();
+    this.frameDefaultCamera();
 
     this.replayRoot = createReplayRoot(this.scene);
     this.sceneState = this.createSceneState();
 
-    this.ready = Promise.all([
-      this.arenaManager.loadArenaMeshes().catch((e: unknown) => {
-        console.warn("[player] arena load failed", e);
-      }),
-      this.prepareReplayAssets(),
-    ]).then(() => {
+    this.ready = Promise.all([this.loadReplayArena(), this.prepareReplayAssets()]).then(() => {
       this.markReady();
     });
 
@@ -431,8 +437,12 @@ export class ReplayPlayer extends EventTarget {
     this.hitboxManager.reset();
     this.actorManager.reset();
 
+    const previousArena = this.arena;
     this.adapter = adapter;
     this.replay = replay;
+    if (JSON.stringify(this.arena) !== JSON.stringify(previousArena)) {
+      this.frameDefaultCamera();
+    }
     this.updateReplayGameStates();
     this.timelineSegmentsCacheKey = null;
     this.timelineSegmentsCache = [];
@@ -441,6 +451,7 @@ export class ReplayPlayer extends EventTarget {
     this.hitboxesActive = false;
     this.freeCameraTransition = null;
 
+    this.actorManager.setBallShape(this.replay?.ballShape);
     this.actorManager.initFromFramework(adapter);
     this.actorManager.initInterpolants(adapter.getTimelines());
     this.syncGoalEvents();
@@ -460,7 +471,7 @@ export class ReplayPlayer extends EventTarget {
     const startTime = options.currentTime ?? 0;
     this.seekInternal(Number.isFinite(startTime) ? startTime : 0);
     this.readyResolved = false;
-    this.ready = this.prepareReplayAssets().then(() => {
+    this.ready = Promise.all([this.loadReplayArena(), this.prepareReplayAssets()]).then(() => {
       if (generation === this.replaceGeneration) this.markReady();
     });
     await this.ready;
@@ -606,7 +617,7 @@ export class ReplayPlayer extends EventTarget {
     this.cameraViewModeValue = "free";
     this.attachmentTouched = true;
     this.syncCameraAttachment(); // leave follow mode if we were in it
-    const transition = getFreeCameraPreset(preset, this.camera.aspect);
+    const transition = getFreeCameraPreset(preset, this.camera.aspect, this.cameraFitArena);
     if (options.instant) {
       this.camera.position.copy(transition.position);
       this.controls.target.copy(transition.target);
@@ -916,6 +927,55 @@ export class ReplayPlayer extends EventTarget {
     }
   }
 
+  /** The arena of the current replay; standard Soccar when it names none. */
+  get arena(): ReplayArena | null {
+    const arena = this.replay?.arena;
+    return arena === undefined ? STANDARD_SOCCAR_ARENA : arena;
+  }
+
+  /**
+   * The extents free cameras frame: the arena, or a standard-sized space on
+   * the ground play happens on when the arena has no described shape.
+   */
+  private get cameraFitArena(): ReplayArena {
+    const arena = this.arena;
+    if (arena) return arena;
+    const groundHeight = this.groundHeight;
+    return {
+      ...STANDARD_SOCCAR_ARENA,
+      floor_z: groundHeight,
+      ceiling_z: groundHeight + STANDARD_SOCCAR_ARENA.ceiling_z,
+    };
+  }
+
+  /** Place the orbit camera where it takes in the whole arena. */
+  private frameDefaultCamera(): void {
+    const arena = this.cameraFitArena;
+    const scale = Math.max(
+      arena.side_wall_x / STANDARD_SOCCAR_ARENA.side_wall_x,
+      arena.back_wall_y / STANDARD_SOCCAR_ARENA.back_wall_y,
+    );
+    const ground = new THREE.Vector3(0, arena.floor_z, 0);
+    this.camera.position.copy(DEFAULT_CAMERA_OFFSET).multiplyScalar(scale).add(ground);
+    this.controls.target.copy(DEFAULT_CAMERA_TARGET).add(ground);
+    this.controls.update();
+  }
+
+  /** Height of the surface play happens on. */
+  private get groundHeight(): number {
+    const arena = this.arena;
+    if (arena) return arena.floor_z;
+    return this.replay ? estimateGroundHeight(this.replay.players) : 0;
+  }
+
+  private loadReplayArena(): Promise<void> {
+    return this.arenaManager
+      .setArena(this.arena, this.groundHeight, this.replay?.dropshotFloor ?? null)
+      .catch((e: unknown) => {
+        console.warn("[player] arena load failed", e);
+      });
+  }
+
   private prepareReplayAssets(): Promise<void> {
     return this.actorManager
       .waitForBallModel()
@@ -1220,6 +1280,7 @@ export class ReplayPlayer extends EventTarget {
       this.actorManager.updateAnimations(dt * this.speed);
     }
     this.actorManager.updateFromFramework(this.adapter, this.currentTime);
+    this.arenaManager.update(this.currentTime);
     this.updatePlayerStates();
     this.applyReplayBallCam();
     this.updateHitboxVisualization();

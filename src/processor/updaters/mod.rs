@@ -8,6 +8,7 @@
 //! - `boost` — boost amounts and boost-pad pickup/respawn events.
 //! - `goals` — goal detection and scoreboard updates.
 //! - `demolishes` — demolition (kill/death) events.
+//! - `dropshot` — Dropshot floor tile damage and repairs.
 //! - `camera` — coalesced per-player camera/driving state changes.
 //! - `player_stats` — replay-reported player stat events.
 //! - `tracking` — actor tracking and rigid-body bookkeeping.
@@ -21,6 +22,7 @@ use super::*;
 mod boost;
 mod camera;
 mod demolishes;
+mod dropshot;
 mod goals;
 mod mappings;
 mod player_stats;

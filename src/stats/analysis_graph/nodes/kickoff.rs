@@ -33,6 +33,10 @@ impl AnalysisNode for KickoffNode {
         crate::stats::calculators::KICKOFF_EMITTED_EVENTS
     }
 
+    fn on_arena_geometry(&mut self, arena: &ArenaGeometry) {
+        self.calculator.set_arena_geometry(*arena);
+    }
+
     fn dependencies(&self) -> NodeDependencies {
         vec![
             AnalysisDependency::required::<FrameInput>(),

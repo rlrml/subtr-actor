@@ -299,6 +299,7 @@ impl InFlightItem for PendingTouchBallMovementCredit {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TouchCalculator {
     arena: ArenaGeometry,
+    ball: BallShape,
     events: EventStream<TouchClassificationEvent>,
     ball_movement: InFlightLedger<PendingTouchBallMovementCredit>,
     active_touch_index_by_player: HashMap<PlayerId, usize>,
@@ -332,6 +333,10 @@ fn action_rank(action: Option<&str>) -> u8 {
 }
 
 impl TouchCalculator {
+    pub fn set_ball_shape(&mut self, ball: BallShape) {
+        self.ball = ball;
+    }
+
     pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
         self.arena = arena;
         self.intention_classifier.set_arena_geometry(arena);
@@ -494,6 +499,7 @@ impl TouchCalculator {
 
     fn controlled_touch_kind(
         arena: &ArenaGeometry,
+        ball_shape: &BallShape,
         ball: &BallFrameState,
         players: &PlayerFrameState,
         player_id: &PlayerId,
@@ -504,7 +510,7 @@ impl TouchCalculator {
             .iter()
             .find(|player| &player.player_id == player_id)
             .and_then(|player| {
-                BallCarryCalculator::carry_frame_sample(arena, player, ball)
+                BallCarryCalculator::carry_frame_sample(arena, ball_shape, player, ball)
                     .map(|sample| sample.kind)
             })
     }
@@ -573,7 +579,7 @@ impl TouchCalculator {
                 touch_event.dodge_contact || Self::player_dodge_active(players, player_id),
             );
             let controlled_touch_kind =
-                Self::controlled_touch_kind(&self.arena, ball, players, player_id);
+                Self::controlled_touch_kind(&self.arena, &self.ball, ball, players, player_id);
             let (role, play_depth) = rotation.current_role_and_depth(player_id);
             let classification = Self::classify_touch(
                 height_band,
@@ -795,6 +801,7 @@ impl TouchCalculator {
         }
 
         let mut resolved = Vec::new();
+        let ball_shape = self.ball;
         self.pending_dodge_upgrades.retain(|pending| {
             let lag_free = self.dodge_active_lag_free
                 || self.locally_simulated_dodge_player.as_ref() == Some(&pending.player_id);
@@ -812,7 +819,9 @@ impl TouchCalculator {
                 return false;
             }
             if Self::player_dodge_active(players, &pending.player_id) {
-                if !lag_free || Self::player_in_ball_contact(ball, players, &pending.player_id) {
+                if !lag_free
+                    || Self::player_in_ball_contact(&ball_shape, ball, players, &pending.player_id)
+                {
                     resolved.push(pending.touch_index);
                 }
                 return false;
@@ -827,6 +836,7 @@ impl TouchCalculator {
     }
 
     fn player_in_ball_contact(
+        ball_shape: &BallShape,
         ball: &BallFrameState,
         players: &PlayerFrameState,
         player_id: &PlayerId,
@@ -840,7 +850,7 @@ impl TouchCalculator {
             .find(|player| &player.player_id == player_id)
             .and_then(|player| {
                 let body = player.rigid_body.as_ref()?;
-                car_hitbox_ball_contact_gap(ball_position, body, player.hitbox)
+                car_hitbox_ball_shape_contact_gap(ball_shape, ball_position, body, player.hitbox)
             })
             .is_some_and(|gap| gap <= TouchCandidateScoring::DEFAULT.relaxed_contact_gap_threshold)
     }

@@ -32,16 +32,26 @@ const BACK_WALL_CONTACT_MARGIN: f32 = 120.0;
 /// Corner counterpart of the side/back wall contact bands, as a distance from
 /// the corner wall surface. Cars riding a corner keep their pivot ~17uu off it.
 const CORNER_WALL_CONTACT_MAX_DISTANCE: f32 = 120.0;
-/// Each corner wall blends into the flat walls through a rounded fillet; the
-/// radius is fitted to recorded wall rides (car pivots ~17uu off the surface
-/// all the way round).
-const CORNER_WALL_FILLET_RADIUS: f32 = 900.0;
+/// Radius of the rounding where two standard Soccar walls join, fitted to
+/// recorded wall rides (car pivots ~17uu off the surface all the way round).
+/// The collision mesh's own rounding is within 30uu of it.
+pub const STANDARD_ARENA_WALL_JOINT_RADIUS: f32 = 900.0;
+/// Radius of the quarter pipe where the standard Soccar walls meet the floor.
+pub const STANDARD_ARENA_FLOOR_RAMP_RADIUS: f32 = 256.0;
+/// Radius of the curve where the standard Soccar walls meet the ceiling.
+pub const STANDARD_ARENA_CEILING_RAMP_RADIUS: f32 = 512.0;
 const BACK_WALL_GOAL_MOUTH_MARGIN: f32 = 7.245;
 const CEILING_CONTACT_MAX_GAP: f32 = 90.0;
 const FIELD_THIRD_BOUNDARY_FRACTION: f32 = 2300.0 / STANDARD_GOAL_LINE_Y;
 /// A ball dropping toward a hoop counts as entering it once its center is
 /// this far above the rim.
 const HOOP_ENTRY_HEIGHT_ABOVE_RIM: f32 = STANDARD_BALL_RADIUS * 1.2;
+
+fn is_knockout_map_name(map_name: &str) -> bool {
+    map_name
+        .get(..3)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("ko_"))
+}
 
 /// Which of an arena's wall surfaces is nearest a position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +65,8 @@ pub enum ArenaWall {
 
 /// A Soccar goal: an opening in each end wall, or a free-standing frame in
 /// front of it.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export)]
 pub struct ArenaGoalMouth {
     /// Where a team scores. In front of the back wall when the goal is
     /// free-standing.
@@ -73,7 +84,8 @@ impl ArenaGoalMouth {
 
 /// A Hoops goal: an elliptical rim in front of each end wall that the ball
 /// drops through from above.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export)]
 pub struct ArenaHoop {
     pub center_y: f32,
     pub half_width_x: f32,
@@ -91,7 +103,8 @@ impl ArenaHoop {
 }
 
 /// How a team scores in an arena.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export)]
 pub enum ArenaGoal {
     Mouth(ArenaGoalMouth),
     Hoop(ArenaHoop),
@@ -99,13 +112,16 @@ pub enum ArenaGoal {
     Floor,
 }
 
-/// Flat-surface dimensions of an arena, in unreal units from the origin.
+/// The shape of an arena, in unreal units from the origin.
 ///
 /// The walls are flat side walls at `|x| = side_wall_x` and end walls at
 /// `|y| = back_wall_y`, joined by flat corner walls that run from
 /// `(side_wall_x, back_wall_y - corner_cut_y)` to
-/// `(side_wall_x - corner_cut_x, back_wall_y)` in each quadrant.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+/// `(side_wall_x - corner_cut_x, back_wall_y)` in each quadrant. Walls round
+/// into each other, and curve into the floor and the ceiling; those radii are
+/// taken from each arena's collision mesh.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export)]
 pub struct ArenaGeometry {
     pub floor_z: f32,
     pub ceiling_z: f32,
@@ -115,6 +131,12 @@ pub struct ArenaGeometry {
     pub corner_cut_x: f32,
     /// Length each corner wall cuts off the side wall it joins.
     pub corner_cut_y: f32,
+    /// Radius of the rounding where two walls join.
+    pub wall_joint_radius: f32,
+    /// Radius of the quarter pipe where the walls meet the floor.
+    pub floor_ramp_radius: f32,
+    /// Radius of the curve where the walls meet the ceiling.
+    pub ceiling_ramp_radius: f32,
     pub goal: ArenaGoal,
 }
 
@@ -132,6 +154,9 @@ impl ArenaGeometry {
         back_wall_y: STANDARD_ARENA_BACK_WALL_Y,
         corner_cut_x: STANDARD_ARENA_CORNER_CUT,
         corner_cut_y: STANDARD_ARENA_CORNER_CUT,
+        wall_joint_radius: STANDARD_ARENA_WALL_JOINT_RADIUS,
+        floor_ramp_radius: STANDARD_ARENA_FLOOR_RAMP_RADIUS,
+        ceiling_ramp_radius: STANDARD_ARENA_CEILING_RAMP_RADIUS,
         goal: ArenaGoal::Mouth(Self::STANDARD_GOAL_MOUTH),
     };
 
@@ -179,7 +204,8 @@ impl ArenaGeometry {
     };
 
     /// The Hoops arenas (Dunk House and The Block). Walls, ceiling and hoop
-    /// from RocketSim; the corner walls are measured from replays.
+    /// from RocketSim; the corner walls are measured from replays and agree
+    /// with the RLUtilities collision mesh, which the curves are from.
     pub const HOOPS: Self = Self {
         floor_z: 0.0,
         ceiling_z: 1820.0,
@@ -187,6 +213,9 @@ impl ArenaGeometry {
         back_wall_y: 3581.0,
         corner_cut_x: 766.0,
         corner_cut_y: 766.0,
+        wall_joint_radius: 618.0,
+        floor_ramp_radius: 192.0,
+        ceiling_ramp_radius: 192.0,
         goal: ArenaGoal::Hoop(ArenaHoop {
             center_y: 2770.0 / 0.9,
             half_width_x: 716.0,
@@ -196,8 +225,8 @@ impl ArenaGeometry {
     };
 
     /// Core 707, the Dropshot arena: a regular hexagon whose slanted walls
-    /// meet at midfield in place of side walls. Wall distance from the
-    /// RLUtilities collision mesh, floor and ceiling from RocketSim.
+    /// meet at midfield in place of side walls. Wall distance and curves from
+    /// the RLUtilities collision mesh, floor and ceiling from RocketSim.
     pub const DROPSHOT: Self = Self {
         floor_z: 1.5,
         ceiling_z: 2024.0,
@@ -205,6 +234,9 @@ impl ArenaGeometry {
         back_wall_y: 4591.65,
         corner_cut_x: 2651.0,
         corner_cut_y: 4591.65,
+        wall_joint_radius: 1482.0,
+        floor_ramp_radius: STANDARD_ARENA_FLOOR_RAMP_RADIUS,
+        ceiling_ramp_radius: STANDARD_ARENA_CEILING_RAMP_RADIUS,
         goal: ArenaGoal::Floor,
     };
 
@@ -235,6 +267,20 @@ impl ArenaGeometry {
 
     pub fn from_replay_meta(meta: &ReplayMeta) -> Self {
         Self::from_headers(&meta.all_headers)
+    }
+
+    /// The geometry for a replay's `MapName` header, or `None` on a Knockout
+    /// map: an open platform with no walls, ceiling or goals to describe.
+    pub fn for_replay_headers(headers: &[(String, HeaderProp)]) -> Option<Self> {
+        let map_name = headers
+            .iter()
+            .find(|(key, _)| key == "MapName")
+            .and_then(|(_, value)| value.as_string());
+        match map_name {
+            Some(map_name) if is_knockout_map_name(map_name) => None,
+            Some(map_name) => Some(Self::for_map_name(map_name).unwrap_or_default()),
+            None => Some(Self::default()),
+        }
     }
 
     /// The goal mouth, when teams score through one.
@@ -419,14 +465,25 @@ impl ArenaGeometry {
         ];
         for (flat_wall, flat_normal, flat_offset) in flat_walls {
             // The fillet's center sits one radius inside both walls it joins.
-            let along_flat = flat_offset - CORNER_WALL_FILLET_RADIUS;
-            let along_corner = corner_offset - CORNER_WALL_FILLET_RADIUS;
+            let along_corner = corner_offset - self.wall_joint_radius;
             let center = if flat_wall == ArenaWall::Side {
+                // With no side wall the corner walls join each other at
+                // midfield, and the fillet is centered on the halfway line.
+                let along_flat = if self.corner_cut_y >= self.back_wall_y {
+                    along_corner / corner_normal.x
+                } else {
+                    flat_offset - self.wall_joint_radius
+                };
                 glam::Vec2::new(
                     along_flat,
                     (along_corner - corner_normal.x * along_flat) / corner_normal.y,
                 )
             } else {
+                let along_flat = if self.corner_cut_x >= self.side_wall_x {
+                    along_corner / corner_normal.y
+                } else {
+                    flat_offset - self.wall_joint_radius
+                };
                 glam::Vec2::new(
                     (along_corner - corner_normal.y * along_flat) / corner_normal.x,
                     along_flat,
@@ -447,7 +504,7 @@ impl ArenaGeometry {
             } else {
                 ArenaWall::Corner
             };
-            return (wall, unfold(normal), CORNER_WALL_FILLET_RADIUS - length);
+            return (wall, unfold(normal), self.wall_joint_radius - length);
         }
 
         let corner_distance = corner_offset - corner_normal.dot(folded);

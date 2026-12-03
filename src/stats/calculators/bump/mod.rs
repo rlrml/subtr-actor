@@ -183,11 +183,16 @@ pub struct BumpCalculator {
     recent_demo_pairs: HashMap<UnorderedPlayerPair, f32>,
     last_frame: Option<(usize, f32)>,
     observed_centirad_scale: bool,
+    arena: ArenaGeometry,
 }
 
 impl BumpCalculator {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
     }
 
     pub fn events(&self) -> &[BumpEvent] {
@@ -850,7 +855,13 @@ impl BumpCalculator {
                     && !self.is_on_cooldown(resolved_time, &pending.player_a, &pending.player_b)
             })
             .filter_map(|pending| {
-                evaluate_pending_bump(resolved_frame, resolved_time, &pending, centirad_scale)
+                evaluate_pending_bump(
+                    &self.arena,
+                    resolved_frame,
+                    resolved_time,
+                    &pending,
+                    centirad_scale,
+                )
             })
             .collect();
 

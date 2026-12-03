@@ -1557,7 +1557,11 @@ fn bump_detector_preserves_contact_time_and_matches_goal_when_confirmed_after_go
         tags: Vec::new(),
     };
     assert!(
-        crate::stats::calculators::goal_tags::bump_event_matches_goal(event, &goal),
+        crate::stats::calculators::goal_tags::bump_event_matches_goal(
+            &ArenaGeometry::STANDARD_SOCCAR,
+            event,
+            &goal
+        ),
         "pre-goal bump confirmed after goal must still match goal tagging"
     );
 }
@@ -2889,4 +2893,26 @@ fn bump_detector_rejects_loose_gap_overhead_ball_hit_despite_converging_approach
         "loose-gap overhead ball hit must not emit a bump: {:?}",
         calculator.events()
     );
+}
+
+#[test]
+fn throwbacks_end_wall_behind_its_goal_explains_a_rebound() {
+    // Behind Throwback's goal, 60uu from the end wall and in line with the
+    // mouth: the wall is still there.
+    let pre_pos = glam::Vec3::new(0.0, 6820.0, 300.0);
+    let post_pos = glam::Vec3::new(0.0, 6850.0, 300.0);
+    let pre_vel = glam::Vec3::new(0.0, 900.0, 0.0);
+    let dv = glam::Vec3::new(0.0, -1500.0, 0.0);
+    let remaining = super::physics::subtract_arena_surface_bounce(
+        &ArenaGeometry::THROWBACK_STADIUM,
+        &rigid_body(pre_pos, pre_vel),
+        &rigid_body(post_pos, pre_vel + dv),
+        default_car_hitbox(),
+        pre_pos,
+        pre_vel,
+        post_pos,
+        1.0 / 30.0,
+        dv,
+    );
+    assert!(remaining.y > -300.0, "{remaining}");
 }

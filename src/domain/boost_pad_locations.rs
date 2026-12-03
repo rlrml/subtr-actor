@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+use crate::arena_geometry::{ArenaGeometry, ArenaGoal};
 use crate::replay_model::BoostPadSize;
 
 pub(crate) const STANDARD_PAD_MATCH_RADIUS_SMALL: f32 = 450.0;
@@ -151,15 +152,140 @@ fn build_standard_soccar_boost_pad_layout() -> Vec<(glam::Vec3, BoostPadSize)> {
     pads
 }
 
-pub(crate) static STANDARD_SOCCAR_BOOST_PAD_LAYOUT: LazyLock<Vec<(glam::Vec3, BoostPadSize)>> =
+static STANDARD_SOCCAR_BOOST_PAD_LAYOUT: LazyLock<Vec<(glam::Vec3, BoostPadSize)>> =
     LazyLock::new(build_standard_soccar_boost_pad_layout);
 
 pub fn standard_soccar_boost_pad_layout() -> &'static [(glam::Vec3, BoostPadSize)] {
     STANDARD_SOCCAR_BOOST_PAD_LAYOUT.as_slice()
 }
 
-pub(crate) fn standard_soccar_boost_pad_position(index: usize) -> glam::Vec3 {
-    STANDARD_SOCCAR_BOOST_PAD_LAYOUT[index].0
+const HOOPS_BOOST_PAD_SMALL_Z: f32 = 64.0;
+const HOOPS_BOOST_PAD_BIG_Z: f32 = 72.0;
+
+fn build_hoops_boost_pad_layout() -> Vec<(glam::Vec3, BoostPadSize)> {
+    let mut pads = Vec::with_capacity(20);
+    let small = BoostPadSize::Small;
+    let big = BoostPadSize::Big;
+
+    push_mirror_y(&mut pads, 0.0, 2816.0, HOOPS_BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 1280.0, 2304.0, HOOPS_BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 1536.0, 1024.0, HOOPS_BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 512.0, 512.0, HOOPS_BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 2176.0, 2944.0, HOOPS_BOOST_PAD_BIG_Z, big);
+    push_mirror_x(&mut pads, 2432.0, 0.0, HOOPS_BOOST_PAD_BIG_Z, big);
+
+    pads
+}
+
+static HOOPS_BOOST_PAD_LAYOUT: LazyLock<Vec<(glam::Vec3, BoostPadSize)>> =
+    LazyLock::new(build_hoops_boost_pad_layout);
+
+// Behind-goal pad rows in Throwback Stadium, clustered from pickup car
+// positions across `assets/arena-throwback-stadium.replay` and `spike_rush.replay`
+// (42 of 44 pads observed directly; `(±3072, -6016)` inferred by y-symmetry).
+const THROWBACK_BEHIND_GOAL_SMALL_Y: f32 = 6016.0;
+const THROWBACK_BEHIND_GOAL_BIG_Y: f32 = 6528.0;
+
+fn build_throwback_stadium_boost_pad_layout() -> Vec<(glam::Vec3, BoostPadSize)> {
+    let mut pads = build_standard_soccar_boost_pad_layout();
+    pads.reserve(10);
+
+    push_mirror_xy(
+        &mut pads,
+        BOOST_PAD_BACK_LANE_X,
+        THROWBACK_BEHIND_GOAL_SMALL_Y,
+        BOOST_PAD_SMALL_Z,
+        BoostPadSize::Small,
+    );
+    push_mirror_xy(
+        &mut pads,
+        BOOST_PAD_BACK_CORNER_X,
+        THROWBACK_BEHIND_GOAL_SMALL_Y,
+        BOOST_PAD_SMALL_Z,
+        BoostPadSize::Small,
+    );
+    push_mirror_y(
+        &mut pads,
+        0.0,
+        THROWBACK_BEHIND_GOAL_BIG_Y,
+        BOOST_PAD_BIG_Z,
+        BoostPadSize::Big,
+    );
+
+    pads
+}
+
+static THROWBACK_STADIUM_BOOST_PAD_LAYOUT: LazyLock<Vec<(glam::Vec3, BoostPadSize)>> =
+    LazyLock::new(build_throwback_stadium_boost_pad_layout);
+
+// Tokyo Underpass (legacy multi-tiered Neo Tokyo) pads, clustered from pickup
+// car positions in `Neotokyo_p` replay `160c.replay` (42 of 44 pads observed
+// directly; `(-3424, 3392)` and `(3424, 0)` on the raised side shelves inferred
+// by x/y-symmetry).
+const TOKYO_UNDERPASS_SHELF_SMALL_Z: f32 = 390.0;
+
+fn build_tokyo_underpass_boost_pad_layout() -> Vec<(glam::Vec3, BoostPadSize)> {
+    let mut pads = Vec::with_capacity(44);
+    let small = BoostPadSize::Small;
+    let big = BoostPadSize::Big;
+
+    // Lower floor small pads (28).
+    push_mirror_y(&mut pads, 0.0, 4352.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 1024.0, 3264.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_y(&mut pads, 0.0, 2880.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 1984.0, 2816.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 1216.0, 2112.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 2240.0, 1280.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_xy(&mut pads, 1280.0, 1024.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_y(&mut pads, 0.0, 1024.0, BOOST_PAD_SMALL_Z, small);
+    push_mirror_x(&mut pads, 1024.0, 0.0, BOOST_PAD_SMALL_Z, small);
+
+    // Lower floor big pads (6).
+    push_mirror_xy(&mut pads, 2048.0, 4352.0, BOOST_PAD_BIG_Z, big);
+    push_mirror_x(&mut pads, 2368.0, 0.0, BOOST_PAD_BIG_Z, big);
+
+    // Raised side-shelf small pads (10).
+    push_mirror_xy(
+        &mut pads,
+        3424.0,
+        3392.0,
+        TOKYO_UNDERPASS_SHELF_SMALL_Z,
+        small,
+    );
+    push_mirror_xy(
+        &mut pads,
+        3424.0,
+        1792.0,
+        TOKYO_UNDERPASS_SHELF_SMALL_Z,
+        small,
+    );
+    push_mirror_x(&mut pads, 3424.0, 0.0, TOKYO_UNDERPASS_SHELF_SMALL_Z, small);
+
+    pads
+}
+
+static TOKYO_UNDERPASS_BOOST_PAD_LAYOUT: LazyLock<Vec<(glam::Vec3, BoostPadSize)>> =
+    LazyLock::new(build_tokyo_underpass_boost_pad_layout);
+
+/// The boost pads of the arena a replay was played in. Dropshot arenas and
+/// arenas with no described geometry have none.
+pub fn boost_pad_layout_for_arena(
+    arena: Option<&ArenaGeometry>,
+) -> &'static [(glam::Vec3, BoostPadSize)] {
+    let Some(arena) = arena else {
+        return &[];
+    };
+    if *arena == ArenaGeometry::THROWBACK_STADIUM {
+        return THROWBACK_STADIUM_BOOST_PAD_LAYOUT.as_slice();
+    }
+    if *arena == ArenaGeometry::TOKYO_UNDERPASS {
+        return TOKYO_UNDERPASS_BOOST_PAD_LAYOUT.as_slice();
+    }
+    match arena.goal {
+        ArenaGoal::Mouth(_) => STANDARD_SOCCAR_BOOST_PAD_LAYOUT.as_slice(),
+        ArenaGoal::Hoop(_) => HOOPS_BOOST_PAD_LAYOUT.as_slice(),
+        ArenaGoal::Floor => &[],
+    }
 }
 
 #[derive(Debug, Clone, Default)]
