@@ -53,6 +53,10 @@ fifo="$state_dir/cmd.fifo"
 x11_dir="$state_dir/x11"
 testbed_build_dir="$repo_root/bakkesmod/subtr-actor/build-linux-msvc"
 release_build_dir="$cache_dir/build-linux-msvc-release"
+# A CMake cache is tied to its source tree, so each linked worktree gets its own.
+if [[ "$(git -C "$repo_root" rev-parse --absolute-git-dir 2>/dev/null)" == */worktrees/* ]]; then
+  release_build_dir+="-$(basename -- "$repo_root")"
+fi
 release_install="$cache_dir/release-install"
 [[ "$instance" == 2 ]] && release_install="$state_dir/release-install"
 
