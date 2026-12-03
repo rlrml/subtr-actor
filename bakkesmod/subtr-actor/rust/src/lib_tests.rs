@@ -17,3 +17,4 @@ include!("lib_tests/pad_pickup_attribution.rs");
 include!("lib_tests/dodge_torque_tests.rs");
 include!("lib_tests/air_dribble_abi.rs");
 include!("lib_tests/boost_stats_abi.rs");
+include!("lib_tests/activity_stats_abi.rs");

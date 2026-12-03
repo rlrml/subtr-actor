@@ -189,10 +189,12 @@ struct HudStatRowSpec {
   bool hideWhenEmpty = false;
 };
 
+using HudStatsPageData = SubtrActorPlugin::HudStatsPageData;
+
 struct HudStatPageSpec {
   const char *title;
   std::vector<HudStatRowSpec> rows;
-  bool boost = false;
+  HudStatsPageData data = HudStatsPageData::Events;
 };
 
 const std::vector<HudStatPageSpec> &hudStatPages() {
@@ -219,6 +221,9 @@ const std::vector<HudStatPageSpec> &hudStatPages() {
            {"Air dribble time", SaMechanicKindAirDribble, HudStatMetric::TotalSeconds},
            {"Longest air dribble", SaMechanicKindAirDribble, HudStatMetric::LongestSeconds},
        }},
+      {"TOUCHES", {}, HudStatsPageData::Touches},
+      {"POSSESSION", {}, HudStatsPageData::Possession},
+      {"POSITIONING", {}, HudStatsPageData::Positioning},
       {"PLAYMAKING",
        {
            {"Passes", SaMechanicKindPass},
@@ -235,7 +240,7 @@ const std::vector<HudStatPageSpec> &hudStatPages() {
            {"Demos", SaMechanicKindDemo},
            {"Demolished", SaMechanicKindDeath},
        }},
-      {"BOOST", {{"Boost pickups", SaMechanicKindBoostPickup}}, true},
+      {"BOOST", {{"Boost pickups", SaMechanicKindBoostPickup}}, HudStatsPageData::Boost},
       {"SCORING",
        {
            {"Score", SaMechanicKindGoal, HudStatMetric::MatchScore, true},
@@ -1346,8 +1351,17 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
     return;
   }
 
-  if (pages[statsPanelPage].boost && !hudEventsAreReplay) {
+  const auto data = pages[statsPanelPage].data;
+  if (data == HudStatsPageData::Boost && !hudEventsAreReplay) {
     buildLiveBoostRows(panel, playerIndices);
+    return;
+  }
+  if (data != HudStatsPageData::Events && data != HudStatsPageData::Boost) {
+    if (gameWrapper->IsInReplay()) {
+      panel.emptyText = "Available in live matches";
+    } else {
+      buildLiveActivityRows(panel, playerIndices, data);
+    }
     return;
   }
 
@@ -1457,6 +1471,33 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
   }
 }
 
+namespace {
+template <class ValueAt>
+void appendHudNumericRow(
+    SubtrActorPlugin::HudStatsPanel &panel,
+    const char *label,
+    size_t count,
+    const char *format,
+    ValueAt valueAt) {
+  float best = 0.0f;
+  std::vector<std::optional<float>> values;
+  values.reserve(count);
+  for (size_t index = 0; index < count; ++index) {
+    const auto value = valueAt(index);
+    best = std::max(best, value.value_or(0.0f));
+    values.push_back(value);
+  }
+  SubtrActorPlugin::HudStatsRow row;
+  row.label = label;
+  for (const auto value : values) {
+    row.values.push_back(value ? std::vformat(format, std::make_format_args(*value)) : "N/A");
+    row.fractions.push_back(value && best > 0.0f ? *value / best : 0.0f);
+    row.best.push_back(best > 0.0f && value == best);
+  }
+  panel.rows.push_back(std::move(row));
+}
+} // namespace
+
 void SubtrActorPlugin::buildLiveBoostRows(
     HudStatsPanel &panel, const std::vector<uint32_t> &players) {
   std::vector<std::optional<SaBoostStats>> snapshots;
@@ -1469,26 +1510,13 @@ void SubtrActorPlugin::buildLiveBoostRows(
 
   const bool padData = !clientSampling() || clientFeeds.pads || clientFeeds.cars;
   auto addRow = [&](const char *label, auto field, const char *format, bool needsMeter) {
-    float best = 0.0f;
-    HudStatsRow row;
-    row.label = label;
-    std::vector<std::optional<float>> values;
-    values.reserve(snapshots.size());
-    for (const auto &stats : snapshots) {
+    appendHudNumericRow(panel, label, snapshots.size(), format, [&](size_t index) -> std::optional<float> {
+      const auto &stats = snapshots[index];
       if (stats && (needsMeter ? stats->tracked_seconds > 0.0f : padData)) {
-        const float value = static_cast<float>((*stats).*field);
-        values.push_back(value);
-        best = std::max(best, value);
-      } else {
-        values.push_back(std::nullopt);
+        return static_cast<float>((*stats).*field);
       }
-    }
-    for (const auto value : values) {
-      row.values.push_back(value ? std::vformat(format, std::make_format_args(*value)) : "N/A");
-      row.fractions.push_back(value && best > 0.0f ? *value / best : 0.0f);
-      row.best.push_back(best > 0.0f && value == best);
-    }
-    panel.rows.push_back(std::move(row));
+      return std::nullopt;
+    });
   };
 
   addRow("Avg. tank", &SaBoostStats::average_boost, "{:.0f}%", true);
@@ -1503,6 +1531,70 @@ void SubtrActorPlugin::buildLiveBoostRows(
   addRow("Large pads stolen", &SaBoostStats::large_steals, "{:.0f}", false);
   addRow("Time empty", &SaBoostStats::empty_seconds, "{:.1f}s", true);
   addRow("Time full", &SaBoostStats::full_seconds, "{:.1f}s", true);
+}
+
+void SubtrActorPlugin::buildLiveActivityRows(
+    HudStatsPanel &panel, const std::vector<uint32_t> &players, HudStatsPageData data) {
+  std::vector<std::optional<SaPlayerActivityStats>> snapshots;
+  snapshots.reserve(players.size());
+  for (const uint32_t player : players) {
+    SaPlayerActivityStats stats{};
+    snapshots.push_back(readPlayerActivityStats && readPlayerActivityStats(engine, player, &stats)
+                            ? std::optional{stats} : std::nullopt);
+  }
+
+  const bool ballData = !clientSampling() || (clientMechanics && clientFeeds.ball && clientFeeds.cars);
+  const bool positioning = data == HudStatsPageData::Positioning;
+  auto addRow = [&](const char *label, auto field, const char *format = "{:.0f}") {
+    appendHudNumericRow(panel, label, snapshots.size(), format, [&](size_t index) -> std::optional<float> {
+      const auto &stats = snapshots[index];
+      if (stats && (positioning ? stats->positioning_seconds > 0.0f : ballData)) {
+        return static_cast<float>((*stats).*field);
+      }
+      return std::nullopt;
+    });
+  };
+  if (positioning) {
+    addRow("Defensive third", &SaPlayerActivityStats::defensive_seconds, "{:.1f}s");
+    addRow("Midfield", &SaPlayerActivityStats::neutral_seconds, "{:.1f}s");
+    addRow("Attacking third", &SaPlayerActivityStats::attacking_seconds, "{:.1f}s");
+    addRow("Behind the ball", &SaPlayerActivityStats::behind_ball_seconds, "{:.1f}s");
+    addRow("Ahead of the ball", &SaPlayerActivityStats::ahead_of_ball_seconds, "{:.1f}s");
+    return;
+  }
+  if (data == HudStatsPageData::Touches) {
+    addRow("Touches", &SaPlayerActivityStats::touches);
+    addRow("First touches", &SaPlayerActivityStats::first_touches);
+    addRow("Control touches", &SaPlayerActivityStats::control_touches);
+    addRow("Ground touches", &SaPlayerActivityStats::ground_touches);
+    addRow("Aerial touches", &SaPlayerActivityStats::aerial_touches);
+    addRow("High aerial touches", &SaPlayerActivityStats::high_aerial_touches);
+    addRow("Wall touches", &SaPlayerActivityStats::wall_touches);
+    return;
+  }
+
+  SaTeamActivityStats team{};
+  if (readTeamActivityStats) {
+    readTeamActivityStats(engine, &team);
+  }
+  auto addTeamRow = [&](const char *label, const float (&values)[3], float seconds, bool available) {
+    constexpr std::array names{"Blue", "Neutral", "Orange"};
+    HudStatsTeamRow row;
+    row.label = label;
+    for (size_t index = 0; index < names.size(); ++index) {
+      row.values[index] = available && seconds > 0.0f
+                              ? std::format("{} {:.0f}% ({:.1f}s)", names[index],
+                                            values[index] * 100.0f / seconds, values[index])
+                              : std::format("{} N/A", names[index]);
+    }
+    panel.teamRows.push_back(std::move(row));
+  };
+  addTeamRow("Confirmed team possession", team.possession_seconds,
+             team.possession_tracked_seconds, ballData);
+  addTeamRow("Ball time by third", team.ball_third_seconds,
+             team.ball_tracked_seconds, !clientSampling() || clientFeeds.ball);
+  addRow("Player possessions", &SaPlayerActivityStats::possessions);
+  addRow("Player possession time", &SaPlayerActivityStats::possession_seconds, "{:.1f}s");
 }
 
 void SubtrActorPlugin::render(CanvasWrapper canvas) {

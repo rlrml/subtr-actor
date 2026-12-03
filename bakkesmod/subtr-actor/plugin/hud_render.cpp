@@ -540,6 +540,7 @@ ImVec2 hudDrawStatsPanel(
   const float tabsHeight = 40.0f * scale;
   const float columnHeaderHeight = 44.0f * scale;
   const float rowHeight = 34.0f * scale;
+  const float teamRowsHeight = rowHeight * static_cast<float>(panel.teamRows.size());
   const float footerBaseHeight = 36.0f * scale;
   const float legendHeight = 36.0f * scale;
   const float laneHeight = 38.0f * scale;
@@ -561,7 +562,7 @@ ImVec2 hudDrawStatsPanel(
       bodyHeight = legendHeight + rowHeight;
     }
   } else {
-    bodyHeight = columnHeaderHeight + rowHeight * static_cast<float>(rowCount);
+    bodyHeight = teamRowsHeight + columnHeaderHeight + rowHeight * static_cast<float>(rowCount);
   }
   // Each line is a run of (action, keys) pairs.
   struct Hint {
@@ -713,7 +714,22 @@ ImVec2 hudDrawStatsPanel(
         controls);
   } else {
     const float columnsLeft = min.x + padding + labelColumnWidth;
-    const float headerTop = bodyTop;
+    const float teamCellWidth = (max.x - padding - columnsLeft) / 3.0f;
+    const std::array<const int *, 3> teamColors{HUD_BLUE.name, HUD_TEXT, HUD_ORANGE.name};
+    for (size_t index = 0; index < panel.teamRows.size(); ++index) {
+      const auto &row = panel.teamRows[index];
+      const float top = bodyTop + rowHeight * static_cast<float>(index);
+      const float textY = top + (rowHeight - nameFont.pixels) * 0.5f;
+      drawList->AddRectFilled({min.x, top}, {max.x, top + rowHeight}, hudColor(HUD_TEXT, 0.055f));
+      hudDrawText(drawList, nameFont, {min.x + padding, textY}, HUD_TEXT, 0.9f, row.label);
+      for (size_t column = 0; column < row.values.size(); ++column) {
+        const float left = columnsLeft + teamCellWidth * static_cast<float>(column);
+        const std::string value = hudFitText(nameFont, row.values[column], teamCellWidth - 8.0f * scale);
+        const float x = left + (teamCellWidth - hudTextWidth(nameFont, value)) * 0.5f;
+        hudDrawText(drawList, nameFont, {x, textY}, teamColors[column], 0.95f, value);
+      }
+    }
+    const float headerTop = bodyTop + teamRowsHeight;
     const float rowsTop = headerTop + columnHeaderHeight;
     const float rowsBottom = bodyBottom;
     for (size_t column = 0; column < columnCount; column += 1) {
@@ -742,8 +758,10 @@ ImVec2 hudDrawStatsPanel(
     }
 
     if (panel.rows.empty()) {
-      const std::string empty =
-          columnCount == 0 ? "Waiting for players" : "Nothing recorded on this page yet";
+      const std::string empty = !panel.emptyText.empty()
+                                    ? panel.emptyText
+                                    : columnCount == 0 ? "Waiting for players"
+                                                       : "Nothing recorded on this page yet";
       hudDrawText(
           drawList,
           nameFont,

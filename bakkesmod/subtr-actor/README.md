@@ -111,8 +111,7 @@ cvars:
 same detections, one column per player. Bind it to a key or controller button,
 for example `bind F7 subtr_actor_stats_toggle`. During live play, Page Up or
 Page Down opens the panel with totals so far, and Esc closes it. While it is
-open, Page Up / Page Down or D-pad left / right change the page (Mechanics, Ball control,
-Playmaking, Physical, Boost, Scoring, Timeline); `subtr_actor_stats_next` and
+open, Page Up / Page Down or D-pad left / right change the page; `subtr_actor_stats_next` and
 `subtr_actor_stats_prev` do the same. In a replay the totals cover the match up
 to the current playback time; `subtr_actor_stats_scope` switches to full-match
 totals.
@@ -126,6 +125,13 @@ collected, stolen and wasted, small and large pad pickups and steals, and time
 at empty or full. In a live match it shows totals so far and marks unavailable
 client stats `N/A`. Replay playback shows the pickup count through the selected
 time, or across the full match when that scope is selected.
+
+**Touches**, **Possession**, and **Positioning** show live and post-game totals.
+Touch surfaces separate ground, wall, aerial, and high aerial touches. The
+Possession page separates confirmed team possession from ball time by third
+and from individual possessions, which require at least two distinct touches.
+Positioning shows time in each car's defensive third, midfield, and attacking
+third, framed relative to its own team.
 
 When a live match ends, the panel takes the place of the game's post-game
 scoreboard: it appears after the winners' podium, sits over the scoreboard,

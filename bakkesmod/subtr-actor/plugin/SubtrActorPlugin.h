@@ -67,6 +67,8 @@ public:
     Bars,
   };
 
+  enum class HudStatsPageData { Events, Boost, Touches, Possession, Positioning };
+
   // Where an event kind is shown.
   enum class HudRoute : uint8_t {
     Off,
@@ -86,6 +88,12 @@ public:
     std::vector<float> fractions;
     // Per column: whether this is the row's leading (non-zero) value.
     std::vector<bool> best;
+  };
+
+  struct HudStatsTeamRow {
+    std::string label;
+    // Blue, neutral, orange.
+    std::array<std::string, 3> values;
   };
 
   // Callout-routed kinds are diamonds, other shown kinds ticks.
@@ -145,8 +153,10 @@ public:
     std::vector<std::string> pages;
     size_t page = 0;
     std::string scope;
+    std::string emptyText;
     std::vector<HudStatsColumn> columns;
     std::vector<HudStatsRow> rows;
+    std::vector<HudStatsTeamRow> teamRows;
     HudStatsTimeline timeline;
   };
 
@@ -502,6 +512,8 @@ private:
   DrainGoalContextEvents drainGoalContextEvents = nullptr;
   using ReadActiveAirDribble = decltype(&subtr_actor_bakkesmod_read_active_air_dribble);
   decltype(&subtr_actor_bakkesmod_read_boost_stats) readBoostStats = nullptr;
+  decltype(&subtr_actor_bakkesmod_read_player_activity_stats) readPlayerActivityStats = nullptr;
+  decltype(&subtr_actor_bakkesmod_read_team_activity_stats) readTeamActivityStats = nullptr;
   ReadActiveAirDribble readActiveAirDribble = nullptr;
   using ReadCompletedAirDribble = decltype(&subtr_actor_bakkesmod_read_completed_air_dribble);
   ReadCompletedAirDribble readCompletedAirDribble = nullptr;
@@ -805,6 +817,8 @@ private:
   void ensureHudMenuOpen();
   void buildHudStatsPanel(HudFrame &frame, float now);
   void buildLiveBoostRows(HudStatsPanel &panel, const std::vector<uint32_t> &players);
+  void buildLiveActivityRows(
+      HudStatsPanel &panel, const std::vector<uint32_t> &players, HudStatsPageData data);
   bool routeStatsClick(HWND window, UINT message, LPARAM position);
   void handleStatsPanelKey(void *params);
   bool routeStatsKey(std::string_view key, unsigned type);

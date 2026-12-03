@@ -443,3 +443,32 @@ pub struct SaBoostStats {
     pub small_steals: u32,
     pub large_steals: u32,
 }
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SaPlayerActivityStats {
+    pub touches: u32,
+    pub first_touches: u32,
+    pub control_touches: u32,
+    pub ground_touches: u32,
+    pub aerial_touches: u32,
+    pub high_aerial_touches: u32,
+    pub wall_touches: u32,
+    pub possessions: u32,
+    pub possession_seconds: f32,
+    pub positioning_seconds: f32,
+    pub defensive_seconds: f32,
+    pub neutral_seconds: f32,
+    pub attacking_seconds: f32,
+    pub behind_ball_seconds: f32,
+    pub ahead_of_ball_seconds: f32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SaTeamActivityStats {
+    pub possession_tracked_seconds: f32,
+    pub possession_seconds: [f32; 3],
+    pub ball_tracked_seconds: f32,
+    pub ball_third_seconds: [f32; 3],
+}

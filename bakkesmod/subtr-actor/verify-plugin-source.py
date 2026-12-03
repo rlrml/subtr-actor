@@ -183,6 +183,8 @@ REQUIRED_PLUGIN_ABI_EXPORTS = (
     ("subtr_actor_bakkesmod_read_active_air_dribble", "readActiveAirDribble"),
     ("subtr_actor_bakkesmod_read_completed_air_dribble", "readCompletedAirDribble"),
     ("subtr_actor_bakkesmod_read_boost_stats", "readBoostStats"),
+    ("subtr_actor_bakkesmod_read_player_activity_stats", "readPlayerActivityStats"),
+    ("subtr_actor_bakkesmod_read_team_activity_stats", "readTeamActivityStats"),
     ("subtr_actor_bakkesmod_replay_annotations_create", "replayAnnotationsCreate"),
     ("subtr_actor_bakkesmod_replay_annotations_destroy", "replayAnnotationsDestroy"),
     ("subtr_actor_bakkesmod_replay_annotation_count", "replayAnnotationCount"),

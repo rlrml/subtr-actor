@@ -224,6 +224,11 @@ fn rust_event_abi_layout_matches_plugin_header_expectations() {
     assert_layout!(SaBoostStats, size = 52, align = 4);
     assert_offset!(SaBoostStats, small_pads, 36);
     assert_offset!(SaBoostStats, large_steals, 48);
+
+    assert_layout!(SaPlayerActivityStats, size = 60, align = 4);
+    assert_offset!(SaPlayerActivityStats, possession_seconds, 32);
+    assert_layout!(SaTeamActivityStats, size = 32, align = 4);
+    assert_offset!(SaTeamActivityStats, ball_third_seconds, 20);
 }
 
 fn rigid_body(location: SaVec3, linear_velocity: SaVec3) -> SaRigidBody {
