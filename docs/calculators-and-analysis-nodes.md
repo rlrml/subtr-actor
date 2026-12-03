@@ -206,13 +206,14 @@ Still on standard dimensions: shot-goal projection in `ReplayData` (its
 bounce surfaces are standard Soccar's), the goal-mouth trajectory margin and
 the high-air band (goal height), the contact gaps of kickoff first touches,
 50/50s, backboard touches, flip resets and beaten-to-ball (standard ball
-radius), and the boost pad layout `BoostCalculator` matches pickups
-against.
+radius).
 
 `ReplayData` carries the arena for playback (`ReplayData::arena`, `None` on a
 Knockout platform, which has no walls or goals to describe) and resolves
 `boost_pads` against that arena's layout (`boost_pad_layout_for_arena`):
-standard Soccar, Hoops, or none in Dropshot.
+standard Soccar (shared by Badlands), Throwback Stadium, Tokyo Underpass,
+Hoops, or none in Dropshot. `BoostCalculator` matches pickups against the same
+arena layout via `on_arena_geometry`.
 
 In Dropshot, `ReplayData::dropshot_floor` holds the floor's tiles and every
 change of a tile's damage state. A replay names the tile each state belongs to

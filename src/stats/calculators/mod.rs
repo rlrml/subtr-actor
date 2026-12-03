@@ -47,8 +47,7 @@ pub mod boost;
 pub use crate::boost_pad_locations::standard_soccar_boost_pad_layout;
 pub(crate) use crate::boost_pad_locations::{
     BOOST_PAD_MIDFIELD_TOLERANCE_Y, PadPositionEstimate, STANDARD_PAD_MATCH_RADIUS_BIG,
-    STANDARD_PAD_MATCH_RADIUS_SMALL, STANDARD_SOCCAR_BOOST_PAD_LAYOUT, boost_pad_layout_for_arena,
-    standard_soccar_boost_pad_position,
+    STANDARD_PAD_MATCH_RADIUS_SMALL, boost_pad_layout_for_arena,
 };
 pub use boost::*;
 pub mod bump;
