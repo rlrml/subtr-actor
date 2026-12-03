@@ -900,7 +900,7 @@ void SubtrActorPlugin::toggleStatsTimelineCursor() {
 }
 
 void SubtrActorPlugin::handleStatsPanelKey(void *params) {
-  if (!params || (!statsPanelOpen && statsPanelHeldKeys.empty())) {
+  if (!params) {
     return;
   }
   struct KeyPrefix {
@@ -921,17 +921,17 @@ void SubtrActorPlugin::handleStatsPanelKey(void *params) {
 }
 
 SubtrActorPlugin::StatsPanelKeys SubtrActorPlugin::statsPanelSessionKeys(LiveMode mode) const {
-  if (gameWrapper->IsInReplay() || (mode == LiveMode::Host && gameWrapper->IsInGame())) {
+  if (gameWrapper->IsInReplay() || mode == LiveMode::Host) {
     return StatsPanelKeys::All;
   }
-  if (liveMatchEnded && (mode == LiveMode::Client || mode == LiveMode::SimulatedClient)) {
-    return StatsPanelKeys::PagingOnly;
+  if (mode == LiveMode::Client || mode == LiveMode::SimulatedClient) {
+    return liveMatchEnded ? StatsPanelKeys::PagingOnly : StatsPanelKeys::All;
   }
   return StatsPanelKeys::None;
 }
 
 SubtrActorPlugin::StatsPanelKeys SubtrActorPlugin::statsPanelKeysAccepted() {
-  if (!statsPanelOpen || workbenchRequested || !cvarBool("subtr_actor_overlay_enabled", true)) {
+  if (workbenchRequested || !cvarBool("subtr_actor_overlay_enabled", true)) {
     return StatsPanelKeys::None;
   }
   // 2: BakkesMod's console or menus (ImGui) own the keyboard.
@@ -941,10 +941,13 @@ SubtrActorPlugin::StatsPanelKeys SubtrActorPlugin::statsPanelKeysAccepted() {
       (imguiContext != 0 && ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput)) {
     return StatsPanelKeys::None;
   }
+  const bool replay = gameWrapper->IsInReplay();
+  if (!statsPanelOpen && (liveMatchEnded || replay || !liveProcessingEnabled())) {
+    return StatsPanelKeys::None;
+  }
   // 1: a game menu. Only the post-game scoreboard and replays keep paging.
   if (cursor == 1) {
-    return liveMatchEnded || gameWrapper->IsInReplay() ? StatsPanelKeys::PagingOnly
-                                                       : StatsPanelKeys::None;
+    return liveMatchEnded || replay ? StatsPanelKeys::PagingOnly : StatsPanelKeys::None;
   }
   return session;
 }
@@ -966,14 +969,20 @@ bool SubtrActorPlugin::routeStatsKey(std::string_view key, unsigned type) {
     }
     return true;
   }
-  if (type != 0) {
+  const bool keyboardPage = key == "PageUp" || key == "PageDown";
+  if (type != 0 || (!statsPanelOpen && !keyboardPage)) {
     return false;
   }
   const StatsPanelKeys accepted = statsPanelKeysAccepted();
   if (accepted == StatsPanelKeys::None) {
     return false;
   }
-  if (key == "PageDown" || key == "XboxTypeS_DPad_Right") {
+  if (!statsPanelOpen) {
+    statsPanelOpen = true;
+  } else if (key == "Escape" && accepted == StatsPanelKeys::All &&
+             !liveMatchEnded && !gameWrapper->IsInReplay()) {
+    statsPanelOpen = false;
+  } else if (key == "PageDown" || key == "XboxTypeS_DPad_Right") {
     stepStatsPanelPage(1);
   } else if (key == "PageUp" || key == "XboxTypeS_DPad_Left") {
     stepStatsPanelPage(-1);
@@ -1075,9 +1084,9 @@ LRESULT CALLBACK SubtrActorPlugin::statsKeyMessage(
   } else if (message == WM_KILLFOCUS) {
     std::lock_guard<std::recursive_mutex> lock(plugin.stateMutex);
     plugin.statsPanelHeldKeys.clear();
-  } else if (message == WM_CHAR && key == VK_RETURN) {
+  } else if (message == WM_CHAR && (key == VK_RETURN || key == VK_ESCAPE)) {
     std::lock_guard<std::recursive_mutex> lock(plugin.stateMutex);
-    if (plugin.statsPanelHeldKeys.contains("Enter")) {
+    if (plugin.statsPanelHeldKeys.contains(key == VK_RETURN ? "Enter" : "Escape")) {
       return 0;
     }
   } else if (message == WM_KEYDOWN || message == WM_KEYUP) {
@@ -1088,6 +1097,7 @@ LRESULT CALLBACK SubtrActorPlugin::statsKeyMessage(
     case VK_UP: name = "Up"; break;
     case VK_DOWN: name = "Down"; break;
     case VK_RETURN: name = "Enter"; break;
+    case VK_ESCAPE: name = "Escape"; break;
     case VK_GAMEPAD_DPAD_LEFT: name = "XboxTypeS_DPad_Left"; break;
     case VK_GAMEPAD_DPAD_RIGHT: name = "XboxTypeS_DPad_Right"; break;
     case VK_GAMEPAD_DPAD_UP: name = "XboxTypeS_DPad_Up"; break;
@@ -1137,7 +1147,8 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
                     : HudStatsStyle::Table;
   panel.isTimeline = statsPanelPage == timelinePage;
   panel.page = statsPanelPage;
-  panel.scope = statsPanelFullMatch ? "FULL MATCH" : "SO FAR";
+  const bool fullMatch = statsPanelFullMatch && (hudEventsAreReplay || liveMatchEnded);
+  panel.scope = fullMatch ? "FULL MATCH" : "SO FAR";
   if (clientSampling()) {
     panel.scope = statsPanelPage == statsPanelScoringPage() ? "MATCH SCORE | TAGS SINCE JOIN" : "SINCE JOIN";
   }
@@ -1172,7 +1183,7 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now) {
     return;
   }
 
-  const float horizon = statsPanelFullMatch ? std::numeric_limits<float>::max() : now;
+  const float horizon = fullMatch ? std::numeric_limits<float>::max() : now;
   if (panel.isTimeline) {
     HudStatsTimeline &timeline = panel.timeline;
     timeline.isReplay = hudEventsAreReplay;
@@ -1385,7 +1396,8 @@ void SubtrActorPlugin::render(CanvasWrapper canvas) {
     const bool overlayEnabled = cvarBool("subtr_actor_overlay_enabled", true);
     const auto mode = liveMatch().mode;
     const bool inSession = gameWrapper->IsInReplay() || mode != LiveMode::None;
-    syncStatsKeyWindow(overlayEnabled && statsPanelOpen && !workbenchRequested &&
+    const bool livePageToOpen = mode != LiveMode::None && !liveMatchEnded && liveProcessingEnabled();
+    syncStatsKeyWindow(overlayEnabled && (statsPanelOpen || livePageToOpen) && !workbenchRequested &&
                        statsPanelSessionKeys(mode) != StatsPanelKeys::None);
     if (!overlayEnabled || !inSession || canvasSize.Y <= 0) {
       // Publish empty frame after releasing stateMutex to avoid lock nesting.

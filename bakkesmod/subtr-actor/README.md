@@ -109,8 +109,9 @@ cvars:
 
 `subtr_actor_stats_toggle` opens a table of per-player totals built from the
 same detections, one column per player. Bind it to a key or controller button,
-for example `bind F7 subtr_actor_stats_toggle`. While it is open, Page Up /
-Page Down or D-pad left / right change the page (Mechanics, Ball control,
+for example `bind F7 subtr_actor_stats_toggle`. During live play, Page Up or
+Page Down opens the panel with totals so far, and Esc closes it. While it is
+open, Page Up / Page Down or D-pad left / right change the page (Mechanics, Ball control,
 Playmaking, Physical, Scoring, Timeline); `subtr_actor_stats_next` and
 `subtr_actor_stats_prev` do the same. In a replay the totals cover the match up
 to the current playback time; `subtr_actor_stats_scope` switches to full-match
