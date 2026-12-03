@@ -43,6 +43,10 @@ pub const STANDARD_ARENA_FLOOR_RAMP_RADIUS: f32 = 256.0;
 /// Radius of the curve where the standard Soccar walls meet the ceiling.
 pub const STANDARD_ARENA_CEILING_RAMP_RADIUS: f32 = 512.0;
 const BACK_WALL_GOAL_MOUTH_MARGIN: f32 = 7.245;
+/// Maximum distance behind a goal line at which the goal mouth still cuts an
+/// opening into the end wall (free-standing goals like Throwback Stadium stand
+/// thousands of units in front of a solid back wall).
+pub(crate) const GOAL_MOUTH_IN_END_WALL_TOLERANCE: f32 = 256.0;
 const CEILING_CONTACT_MAX_GAP: f32 = 90.0;
 const FIELD_THIRD_BOUNDARY_FRACTION: f32 = 2300.0 / STANDARD_GOAL_LINE_Y;
 /// A ball dropping toward a hoop counts as entering it once its center is
@@ -114,6 +118,148 @@ pub enum ArenaGoal {
     Floor,
 }
 
+/// How an arena's floor height varies across `(x, y)` relative to
+/// [`ArenaGeometry::floor_z`].
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub enum ArenaFloor {
+    /// Level floor at `floor_z` everywhere.
+    #[default]
+    Flat,
+    /// Concave banked floor (Badlands): level down the center strip, curving
+    /// quadratically upward toward the side walls and slightly earlier near the
+    /// ends where the side walls bow inward.
+    Banked {
+        /// Half-width of the flat center strip at midfield (`y = 0`).
+        center_flat_half_width_x: f32,
+        /// How much `center_flat_half_width_x` narrows with `y^2` toward the
+        /// ends, following the bowed side walls.
+        end_narrowing_per_y2: f32,
+        /// Quadratic vertical rise per squared unit past the flat center strip.
+        curvature: f32,
+    },
+    /// Raised side shelves (Tokyo Underpass / Labs Underpass): level center
+    /// field climbing a steep ramp on each side onto gently banked elevated
+    /// shelves that rise further into the corners.
+    SideShelves {
+        /// `|x|` where the ramp leaves the lower floor.
+        ramp_start_x: f32,
+        /// `|x|` where the ramp reaches the raised shelf.
+        ramp_end_x: f32,
+        /// Shelf height at `|x| = ramp_end_x` before the outer slope.
+        shelf_base_z: f32,
+        /// Gentle upward slope of the shelf per unit past `ramp_end_x`.
+        shelf_slope_x: f32,
+        /// `|y|` beyond which the shelf climbs further into the corners.
+        corner_rise_start_y: f32,
+        /// Upward slope of the shelf per unit past `corner_rise_start_y`.
+        corner_rise_slope_y: f32,
+    },
+}
+
+impl ArenaFloor {
+    /// Height of the floor surface at `(x, y)` above the arena's base `floor_z`.
+    pub fn elevation_at(&self, x: f32, y: f32) -> f32 {
+        match *self {
+            Self::Flat => 0.0,
+            Self::Banked {
+                center_flat_half_width_x,
+                end_narrowing_per_y2,
+                curvature,
+            } => {
+                let flat_half_x =
+                    (center_flat_half_width_x - end_narrowing_per_y2 * y * y).max(0.0);
+                let bank_dx = (x.abs() - flat_half_x).max(0.0);
+                curvature * bank_dx * bank_dx
+            }
+            Self::SideShelves {
+                ramp_start_x,
+                ramp_end_x,
+                shelf_base_z,
+                shelf_slope_x,
+                corner_rise_start_y,
+                corner_rise_slope_y,
+            } => {
+                let abs_x = x.abs();
+                if abs_x <= ramp_start_x {
+                    return 0.0;
+                }
+                let shelf_z = shelf_base_z
+                    + shelf_slope_x * (abs_x - ramp_end_x).max(0.0)
+                    + corner_rise_slope_y * (y.abs() - corner_rise_start_y).max(0.0);
+                if abs_x >= ramp_end_x || ramp_end_x <= ramp_start_x {
+                    shelf_z
+                } else {
+                    let t = (abs_x - ramp_start_x) / (ramp_end_x - ramp_start_x);
+                    let smooth = t * t * (3.0 - 2.0 * t);
+                    shelf_z * smooth
+                }
+            }
+        }
+    }
+}
+
+/// Symmetric pair of vertical triangular pillars mirrored across `x = 0`
+/// (Rocket Labs Pillars). In `+x`, each pillar spans from its flat inner face
+/// at `x = inner_x` (`|y| <= half_length_y`) to its outer apex at `(outer_x, 0)`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct ArenaPillars {
+    pub inner_x: f32,
+    pub outer_x: f32,
+    pub half_length_y: f32,
+}
+
+impl ArenaPillars {
+    /// Horizontal outward normal (pointing into the pillar, away from the
+    /// playable field) and signed distance from `position` to the nearest
+    /// pillar wall.
+    fn nearest_surface(&self, position: glam::Vec3) -> (glam::Vec3, f32) {
+        let p = glam::Vec2::new(position.x.abs(), position.y.abs());
+        let b = glam::Vec2::new(self.inner_x, self.half_length_y);
+        let c = glam::Vec2::new(self.outer_x, 0.0);
+
+        // Outward normal of slanted face BC (pointing into the playable field).
+        let slant_field_normal = glam::Vec2::new(self.half_length_y, self.outer_x - self.inner_x)
+            .try_normalize()
+            .unwrap_or(glam::Vec2::X);
+        let inside = p.x >= self.inner_x && (p - c).dot(slant_field_normal) <= 0.0;
+
+        let closest_inner = glam::Vec2::new(self.inner_x, p.y.clamp(0.0, self.half_length_y));
+        let d_inner = p.distance(closest_inner);
+
+        let edge = c - b;
+        let edge_len_sq = edge.length_squared();
+        let t = if edge_len_sq > f32::EPSILON {
+            ((p - b).dot(edge) / edge_len_sq).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let closest_slant = b + edge * t;
+        let d_slant = p.distance(closest_slant);
+
+        let (closest, dist_mag, fallback_into_pillar) = if d_inner <= d_slant {
+            (closest_inner, d_inner, glam::Vec2::X)
+        } else {
+            (closest_slant, d_slant, -slant_field_normal)
+        };
+
+        let into_pillar = if dist_mag > f32::EPSILON {
+            let dir = (closest - p) / dist_mag;
+            if inside { -dir } else { dir }
+        } else {
+            fallback_into_pillar
+        };
+        let signed_distance = if inside { -dist_mag } else { dist_mag };
+        let normal = glam::Vec3::new(
+            into_pillar.x * position.x.signum(),
+            into_pillar.y * position.y.signum(),
+            0.0,
+        );
+        (normal, signed_distance)
+    }
+}
+
 /// The shape of an arena, in unreal units from the origin.
 ///
 /// The walls are flat side walls at `|x| = side_wall_x` and end walls at
@@ -143,6 +289,14 @@ pub struct ArenaGeometry {
     /// Radius of the curve where the walls meet the ceiling.
     pub ceiling_ramp_radius: f32,
     pub goal: ArenaGoal,
+    /// How the floor height varies across `(x, y)` (flat on standard arenas,
+    /// banked on Badlands, raised side shelves on Tokyo Underpass).
+    #[serde(default)]
+    pub floor: ArenaFloor,
+    /// Symmetric interior pillars (Rocket Labs Pillars), when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pillars: Option<ArenaPillars>,
 }
 
 impl Default for ArenaGeometry {
@@ -164,6 +318,8 @@ impl ArenaGeometry {
         floor_ramp_radius: STANDARD_ARENA_FLOOR_RAMP_RADIUS,
         ceiling_ramp_radius: STANDARD_ARENA_CEILING_RAMP_RADIUS,
         goal: ArenaGoal::Mouth(Self::STANDARD_GOAL_MOUTH),
+        floor: ArenaFloor::Flat,
+        pillars: None,
     };
 
     pub const STANDARD_GOAL_MOUTH: ArenaGoalMouth = ArenaGoalMouth {
@@ -184,20 +340,25 @@ impl ArenaGeometry {
         ..Self::STANDARD_SOCCAR
     };
 
-    /// Badlands (the original Wasteland), fitted to recorded wall rides. Its
-    /// side walls bow inward along their whole length, which the wide
-    /// side joint stands in for.
+    /// Badlands (the original Wasteland), fitted to recorded wall rides and
+    /// grounded floor drives. Its side walls bow inward along their whole
+    /// length, and its floor banks upward toward the side walls.
     pub const BADLANDS: Self = Self {
         side_wall_x: 4540.0,
         corner_cut_x: 1121.0,
         corner_cut_y: 2864.0,
         side_joint_radius: 10471.0,
         end_joint_radius: 1611.0,
+        floor: ArenaFloor::Banked {
+            center_flat_half_width_x: 1000.0,
+            end_narrowing_per_y2: 2.5e-5,
+            curvature: 2.77e-5,
+        },
         ..Self::STANDARD_SOCCAR
     };
 
-    /// Tokyo Underpass (the original Neo Tokyo), fitted to recorded wall
-    /// rides.
+    /// Tokyo Underpass (the original Neo Tokyo and Rocket Labs Underpass),
+    /// fitted to recorded wall rides and raised-shelf floor drives.
     pub const TOKYO_UNDERPASS: Self = Self {
         side_wall_x: 4156.0,
         back_wall_y: 5180.0,
@@ -209,6 +370,14 @@ impl ArenaGeometry {
             line_y: 5168.0,
             ..Self::STANDARD_GOAL_MOUTH
         }),
+        floor: ArenaFloor::SideShelves {
+            ramp_start_x: 2500.0,
+            ramp_end_x: 2960.0,
+            shelf_base_z: 307.0,
+            shelf_slope_x: 0.04424,
+            corner_rise_start_y: 3800.0,
+            corner_rise_slope_y: 0.112,
+        },
         ..Self::STANDARD_SOCCAR
     };
 
@@ -217,6 +386,54 @@ impl ArenaGeometry {
         side_wall_x: 5120.0,
         corner_cut_x: 2943.0,
         corner_cut_y: 2943.0,
+        ..Self::STANDARD_SOCCAR
+    };
+
+    /// Rocket Labs Octagon, measured from replays. Slightly tighter 45° corners
+    /// than ARCtagon.
+    pub const OCTAGON: Self = Self {
+        side_wall_x: 5120.0,
+        corner_cut_x: 3074.0,
+        corner_cut_y: 3074.0,
+        ..Self::STANDARD_SOCCAR
+    };
+
+    /// Rocket Labs Pillars: a stadium-shaped outer wall (two semicircles of
+    /// radius 4060 centered at `(±890, 0)`) and two symmetric interior pillars,
+    /// fitted to recorded wall rides and goal positions.
+    pub const PILLARS: Self = Self {
+        side_wall_x: 4950.0,
+        back_wall_y: 4060.0,
+        corner_cut_x: 2378.0,
+        corner_cut_y: 2378.0,
+        side_joint_radius: 4060.0,
+        end_joint_radius: 4060.0,
+        goal: ArenaGoal::Mouth(ArenaGoalMouth {
+            line_y: 4060.0,
+            ..Self::STANDARD_GOAL_MOUTH
+        }),
+        pillars: Some(ArenaPillars {
+            inner_x: 1604.0,
+            outer_x: 2840.0,
+            half_length_y: 1500.0,
+        }),
+        ..Self::STANDARD_SOCCAR
+    };
+
+    /// Rocket Labs Double Goal: rounded-corner outer walls with paired goals in
+    /// front of the end wall, fitted to recorded wall rides and goal positions.
+    pub const DOUBLE_GOAL: Self = Self {
+        side_wall_x: 4163.0,
+        back_wall_y: 5138.0,
+        corner_cut_x: 1054.0,
+        corner_cut_y: 1054.0,
+        side_joint_radius: 1800.0,
+        end_joint_radius: 1800.0,
+        goal: ArenaGoal::Mouth(ArenaGoalMouth {
+            line_y: 4550.0,
+            half_width_x: 1150.0,
+            ..Self::STANDARD_GOAL_MOUTH
+        }),
         ..Self::STANDARD_SOCCAR
     };
 
@@ -240,6 +457,8 @@ impl ArenaGeometry {
             half_depth_y: 716.0 / 0.9,
             rim_z: 365.0,
         }),
+        floor: ArenaFloor::Flat,
+        pillars: None,
     };
 
     /// Core 707, the Dropshot arena: a regular hexagon whose slanted walls
@@ -254,9 +473,11 @@ impl ArenaGeometry {
         corner_cut_y: 4591.65,
         side_joint_radius: 1482.0,
         end_joint_radius: 1482.0,
-        floor_ramp_radius: STANDARD_ARENA_FLOOR_RAMP_RADIUS,
-        ceiling_ramp_radius: STANDARD_ARENA_CEILING_RAMP_RADIUS,
+        floor_ramp_radius: 298.0,
+        ceiling_ramp_radius: 552.0,
         goal: ArenaGoal::Floor,
+        floor: ArenaFloor::Flat,
+        pillars: None,
     };
 
     /// The geometry of a map known to differ from standard Soccar, by its
@@ -265,8 +486,13 @@ impl ArenaGeometry {
         match map_name.to_ascii_lowercase().as_str() {
             "throwbackstadium_p" => Some(Self::THROWBACK_STADIUM),
             "wasteland_p" | "wasteland_night_p" => Some(Self::BADLANDS),
-            "neotokyo_p" => Some(Self::TOKYO_UNDERPASS),
+            "neotokyo_p" | "labs_underpass_p" | "labs_underpass_v0_p" => {
+                Some(Self::TOKYO_UNDERPASS)
+            }
             "arc_p" => Some(Self::ARCTAGON),
+            "labs_octagon_p" | "labs_octagon_02_p" => Some(Self::OCTAGON),
+            "labs_circlepillars_p" => Some(Self::PILLARS),
+            "labs_doublegoal_p" | "labs_doublegoal_v2_p" => Some(Self::DOUBLE_GOAL),
             "hoopsstadium_p" | "hoopsstreet_p" => Some(Self::HOOPS),
             "shattershot_p" => Some(Self::DROPSHOT),
             _ => None,
@@ -308,6 +534,24 @@ impl ArenaGeometry {
             ArenaGoal::Mouth(mouth) => Some(mouth),
             ArenaGoal::Hoop(_) | ArenaGoal::Floor => None,
         }
+    }
+
+    /// The goal mouth when it actually opens into the end wall (as opposed to
+    /// a free-standing goal in front of a solid back wall, like Throwback
+    /// Stadium).
+    pub fn goal_mouth_in_back_wall(&self) -> Option<ArenaGoalMouth> {
+        self.goal_mouth()
+            .filter(|mouth| mouth.line_y >= self.back_wall_y - GOAL_MOUTH_IN_END_WALL_TOLERANCE)
+    }
+
+    /// Height of the arena floor directly beneath `(x, y)`.
+    pub fn floor_z_at(&self, x: f32, y: f32) -> f32 {
+        self.floor_z + self.floor.elevation_at(x, y)
+    }
+
+    /// Vertical height of `position` above the arena floor directly beneath it.
+    pub fn height_above_floor(&self, position: glam::Vec3) -> f32 {
+        position.z - self.floor_z_at(position.x, position.y)
     }
 
     /// Distance from midfield to where a team scores: the goal line, the
@@ -362,10 +606,12 @@ impl ArenaGeometry {
     }
 
     /// Whether `position` is level with the opening a goal mouth leaves in
-    /// the end wall, with the opening's height raised by `reach_z`.
+    /// the end wall, with the opening's height raised by `reach_z`. Returns
+    /// `false` on arenas whose goals stand in front of a solid end wall.
     pub fn is_in_goal_mouth_opening(&self, position: glam::Vec3, reach_z: f32) -> bool {
-        self.goal_mouth().is_some_and(|mouth| {
-            position.x.abs() <= mouth.reach_x() && position.z <= mouth.height_z + reach_z
+        self.goal_mouth_in_back_wall().is_some_and(|mouth| {
+            position.x.abs() <= mouth.reach_x()
+                && self.height_above_floor(position) <= mouth.height_z + reach_z
         })
     }
 
@@ -458,6 +704,17 @@ impl ArenaGeometry {
     /// the distance to it. The distance is negative past the wall (e.g. inside
     /// a goal).
     pub fn nearest_wall(&self, position: glam::Vec3) -> (ArenaWall, glam::Vec3, f32) {
+        let outer = self.nearest_outer_wall(position);
+        if let Some(pillars) = self.pillars {
+            let (pillar_normal, pillar_distance) = pillars.nearest_surface(position);
+            if pillar_distance < outer.2 {
+                return (ArenaWall::Side, pillar_normal, pillar_distance);
+            }
+        }
+        outer
+    }
+
+    fn nearest_outer_wall(&self, position: glam::Vec3) -> (ArenaWall, glam::Vec3, f32) {
         let folded = glam::Vec2::new(position.x.abs(), position.y.abs());
         let unfold = |normal: glam::Vec2| {
             glam::Vec3::new(
@@ -552,18 +809,18 @@ impl ArenaGeometry {
         self.back_wall_y - BACK_WALL_CONTACT_MARGIN
     }
 
-    /// Whether a car at `position` is high enough and close enough to a wall
-    /// to be riding it.
+    /// Whether a car at `position` is high enough above the local floor and
+    /// close enough to a wall to be riding it.
     pub fn is_on_wall(&self, position: glam::Vec3) -> bool {
         let beside_goal_mouth = self
-            .goal_mouth()
+            .goal_mouth_in_back_wall()
             .is_none_or(|mouth| position.x.abs() > mouth.reach_x());
         let is_side_wall = position.x.abs() >= self.side_wall_x - SIDE_WALL_CONTACT_MARGIN;
         let is_back_wall = position.y.abs() >= self.back_wall_contact_y() && beside_goal_mouth;
         let (wall, _, distance) = self.nearest_wall(position);
         let is_against_wall =
             distance <= WALL_CONTACT_MAX_DISTANCE && (wall != ArenaWall::Back || beside_goal_mouth);
-        position.z >= self.floor_z + WALL_CONTACT_MIN_Z
+        self.height_above_floor(position) >= WALL_CONTACT_MIN_Z
             && (is_side_wall || is_back_wall || is_against_wall)
     }
 

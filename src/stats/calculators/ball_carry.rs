@@ -72,7 +72,8 @@ impl BallCarryCalculator {
             return None;
         }
 
-        if !(ball_carry_min_ball_z(ball_shape)..=BALL_CARRY_MAX_BALL_Z).contains(&ball_position.z) {
+        let ball_height = arena.height_above_floor(ball_position);
+        if !(ball_carry_min_ball_z(ball_shape)..=BALL_CARRY_MAX_BALL_Z).contains(&ball_height) {
             return None;
         }
 

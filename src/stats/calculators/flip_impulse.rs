@@ -153,6 +153,7 @@ impl InFlightItem for ActiveFlipImpulseCandidate {
 /// Detects dodge starts / flip impulses and unified dodge physics from player frame state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FlipImpulseCalculator {
+    arena: ArenaGeometry,
     events: EventStream<DodgeEvent>,
     active_candidates: KeyedInFlightLedger<PlayerId, ActiveFlipImpulseCandidate>,
     previous_dodge_active: HashMap<PlayerId, bool>,
@@ -164,6 +165,10 @@ pub struct FlipImpulseCalculator {
 impl FlipImpulseCalculator {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
     }
 
     pub fn events(&self) -> &[DodgeEvent] {
@@ -223,10 +228,9 @@ impl FlipImpulseCalculator {
     fn update_ground_contacts(&mut self, frame: &FrameInfo, players: &PlayerFrameState) {
         let heading_cutoff = frame.time - (DODGE_PRE_TURN_WINDOW_SECONDS + 0.10);
         for player in &players.players {
-            if player
-                .position()
-                .is_some_and(|position| position.z <= PLAYER_GROUND_Z_THRESHOLD)
-            {
+            if player.position().is_some_and(|position| {
+                self.arena.height_above_floor(position) <= PLAYER_GROUND_Z_THRESHOLD
+            }) {
                 self.last_ground_contacts
                     .insert(player.player_id.clone(), frame.time);
             }
@@ -335,7 +339,8 @@ impl FlipImpulseCalculator {
             .last_ground_contacts
             .get(&player.player_id)
             .map(|contact| (frame.time - *contact).max(0.0));
-        let ground_launch = position.z <= DODGE_GROUND_LAUNCH_MAX_START_Z
+        let ground_launch = self.arena.height_above_floor(position)
+            <= DODGE_GROUND_LAUNCH_MAX_START_Z
             && ground_contact_gap.is_some_and(|gap| gap <= DODGE_GROUND_LAUNCH_MAX_GAP_SECONDS);
         let first_jump_to_dodge_seconds = ground_launch.then_some(ground_contact_gap).flatten();
         let raw_pre_turn_right_degrees = self.pre_turn_toward_right_degrees(

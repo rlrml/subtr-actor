@@ -17,6 +17,7 @@ pub struct PowerslideEvent {
 /// Detects powerslide usage from player frame state.
 #[derive(Debug, Clone, Default)]
 pub struct PowerslideCalculator {
+    arena: ArenaGeometry,
     last_active: HashMap<PlayerId, bool>,
     events: EventStream<PowerslideEvent>,
 }
@@ -24,6 +25,10 @@ pub struct PowerslideCalculator {
 impl PowerslideCalculator {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_arena_geometry(&mut self, arena: ArenaGeometry) {
+        self.arena = arena;
     }
 
     pub fn events(&self) -> &[PowerslideEvent] {
@@ -34,11 +39,13 @@ impl PowerslideCalculator {
         self.events.new_events()
     }
 
-    fn is_effective_powerslide(player: &PlayerSample) -> bool {
+    fn is_effective_powerslide(&self, player: &PlayerSample) -> bool {
         player.powerslide_active
             && player
                 .position()
-                .map(|position| position.z <= POWERSLIDE_MAX_Z_THRESHOLD)
+                .map(|position| {
+                    self.arena.height_above_floor(position) <= POWERSLIDE_MAX_Z_THRESHOLD
+                })
                 .unwrap_or(false)
     }
 
@@ -50,7 +57,7 @@ impl PowerslideCalculator {
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
         for player in &players.players {
-            let effective_powerslide = Self::is_effective_powerslide(player);
+            let effective_powerslide = self.is_effective_powerslide(player);
             let previous_active = self
                 .last_active
                 .get(&player.player_id)

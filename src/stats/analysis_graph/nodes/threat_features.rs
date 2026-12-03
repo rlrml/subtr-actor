@@ -8,6 +8,7 @@ use std::collections::HashSet;
 /// ndarray consumers can request the numeric inputs without running the
 /// expected-goals state machine.
 pub struct ThreatFeaturesNode {
+    arena: ArenaGeometry,
     state: ThreatFeaturesState,
     is_doubles: bool,
     /// The model was trained on standard Soccar with the standard ball; with
@@ -31,6 +32,7 @@ const STANDARD_DODGE_WINDOW_SECONDS: f32 = 1.25;
 impl ThreatFeaturesNode {
     pub fn new() -> Self {
         Self {
+            arena: ArenaGeometry::default(),
             state: ThreatFeaturesState::default(),
             is_doubles: false,
             is_standard_ball: true,
@@ -52,9 +54,9 @@ impl ThreatFeaturesNode {
             .collect::<HashSet<_>>();
         let mut availability = HashMap::new();
         for player in &players.players {
-            let grounded = player
-                .position()
-                .is_some_and(|position| position.z <= PLAYER_GROUND_Z_THRESHOLD);
+            let grounded = player.position().is_some_and(|position| {
+                self.arena.height_above_floor(position) <= PLAYER_GROUND_Z_THRESHOLD
+            });
             let control = controls.sample(&player.player_id);
             let tracker = self
                 .dodge_trackers
@@ -134,6 +136,7 @@ impl AnalysisNode for ThreatFeaturesNode {
     }
 
     fn on_arena_geometry(&mut self, arena: &ArenaGeometry) {
+        self.arena = *arena;
         self.state.set_arena_geometry(*arena);
     }
 

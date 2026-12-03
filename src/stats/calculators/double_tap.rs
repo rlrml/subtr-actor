@@ -103,7 +103,7 @@ impl DoubleTapCalculator {
 
     fn record_backboard_bounces(&mut self, state: &BackboardBounceState) {
         for event in &state.bounce_events {
-            if Self::backboard_touch_was_grounded(event) {
+            if self.backboard_touch_was_grounded(event) {
                 continue;
             }
 
@@ -122,10 +122,14 @@ impl DoubleTapCalculator {
         }
     }
 
-    fn backboard_touch_was_grounded(event: &BackboardBounceEvent) -> bool {
-        event
-            .player_position
-            .is_some_and(|position| PlayerVerticalBand::from_height(position[2]).is_grounded())
+    fn backboard_touch_was_grounded(&self, event: &BackboardBounceEvent) -> bool {
+        event.player_position.is_some_and(|position| {
+            PlayerVerticalBand::from_height(
+                self.arena
+                    .height_above_floor(glam::Vec3::from_array(position)),
+            )
+            .is_grounded()
+        })
     }
 
     fn prune_surface_contacts(&mut self, players: &PlayerFrameState) {

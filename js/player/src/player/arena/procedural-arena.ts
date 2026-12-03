@@ -8,6 +8,8 @@
  */
 import * as THREE from "three";
 import {
+  arenaFloorZAt,
+  arenaPillarOutlines,
   arenaWallCorners,
   arenaWallOutline,
   arenaWallProfile,
@@ -122,6 +124,142 @@ function floorGeometry(outline: readonly ArenaPoint[], z: number): THREE.BufferG
   return geometry;
 }
 
+/** Intersects a horizontal line `y` with a convex polygon `outline`, returning `[minX, maxX]`. */
+function outlineXSpanAtY(outline: readonly ArenaPoint[], y: number): [number, number] | null {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  const count = outline.length;
+  for (let index = 0; index < count; index += 1) {
+    const [x0, y0] = outline[index]!;
+    const [x1, y1] = outline[(index + 1) % count]!;
+    const minY = Math.min(y0, y1);
+    const maxY = Math.max(y0, y1);
+    if (y < minY - 1e-6 || y > maxY + 1e-6) {
+      continue;
+    }
+    if (Math.abs(y1 - y0) < 1e-6) {
+      minX = Math.min(minX, x0, x1);
+      maxX = Math.max(maxX, x0, x1);
+    } else {
+      const t = Math.max(0, Math.min(1, (y - y0) / (y1 - y0)));
+      const x = x0 + (x1 - x0) * t;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+    }
+  }
+  return minX <= maxX ? [minX, maxX] : null;
+}
+
+/**
+ * Watertight subdivided floor mesh for arenas with non-flat floors (Badlands'
+ * banked floor, Tokyo Underpass's raised side shelves).
+ */
+function contouredFloorGeometry(
+  arena: ReplayArena,
+  outline: readonly ArenaPoint[],
+  halfLength: number,
+  lift = 0,
+): THREE.BufferGeometry {
+  const rows = 44;
+  const cols = 48;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const rowWidth = cols + 1;
+
+  for (let row = 0; row <= rows; row += 1) {
+    const y = -halfLength + (2 * halfLength * row) / rows;
+    const span = outlineXSpanAtY(outline, y);
+    const minX = span ? span[0] : 0;
+    const maxX = span ? span[1] : 0;
+    for (let col = 0; col <= cols; col += 1) {
+      const x = minX + ((maxX - minX) * col) / cols;
+      const z = arenaFloorZAt(arena, x, y) + lift;
+      positions.push(x, z, y);
+    }
+  }
+
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const a = row * rowWidth + col;
+      const b = a + 1;
+      const c = (row + 1) * rowWidth + col;
+      const d = c + 1;
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** Builds translucent vertical meshes and wireframe edges for interior pillars. */
+function buildPillars(arena: ReplayArena, raycastMeshes: THREE.Mesh[]): THREE.Group | null {
+  const outlines = arenaPillarOutlines(arena);
+  if (outlines.length === 0) {
+    return null;
+  }
+  const group = new THREE.Group();
+  const minZ = arena.floor_z;
+  const maxZ = arena.ceiling_z;
+  const midZ = (minZ + maxZ) / 2;
+
+  for (const outline of outlines) {
+    const positions: number[] = [];
+    const indices: number[] = [];
+    const count = outline.length;
+    outline.forEach(([x, y], index) => {
+      positions.push(x, minZ, y, x, maxZ, y);
+      const base = index * 2;
+      const next = ((index + 1) % count) * 2;
+      indices.push(base, next, base + 1);
+      indices.push(base + 1, next, next + 1);
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(
+      geometry,
+      new THREE.MeshBasicMaterial({
+        color: WALL_COLOR,
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    group.add(mesh);
+    raycastMeshes.push(mesh);
+
+    for (const [z, opacity] of [
+      [minZ + 2, 0.85],
+      [midZ, 0.3],
+      [maxZ, 0.65],
+    ] as const) {
+      group.add(
+        teamLine(
+          outline.map(([x, y]) => toScene(x, y, z)),
+          opacity,
+          0.7,
+        ),
+      );
+    }
+    group.add(
+      teamLine(
+        outline.flatMap(([x, y]) => [toScene(x, y, minZ), toScene(x, y, maxZ)]),
+        0.5,
+        0.7,
+        false,
+      ),
+    );
+  }
+  return group;
+}
+
 /**
  * The floor as a pitch lit from each end: mown bands, each half leaning to its
  * team's color toward the end wall, and a glow round each goal at `goalY`.
@@ -176,6 +314,7 @@ function setFloorUvs(geometry: THREE.BufferGeometry, halfWidth: number, halfLeng
 
 /** The walls as a surface swept round the arena along their cross-section. */
 function wallMesh(
+  arena: ReplayArena,
   outline: readonly ArenaWallPoint[],
   profile: readonly ArenaWallProfilePoint[],
 ): THREE.Mesh {
@@ -184,7 +323,10 @@ function wallMesh(
   const rows = profile.length;
   outline.forEach(({ point, normal }, column) => {
     for (const { inset, z } of profile) {
-      positions.push(point[0] - normal[0] * inset, z, point[1] - normal[1] * inset);
+      const x = point[0] - normal[0] * inset;
+      const y = point[1] - normal[1] * inset;
+      const liftedZ = Math.max(z, arenaFloorZAt(arena, x, y));
+      positions.push(x, liftedZ, y);
     }
     const base = column * rows;
     const next = ((column + 1) % outline.length) * rows;
@@ -437,12 +579,15 @@ export function buildProceduralArena(
   // The floor runs out to where the walls stand, under their curve.
   const outline = insetWallOutline(wallOutline, 0);
   const ringAt = ({ inset, z }: ArenaWallProfilePoint, lift = 0) =>
-    insetWallOutline(wallOutline, inset).map(([x, y]) => toScene(x, y, z + lift));
+    insetWallOutline(wallOutline, inset).map(([x, y]) =>
+      toScene(x, y, Math.max(z, arenaFloorZAt(arena, x, y)) + lift),
+    );
 
   const markingZ = arena.floor_z + 2;
   const markings = lineMaterial(LINE_COLOR, 0.55);
   group.add(teamLine(ringAt(wallProfile[0]!, 2), 0.85, 0.8));
 
+  const isContouredFloor = (arena.floor ?? "Flat") !== "Flat";
   const tiledFloor = dropshotFloor
     ? buildDropshotFloor(
         dropshotFloor,
@@ -467,7 +612,9 @@ export function buildProceduralArena(
         : "Mouth" in arena.goal
           ? arena.goal.Mouth.line_y
           : arena.goal.Hoop.center_y;
-    const geometry = floorGeometry(outline, arena.floor_z);
+    const geometry = isContouredFloor
+      ? contouredFloorGeometry(arena, outline, halfLength, 0)
+      : floorGeometry(outline, arena.floor_z);
     setFloorUvs(geometry, halfWidth, halfLength);
     const floor = new THREE.Mesh(
       geometry,
@@ -480,7 +627,9 @@ export function buildProceduralArena(
     group.add(floor);
     raycastMeshes.push(floor);
     const shadows = new THREE.Mesh(
-      floorGeometry(outline, arena.floor_z + 1),
+      isContouredFloor
+        ? contouredFloorGeometry(arena, outline, halfLength, 1)
+        : floorGeometry(outline, arena.floor_z + 1),
       new THREE.ShadowMaterial({ opacity: 0.4, side: THREE.DoubleSide }),
     );
     shadows.receiveShadow = true;
@@ -491,12 +640,22 @@ export function buildProceduralArena(
         .filter(([, y]) => y === 0)
         .map(([x]) => x),
     );
-    group.add(
-      lineSegments(
-        [toScene(-midfieldHalfWidth, 0, markingZ), toScene(midfieldHalfWidth, 0, markingZ)],
-        markings,
-      ),
-    );
+    if (isContouredFloor) {
+      const midfieldPoints: THREE.Vector3[] = [];
+      const steps = 48;
+      for (let step = 0; step <= steps; step += 1) {
+        const x = -midfieldHalfWidth + (2 * midfieldHalfWidth * step) / steps;
+        midfieldPoints.push(toScene(x, 0, arenaFloorZAt(arena, x, 0) + 2));
+      }
+      group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(midfieldPoints), markings));
+    } else {
+      group.add(
+        lineSegments(
+          [toScene(-midfieldHalfWidth, 0, markingZ), toScene(midfieldHalfWidth, 0, markingZ)],
+          markings,
+        ),
+      );
+    }
     group.add(
       closedLine(
         ellipsePoints(0, CENTER_CIRCLE_RADIUS, CENTER_CIRCLE_RADIUS, markingZ, 64),
@@ -505,9 +664,14 @@ export function buildProceduralArena(
     );
   }
 
-  const walls = wallMesh(wallOutline, wallProfile);
+  const walls = wallMesh(arena, wallOutline, wallProfile);
   group.add(walls);
   raycastMeshes.push(walls);
+
+  const pillars = buildPillars(arena, raycastMeshes);
+  if (pillars) {
+    group.add(pillars);
+  }
 
   // Rings where each curve starts and ends, and up the flat of the wall.
   const curveSteps = wallProfile.length / 2 - 1;

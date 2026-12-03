@@ -89,11 +89,12 @@ impl AirDribblePolicy {
         arena: &ArenaGeometry,
         player_position: glam::Vec3,
     ) -> bool {
-        player_position.z > PLAYER_GROUND_Z_THRESHOLD && !arena.is_on_wall(player_position)
+        arena.height_above_floor(player_position) > PLAYER_GROUND_Z_THRESHOLD
+            && !arena.is_on_wall(player_position)
     }
 
     pub(crate) fn origin(arena: &ArenaGeometry, start_position: glam::Vec3) -> AirDribbleOrigin {
-        if start_position.z >= WALL_TAKEOFF_MIN_Z
+        if arena.height_above_floor(start_position) >= WALL_TAKEOFF_MIN_Z
             && (start_position.x.abs() >= arena.side_wall_x - SIDE_WALL_START_MARGIN
                 || start_position.y.abs() >= arena.back_wall_y - BACK_WALL_START_MARGIN
                 || arena.is_in_corner_wall_band(start_position))
@@ -132,7 +133,7 @@ struct ActiveAirDribble {
 }
 
 impl ActiveAirDribble {
-    fn from_touch(touch: &TouchClassificationEvent) -> Option<Self> {
+    fn from_touch(arena: &ArenaGeometry, touch: &TouchClassificationEvent) -> Option<Self> {
         let player_position = touch.player_position.map(glam::Vec3::from_array)?;
         let ball_position = touch.ball_position.map(glam::Vec3::from_array)?;
         let (horizontal_gap, vertical_gap) = touch_gaps(player_position, ball_position);
@@ -152,12 +153,12 @@ impl ActiveAirDribble {
             horizontal_gap_sum: horizontal_gap,
             vertical_gap_sum: vertical_gap,
             touch_count: 1,
-            air_touch_count: u32::from(is_qualifying_air_dribble_touch(touch)),
+            air_touch_count: u32::from(is_qualifying_air_dribble_touch(arena, touch)),
             min_ball_z_since_last_touch: f32::INFINITY,
         })
     }
 
-    fn extend(&mut self, touch: &TouchClassificationEvent) -> Option<()> {
+    fn extend(&mut self, arena: &ArenaGeometry, touch: &TouchClassificationEvent) -> Option<()> {
         let player_position = touch.player_position.map(glam::Vec3::from_array)?;
         let ball_position = touch.ball_position.map(glam::Vec3::from_array)?;
         let (horizontal_gap, vertical_gap) = touch_gaps(player_position, ball_position);
@@ -170,13 +171,15 @@ impl ActiveAirDribble {
         self.horizontal_gap_sum += horizontal_gap;
         self.vertical_gap_sum += vertical_gap;
         self.touch_count += 1;
-        self.air_touch_count += u32::from(is_qualifying_air_dribble_touch(touch));
+        self.air_touch_count += u32::from(is_qualifying_air_dribble_touch(arena, touch));
         self.min_ball_z_since_last_touch = f32::INFINITY;
         Some(())
     }
 
-    fn observe_ball_sample(&mut self, ball_position: glam::Vec3) {
-        self.min_ball_z_since_last_touch = self.min_ball_z_since_last_touch.min(ball_position.z);
+    fn observe_ball_sample(&mut self, arena: &ArenaGeometry, ball_position: glam::Vec3) {
+        self.min_ball_z_since_last_touch = self
+            .min_ball_z_since_last_touch
+            .min(arena.height_above_floor(ball_position));
         self.current_ball_position = ball_position;
     }
 
@@ -302,17 +305,21 @@ fn player_touches_surface(arena: &ArenaGeometry, player: &PlayerSample) -> bool 
     let (Some(body), Some(position)) = (player.rigid_body.as_ref(), player.position()) else {
         return false;
     };
-    PlayerVerticalBand::from_height(position.z).is_grounded()
-        || car_hitbox_touches_floor(body, player.hitbox)
+    let floor_z = arena.floor_z_at(position.x, position.y);
+    PlayerVerticalBand::from_height(position.z - floor_z).is_grounded()
+        || car_hitbox_touches_floor_at(body, player.hitbox, floor_z)
         || arena_wall_aerial_surface_contact(arena, body).is_some()
         || arena.is_on_ceiling(position)
 }
 
-fn is_qualifying_air_dribble_touch(touch: &TouchClassificationEvent) -> bool {
+fn is_qualifying_air_dribble_touch(
+    arena: &ArenaGeometry,
+    touch: &TouchClassificationEvent,
+) -> bool {
     matches!(touch.tag("surface"), Some("air"))
-        && touch
-            .ball_position
-            .is_some_and(|position| position[2] >= AIR_DRIBBLE_MIN_BALL_Z)
+        && touch.ball_position.is_some_and(|position| {
+            arena.height_above_floor(glam::Vec3::from_array(position)) >= AIR_DRIBBLE_MIN_BALL_Z
+        })
 }
 
 /// Detects air dribbles from continuous same-player touches.
@@ -420,11 +427,12 @@ impl AirDribbleCalculator {
                 && touch.time - active.end_time <= AIR_DRIBBLE_TOUCH_MAX_GAP_SECONDS
                 && !active.ball_left_the_dribble_since_last_touch(&self.ball)
         });
+        let arena = self.arena;
         if same_sequence {
             if self
                 .active
                 .as_mut()
-                .and_then(|active| active.extend(touch))
+                .and_then(|active| active.extend(&arena, touch))
                 .is_none()
             {
                 self.finish_active();
@@ -433,7 +441,7 @@ impl AirDribbleCalculator {
         }
 
         self.finish_active();
-        self.active = ActiveAirDribble::from_touch(touch);
+        self.active = ActiveAirDribble::from_touch(&arena, touch);
     }
 
     pub fn update(
@@ -497,7 +505,7 @@ impl AirDribbleCalculator {
         let hit_surface_after_air_touch =
             if let (Some(active), Some(sample)) = (self.active.as_mut(), ball.sample()) {
                 let ball_position = sample.position();
-                active.observe_ball_sample(ball_position);
+                active.observe_ball_sample(&self.arena, ball_position);
                 // A wall or ceiling bounce between airborne touches breaks the
                 // dribble; a wall carry before them does not.
                 active.has_qualifying_air_touch()
@@ -529,9 +537,9 @@ impl AirDribbleCalculator {
             .active
             .as_ref()
             .is_some_and(ActiveAirDribble::has_qualifying_air_touch)
-            && ball
-                .position()
-                .is_some_and(|position| position.z < AIR_DRIBBLE_MIN_BALL_Z)
+            && ball.position().is_some_and(|position| {
+                self.arena.height_above_floor(position) < AIR_DRIBBLE_MIN_BALL_Z
+            })
         {
             self.finish_active();
         }

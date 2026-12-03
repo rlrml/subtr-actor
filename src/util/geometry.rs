@@ -1089,9 +1089,18 @@ pub fn car_hitbox_min_world_z(player_body: &boxcars::RigidBody, hitbox: CarHitbo
 }
 
 pub fn car_hitbox_touches_floor(player_body: &boxcars::RigidBody, hitbox: CarHitbox) -> bool {
+    car_hitbox_touches_floor_at(player_body, hitbox, 0.0)
+}
+
+pub fn car_hitbox_touches_floor_at(
+    player_body: &boxcars::RigidBody,
+    hitbox: CarHitbox,
+    floor_z: f32,
+) -> bool {
     const FLOOR_CONTACT_MAX_Z: f32 = 5.0;
 
-    car_hitbox_min_world_z(player_body, hitbox).is_some_and(|min_z| min_z <= FLOOR_CONTACT_MAX_Z)
+    car_hitbox_min_world_z(player_body, hitbox)
+        .is_some_and(|min_z| min_z <= floor_z + FLOOR_CONTACT_MAX_Z)
 }
 
 pub fn touch_candidate_contact_gap_rank_with_hitbox(

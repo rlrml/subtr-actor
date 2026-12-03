@@ -85,7 +85,7 @@ fn wall_surface_contact_at_position(
     arena: &ArenaGeometry,
     position: glam::Vec3,
 ) -> Option<(WallSurface, glam::Vec3)> {
-    if position.z < WALL_CONTACT_MIN_PLAYER_Z {
+    if arena.height_above_floor(position) < WALL_CONTACT_MIN_PLAYER_Z {
         return None;
     }
     let (_, outward, distance) = arena.nearest_wall(position);
@@ -354,7 +354,7 @@ impl WallAerialCalculator {
 
             // Off the wall and back near the ground: the player landed rather than
             // launched, so drop any pending contact/takeoff.
-            if position.z < WALL_AERIAL_MIN_TOUCH_PLAYER_Z {
+            if arena.height_above_floor(position) < WALL_AERIAL_MIN_TOUCH_PLAYER_Z {
                 self.wall_contacts.remove(&player.player_id);
                 self.armed_aerials.remove(&player.player_id);
                 continue;
@@ -446,17 +446,18 @@ impl WallAerialCalculator {
         let player_position = player
             .and_then(PlayerSample::position)
             .or_else(|| touch.player_position.as_ref().map(vec_to_glam))?;
+        let player_height = self.arena.height_above_floor(player_position);
         if player_is_on_wall_surface(&self.arena, player_rigid_body, Some(player_position))
-            || player_position.z < WALL_AERIAL_MIN_TOUCH_PLAYER_Z
+            || player_height < WALL_AERIAL_MIN_TOUCH_PLAYER_Z
         {
             return None;
         }
         let ball = ball.sample()?;
         let ball_position = ball.position();
-        if ball_position.z < WALL_AERIAL_MIN_TOUCH_BALL_Z {
+        if self.arena.height_above_floor(ball_position) < WALL_AERIAL_MIN_TOUCH_BALL_Z {
             return None;
         }
-        if player_position.z < WALL_AERIAL_MIN_CONTINUATION_PLAYER_Z {
+        if player_height < WALL_AERIAL_MIN_CONTINUATION_PLAYER_Z {
             return None;
         }
         let time_since_takeoff = touch.time - armed.takeoff_time;

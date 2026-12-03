@@ -721,7 +721,8 @@ impl MatchStatsCalculator {
 
     fn update_ball_ground_contact(&mut self, frame: &FrameInfo, ball: &BallFrameState) {
         if ball.position().is_some_and(|position| {
-            position.z <= self.ball.resting_height() + BALL_GROUND_CONTACT_MAX_HEIGHT_ABOVE_REST
+            self.arena.height_above_floor(position)
+                <= self.ball.resting_height() + BALL_GROUND_CONTACT_MAX_HEIGHT_ABOVE_REST
         }) {
             self.last_ball_ground_contact_time = Some(frame.time);
         }
