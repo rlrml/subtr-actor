@@ -73,23 +73,45 @@ pub(super) fn evaluate_pending_bump(
     let v_b_contact =
         contact_point_velocity(&pending.pre_body_b, pending.contact_point_b, centirad_scale);
 
-    let closing_speed_3d = (v_a_pre - v_b_pre).dot(n);
+    let pre_center_delta =
+        vec_to_glam(&pending.pre_body_b.location) - vec_to_glam(&pending.pre_body_a.location);
+    let n_center = if pre_center_delta.length_squared() > 1.0 {
+        pre_center_delta.normalize()
+    } else {
+        n
+    };
+    let rel_vel_pre = v_a_pre - v_b_pre;
+    let rel_speed_3d = rel_vel_pre.length();
+    // When two cars clip corners or side-slam in tight contact (`gap <= 10 uu`),
+    // RocketSim's BumpCar impulse and restitution act along the converging
+    // relative-approach axis as well as the OBB surface normal. Require tight
+    // contact so a loose-gap overhead pass/ball-hit cannot hijack `n_approach`.
+    let n_approach = (pending.min_contact_gap <= 10.0 && rel_speed_3d >= BUMP_MUTUAL_MIN_REL_SPEED)
+        .then(|| rel_vel_pre / rel_speed_3d)
+        .filter(|axis| axis.dot(n_center) > 0.15);
+
+    let closing_speed_3d = rel_vel_pre.dot(n).max(rel_vel_pre.dot(n_center));
     let contact_closing_speed = (v_a_contact - v_b_contact).dot(n).max(closing_speed_3d);
-    let rel_speed_3d = (v_a_pre - v_b_pre).length();
-    let approach_a = v_a_pre.dot(n).max(v_a_contact.dot(n));
-    let approach_b = v_b_pre.dot(-n).max(v_b_contact.dot(-n));
+    let approach_a = v_a_pre
+        .dot(n)
+        .max(v_a_pre.dot(n_center))
+        .max(v_a_contact.dot(n));
+    let approach_b = v_b_pre
+        .dot(-n)
+        .max(v_b_pre.dot(-n_center))
+        .max(v_b_contact.dot(-n));
 
     let bumper_a = front_bumper_alignment(
         &pending.contact_body_a,
         pending.hitbox_a,
         pending.contact_point_a,
-        n,
+        n_center,
     );
     let bumper_b = front_bumper_alignment(
         &pending.contact_body_b,
         pending.hitbox_b,
         pending.contact_point_b,
-        -n,
+        -n_center,
     );
 
     let measure_window = BUMP_IMPULSE_MEASURE_WINDOW_SECONDS
@@ -115,6 +137,7 @@ pub(super) fn evaluate_pending_bump(
             pending.hitbox_a,
             pending.pre_smooth_accel_a,
             -n,
+            n_approach.map(|a| -a),
             post.time,
             &post.body_a,
             centirad_scale,
@@ -125,6 +148,7 @@ pub(super) fn evaluate_pending_bump(
             pending.hitbox_b,
             pending.pre_smooth_accel_b,
             n,
+            n_approach,
             post.time,
             &post.body_b,
             centirad_scale,
@@ -135,6 +159,7 @@ pub(super) fn evaluate_pending_bump(
             resolved_time,
             pending,
             n,
+            n_approach,
             closing_speed_3d,
             contact_closing_speed,
             rel_speed_3d,
@@ -163,6 +188,7 @@ fn score_synchronized_pair(
     resolved_time: f32,
     pending: &PendingBumpContact,
     n: glam::Vec3,
+    n_approach: Option<glam::Vec3>,
     closing_speed_3d: f32,
     contact_closing_speed: f32,
     rel_speed_3d: f32,
@@ -192,8 +218,14 @@ fn score_synchronized_pair(
     //   `BumpCar` launch impulse (non-zero when one car receives extra launch).
     let dv_rel = imp_b.dv_net - imp_a.dv_net;
     let two_dv_com = imp_a.dv_net + imp_b.dv_net;
-    let sep_impulse = dv_rel.dot(n);
-    let com_forward_a_to_b = two_dv_com.dot(n);
+    let sep_impulse = n_approach.map_or(dv_rel.dot(n), |axis| dv_rel.dot(n).max(dv_rel.dot(axis)));
+    let com_forward_a_to_b = n_approach.map_or(two_dv_com.dot(n), |axis| {
+        if dv_rel.dot(axis) > dv_rel.dot(n) {
+            two_dv_com.dot(axis)
+        } else {
+            two_dv_com.dot(n)
+        }
+    });
     let opposing_dot = imp_a.dv_net.dot(imp_b.dv_net);
 
     // Stage 1: Did a genuine car-car collision occur over this interval?
@@ -471,6 +503,7 @@ fn measure_car_impulse_at(
     hitbox: CarHitbox,
     pre_smooth_accel: glam::Vec3,
     away_normal: glam::Vec3,
+    away_approach: Option<glam::Vec3>,
     post_time: f32,
     post_body: &boxcars::RigidBody,
     centirad_scale: bool,
@@ -519,7 +552,13 @@ fn measure_car_impulse_at(
     }
 
     let unexplained_mag = unexplained_dv.length();
-    let push_away = unexplained_dv.dot(away_normal).max(0.0);
+    let push_away = away_approach
+        .map_or(unexplained_dv.dot(away_normal), |axis| {
+            unexplained_dv
+                .dot(away_normal)
+                .max(unexplained_dv.dot(axis))
+        })
+        .max(0.0);
 
     // RocketSim `BumpCar` applies lift along the victim's surface up-axis when
     // grounded/on-wall, or world +Z when airborne.
