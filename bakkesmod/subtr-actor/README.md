@@ -22,11 +22,11 @@ The mechanic feed is passive. The advanced stats panel has its own navigation sh
 
 ### Routing events
 
-Every event kind is shown in the `feed`, as a `callout`, or `off`; routing is
-the only thing that decides how prominently an event is shown. Every feed line
-looks the same and stays up for `subtr_actor_overlay_message_seconds`, and
-every label over a car uses the player's team colour. The callout is the
-emphasis.
+`feed` shows the event in the side feed. `callout` shows it in the side feed
+and makes it eligible for the center highlight. `off` hides it from both.
+Feed lines stay up for `subtr_actor_overlay_message_seconds`, with callout
+events staying at least as long as the center highlight. A live air dribble
+keeps its own line in the feed while another mechanic takes the center.
 
 By default (the `standard` preset) goals, flip resets, ceiling shots, double
 taps, air dribbles, flicks, and wall shots are callouts; boost pickups, 50/50s,

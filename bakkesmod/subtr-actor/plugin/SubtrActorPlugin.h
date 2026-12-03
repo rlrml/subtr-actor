@@ -810,7 +810,8 @@ private:
   void render(CanvasWrapper canvas);
   void renderHud();
   void publishHudFrame(HudFrame frame);
-  void buildHudToasts(HudFrame &frame, float now, bool showAirDribblePreview);
+  void buildHudToasts(
+      HudFrame &frame, float now, bool showAirDribblePreview, const HudEvent *highlight);
   void buildHudWorldTags(
       HudFrame &frame, float now, CanvasWrapper canvas, bool showAirDribblePreview);
   void ensureHudFonts(HudFrame &frame, float pixelScale);
@@ -840,7 +841,7 @@ private:
   void trimPendingFrameEvents();
   void completeLiveFlipReset(const SaReplayAnnotation &used, float now);
   bool hudKindEnabled(SaMechanicKind kind);
-  void buildHudCallout(HudFrame &frame, float now, bool showAirDribblePreview);
+  const HudEvent *buildHudCallout(HudFrame &frame, float now, bool showAirDribblePreview);
   void registerHudRouting();
   void refreshHudRoutes();
   HudRoute hudRouteFor(SaMechanicKind kind) const;
