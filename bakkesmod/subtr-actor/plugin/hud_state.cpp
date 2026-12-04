@@ -31,6 +31,7 @@ bool hudGoalTagKind(SaMechanicKind kind) {
   case SaMechanicKindAirDribbleGoal:
   case SaMechanicKindFlipResetGoal:
   case SaMechanicKindHalfVolleyGoal:
+  case SaMechanicKindPinchGoal:
   case SaMechanicKindPassingGoal:
   case SaMechanicKindBumpGoal:
   case SaMechanicKindDemoGoal:
@@ -205,6 +206,7 @@ const std::vector<HudStatPageSpec> &hudStatPages() {
            {"Flip resets used", SaMechanicKindFlipResetUsed},
            {"Flicks", SaMechanicKindFlick},
            {"Double taps", SaMechanicKindDoubleTap},
+           {"Pinches", SaMechanicKindPinch},
            {"Ceiling shots", SaMechanicKindCeilingShot},
            {"Wall aerials", SaMechanicKindWallAerial},
            {"Wall aerial shots", SaMechanicKindWallAerialShot},
@@ -222,6 +224,7 @@ const std::vector<HudStatPageSpec> &hudStatPages() {
            {"Longest air dribble", SaMechanicKindAirDribble, HudStatMetric::LongestSeconds},
        }},
       {"FLICKS", {}, HudStatsPageData::Flicks},
+      {"PINCHES", {}, HudStatsPageData::Pinches},
       {"TOUCHES", {}, HudStatsPageData::Touches},
       {"POSSESSION", {}, HudStatsPageData::Possession},
       {"POSITIONING", {}, HudStatsPageData::Positioning},
@@ -263,6 +266,7 @@ const std::vector<HudStatPageSpec> &hudStatPages() {
            {"Passing goals", SaMechanicKindPassingGoal, HudStatMetric::Count, true},
            {"One-timer goals", SaMechanicKindOneTimerGoal, HudStatMetric::Count, true},
            {"Half volley goals", SaMechanicKindHalfVolleyGoal, HudStatMetric::Count, true},
+           {"Pinch goals", SaMechanicKindPinchGoal, HudStatMetric::Count, true},
            {"Flick goals", SaMechanicKindFlickGoal, HudStatMetric::Count, true},
            {"Double tap goals", SaMechanicKindDoubleTapGoal, HudStatMetric::Count, true},
            {"Air dribble goals", SaMechanicKindAirDribbleGoal, HudStatMetric::Count, true},
@@ -1488,6 +1492,8 @@ void SubtrActorPlugin::buildHudStatsPanel(HudFrame &frame, float now, ServerWrap
       buildBoostRows(panel, playerIndices, replayTime);
     } else if (data == HudStatsPageData::Flicks) {
       buildFlickRows(panel, playerIndices, replayTime);
+    } else if (data == HudStatsPageData::Pinches) {
+      buildPinchRows(panel, playerIndices, replayTime);
     } else {
       buildActivityRows(panel, playerIndices, data, replayTime);
     }
@@ -1731,6 +1737,72 @@ void SubtrActorPlugin::buildFlickRows(
   addRow("Avg. impulse", &SaFlickStats::average_ball_speed_change, "{:.0f}uu/s", true);
   addRow("Best impulse", &SaFlickStats::best_ball_speed_change, "{:.0f}uu/s", true);
   addRow("Avg. setup", &SaFlickStats::average_setup_duration, "{:.1f}s", true);
+}
+
+void SubtrActorPlugin::buildPinchRows(
+    HudStatsPanel &panel, const std::vector<uint32_t> &players, std::optional<float> replayTime) {
+  std::vector<std::optional<SaPinchStats>> snapshots;
+  snapshots.reserve(players.size());
+  for (const uint32_t player : players) {
+    if (!replayTime && clientSampling() && (!clientMechanics || player != localSampleIndex)) {
+      snapshots.push_back(std::nullopt);
+      continue;
+    }
+    SaPinchStats stats{};
+    const bool read = replayTime
+                          ? (replayStats && readReplayPinchStats &&
+                             readReplayPinchStats(replayStats, *replayTime, player, &stats) != 0)
+                          : (engine && readPinchStats &&
+                             readPinchStats(engine, player, &stats) != 0);
+    snapshots.push_back(read ? std::optional{stats} : std::nullopt);
+  }
+
+  auto addRow = [&](const char *label, auto field, const char *format, bool requireCount) {
+    float best = 0.0f;
+    std::vector<std::optional<float>> values;
+    values.reserve(snapshots.size());
+    for (const auto &stats : snapshots) {
+      if (!stats) {
+        values.push_back(std::nullopt);
+      } else if (requireCount && stats->count == 0) {
+        values.push_back(0.0f);
+      } else {
+        const float value = static_cast<float>((*stats).*field);
+        best = std::max(best, value);
+        values.push_back(value);
+      }
+    }
+    HudStatsRow row;
+    row.label = label;
+    for (size_t index = 0; index < values.size(); ++index) {
+      const auto &stats = snapshots[index];
+      const auto value = values[index];
+      if (!stats || !value) {
+        row.values.emplace_back("N/A");
+        row.fractions.push_back(0.0f);
+        row.best.push_back(false);
+        continue;
+      }
+      if (*value <= 0.0f || (requireCount && stats->count == 0)) {
+        row.values.emplace_back("-");
+        row.fractions.push_back(0.0f);
+        row.best.push_back(false);
+        continue;
+      }
+      row.values.push_back(std::vformat(format, std::make_format_args(*value)));
+      row.fractions.push_back(best > 0.0f ? std::clamp(*value / best, 0.0f, 1.0f) : 0.0f);
+      row.best.push_back(best > 0.0f && *value >= best);
+    }
+    panel.rows.push_back(std::move(row));
+  };
+
+  addRow("Pinches", &SaPinchStats::count, "{:.0f}", false);
+  addRow("Floor", &SaPinchStats::floor_count, "{:.0f}", false);
+  addRow("Wall", &SaPinchStats::wall_count, "{:.0f}", false);
+  addRow("Ceiling", &SaPinchStats::ceiling_count, "{:.0f}", false);
+  addRow("Team", &SaPinchStats::teammate_count, "{:.0f}", false);
+  addRow("Avg. exit speed", &SaPinchStats::average_ball_speed, "{:.0f}uu/s", true);
+  addRow("Fastest", &SaPinchStats::fastest_ball_speed, "{:.0f}uu/s", true);
 }
 
 void SubtrActorPlugin::buildActivityRows(

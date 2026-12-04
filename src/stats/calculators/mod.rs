@@ -103,6 +103,8 @@ pub mod one_timer;
 pub use one_timer::*;
 pub mod pass;
 pub use pass::*;
+pub mod pinch;
+pub use pinch::*;
 #[allow(dead_code)]
 pub mod player_state_span;
 pub use player_state_span::*;

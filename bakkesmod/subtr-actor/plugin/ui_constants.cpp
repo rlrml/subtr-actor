@@ -249,6 +249,7 @@ constexpr auto EVENT_FILTER_OPTIONS = std::to_array<EventFilterOption>({
     {"one_timer", "One timer", "Mechanics"},
     {"pass", "Pass", "Basic"},
     {"half_volley", "Half volley", "Mechanics"},
+    {"pinch", "Pinch", "Mechanics"},
     {"whiff", "Whiff", "Mechanics"},
     {"bump", "Bump", "Mechanics"},
 });
@@ -272,6 +273,7 @@ constexpr auto MECHANIC_FILTER_TOKENS = std::to_array<const char *>({
     "one_timer",
     "pass",
     "half_volley",
+    "pinch",
     "whiff",
     "bump",
     "demo",
@@ -329,6 +331,7 @@ constexpr auto UI_STAT_DEFINITIONS = std::to_array<UiStatDefinition>({
     {"player:pass.completed_pass_count", "Completed passes", "Team play", true, false, false},
     {"player:pass.received_pass_count", "Received passes", "Team play", true, false, false},
     {"player:flick.count", "Flicks", "Mechanics", true, false, false},
+    {"player:pinch.count", "Pinches", "Mechanics", true, false, false},
     {"player:wall_aerial.count", "Wall aerials", "Mechanics", true, false, false},
     {"player:wall_aerial_shot.count", "Wall shots", "Mechanics", true, false, false},
     {"player:ceiling_shot.count", "Ceiling shots", "Mechanics", true, false, false},

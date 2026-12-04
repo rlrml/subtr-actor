@@ -170,6 +170,7 @@ fn default_team_stats_snapshot() -> TeamStatsSnapshot {
         boost: BoostStats::default(),
         bump: BumpTeamStats::default(),
         half_volley: HalfVolleyTeamStats::default(),
+        pinch: PinchTeamStats::default(),
         movement: MovementStats::default(),
         positioning: PositioningTeamStats::default(),
         powerslide: PowerslideStats::default(),
@@ -200,6 +201,7 @@ fn default_player_stats_snapshot(
         speed_flip: SpeedFlipStats::default(),
         half_flip: HalfFlipStats::default(),
         half_volley: HalfVolleyPlayerStats::default(),
+        pinch: PinchPlayerStats::default(),
         wavedash: WavedashStats::default(),
         touch: TouchStats::default(),
         whiff: WhiffStats::default(),
@@ -268,6 +270,9 @@ fn empty_stats_timeline_config() -> StatsTimelineConfig {
         half_volley_min_ball_speed: 0.0,
         half_volley_goal_max_touch_to_goal_seconds: 0.0,
         half_volley_goal_min_goal_alignment: 0.0,
+        pinch_min_ball_speed: 0.0,
+        pinch_min_speed_gain: 0.0,
+        pinch_goal_max_event_to_goal_seconds: 0.0,
     }
 }
 

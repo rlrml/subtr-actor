@@ -449,6 +449,16 @@ build_analysis_player_event_indicator!(
 );
 
 build_analysis_player_event_indicator!(
+    AnalysisPlayerPinches,
+    pinch_dependency,
+    PinchCalculator,
+    new_events,
+    |event: &PinchEvent, player_id: &PlayerId| &event.player == player_id
+        || event.teammate.as_ref() == Some(player_id),
+    "analysis pinch event",
+);
+
+build_analysis_player_event_indicator!(
     AnalysisPlayerWavedashes,
     wavedash_dependency,
     WavedashCalculator,
@@ -614,6 +624,9 @@ where
         )),
         "half_volley" => Some(NDArrayPlayerFeatureAdder::analysis(
             AnalysisPlayerHalfVolleys::<F>::arc_new(),
+        )),
+        "pinch" => Some(NDArrayPlayerFeatureAdder::analysis(
+            AnalysisPlayerPinches::<F>::arc_new(),
         )),
         "wavedash" => Some(NDArrayPlayerFeatureAdder::analysis(
             AnalysisPlayerWavedashes::<F>::arc_new(),

@@ -247,6 +247,8 @@ impl CapturedStatsData<StatsSnapshotFrame> {
             .config
             .get("half_volley_goal")
             .and_then(Value::as_object);
+        let pinch_config = self.config.get("pinch").and_then(Value::as_object);
+        let pinch_goal_config = self.config.get("pinch_goal").and_then(Value::as_object);
 
         StatsTimelineConfig {
             most_back_forward_threshold_y: positioning_config
@@ -451,6 +453,18 @@ impl CapturedStatsData<StatsSnapshotFrame> {
                 .and_then(|config| config.get("half_volley_goal_min_goal_alignment"))
                 .and_then(json_f32)
                 .unwrap_or(HalfVolleyGoalCalculatorConfig::default().min_goal_alignment),
+            pinch_min_ball_speed: pinch_config
+                .and_then(|config| config.get("pinch_min_ball_speed"))
+                .and_then(json_f32)
+                .unwrap_or(PinchCalculatorConfig::default().min_ball_speed),
+            pinch_min_speed_gain: pinch_config
+                .and_then(|config| config.get("pinch_min_speed_gain"))
+                .and_then(json_f32)
+                .unwrap_or(PinchCalculatorConfig::default().min_speed_gain),
+            pinch_goal_max_event_to_goal_seconds: pinch_goal_config
+                .and_then(|config| config.get("pinch_goal_max_event_to_goal_seconds"))
+                .and_then(json_f32)
+                .unwrap_or(PinchGoalCalculatorConfig::default().max_event_to_goal_seconds),
         }
     }
 

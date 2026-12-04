@@ -326,6 +326,21 @@ export function renderOneTimerStats(
   `;
 }
 
+export function renderPinchStats(pinch: PlayerStatsSnapshot["pinch"] | undefined): string {
+  const averageBallSpeed =
+    pinch && pinch.count > 0 ? pinch.total_ball_speed / pinch.count : undefined;
+  return `
+    <div class="stat-row"><span class="label">Pinches</span><span class="value">${formatInteger(pinch?.count)}</span></div>
+    <div class="stat-row"><span class="label">Floor</span><span class="value">${formatInteger(pinch?.floor_count)}</span></div>
+    <div class="stat-row"><span class="label">Wall</span><span class="value">${formatInteger(pinch?.wall_count)}</span></div>
+    <div class="stat-row"><span class="label">Ceiling</span><span class="value">${formatInteger(pinch?.ceiling_count)}</span></div>
+    <div class="stat-row"><span class="label">Team</span><span class="value">${formatInteger(pinch?.teammate_count)}</span></div>
+    <div class="stat-row"><span class="label">Avg speed</span><span class="value">${formatNumber(averageBallSpeed, 0)}</span></div>
+    <div class="stat-row"><span class="label">Fastest</span><span class="value">${formatNumber(pinch?.fastest_ball_speed, 0)}</span></div>
+    <div class="stat-row"><span class="label">Since last</span><span class="value">${formatNumber(asNumber(pinch?.time_since_last_pinch), 2, "s")}</span></div>
+  `;
+}
+
 export function renderCeilingShotStats(
   ceilingShot: PlayerStatsSnapshot["ceiling_shot"] | undefined,
 ): string {

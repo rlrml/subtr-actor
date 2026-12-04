@@ -22,6 +22,7 @@ fn current_event_payloads_implement_stats_event() {
     assert_stats_event::<SpeedFlipEvent>();
     assert_stats_event::<HalfFlipEvent>();
     assert_stats_event::<HalfVolleyEvent>();
+    assert_stats_event::<PinchEvent>();
     assert_stats_event::<WavedashEvent>();
     assert_stats_event::<WhiffEvent>();
     assert_stats_event::<BeatenToBallEvent>();

@@ -245,6 +245,8 @@ typedef enum SaMechanicKind {
   SaMechanicKindKickoffGoal = 45,
   SaMechanicKindFlipIntoBallGoal = 46,
   SaMechanicKindFlipResetUsed = 47,
+  SaMechanicKindPinch = 48,
+  SaMechanicKindPinchGoal = 49,
 } SaMechanicKind;
 
 #define SA_NO_PLAYER_INDEX 0xFFFFFFFFu
@@ -253,7 +255,7 @@ typedef enum SaMechanicKind {
 #define SA_PROCESS_FRAME_ENGINE_UNUSABLE -3
 
 /* Must equal subtr_actor_bakkesmod_abi_version() of the loaded library. */
-#define SA_ABI_VERSION 4
+#define SA_ABI_VERSION 5
 
 /* subtr_actor_bakkesmod_set_frame_history_limit's initial value. */
 #define SA_DEFAULT_FRAME_HISTORY_LIMIT 150000
@@ -415,6 +417,16 @@ typedef struct SaFlickStats {
   float best_ball_speed_change;
   float average_setup_duration;
 } SaFlickStats;
+
+typedef struct SaPinchStats {
+  uint32_t count;
+  uint32_t floor_count;
+  uint32_t wall_count;
+  uint32_t ceiling_count;
+  uint32_t teammate_count; /* Team pinches count for both teammates. */
+  float average_ball_speed;
+  float fastest_ball_speed;
+} SaPinchStats;
 
 SaEngine *subtr_actor_bakkesmod_engine_create(void);
 SaReplayAnnotations *subtr_actor_bakkesmod_replay_annotations_create(
@@ -643,6 +655,10 @@ uint8_t subtr_actor_bakkesmod_read_flick_stats(
     const SaEngine *engine, uint32_t player_index, SaFlickStats *out_stats);
 uint8_t subtr_actor_bakkesmod_read_replay_flick_stats(
     const SaReplayStats *stats, float replay_time, uint32_t player_index, SaFlickStats *out_stats);
+uint8_t subtr_actor_bakkesmod_read_pinch_stats(
+    const SaEngine *engine, uint32_t player_index, SaPinchStats *out_stats);
+uint8_t subtr_actor_bakkesmod_read_replay_pinch_stats(
+    const SaReplayStats *stats, float replay_time, uint32_t player_index, SaPinchStats *out_stats);
 
 #ifdef __cplusplus
 }

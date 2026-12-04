@@ -353,6 +353,7 @@ fn player_event_names_create_registered_analysis_indicators() {
         "PlayerEvent:flip_reset_dodge",
         "PlayerEvent:half_flip",
         "PlayerEvent:half_volley",
+        "PlayerEvent:pinch",
         "PlayerEvent:wavedash",
         "PlayerEvent:whiff",
         "PlayerEvent:speed_flip",

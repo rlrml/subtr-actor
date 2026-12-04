@@ -972,6 +972,36 @@ _None documented._
 
 _None documented._
 
+### Pinch (`pinch`)
+
+- Category: `mechanic`
+- Confidence:
+  - Approach: `unknown`
+  - True positive evidence: `not_evaluated`
+  - False positive evidence: `not_evaluated`
+  - False negative evidence: `not_evaluated`
+  - Testing: `untested`
+- Producers:
+  - `pinch` via `PinchNode` / `PinchCalculator`
+
+**Summary**
+
+A touch that squeezes the ball against the floor, a wall, the ceiling, or a teammate's car, launching it far faster than a plain hit.
+
+**Approach**
+
+- Arm a candidate on an attributed touch when the ball is within a few uu of the floor, a wall, or the ceiling and the contact normal from the car's hitbox drives the ball into that surface, or when a teammate touches it from the opposite side at the same moment.
+- Skip touches contested by an opponent within a short window; those are 50/50s.
+- Emit when the ball's peak speed shortly after the touch, before the next touch, clears the configured speed and gains enough over the incoming ball speed.
+
+**Limitations**
+
+_None documented._
+
+**Known Issues**
+
+_None documented._
+
 ### Player Activity (`player_activity`)
 
 - Category: `positioning`
@@ -1608,6 +1638,19 @@ A goal linked to a recent double-tap event.
 - Compare recent double-tap events against each goal's scorer-last-touch context.
 - Require the double tap to fall within the configured event-to-goal window.
 - Attach a related-event reference and mechanic evidence to the goal tag metadata.
+
+### Pinch Goal (`pinch_goal`)
+
+
+**Summary**
+
+A goal linked to a recent pinch.
+
+**Approach**
+
+- Compare recent pinch events against each goal's scorer-last-touch context.
+- Require the pinch to fall within the configured event-to-goal window with no opposing touch in between.
+- Attach a related pinch event reference and pinch evidence to the goal tag metadata.
 
 ### One-Timer Goal (`one_timer_goal`)
 

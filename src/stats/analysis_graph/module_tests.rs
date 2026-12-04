@@ -7,11 +7,11 @@ use crate::{
     FlickCalculator, FlickGoalCalculator, FlipIntoBallGoalCalculator, FlipResetGoalCalculator,
     HalfVolleyCalculator, HalfVolleyGoalCalculator, HighAerialGoalCalculator,
     LongDistanceGoalCalculator, MatchStatsCalculator, OneTimerCalculator, OneTimerGoalCalculator,
-    OwnHalfGoalCalculator, PassCalculator, PassingGoalCalculator, PlayerVerticalState,
-    PossessionState, ReplayStatsTimelineEvents, RotationCalculator, StatsTimelineCollector,
-    SustainedPressureGoalCalculator, TerritorialPressureCalculator, TouchState,
-    WallAerialCalculator, WallAerialShotCalculator, builtin_analysis_node_json,
-    builtin_analysis_nodes_json, builtin_stats_module_names,
+    OwnHalfGoalCalculator, PassCalculator, PassingGoalCalculator, PinchCalculator,
+    PinchGoalCalculator, PlayerVerticalState, PossessionState, ReplayStatsTimelineEvents,
+    RotationCalculator, StatsTimelineCollector, SustainedPressureGoalCalculator,
+    TerritorialPressureCalculator, TouchState, WallAerialCalculator, WallAerialShotCalculator,
+    builtin_analysis_node_json, builtin_analysis_nodes_json, builtin_stats_module_names,
 };
 use crate::{ProcessorView, TimeAdvance};
 use std::any::TypeId;
@@ -296,6 +296,7 @@ fn assert_all_reducer_states_are_present(graph: &AnalysisGraph) {
     assert!(graph.state::<OneTimerCalculator>().is_some());
     assert!(graph.state::<CenterCalculator>().is_some());
     assert!(graph.state::<HalfVolleyCalculator>().is_some());
+    assert!(graph.state::<PinchCalculator>().is_some());
     assert!(graph.state::<WallAerialCalculator>().is_some());
     assert!(graph.state::<WallAerialShotCalculator>().is_some());
     assert!(graph.state::<PassCalculator>().is_some());
@@ -317,6 +318,7 @@ fn assert_all_reducer_states_are_present(graph: &AnalysisGraph) {
     assert!(graph.state::<FlipResetGoalCalculator>().is_some());
     assert!(graph.state::<FlipIntoBallGoalCalculator>().is_some());
     assert!(graph.state::<HalfVolleyGoalCalculator>().is_some());
+    assert!(graph.state::<PinchGoalCalculator>().is_some());
 }
 
 #[test]

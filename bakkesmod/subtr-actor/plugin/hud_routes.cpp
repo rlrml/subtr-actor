@@ -19,6 +19,7 @@ constexpr auto HUD_DEFAULT_ROUTES = std::to_array<HudKindRoute>({
     {SaMechanicKindDoubleTap, HudRoute::Callout},
     {SaMechanicKindAirDribble, HudRoute::Callout},
     {SaMechanicKindFlick, HudRoute::Callout},
+    {SaMechanicKindPinch, HudRoute::Callout},
     {SaMechanicKindWallAerialShot, HudRoute::Callout},
     {SaMechanicKindBallCarry, HudRoute::Feed},
     {SaMechanicKindWallAerial, HudRoute::Feed},

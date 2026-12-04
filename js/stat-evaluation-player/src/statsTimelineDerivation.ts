@@ -67,6 +67,10 @@ import {
   createHalfVolleyEventDerivedStatsAccumulator,
 } from "./halfVolleyEventDerivation.ts";
 import {
+  applyPinchEventDerivedStats,
+  createPinchEventDerivedStatsAccumulator,
+} from "./pinchEventDerivation.ts";
+import {
   applyMechanicEventDerivedStats,
   createMechanicEventDerivedStatsAccumulator,
 } from "./mechanicEventDerivation.ts";
@@ -391,6 +395,13 @@ export const STATS_TIMELINE_EVENT_DERIVED_APPLIERS: readonly StatsTimelineEventD
     teamModules: ["half_volley"],
     apply: applyHalfVolleyEventDerivedStats,
     createFrameAccumulator: createHalfVolleyEventDerivedStatsAccumulator,
+  },
+  {
+    id: "pinch",
+    playerModules: ["pinch"],
+    teamModules: ["pinch"],
+    apply: applyPinchEventDerivedStats,
+    createFrameAccumulator: createPinchEventDerivedStatsAccumulator,
   },
 ];
 

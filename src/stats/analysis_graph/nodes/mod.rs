@@ -15,12 +15,12 @@ use crate::stats::calculators::{
     HighAerialGoalCalculator, KickoffCalculator, KickoffGoalCalculator, LivePlayState,
     LongDistanceGoalCalculator, LoosePossessionCalculator, MatchStatsCalculator,
     MovementCalculator, OneTimerCalculator, OneTimerGoalCalculator, OwnHalfGoalCalculator,
-    PassCalculator, PassingGoalCalculator, PlayerControlState, PlayerFrameState,
-    PlayerPossessionCalculator, PlayerVerticalState, PositioningCalculator, PossessionCalculator,
-    PossessionState, PowerslideCalculator, RotationCalculator, RushCalculator, SpeedFlipCalculator,
-    SustainedPressureGoalCalculator, TerritorialPressureCalculator, ThreatFeaturesState,
-    TouchCalculator, TouchState, WallAerialCalculator, WallAerialShotCalculator,
-    WavedashCalculator, WhiffCalculator,
+    PassCalculator, PassingGoalCalculator, PinchCalculator, PinchGoalCalculator,
+    PlayerControlState, PlayerFrameState, PlayerPossessionCalculator, PlayerVerticalState,
+    PositioningCalculator, PossessionCalculator, PossessionState, PowerslideCalculator,
+    RotationCalculator, RushCalculator, SpeedFlipCalculator, SustainedPressureGoalCalculator,
+    TerritorialPressureCalculator, ThreatFeaturesState, TouchCalculator, TouchState,
+    WallAerialCalculator, WallAerialShotCalculator, WavedashCalculator, WhiffCalculator,
 };
 
 pub(crate) mod air_dribble;
@@ -59,6 +59,7 @@ pub(crate) mod match_stats;
 pub(crate) mod movement;
 pub(crate) mod one_timer;
 pub(crate) mod pass;
+pub(crate) mod pinch;
 pub(crate) mod player_control_state;
 pub(crate) mod player_frame_state;
 pub(crate) mod player_possession;
@@ -140,7 +141,7 @@ pub use goal_tags::{
     AerialGoalNode, AirDribbleGoalNode, BumpGoalNode, CeilingShotGoalNode, CounterAttackGoalNode,
     DemoGoalNode, DoubleTapGoalNode, EmptyNetGoalNode, FlickGoalNode, FlipIntoBallGoalNode,
     FlipResetGoalNode, HalfVolleyGoalNode, HighAerialGoalNode, KickoffGoalNode,
-    LongDistanceGoalNode, OneTimerGoalNode, OwnHalfGoalNode, PassingGoalNode,
+    LongDistanceGoalNode, OneTimerGoalNode, OwnHalfGoalNode, PassingGoalNode, PinchGoalNode,
     SustainedPressureGoalNode,
 };
 #[allow(unused_imports)]
@@ -161,6 +162,8 @@ pub use movement::MovementNode;
 pub use one_timer::OneTimerNode;
 #[allow(unused_imports)]
 pub use pass::PassNode;
+#[allow(unused_imports)]
+pub use pinch::PinchNode;
 #[allow(unused_imports)]
 pub use player_control_state::PlayerControlStateNode;
 #[allow(unused_imports)]
@@ -464,6 +467,14 @@ pub(crate) fn half_flip_dependency() -> AnalysisDependency {
 
 pub(crate) fn half_volley_dependency() -> AnalysisDependency {
     AnalysisDependency::with_default::<HalfVolleyCalculator>(half_volley::boxed_default)
+}
+
+pub(crate) fn pinch_dependency() -> AnalysisDependency {
+    AnalysisDependency::with_default::<PinchCalculator>(pinch::boxed_default)
+}
+
+pub(crate) fn pinch_goal_dependency() -> AnalysisDependency {
+    AnalysisDependency::with_default::<PinchGoalCalculator>(goal_tags::boxed_pinch_goal)
 }
 
 pub(crate) fn pass_dependency() -> AnalysisDependency {

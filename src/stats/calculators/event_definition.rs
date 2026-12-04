@@ -12,7 +12,7 @@ use super::{
     ControlledPlayEvent, CorePlayerScoreboardEvent, DemolitionEvent, DepthRoleEvent, DodgeEvent,
     DodgeResetEvent, DoubleTapEvent, FieldHalfEvent, FieldThirdEvent, FiftyFiftyEvent,
     FirstManChangeEvent, FlickEvent, FlipResetEvent, HalfFlipEvent, HalfVolleyEvent,
-    LoosePossessionEvent, MovementEvent, OneTimerEvent, PassEvent, PlayerActivityEvent,
+    LoosePossessionEvent, MovementEvent, OneTimerEvent, PassEvent, PinchEvent, PlayerActivityEvent,
     PlayerPossessionEvent, PossessionEvent, PowerslideEvent, RespawnEvent, RotationRoleEvent,
     RushEvent, SpeedFlipEvent, TerritorialPressureEvent, ThreatEpisodeEvent, ThreatTouchEvent,
     TimelineEvent, TouchClassificationEvent, WallAerialEvent, WallAerialShotEvent, WavedashEvent,
@@ -127,6 +127,7 @@ impl EventPayload {
             Self::SpeedFlip(_) => SpeedFlipEvent::DEFINITION.scope,
             Self::HalfFlip(_) => HalfFlipEvent::DEFINITION.scope,
             Self::HalfVolley(_) => HalfVolleyEvent::DEFINITION.scope,
+            Self::Pinch(_) => PinchEvent::DEFINITION.scope,
             Self::Wavedash(_) => WavedashEvent::DEFINITION.scope,
             Self::Whiff(_) => WhiffEvent::DEFINITION.scope,
             Self::BeatenToBall(_) => BeatenToBallEvent::DEFINITION.scope,
@@ -890,6 +891,20 @@ define_stats_event!(
     scope = EventScope::Player
 );
 define_stats_event!(
+    PinchEvent,
+    PINCH_EVENT_DEFINITION,
+    "pinch",
+    "Pinch",
+    EventCategory::Mechanic,
+    summary = "A touch that squeezes the ball against the floor, a wall, the ceiling, or a teammate's car, launching it far faster than a plain hit.",
+    approach = [
+        "Arm a candidate on an attributed touch when the ball is within a few uu of the floor, a wall, or the ceiling and the contact normal from the car's hitbox drives the ball into that surface, or when a teammate touches it from the opposite side at the same moment.",
+        "Skip touches contested by an opponent within a short window; those are 50/50s.",
+        "Emit when the ball's peak speed shortly after the touch, before the next touch, clears the configured speed and gains enough over the incoming ball speed.",
+    ],
+    scope = EventScope::Player
+);
+define_stats_event!(
     WavedashEvent,
     WAVEDASH_EVENT_DEFINITION,
     "wavedash",
@@ -1449,6 +1464,15 @@ pub(crate) const HALF_VOLLEY_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
     "half_volley",
     "HalfVolleyNode",
     "HalfVolleyCalculator",
+)];
+
+pub(crate) const PINCH_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(
+    &PINCH_EVENT_DEFINITION,
+    "pinch",
+    FinalizationHorizon::EndPlus(0.0),
+    "pinch",
+    "PinchNode",
+    "PinchCalculator",
 )];
 
 pub(crate) const WAVEDASH_EMITTED_EVENTS: &[EmittedEvent] = &[produced_event(

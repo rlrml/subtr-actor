@@ -68,7 +68,15 @@ public:
     Bars,
   };
 
-  enum class HudStatsPageData { Events, Boost, Touches, Possession, Positioning, Flicks };
+  enum class HudStatsPageData {
+    Events,
+    Boost,
+    Touches,
+    Possession,
+    Positioning,
+    Flicks,
+    Pinches,
+  };
 
   // Where an event kind is shown.
   enum class HudRoute : uint8_t {
@@ -536,6 +544,8 @@ private:
   decltype(&subtr_actor_bakkesmod_read_replay_flick_detail) readReplayFlickDetail = nullptr;
   decltype(&subtr_actor_bakkesmod_read_flick_stats) readFlickStats = nullptr;
   decltype(&subtr_actor_bakkesmod_read_replay_flick_stats) readReplayFlickStats = nullptr;
+  decltype(&subtr_actor_bakkesmod_read_pinch_stats) readPinchStats = nullptr;
+  decltype(&subtr_actor_bakkesmod_read_replay_pinch_stats) readReplayPinchStats = nullptr;
   ReadActiveAirDribble readActiveAirDribble = nullptr;
   using ReadCompletedAirDribble = decltype(&subtr_actor_bakkesmod_read_completed_air_dribble);
   ReadCompletedAirDribble readCompletedAirDribble = nullptr;
@@ -849,6 +859,8 @@ private:
   void buildBoostRows(
       HudStatsPanel &panel, const std::vector<uint32_t> &players, std::optional<float> replayTime);
   void buildFlickRows(
+      HudStatsPanel &panel, const std::vector<uint32_t> &players, std::optional<float> replayTime);
+  void buildPinchRows(
       HudStatsPanel &panel, const std::vector<uint32_t> &players, std::optional<float> replayTime);
   void buildActivityRows(
       HudStatsPanel &panel,

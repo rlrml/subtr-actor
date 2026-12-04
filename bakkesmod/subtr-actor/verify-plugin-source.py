@@ -194,6 +194,8 @@ REQUIRED_PLUGIN_ABI_EXPORTS = (
     ("subtr_actor_bakkesmod_read_replay_flick_detail", "readReplayFlickDetail"),
     ("subtr_actor_bakkesmod_read_flick_stats", "readFlickStats"),
     ("subtr_actor_bakkesmod_read_replay_flick_stats", "readReplayFlickStats"),
+    ("subtr_actor_bakkesmod_read_pinch_stats", "readPinchStats"),
+    ("subtr_actor_bakkesmod_read_replay_pinch_stats", "readReplayPinchStats"),
     ("subtr_actor_bakkesmod_replay_annotations_create", "replayAnnotationsCreate"),
     ("subtr_actor_bakkesmod_replay_annotations_destroy", "replayAnnotationsDestroy"),
     ("subtr_actor_bakkesmod_replay_annotation_count", "replayAnnotationCount"),

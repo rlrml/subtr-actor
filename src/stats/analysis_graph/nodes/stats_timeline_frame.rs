@@ -135,6 +135,11 @@ impl StatsTimelineFrameNode {
             } else {
                 projection.half_volley.team_one_stats().clone()
             },
+            pinch: if is_team_zero {
+                projection.pinch.team_zero_stats().clone()
+            } else {
+                projection.pinch.team_one_stats().clone()
+            },
             movement: if is_team_zero {
                 projection.movement.team_zero_stats().clone()
             } else {
@@ -309,6 +314,12 @@ impl StatsTimelineFrameNode {
                 .unwrap_or_default(),
             half_volley: projection
                 .half_volley
+                .player_stats()
+                .get(player_id)
+                .cloned()
+                .unwrap_or_default(),
+            pinch: projection
+                .pinch
                 .player_stats()
                 .get(player_id)
                 .cloned()

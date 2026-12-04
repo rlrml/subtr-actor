@@ -381,6 +381,7 @@ pub fn builtin_stats_module_names() -> &'static [&'static str] {
         "double_tap",
         "one_timer",
         "half_volley",
+        "pinch",
         "pass",
         "aerial_goal",
         "high_aerial_goal",
@@ -401,6 +402,7 @@ pub fn builtin_stats_module_names() -> &'static [&'static str] {
         "bump_goal",
         "demo_goal",
         "half_volley_goal",
+        "pinch_goal",
         "fifty_fifty",
         "kickoff",
         "player_possession",
@@ -555,6 +557,16 @@ pub(crate) fn builtin_module_json(
                 events: calculator.events(),
             })
         }
+        "pinch" => {
+            let calculator = graph_state::<PinchCalculator>(graph, module_name)?;
+            let projection = projected_stats(graph, module_name)?;
+            serialize_to_json_value(&TeamPlayerStatsWithEventsExport {
+                team_zero: projection.pinch.team_zero_stats(),
+                team_one: projection.pinch.team_one_stats(),
+                player_stats: player_stats_entries(projection.pinch.player_stats()),
+                events: calculator.events(),
+            })
+        }
         "pass" => {
             let calculator = graph_state::<PassCalculator>(graph, module_name)?;
             let projection = projected_stats(graph, module_name)?;
@@ -675,6 +687,12 @@ pub(crate) fn builtin_module_json(
         }
         "half_volley_goal" => {
             let calculator = graph_state::<HalfVolleyGoalCalculator>(graph, module_name)?;
+            serialize_to_json_value(&EventsExport {
+                events: calculator.events(),
+            })
+        }
+        "pinch_goal" => {
+            let calculator = graph_state::<PinchGoalCalculator>(graph, module_name)?;
             serialize_to_json_value(&EventsExport {
                 events: calculator.events(),
             })
@@ -1301,6 +1319,7 @@ pub fn builtin_analysis_node_json(
                 graph_state::<BumpGoalCalculator>(graph, node_name)?.events(),
                 graph_state::<DemoGoalCalculator>(graph, node_name)?.events(),
                 graph_state::<HalfVolleyGoalCalculator>(graph, node_name)?.events(),
+                graph_state::<PinchGoalCalculator>(graph, node_name)?.events(),
                 graph_state::<KickoffGoalCalculator>(graph, node_name)?.events(),
             ]);
             serialize_to_json_value(&EventsExport {
@@ -1417,6 +1436,14 @@ pub(crate) fn builtin_snapshot_frame_json(
                 player_stats: player_stats_entries(projection.half_volley.player_stats()),
             })?
         }
+        "pinch" => {
+            let projection = projected_stats(graph, module_name)?;
+            serialize_to_json_value(&TeamPlayerStatsExport {
+                team_zero: projection.pinch.team_zero_stats(),
+                team_one: projection.pinch.team_one_stats(),
+                player_stats: player_stats_entries(projection.pinch.player_stats()),
+            })?
+        }
         "pass" => {
             let projection = projected_stats(graph, module_name)?;
             serialize_to_json_value(&TeamPlayerStatsExport {
@@ -1443,7 +1470,8 @@ pub(crate) fn builtin_snapshot_frame_json(
         | "flip_into_ball_goal"
         | "bump_goal"
         | "demo_goal"
-        | "half_volley_goal" => serialize_to_json_value(&serde_json::json!({}))?,
+        | "half_volley_goal"
+        | "pinch_goal" => serialize_to_json_value(&serde_json::json!({}))?,
         "fifty_fifty" => {
             let projection = projected_stats(graph, module_name)?;
             serialize_to_json_value(&StatsWithPlayerStatsExport {
@@ -1825,6 +1853,19 @@ pub(crate) fn builtin_snapshot_config_json(
             Some(serialize_to_json_value(&serde_json::json!({
                 "half_volley_max_bounce_to_touch_seconds": calculator.config().max_bounce_to_touch_seconds,
                 "half_volley_min_ball_speed": calculator.config().min_ball_speed,
+            }))?)
+        }
+        "pinch_goal" => {
+            let calculator = graph_state::<PinchGoalCalculator>(graph, module_name)?;
+            Some(serialize_to_json_value(&serde_json::json!({
+                "pinch_goal_max_event_to_goal_seconds": calculator.config().max_event_to_goal_seconds,
+            }))?)
+        }
+        "pinch" => {
+            let calculator = graph_state::<PinchCalculator>(graph, module_name)?;
+            Some(serialize_to_json_value(&serde_json::json!({
+                "pinch_min_ball_speed": calculator.config().min_ball_speed,
+                "pinch_min_speed_gain": calculator.config().min_speed_gain,
             }))?)
         }
         "expected_goals" => {

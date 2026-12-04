@@ -17,6 +17,7 @@ import type { KickoffTeamStats } from "./KickoffTeamStats.ts";
 import type { MovementStats } from "./MovementStats.ts";
 import type { OneTimerTeamStats } from "./OneTimerTeamStats.ts";
 import type { PassTeamStats } from "./PassTeamStats.ts";
+import type { PinchTeamStats } from "./PinchTeamStats.ts";
 import type { PositioningTeamStats } from "./PositioningTeamStats.ts";
 import type { PossessionTeamStats } from "./PossessionTeamStats.ts";
 import type { PowerslideStats } from "./PowerslideStats.ts";
@@ -36,4 +37,4 @@ import type { TerritorialPressureTeamStats } from "./TerritorialPressureTeamStat
  * timelines. It is not the authoritative registry of team analysis outputs;
  * use the module-keyed stats/graph surfaces when callers need discoverability.
  */
-export type TeamStatsSnapshot = { fifty_fifty: FiftyFiftyTeamStats, possession: PossessionTeamStats, ball_half: BallHalfTeamStats, ball_third: BallThirdTeamStats, territorial_pressure: TerritorialPressureTeamStats, rotation: RotationTeamStats, rush: RushTeamStats, core: CoreTeamStats, backboard: BackboardTeamStats, double_tap: DoubleTapTeamStats, one_timer: OneTimerTeamStats, pass: PassTeamStats, kickoff: KickoffTeamStats, ball_carry: BallCarryStats, controlled_play: ControlledPlayStats, air_dribble: AirDribbleStats, boost: BoostStats, bump: BumpTeamStats, half_volley: HalfVolleyTeamStats, movement: MovementStats, positioning: PositioningTeamStats, powerslide: PowerslideStats, demo: DemoTeamStats, expected_goals: ExpectedGoalsTeamStats, };
+export type TeamStatsSnapshot = { fifty_fifty: FiftyFiftyTeamStats, possession: PossessionTeamStats, ball_half: BallHalfTeamStats, ball_third: BallThirdTeamStats, territorial_pressure: TerritorialPressureTeamStats, rotation: RotationTeamStats, rush: RushTeamStats, core: CoreTeamStats, backboard: BackboardTeamStats, double_tap: DoubleTapTeamStats, one_timer: OneTimerTeamStats, pass: PassTeamStats, kickoff: KickoffTeamStats, ball_carry: BallCarryStats, controlled_play: ControlledPlayStats, air_dribble: AirDribbleStats, boost: BoostStats, bump: BumpTeamStats, half_volley: HalfVolleyTeamStats, pinch: PinchTeamStats, movement: MovementStats, positioning: PositioningTeamStats, powerslide: PowerslideStats, demo: DemoTeamStats, expected_goals: ExpectedGoalsTeamStats, };

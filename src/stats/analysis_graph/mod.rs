@@ -48,7 +48,7 @@
 //!   [`SpeedFlipNode`], [`WavedashNode`], [`PowerslideNode`],
 //!   [`FlipImpulseNode`], [`DodgeResetNode`], [`WallAerialNode`],
 //!   [`WallAerialShotNode`], [`CeilingShotNode`], [`DoubleTapNode`],
-//!   [`HalfVolleyNode`], [`OneTimerNode`], [`BallCarryNode`] (carries/air
+//!   [`HalfVolleyNode`], [`PinchNode`], [`OneTimerNode`], [`BallCarryNode`] (carries/air
 //!   dribbles).
 //! - **Play & contest detection** — [`TouchNode`], [`PassNode`], [`CenterNode`],
 //!   [`KickoffNode`], [`BumpNode`], [`DemoNode`], [`RushNode`],
@@ -152,6 +152,7 @@ builtin_analysis_nodes! {
     SpeedFlipNode,
     HalfFlipNode,
     HalfVolleyNode,
+    PinchNode,
     FlickNode,
     AerialGoalNode,
     HighAerialGoalNode,
@@ -171,7 +172,9 @@ builtin_analysis_nodes! {
     FlipIntoBallGoalNode,
     BumpGoalNode,
     DemoGoalNode,
-    HalfVolleyGoalNode, OneTimerNode,
+    HalfVolleyGoalNode,
+    PinchGoalNode,
+    OneTimerNode,
     GoalContextNode,
     PassNode,
     DodgeResetNode,

@@ -21,6 +21,7 @@ export * from "./movementFormatting.ts";
 export * from "./movementEventDerivation.ts";
 export * from "./mechanicEventDerivation.ts";
 export * from "./oneTimerEventDerivation.ts";
+export * from "./pinchEventDerivation.ts";
 export * from "./overlays.ts";
 export * from "./passEventDerivation.ts";
 export * from "./possessionEventDerivation.ts";

@@ -33,6 +33,7 @@ import {
   renderHalfFlipStats,
   renderOneTimerStats,
   renderPassStats,
+  renderPinchStats,
   renderPowerslideStats,
   renderRotationStats,
   renderSpeedFlipStats,
@@ -319,6 +320,15 @@ export function createOneTimerModule(): StatModule {
     label: "One-timer",
     select: (player) => player.one_timer,
     render: (oneTimer) => renderOneTimerStats(oneTimer),
+  });
+}
+
+export function createPinchModule(): StatModule {
+  return createPlayerStatsModule({
+    id: "pinch",
+    label: "Pinch",
+    select: (player) => player.pinch,
+    render: (pinch) => renderPinchStats(pinch),
   });
 }
 

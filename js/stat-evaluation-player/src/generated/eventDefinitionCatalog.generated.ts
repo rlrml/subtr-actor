@@ -268,6 +268,13 @@ export const EVENT_DEFINITION_CATALOG: EventDefinitionCatalogEntry[] = [
     "variants": []
   },
   {
+    "key": "pinch",
+    "label": "Pinch",
+    "category": "mechanic",
+    "hidden_from_review": false,
+    "variants": []
+  },
+  {
     "key": "player_activity",
     "label": "Player Activity",
     "category": "positioning",

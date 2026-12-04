@@ -264,6 +264,23 @@ fn double_tap_event(time: f32, frame: usize, player: PlayerId) -> DoubleTapEvent
     }
 }
 
+fn pinch_event(time: f32, frame: usize, player: PlayerId) -> PinchEvent {
+    PinchEvent {
+        time,
+        frame,
+        sample_time: time,
+        sample_frame: frame,
+        player,
+        player_position: None,
+        is_team_0: true,
+        surface: PinchSurface::Wall,
+        teammate: None,
+        ball_position: [4000.0, 2000.0, 300.0],
+        incoming_ball_speed: 1200.0,
+        ball_speed: 4800.0,
+    }
+}
+
 fn air_dribble_event(
     start_time: f32,
     end_time: f32,
@@ -1066,6 +1083,29 @@ fn double_tap_goal_tags_matching_double_tap_before_goal() {
             .evidence
             .iter()
             .any(|evidence| evidence.kind == GoalTagEvidenceKind::DoubleTap)
+    );
+}
+
+#[test]
+fn pinch_goal_tags_matching_pinch_with_surface_detail() {
+    let goal = goal_with_touch(true, position(0.0, 2800.0, 500.0), Vec::new());
+    let events =
+        PinchGoalCalculator::new().tag_goals(&[goal], &[pinch_event(9.4, 94, player_id(1))], &[]);
+
+    assert_eq!(tag_kinds(&events), vec![GoalTagKind::PinchGoal]);
+    assert_eq!(performer(&events[0]), Some(GoalTagPerformer::Scorer));
+    let metadata = events[0].tag.metadata();
+    assert!(
+        metadata
+            .evidence
+            .iter()
+            .any(|evidence| evidence.kind == GoalTagEvidenceKind::Pinch)
+    );
+    assert!(
+        metadata
+            .details
+            .iter()
+            .any(|detail| detail.key == "surface" && detail.value == "wall")
     );
 }
 
