@@ -12,6 +12,7 @@ pub(crate) struct ReplayPlayerStats {
     pub(crate) activity: SaPlayerActivityStats,
     pub(crate) boost: Option<SaBoostStats>,
     pub(crate) flick: SaFlickStats,
+    pub(crate) pinch: SaPinchStats,
 }
 
 /// A replay's cumulative stats at every frame, computed with the same graph
@@ -131,6 +132,7 @@ impl Collector for ReplayStatsCollector {
                         activity: player_activity_snapshot(projection, possession, id),
                         boost: boost.and_then(|boost| boost_stats_snapshot(boost, id)),
                         flick: flick_stats_snapshot(projection, flick, id),
+                        pinch: pinch_stats_snapshot(projection, id),
                     })
                     .collect(),
             );
@@ -287,5 +289,28 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_read_replay_flick_stats(
             return 0;
         };
         u8::from(unsafe { write_one(out_stats, player.flick) })
+    })
+}
+
+/// Copies a replay player's cumulative pinch stats as of `replay_time`.
+/// `player_index` uses the replay annotation player indices.
+///
+/// # Safety
+/// `stats` must be null or a valid handle. `out_stats` must be null or point
+/// to writable storage for one `SaPinchStats`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn subtr_actor_bakkesmod_read_replay_pinch_stats(
+    stats: *const SaReplayStats,
+    replay_time: f32,
+    player_index: u32,
+    out_stats: *mut SaPinchStats,
+) -> u8 {
+    crate::ffi_guard(0, || {
+        let Some(player) = (unsafe { raw_ref(stats) })
+            .and_then(|stats| stats.player_at(replay_time, player_index))
+        else {
+            return 0;
+        };
+        u8::from(unsafe { write_one(out_stats, player.pinch) })
     })
 }

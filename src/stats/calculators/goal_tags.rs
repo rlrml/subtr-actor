@@ -18,6 +18,7 @@ const DEFAULT_EMPTY_NET_MAX_TOUCH_ATTACKING_Y: f32 = 3600.0;
 const DEFAULT_FLICK_GOAL_MAX_EVENT_TO_GOAL_SECONDS: f32 = 5.0;
 const DEFAULT_CEILING_SHOT_GOAL_MAX_EVENT_TO_GOAL_SECONDS: f32 = 3.0;
 const DEFAULT_DOUBLE_TAP_GOAL_MAX_EVENT_TO_GOAL_SECONDS: f32 = 3.0;
+const DEFAULT_PINCH_GOAL_MAX_EVENT_TO_GOAL_SECONDS: f32 = 3.0;
 const DEFAULT_ONE_TIMER_GOAL_MAX_EVENT_TO_GOAL_SECONDS: f32 = 3.0;
 const DEFAULT_PASSING_GOAL_MAX_PASS_TO_GOAL_SECONDS: f32 = 3.0;
 const DEFAULT_AIR_DRIBBLE_GOAL_MAX_END_TO_GOAL_SECONDS: f32 = 3.0;
@@ -62,6 +63,7 @@ pub enum GoalTagKind {
     DemoGoal,
     HalfVolleyGoal,
     KickoffGoal,
+    PinchGoal,
 }
 
 /// Which event stream a goal tag's evidence is drawn from.
@@ -81,6 +83,7 @@ pub enum GoalTagEventStream {
     Bump,
     Demo,
     HalfVolley,
+    Pinch,
 }
 
 /// The kind of evidence supporting a goal tag.
@@ -106,6 +109,7 @@ pub enum GoalTagEvidenceKind {
     Bump,
     Demo,
     HalfVolley,
+    Pinch,
 }
 
 /// An optional modifier qualifying a goal tag.
@@ -198,6 +202,7 @@ pub enum GoalTag {
     DemoGoal(GoalTagMetadata),
     HalfVolleyGoal(GoalTagMetadata),
     KickoffGoal(GoalTagMetadata),
+    PinchGoal(GoalTagMetadata),
 }
 
 /// Definition of a goal tag and how it is matched against a goal.
@@ -340,6 +345,17 @@ pub const ALL_GOAL_TAG_DEFINITIONS: &[GoalTagDefinition] = &[
         ],
     ),
     goal_tag_definition(
+        GoalTagKind::PinchGoal,
+        "pinch_goal",
+        "Pinch Goal",
+        "A goal linked to a recent pinch.",
+        &[
+            "Compare recent pinch events against each goal's scorer-last-touch context.",
+            "Require the pinch to fall within the configured event-to-goal window with no opposing touch in between.",
+            "Attach a related pinch event reference and pinch evidence to the goal tag metadata.",
+        ],
+    ),
+    goal_tag_definition(
         GoalTagKind::OneTimerGoal,
         "one_timer_goal",
         "One-Timer Goal",
@@ -464,6 +480,7 @@ impl GoalTag {
             GoalTagKind::DemoGoal => Self::DemoGoal(metadata),
             GoalTagKind::HalfVolleyGoal => Self::HalfVolleyGoal(metadata),
             GoalTagKind::KickoffGoal => Self::KickoffGoal(metadata),
+            GoalTagKind::PinchGoal => Self::PinchGoal(metadata),
         }
     }
 
@@ -488,6 +505,7 @@ impl GoalTag {
             Self::DemoGoal(_) => GoalTagKind::DemoGoal,
             Self::HalfVolleyGoal(_) => GoalTagKind::HalfVolleyGoal,
             Self::KickoffGoal(_) => GoalTagKind::KickoffGoal,
+            Self::PinchGoal(_) => GoalTagKind::PinchGoal,
         }
     }
 
@@ -511,7 +529,8 @@ impl GoalTag {
             | Self::BumpGoal(metadata)
             | Self::DemoGoal(metadata)
             | Self::HalfVolleyGoal(metadata)
-            | Self::KickoffGoal(metadata) => metadata,
+            | Self::KickoffGoal(metadata)
+            | Self::PinchGoal(metadata) => metadata,
         }
     }
 }
@@ -643,6 +662,21 @@ impl Default for DoubleTapGoalCalculatorConfig {
     fn default() -> Self {
         Self {
             max_event_to_goal_seconds: DEFAULT_DOUBLE_TAP_GOAL_MAX_EVENT_TO_GOAL_SECONDS,
+        }
+    }
+}
+
+/// Configuration thresholds for the pinch goal-tag calculator.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct PinchGoalCalculatorConfig {
+    pub max_event_to_goal_seconds: f32,
+}
+
+impl Default for PinchGoalCalculatorConfig {
+    fn default() -> Self {
+        Self {
+            max_event_to_goal_seconds: DEFAULT_PINCH_GOAL_MAX_EVENT_TO_GOAL_SECONDS,
         }
     }
 }
@@ -842,6 +876,13 @@ pub struct DoubleTapGoalCalculator {
     events: EventStream<GoalTagAssignment>,
 }
 
+/// Tags goals scored from a pinch.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PinchGoalCalculator {
+    config: PinchGoalCalculatorConfig,
+    events: EventStream<GoalTagAssignment>,
+}
+
 /// Tags goals scored from a one-timer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OneTimerGoalCalculator {
@@ -966,6 +1007,7 @@ impl_goal_tag_calculator!(EmptyNetGoalCalculator, EmptyNetGoalCalculatorConfig);
 impl_goal_tag_calculator!(FlickGoalCalculator, FlickGoalCalculatorConfig);
 impl_goal_tag_calculator!(CeilingShotGoalCalculator, CeilingShotGoalCalculatorConfig);
 impl_goal_tag_calculator!(DoubleTapGoalCalculator, DoubleTapGoalCalculatorConfig);
+impl_goal_tag_calculator!(PinchGoalCalculator, PinchGoalCalculatorConfig);
 impl_goal_tag_calculator!(OneTimerGoalCalculator, OneTimerGoalCalculatorConfig);
 impl_goal_tag_calculator!(PassingGoalCalculator, PassingGoalCalculatorConfig);
 impl_goal_tag_calculator!(AirDribbleGoalCalculator, AirDribbleGoalCalculatorConfig);
@@ -1464,6 +1506,37 @@ impl DoubleTapGoalCalculator {
             events,
             touch_events,
             GoalTagKind::DoubleTapGoal,
+            self.config.max_event_to_goal_seconds,
+        )
+    }
+}
+
+impl PinchGoalCalculator {
+    pub fn update(
+        &mut self,
+        match_stats: &MatchStatsCalculator,
+        pinch: &PinchCalculator,
+        touch: &TouchCalculator,
+    ) -> SubtrActorResult<()> {
+        self.events.replace_all_assuming_append_only(self.tag_goals(
+            match_stats.goal_context_events(),
+            pinch.events(),
+            touch.events(),
+        ));
+        Ok(())
+    }
+
+    fn tag_goals(
+        &self,
+        goals: &[GoalContextEvent],
+        events: &[PinchEvent],
+        touch_events: &[TouchClassificationEvent],
+    ) -> Vec<GoalTagAssignment> {
+        tag_goals_by_point_mechanic_event(
+            goals,
+            events,
+            touch_events,
+            GoalTagKind::PinchGoal,
             self.config.max_event_to_goal_seconds,
         )
     }
@@ -2071,6 +2144,43 @@ impl GoalMechanicPointEvent for CeilingShotEvent {
 
     fn event_stream(&self) -> GoalTagEventStream {
         GoalTagEventStream::CeilingShot
+    }
+}
+
+impl GoalMechanicPointEvent for PinchEvent {
+    fn event_time(&self) -> f32 {
+        self.time
+    }
+
+    fn event_frame(&self) -> usize {
+        self.frame
+    }
+
+    fn event_player(&self) -> &PlayerId {
+        &self.player
+    }
+
+    fn event_team_is_team_0(&self) -> bool {
+        self.is_team_0
+    }
+
+    fn event_confidence(&self) -> f32 {
+        1.0
+    }
+
+    fn evidence_kind(&self) -> GoalTagEvidenceKind {
+        GoalTagEvidenceKind::Pinch
+    }
+
+    fn event_stream(&self) -> GoalTagEventStream {
+        GoalTagEventStream::Pinch
+    }
+
+    fn goal_tag_details(&self) -> Vec<GoalTagDetail> {
+        vec![GoalTagDetail {
+            key: "surface".to_owned(),
+            value: self.surface.as_label().to_owned(),
+        }]
     }
 }
 

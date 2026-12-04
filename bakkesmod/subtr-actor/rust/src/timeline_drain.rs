@@ -14,6 +14,7 @@ pub(crate) fn mechanic_kind(kind: &str) -> Option<SaMechanicKind> {
         "half_volley" => Some(SaMechanicKind::HalfVolley),
         "one_timer" => Some(SaMechanicKind::OneTimer),
         "pass" => Some(SaMechanicKind::Pass),
+        "pinch" => Some(SaMechanicKind::Pinch),
         "speed_flip" => Some(SaMechanicKind::SpeedFlip),
         "wall_aerial" => Some(SaMechanicKind::WallAerial),
         "wall_aerial_shot" => Some(SaMechanicKind::WallAerialShot),
@@ -457,6 +458,7 @@ pub(crate) fn goal_tag_kind(kind: GoalTagKind) -> SaMechanicKind {
         GoalTagKind::AirDribbleGoal => SaMechanicKind::AirDribbleGoal,
         GoalTagKind::FlipResetGoal => SaMechanicKind::FlipResetGoal,
         GoalTagKind::HalfVolleyGoal => SaMechanicKind::HalfVolleyGoal,
+        GoalTagKind::PinchGoal => SaMechanicKind::PinchGoal,
         GoalTagKind::BumpGoal => SaMechanicKind::BumpGoal,
         GoalTagKind::DemoGoal => SaMechanicKind::DemoGoal,
     }

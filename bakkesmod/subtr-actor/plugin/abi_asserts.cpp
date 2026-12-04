@@ -27,6 +27,10 @@ static_assert(std::is_same_v<decltype(&subtr_actor_bakkesmod_read_flick_stats),
                              uint8_t (*)(const SaEngine *, uint32_t, SaFlickStats *)>);
 static_assert(std::is_same_v<decltype(&subtr_actor_bakkesmod_read_replay_flick_stats),
                              uint8_t (*)(const SaReplayStats *, float, uint32_t, SaFlickStats *)>);
+static_assert(std::is_same_v<decltype(&subtr_actor_bakkesmod_read_pinch_stats),
+                             uint8_t (*)(const SaEngine *, uint32_t, SaPinchStats *)>);
+static_assert(std::is_same_v<decltype(&subtr_actor_bakkesmod_read_replay_pinch_stats),
+                             uint8_t (*)(const SaReplayStats *, float, uint32_t, SaPinchStats *)>);
 static_assert(sizeof(SaBoostPadEventKind) == 4);
 static_assert(sizeof(SaPlayerStatEventKind) == 4);
 
@@ -323,6 +327,17 @@ static_assert(SA_OFFSETOF(SaFlickStats, center_count) == 36);
 static_assert(SA_OFFSETOF(SaFlickStats, average_ball_speed_change) == 40);
 static_assert(SA_OFFSETOF(SaFlickStats, best_ball_speed_change) == 44);
 static_assert(SA_OFFSETOF(SaFlickStats, average_setup_duration) == 48);
+
+static_assert(std::is_standard_layout_v<SaPinchStats>);
+static_assert(sizeof(SaPinchStats) == 28);
+static_assert(alignof(SaPinchStats) == 4);
+static_assert(SA_OFFSETOF(SaPinchStats, count) == 0);
+static_assert(SA_OFFSETOF(SaPinchStats, floor_count) == 4);
+static_assert(SA_OFFSETOF(SaPinchStats, wall_count) == 8);
+static_assert(SA_OFFSETOF(SaPinchStats, ceiling_count) == 12);
+static_assert(SA_OFFSETOF(SaPinchStats, teammate_count) == 16);
+static_assert(SA_OFFSETOF(SaPinchStats, average_ball_speed) == 20);
+static_assert(SA_OFFSETOF(SaPinchStats, fastest_ball_speed) == 24);
 
 
 } // namespace

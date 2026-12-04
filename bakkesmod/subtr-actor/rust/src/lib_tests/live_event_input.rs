@@ -741,6 +741,7 @@ fn maps_normalized_timeline_mechanic_kinds_to_abi_kinds() {
         "half_volley",
         "one_timer",
         "pass",
+        "pinch",
         "speed_flip",
         "wall_aerial",
         "wall_aerial_shot",
@@ -784,6 +785,7 @@ fn maps_normalized_timeline_mechanic_kinds_to_abi_kinds() {
     );
     assert_eq!(mechanic_kind("one_timer"), Some(SaMechanicKind::OneTimer));
     assert_eq!(mechanic_kind("pass"), Some(SaMechanicKind::Pass));
+    assert_eq!(mechanic_kind("pinch"), Some(SaMechanicKind::Pinch));
     assert_eq!(mechanic_kind("speed_flip"), Some(SaMechanicKind::SpeedFlip));
     assert_eq!(
         mechanic_kind("wall_aerial"),
@@ -910,6 +912,10 @@ fn maps_goal_tag_kinds_to_abi_kinds() {
     assert_eq!(
         goal_tag_kind(GoalTagKind::HalfVolleyGoal),
         SaMechanicKind::HalfVolleyGoal
+    );
+    assert_eq!(
+        goal_tag_kind(GoalTagKind::PinchGoal),
+        SaMechanicKind::PinchGoal
     );
     assert_eq!(
         goal_tag_kind(GoalTagKind::BumpGoal),

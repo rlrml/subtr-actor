@@ -13,7 +13,7 @@ pub struct GoalContextState;
 /// goal-tag calculator.
 ///
 /// Goal context has no single owning calculator: the base events come from
-/// match stats, while the tag set is the union of the 19 goal-tag
+/// match stats, while the tag set is the union of the 20 goal-tag
 /// calculators' assignments, combined *at projection time* (see
 /// [`combined_goal_tag_assignments`]). In the node-owned projection
 /// architecture such compositions are nodes — this node declares the inputs
@@ -69,6 +69,7 @@ impl AnalysisNode for GoalContextNode {
             bump_goal_dependency(),
             demo_goal_dependency(),
             half_volley_goal_dependency(),
+            pinch_goal_dependency(),
             kickoff_goal_dependency(),
         ]
     }
@@ -100,6 +101,7 @@ impl AnalysisNode for GoalContextNode {
             ctx.get::<BumpGoalCalculator>()?.events(),
             ctx.get::<DemoGoalCalculator>()?.events(),
             ctx.get::<HalfVolleyGoalCalculator>()?.events(),
+            ctx.get::<PinchGoalCalculator>()?.events(),
             ctx.get::<KickoffGoalCalculator>()?.events(),
         ]);
         let goal_context =

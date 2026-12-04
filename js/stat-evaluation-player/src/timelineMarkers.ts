@@ -3,6 +3,7 @@ import { buildFiftyFiftyMarkers } from "./fiftyFiftyOverlay.ts";
 import { buildCeilingShotMarkers } from "./ceilingShotOverlay.ts";
 import { buildTouchMarkers, playerIdToString } from "./touchOverlay.ts";
 import type { GoalTag } from "./generated/GoalTag.ts";
+import type { PinchSurface } from "./generated/PinchSurface.ts";
 import type { WhiffEvent } from "./generated/WhiffEvent.ts";
 import type { StatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
@@ -24,6 +25,7 @@ const PERFORMER_ATTRIBUTED_GOAL_TAG_KINDS = new Set([
   "bump_goal",
   "demo_goal",
   "half_volley_goal",
+  "pinch_goal",
 ]);
 
 export { formatMechanicKind, isVisibleMechanicKind };
@@ -398,6 +400,44 @@ export function buildHalfVolleyTimelineEvents(
   });
 }
 
+const PINCH_SURFACE_LABELS: Record<PinchSurface, string> = {
+  floor: "floor",
+  wall: "wall",
+  ceiling: "ceiling",
+  teammate: "team",
+};
+
+export function buildPinchTimelineEvents(
+  statsTimeline: StatsTimeline,
+  replay: ReplayModel,
+): ReplayTimelineEvent[] {
+  return statsEventPayloads(statsTimeline, "pinch").map((event, index) => {
+    const playerId = playerIdToString(event.player);
+    const playerName = getReplayPlayerName(replay, playerId);
+    const teammateId = event.teammate == null ? null : playerIdToString(event.teammate);
+    const teammateName = teammateId == null ? null : getReplayPlayerName(replay, teammateId);
+    const eventTime = getReplayFrameTime(replay, event.frame, event.time);
+    const ballSpeed = Math.round(event.ball_speed);
+    const partner = teammateName == null ? "" : ` with ${teammateName}`;
+
+    return {
+      id: `pinch:${event.frame}:${playerId}:${index}`,
+      time: eventTime,
+      frame: event.frame,
+      kind: "pinch",
+      label: `${playerName} ${PINCH_SURFACE_LABELS[event.surface]} pinch${partner} | ${ballSpeed}uu/s`,
+      shortLabel: "PI",
+      playerId,
+      playerName,
+      ...(teammateId == null
+        ? {}
+        : { secondaryPlayerId: teammateId, secondaryPlayerName: teammateName }),
+      isTeamZero: event.is_team_0,
+      color: event.is_team_0 ? BLUE_TIMELINE_COLOR : ORANGE_TIMELINE_COLOR,
+    };
+  });
+}
+
 export function buildRushTimelineEvents(
   statsTimeline: StatsTimeline,
   replay: ReplayModel,
@@ -760,6 +800,7 @@ export const EVENT_TYPE_TIMELINE_BUILDERS: Record<
   pass: buildPassTimelineEvents,
   half_flip: buildHalfFlipTimelineEvents,
   half_volley: buildHalfVolleyTimelineEvents,
+  pinch: buildPinchTimelineEvents,
   speed_flip: buildSpeedFlipTimelineEvents,
 };
 

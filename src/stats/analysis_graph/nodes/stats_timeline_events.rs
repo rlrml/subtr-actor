@@ -22,6 +22,7 @@ const MECHANIC_HALF_FLIP: &str = "half_flip";
 const MECHANIC_HALF_VOLLEY: &str = "half_volley";
 const MECHANIC_ONE_TIMER: &str = "one_timer";
 const MECHANIC_PASS: &str = "pass";
+const MECHANIC_PINCH: &str = "pinch";
 const MECHANIC_SPEED_FLIP: &str = "speed_flip";
 const MECHANIC_WALL_AERIAL: &str = "wall_aerial";
 const MECHANIC_WALL_AERIAL_SHOT: &str = "wall_aerial_shot";
@@ -40,6 +41,7 @@ pub const STATS_TIMELINE_MECHANIC_KINDS: &[&str] = &[
     MECHANIC_HALF_VOLLEY,
     MECHANIC_ONE_TIMER,
     MECHANIC_PASS,
+    MECHANIC_PINCH,
     MECHANIC_SPEED_FLIP,
     MECHANIC_WALL_AERIAL,
     MECHANIC_WALL_AERIAL_SHOT,
@@ -123,6 +125,7 @@ impl StatsTimelineEventsNode {
             boost_dependency(),
             bump_dependency(),
             half_volley_dependency(),
+            pinch_dependency(),
             movement_dependency(),
             positioning_dependency(),
             powerslide_dependency(),

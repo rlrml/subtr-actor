@@ -140,6 +140,10 @@ std::string mechanicLabel(SaMechanicKind kind) {
     return "Half volley";
   case SaMechanicKindHalfVolleyGoal:
     return "Half volley goal";
+  case SaMechanicKindPinch:
+    return "Pinch";
+  case SaMechanicKindPinchGoal:
+    return "Pinch goal";
   case SaMechanicKindHighAerialGoal:
     return "High aerial goal";
   case SaMechanicKindLongDistanceGoal:

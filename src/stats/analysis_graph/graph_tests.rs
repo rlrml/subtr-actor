@@ -419,6 +419,7 @@ fn builtin_event_metadata_contains_emitted_event_payloads() {
         "movement",
         "one_timer",
         "pass",
+        "pinch",
         "player_activity",
         "ball_proximity",
         "ball_depth",

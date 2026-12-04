@@ -255,6 +255,15 @@ fn rust_event_abi_layout_matches_plugin_header_expectations() {
     assert_offset!(SaFlickStats, average_ball_speed_change, 40);
     assert_offset!(SaFlickStats, best_ball_speed_change, 44);
     assert_offset!(SaFlickStats, average_setup_duration, 48);
+
+    assert_layout!(SaPinchStats, size = 28, align = 4);
+    assert_offset!(SaPinchStats, count, 0);
+    assert_offset!(SaPinchStats, floor_count, 4);
+    assert_offset!(SaPinchStats, wall_count, 8);
+    assert_offset!(SaPinchStats, ceiling_count, 12);
+    assert_offset!(SaPinchStats, teammate_count, 16);
+    assert_offset!(SaPinchStats, average_ball_speed, 20);
+    assert_offset!(SaPinchStats, fastest_ball_speed, 24);
 }
 
 fn rigid_body(location: SaVec3, linear_velocity: SaVec3) -> SaRigidBody {

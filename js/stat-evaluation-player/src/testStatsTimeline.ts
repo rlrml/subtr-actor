@@ -89,6 +89,7 @@ const LEGACY_EVENT_BUCKETS: readonly LegacyEventBucket[] = [
   { field: "speed_flip", stream: "speed_flip", kind: "speed_flip" },
   { field: "half_flip", stream: "half_flip", kind: "half_flip" },
   { field: "half_volley", stream: "half_volley", kind: "half_volley" },
+  { field: "pinch", stream: "pinch", kind: "pinch" },
   { field: "wavedash", stream: "wavedash", kind: "wavedash" },
   { field: "whiff", stream: "whiff", kind: "whiff" },
   { field: "beaten_to_ball", stream: "beaten_to_ball", kind: "beaten_to_ball" },
@@ -373,6 +374,9 @@ export function createStatsTimeline(
         half_volley_min_ball_speed: 0,
         half_volley_goal_max_touch_to_goal_seconds: 0,
         half_volley_goal_min_goal_alignment: 0,
+        pinch_min_ball_speed: 0,
+        pinch_min_speed_gain: 0,
+        pinch_goal_max_event_to_goal_seconds: 0,
       },
       replay_meta: {
         team_zero: [],
@@ -421,6 +425,7 @@ export function createLegacyStatsTimeline(
     speed_flip_events?: PayloadList<"speed_flip">;
     half_flip_events?: PayloadList<"half_flip">;
     half_volley_events?: PayloadList<"half_volley">;
+    pinch_events?: PayloadList<"pinch">;
     wavedash_events?: PayloadList<"wavedash">;
     whiff_events?: PayloadList<"whiff">;
     powerslide_events?: PayloadList<"powerslide">;
@@ -499,6 +504,9 @@ export function createLegacyStatsTimeline(
     ),
     ...(overrides.half_volley_events ?? []).map((event, index) =>
       payloadEvent("half_volley", "half_volley", event, index),
+    ),
+    ...(overrides.pinch_events ?? []).map((event, index) =>
+      payloadEvent("pinch", "pinch", event, index),
     ),
     ...(overrides.wavedash_events ?? []).map((event, index) =>
       payloadEvent("wavedash", "wavedash", event, index),

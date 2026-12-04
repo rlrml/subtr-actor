@@ -155,6 +155,7 @@ impl CapturedStatsData<StatsSnapshotFrame> {
             boost: self.frame_team_stat_or_default_typed(frame, "boost", team_key)?,
             bump: self.frame_team_stat_or_default_typed(frame, "bump", team_key)?,
             half_volley: self.frame_team_stat_or_default_typed(frame, "half_volley", team_key)?,
+            pinch: self.frame_team_stat_or_default_typed(frame, "pinch", team_key)?,
             movement: self.frame_team_stat_or_default_typed(frame, "movement", team_key)?,
             positioning: self.frame_team_stat_or_default_typed(frame, "positioning", team_key)?,
             powerslide: self.frame_team_stat_or_default_typed(frame, "powerslide", team_key)?,
@@ -275,6 +276,7 @@ impl CapturedStatsData<StatsSnapshotFrame> {
                 "half_volley",
                 &player_key,
             )?,
+            pinch: self.frame_player_stat_or_default_typed_by_key(frame, "pinch", &player_key)?,
             movement: self.frame_player_stat_or_default_with_by_key(
                 frame,
                 "movement",
@@ -434,6 +436,10 @@ impl CapturedStatsData<StatsSnapshotFrame> {
             self.frame_team_stat_or_default::<HalfVolleyTeamStats>(frame, "half_volley", team_key),
         );
         team.insert(
+            "pinch".to_owned(),
+            self.frame_team_stat_or_default::<PinchTeamStats>(frame, "pinch", team_key),
+        );
+        team.insert(
             "movement".to_owned(),
             self.frame_team_stat_or_default::<MovementStats>(frame, "movement", team_key),
         );
@@ -583,6 +589,14 @@ impl CapturedStatsData<StatsSnapshotFrame> {
             self.frame_player_stat_or_default_by_key::<HalfVolleyPlayerStats>(
                 frame,
                 "half_volley",
+                &player_key,
+            )?,
+        );
+        player_value.insert(
+            "pinch".to_owned(),
+            self.frame_player_stat_or_default_by_key::<PinchPlayerStats>(
+                frame,
+                "pinch",
                 &player_key,
             )?,
         );

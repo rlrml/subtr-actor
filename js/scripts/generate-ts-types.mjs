@@ -61,6 +61,7 @@ const TARGETS = {
           "stats::calculators::movement::export_bindings",
           "stats::calculators::one_timer::export_bindings",
           "stats::calculators::pass::export_bindings",
+          "stats::calculators::pinch::export_bindings",
           "stats::calculators::positioning::export_bindings",
           "stats::calculators::possession::export_bindings",
           "stats::calculators::loose_possession::export_bindings",

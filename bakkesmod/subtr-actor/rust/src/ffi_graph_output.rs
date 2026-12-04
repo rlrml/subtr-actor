@@ -316,6 +316,56 @@ pub unsafe extern "C" fn subtr_actor_bakkesmod_read_flick_stats(
     })
 }
 
+pub(crate) fn pinch_stats_snapshot(
+    projection: &StatsProjectionState,
+    player: &PlayerId,
+) -> SaPinchStats {
+    projection
+        .pinch
+        .player_stats()
+        .get(player)
+        .map(|stats| SaPinchStats {
+            count: stats.count,
+            floor_count: stats.floor_count,
+            wall_count: stats.wall_count,
+            ceiling_count: stats.ceiling_count,
+            teammate_count: stats.teammate_count,
+            average_ball_speed: stats.average_ball_speed(),
+            fastest_ball_speed: stats.fastest_ball_speed,
+        })
+        .unwrap_or_default()
+}
+
+/// Copies cumulative pinch stats for a live player, including after match finish.
+///
+/// # Safety
+/// `engine` must be null or a valid engine pointer. `out_stats` must be null or
+/// point to writable storage for one `SaPinchStats`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn subtr_actor_bakkesmod_read_pinch_stats(
+    engine: *const SaEngine,
+    player_index: u32,
+    out_stats: *mut SaPinchStats,
+) -> u8 {
+    crate::ffi_guard(0, || {
+        let Some(engine) = (unsafe { raw_ref(engine) }) else {
+            return 0;
+        };
+        let Some(projection) = activity_projection(engine) else {
+            return 0;
+        };
+        let player = player_id(player_index);
+        if !engine
+            .live_replay_meta
+            .as_ref()
+            .is_some_and(|meta| meta.player_order().any(|entry| entry.remote_id == player))
+        {
+            return 0;
+        }
+        u8::from(unsafe { write_one(out_stats, pinch_stats_snapshot(projection, &player)) })
+    })
+}
+
 unsafe fn live_graph_output_len(engine: *const SaEngine, output_name: &str) -> usize {
     unsafe { raw_ref(engine) }
         .and_then(|engine| serialize_live_graph_output(engine, output_name))

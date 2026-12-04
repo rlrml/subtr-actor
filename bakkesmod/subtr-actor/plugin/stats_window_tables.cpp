@@ -156,7 +156,7 @@ void SubtrActorPlugin::renderGoalsOverviewStats(UiStatsWindow &window) {
            event.type == "double_tap_goal" || event.type == "one_timer_goal" ||
            event.type == "passing_goal" ||
            event.type == "air_dribble_goal" || event.type == "flip_reset_goal" ||
-           event.type == "half_volley_goal";
+           event.type == "half_volley_goal" || event.type == "pinch_goal";
   };
   struct GoalTagChip {
     std::string label;

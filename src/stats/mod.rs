@@ -27,7 +27,8 @@
 //!   [`PowerslideCalculator`], [`FlipImpulseCalculator`],
 //!   [`DodgeResetCalculator`], [`WallAerialCalculator`],
 //!   [`WallAerialShotCalculator`], [`CeilingShotCalculator`],
-//!   [`DoubleTapCalculator`], [`HalfVolleyCalculator`], [`OneTimerCalculator`],
+//!   [`DoubleTapCalculator`], [`HalfVolleyCalculator`], [`PinchCalculator`],
+//!   [`OneTimerCalculator`],
 //!   [`BallCarryCalculator`], [`AirDribbleCalculator`].
 //! - **Play & contests** — [`TouchCalculator`], [`PassCalculator`],
 //!   [`CenterCalculator`], [`KickoffCalculator`], [`BumpCalculator`],

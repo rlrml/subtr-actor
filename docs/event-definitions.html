@@ -93,7 +93,7 @@ ul.tight li { margin: .15rem 0; }
 <body>
 <div class="wrap">
 <h1>Stat &amp; Event Definitions</h1>
-<p class="subtitle">Generated from static Rust metadata — do not edit by hand. <span class="count">50 events</span></p>
+<p class="subtitle">Generated from static Rust metadata — do not edit by hand. <span class="count">51 events</span></p>
 <input id="search" class="search" type="search" placeholder="Filter events by name, id, category, or summary…" autocomplete="off">
 <h2 id="contents">Contents</h2>
 <div class="cat-group" data-group><div class="cat-head">Basic</div>
@@ -127,6 +127,7 @@ ul.tight li { margin: .15rem 0; }
 <tr data-search="half flip half_flip mechanic a dodge sequence that cancels a flip into an opposite facing direction."><td><a href="#event-half_flip">Half Flip</a></td><td><code>half_flip</code></td><td class="summary">A dodge sequence that cancels a flip into an opposite facing direction.</td></tr>
 <tr data-search="half volley half_volley mechanic a fast touch shortly after the ball bounces off the floor, paired with a recent player dodge."><td><a href="#event-half_volley">Half Volley</a></td><td><code>half_volley</code></td><td class="summary">A fast touch shortly after the ball bounces off the floor, paired with a recent player dodge.</td></tr>
 <tr data-search="one timer one_timer mechanic a fast receiver touch from a completed pass that is immediately directed toward goal."><td><a href="#event-one_timer">One Timer</a></td><td><code>one_timer</code></td><td class="summary">A fast receiver touch from a completed pass that is immediately directed toward goal.</td></tr>
+<tr data-search="pinch pinch mechanic a touch that squeezes the ball against the floor, a wall, the ceiling, or a teammate&#39;s car, launching it far faster than a plain hit."><td><a href="#event-pinch">Pinch</a></td><td><code>pinch</code></td><td class="summary">A touch that squeezes the ball against the floor, a wall, the ceiling, or a teammate&#39;s car, launching it far faster than a plain hit.</td></tr>
 <tr data-search="speed flip speed_flip mechanic a ground-initiated forward-diagonal dodge whose pitch rotation is rapidly and sustainably cancelled into a clean longitudinal roll."><td><a href="#event-speed_flip">Speed Flip</a></td><td><code>speed_flip</code></td><td class="summary">A ground-initiated forward-diagonal dodge whose pitch rotation is rapidly and sustainably cancelled into a clean longitudinal roll.</td></tr>
 <tr data-search="wall aerial wall_aerial mechanic an aerial launched off a side, end, or corner wall, whether or not the player is carrying the ball."><td><a href="#event-wall_aerial">Wall Aerial</a></td><td><code>wall_aerial</code></td><td class="summary">An aerial launched off a side, end, or corner wall, whether or not the player is carrying the ball.</td></tr>
 <tr data-search="wall shot wall_aerial_shot mechanic a shot whose shooting touch came in the air shortly after the shooter took off from a wall."><td><a href="#event-wall_aerial_shot">Wall Shot</a></td><td><code>wall_aerial_shot</code></td><td class="summary">A shot whose shooting touch came in the air shortly after the shooter took off from a wall.</td></tr>
@@ -684,6 +685,32 @@ ul.tight li { margin: .15rem 0; }
 <div class="section-label">Producers</div>
 <ul class="tight producers">
 <li><code>one_timer</code> via <code>OneTimerNode</code> / <code>OneTimerCalculator</code></li>
+</ul>
+</div>
+<div class="event" id="event-pinch" data-search="pinch pinch mechanic a touch that squeezes the ball against the floor, a wall, the ceiling, or a teammate&#39;s car, launching it far faster than a plain hit.">
+<div class="head"><h3>Pinch</h3><code class="id">pinch</code><span class="badge">Mechanic</span><a class="toplink" href="#contents">top ↑</a></div>
+<p class="summary">A touch that squeezes the ball against the floor, a wall, the ceiling, or a teammate&#39;s car, launching it far faster than a plain hit.</p>
+<div class="section-label">Confidence</div>
+<div class="conf">
+<span class="badge">Approach <b>Unknown</b></span>
+<span class="badge">True positive <b>Not Evaluated</b></span>
+<span class="badge">False positive <b>Not Evaluated</b></span>
+<span class="badge">False negative <b>Not Evaluated</b></span>
+<span class="badge">Testing <b>Untested</b></span>
+</div>
+<div class="section-label">Approach</div>
+<ul class="tight">
+<li>Arm a candidate on an attributed touch when the ball is within a few uu of the floor, a wall, or the ceiling and the contact normal from the car&#39;s hitbox drives the ball into that surface, or when a teammate touches it from the opposite side at the same moment.</li>
+<li>Skip touches contested by an opponent within a short window; those are 50/50s.</li>
+<li>Emit when the ball&#39;s peak speed shortly after the touch, before the next touch, clears the configured speed and gains enough over the incoming ball speed.</li>
+</ul>
+<div class="section-label">Limitations</div>
+<p class="muted">None documented.</p>
+<div class="section-label">Known issues</div>
+<p class="muted">None documented.</p>
+<div class="section-label">Producers</div>
+<ul class="tight producers">
+<li><code>pinch</code> via <code>PinchNode</code> / <code>PinchCalculator</code></li>
 </ul>
 </div>
 <div class="event" id="event-speed_flip" data-search="speed flip speed_flip mechanic a ground-initiated forward-diagonal dodge whose pitch rotation is rapidly and sustainably cancelled into a clean longitudinal roll.">
@@ -1505,6 +1532,16 @@ ul.tight li { margin: .15rem 0; }
 <li>Compare recent double-tap events against each goal&#39;s scorer-last-touch context.</li>
 <li>Require the double tap to fall within the configured event-to-goal window.</li>
 <li>Attach a related-event reference and mechanic evidence to the goal tag metadata.</li>
+</ul>
+</div>
+<div class="event" id="goal-pinch_goal" data-search="pinch goal pinch_goal a goal linked to a recent pinch.">
+<div class="head"><h3>Pinch Goal</h3><code class="id">pinch_goal</code><a class="toplink" href="#contents">top ↑</a></div>
+<p class="summary">A goal linked to a recent pinch.</p>
+<div class="section-label">Approach</div>
+<ul class="tight">
+<li>Compare recent pinch events against each goal&#39;s scorer-last-touch context.</li>
+<li>Require the pinch to fall within the configured event-to-goal window with no opposing touch in between.</li>
+<li>Attach a related pinch event reference and pinch evidence to the goal tag metadata.</li>
 </ul>
 </div>
 <div class="event" id="goal-one_timer_goal" data-search="one-timer goal one_timer_goal a goal scored by a one-timer.">

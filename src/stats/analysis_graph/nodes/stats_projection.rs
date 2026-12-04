@@ -36,6 +36,7 @@ pub struct StatsProjectionState {
     pub boost: BoostStatsAccumulator,
     pub bump: BumpStatsAccumulator,
     pub half_volley: HalfVolleyStatsAccumulator,
+    pub pinch: PinchStatsAccumulator,
     pub movement: MovementStatsAccumulator,
     pub positioning: PositioningStatsAccumulator,
     pub powerslide: PowerslideStatsAccumulator,
@@ -490,6 +491,7 @@ struct StatsProjectionCursors {
     air_dribble: usize,
     bump: usize,
     half_volley: usize,
+    pinch: usize,
     powerslide: usize,
     demo_timeline: usize,
     center: usize,
@@ -554,6 +556,7 @@ impl StatsProjectionNode {
         self.state.center.begin_sample(frame);
         self.state.double_tap.begin_sample(frame);
         self.state.half_volley.begin_sample(frame);
+        self.state.pinch.begin_sample(frame);
         self.state.one_timer.begin_sample(frame);
         self.state.pass.begin_sample(frame);
         self.state.wall_aerial.begin_sample(frame);
@@ -564,6 +567,7 @@ impl StatsProjectionNode {
             self.state.one_timer.clear_current_last();
             self.state.pass.clear_current_last();
             self.state.half_volley.reset_current_last_event_marker();
+            self.state.pinch.reset_current_last_event_marker();
             self.state.wall_aerial.reset_current_last_event_marker();
             self.state
                 .wall_aerial_shot
@@ -599,6 +603,7 @@ impl StatsProjectionNode {
         self.state.one_timer.finish_sample();
         self.state.pass.finish_sample();
         self.state.half_volley.restore_current_last_event_marker();
+        self.state.pinch.restore_current_last_event_marker();
         self.state.touch.restore_current_last_touch_marker();
         self.state.wall_aerial.restore_current_last_event_marker();
         self.state
@@ -876,6 +881,12 @@ impl StatsProjectionNode {
                 self.state.half_volley.apply_event(event, frame);
             }
         }
+        let pinch = ctx.get::<PinchCalculator>()?;
+        if live_play {
+            for event in Self::events_since(&mut self.cursors.pinch, pinch.events()) {
+                self.state.pinch.apply_event(event, frame);
+            }
+        }
         let movement = ctx.get::<MovementCalculator>()?;
         self.state.movement = self
             .movement_projection
@@ -979,6 +990,7 @@ impl AnalysisNode for StatsProjectionNode {
             boost_dependency(),
             bump_dependency(),
             half_volley_dependency(),
+            pinch_dependency(),
             movement_dependency(),
             positioning_dependency(),
             powerslide_dependency(),

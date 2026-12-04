@@ -435,7 +435,7 @@ void SubtrActorPlugin::onLoad() {
             "subtr-actor overlay filters: all, mechanics, team, goal_context, speed_flip, "
             "half_flip, wavedash, ball_carry, air_dribble, ceiling_shot, wall_aerial, "
             "wall_aerial_shot, center, flip_reset, double_tap, flick, "
-            "one_timer, pass, half_volley, whiff, bump, backboard, boost_pickup, demo, "
+            "one_timer, pass, half_volley, pinch, whiff, bump, backboard, boost_pickup, demo, "
             "shot, save, assist, goal");
       },
       "Logs supported values for subtr_actor_overlay_event_types.",
@@ -1134,6 +1134,10 @@ bool SubtrActorPlugin::bindRustLibrary(const std::filesystem::path &dllPath) {
       resolveRustSymbol("subtr_actor_bakkesmod_read_flick_stats"));
   readReplayFlickStats = reinterpret_cast<decltype(readReplayFlickStats)>(
       resolveRustSymbol("subtr_actor_bakkesmod_read_replay_flick_stats"));
+  readPinchStats = reinterpret_cast<decltype(readPinchStats)>(
+      resolveRustSymbol("subtr_actor_bakkesmod_read_pinch_stats"));
+  readReplayPinchStats = reinterpret_cast<decltype(readReplayPinchStats)>(
+      resolveRustSymbol("subtr_actor_bakkesmod_read_replay_pinch_stats"));
   replayAnnotationsCreate = reinterpret_cast<ReplayAnnotationsCreate>(
       resolveRustSymbol("subtr_actor_bakkesmod_replay_annotations_create"));
   replayAnnotationsDestroy = reinterpret_cast<ReplayAnnotationsDestroy>(
@@ -1174,7 +1178,7 @@ bool SubtrActorPlugin::bindRustLibrary(const std::filesystem::path &dllPath) {
       !readPlayerActivityStats || !readTeamActivityStats || !replayStatsCreate ||
       !replayStatsDestroy || !readReplayPlayerActivityStats || !readReplayTeamActivityStats ||
       !readReplayBoostStats || !readFlickDetail || !readReplayFlickDetail || !readFlickStats ||
-      !readReplayFlickStats ||
+      !readReplayFlickStats || !readPinchStats || !readReplayPinchStats ||
       !replayAnnotationsCreate || !replayAnnotationsDestroy || !replayAnnotationCount ||
       !writeReplayAnnotations || !replayAnnotationPlayerCount ||
       !writeReplayAnnotationPlayers ||
@@ -1263,6 +1267,8 @@ void SubtrActorPlugin::unloadRustLibrary() {
   readReplayFlickDetail = nullptr;
   readFlickStats = nullptr;
   readReplayFlickStats = nullptr;
+  readPinchStats = nullptr;
+  readReplayPinchStats = nullptr;
   replayAnnotationsCreate = nullptr;
   replayAnnotationsDestroy = nullptr;
   replayAnnotationCount = nullptr;

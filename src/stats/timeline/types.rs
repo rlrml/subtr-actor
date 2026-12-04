@@ -51,6 +51,9 @@ pub struct StatsTimelineConfig {
     pub half_volley_min_ball_speed: f32,
     pub half_volley_goal_max_touch_to_goal_seconds: f32,
     pub half_volley_goal_min_goal_alignment: f32,
+    pub pinch_min_ball_speed: f32,
+    pub pinch_min_speed_gain: f32,
+    pub pinch_goal_max_event_to_goal_seconds: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
@@ -289,6 +292,7 @@ pub fn stats_timeline_event_label(stream: &str) -> String {
         "speed_flip" => "Speed flip",
         "half_flip" => "Half flip",
         "half_volley" => "Half-volley",
+        "pinch" => "Pinch",
         "wavedash" => "Wavedash",
         "whiff" => "Whiff",
         "beaten_to_ball" => "Beaten to ball",
@@ -489,6 +493,7 @@ pub enum EventPayload {
     SpeedFlip(SpeedFlipEvent),
     HalfFlip(HalfFlipEvent),
     HalfVolley(HalfVolleyEvent),
+    Pinch(PinchEvent),
     Wavedash(WavedashEvent),
     Whiff(WhiffEvent),
     BeatenToBall(BeatenToBallEvent),
@@ -556,6 +561,7 @@ pub struct TeamStatsSnapshot {
     pub boost: BoostStats,
     pub bump: BumpTeamStats,
     pub half_volley: HalfVolleyTeamStats,
+    pub pinch: PinchTeamStats,
     pub movement: MovementStats,
     pub positioning: PositioningTeamStats,
     pub powerslide: PowerslideStats,
@@ -587,6 +593,7 @@ pub struct PlayerStatsSnapshot {
     pub speed_flip: SpeedFlipStats,
     pub half_flip: HalfFlipStats,
     pub half_volley: HalfVolleyPlayerStats,
+    pub pinch: PinchPlayerStats,
     pub wavedash: WavedashStats,
     pub touch: TouchStats,
     pub whiff: WhiffStats,

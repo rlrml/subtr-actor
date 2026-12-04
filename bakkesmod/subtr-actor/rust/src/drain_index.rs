@@ -22,6 +22,7 @@ pub(crate) const LIVE_DRAINED_STREAMS: &[&str] = &[
     "half_volley",
     "one_timer",
     "pass",
+    "pinch",
     "rush",
     "speed_flip",
     "timeline",

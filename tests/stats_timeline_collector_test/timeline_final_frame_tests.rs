@@ -83,6 +83,10 @@ fn test_stats_timeline_frame_lookup_uses_frame_number() {
                 .max_touch_to_goal_seconds,
             half_volley_goal_min_goal_alignment: HalfVolleyGoalCalculatorConfig::default()
                 .min_goal_alignment,
+            pinch_min_ball_speed: PinchCalculatorConfig::default().min_ball_speed,
+            pinch_min_speed_gain: PinchCalculatorConfig::default().min_speed_gain,
+            pinch_goal_max_event_to_goal_seconds: PinchGoalCalculatorConfig::default()
+                .max_event_to_goal_seconds,
         },
         replay_meta: ReplayMeta {
             team_zero: Vec::new(),

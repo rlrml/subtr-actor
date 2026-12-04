@@ -3,4 +3,4 @@
 /**
  * The kind of evidence supporting a goal tag.
  */
-export type GoalTagEvidenceKind = "goal_context" | "scorer_last_touch" | "leadup_touch" | "defender_position" | "goal_buildup" | "flick" | "ceiling_shot" | "double_tap" | "one_timer" | "pass" | "air_dribble" | "flip_reset" | "flip_into_ball" | "bump" | "demo" | "half_volley";
+export type GoalTagEvidenceKind = "goal_context" | "scorer_last_touch" | "leadup_touch" | "defender_position" | "goal_buildup" | "flick" | "ceiling_shot" | "double_tap" | "one_timer" | "pass" | "air_dribble" | "flip_reset" | "flip_into_ball" | "bump" | "demo" | "half_volley" | "pinch";

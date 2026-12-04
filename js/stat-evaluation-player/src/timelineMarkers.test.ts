@@ -13,6 +13,7 @@ import {
   buildHalfVolleyTimelineEvents,
   buildOneTimerTimelineEvents,
   buildPassTimelineEvents,
+  buildPinchTimelineEvents,
   buildRushTimelineEvents,
   buildWallAerialTimelineEvents,
   buildWallAerialShotTimelineEvents,
@@ -518,6 +519,42 @@ test("buildHalfVolleyTimelineEvents maps serialized half volleys to timeline mar
       color: "#3b82f6",
     },
   ]);
+});
+
+test("buildPinchTimelineEvents labels the surface and names the teammate on a team pinch", () => {
+  const replay = {
+    frames: [{ time: 0 }, { time: 1.5 }, { time: 2.5 }],
+    players: [
+      { id: "Steam:blue-id", name: "Blue" },
+      { id: "Steam:mate-id", name: "Mate" },
+    ],
+  } as ReplayModel;
+  const pinch = {
+    time: 1.2,
+    frame: 1,
+    sample_time: 1.3,
+    sample_frame: 2,
+    player: { Steam: "blue-id" },
+    is_team_0: true,
+    surface: "floor" as const,
+    ball_position: [0, 0, 95] as [number, number, number],
+    incoming_ball_speed: 1800,
+    ball_speed: 4970.4,
+  };
+
+  const statsTimeline = createLegacyStatsTimeline({
+    pinch_events: [
+      pinch,
+      { ...pinch, frame: 2, surface: "teammate" as const, teammate: { Steam: "mate-id" } },
+    ],
+  });
+
+  const [floor, team] = buildPinchTimelineEvents(statsTimeline, replay);
+  assert.equal(floor?.label, "Blue floor pinch | 4970uu/s");
+  assert.equal(floor?.secondaryPlayerId, undefined);
+  assert.equal(team?.label, "Blue team pinch with Mate | 4970uu/s");
+  assert.equal(team?.secondaryPlayerId, "Steam:mate-id");
+  assert.equal(team?.time, 2.5);
 });
 
 test("buildRushTimelineEvents maps serialized rush spans to end-time markers", () => {

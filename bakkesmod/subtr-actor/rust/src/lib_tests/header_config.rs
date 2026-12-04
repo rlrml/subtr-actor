@@ -438,6 +438,14 @@ fn checked_in_header_matches_event_abi_enums() {
                 SaMechanicKind::FlipResetUsed as i32,
             ),
             (
+                "SaMechanicKindPinch".to_owned(),
+                SaMechanicKind::Pinch as i32,
+            ),
+            (
+                "SaMechanicKindPinchGoal".to_owned(),
+                SaMechanicKind::PinchGoal as i32,
+            ),
+            (
                 "SaMechanicKindFlickGoal".to_owned(),
                 SaMechanicKind::FlickGoal as i32,
             ),

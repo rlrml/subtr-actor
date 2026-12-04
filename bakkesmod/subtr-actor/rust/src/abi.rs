@@ -305,6 +305,8 @@ pub enum SaMechanicKind {
     /// `FlipReset` acquisition, which has the same player and start frame) to
     /// the touch that used it.
     FlipResetUsed = 47,
+    Pinch = 48,
+    PinchGoal = 49,
 }
 
 /// `player_index` of an event credited to a team but no known player, such as
@@ -321,7 +323,7 @@ pub const SA_PROCESS_FRAME_ENGINE_UNUSABLE: i32 = -3;
 /// an exported signature, a `#[repr(C)]` type, an enum value or a result code
 /// that an existing caller can observe. New exports, and fields in former
 /// padding that only new exports read, keep it.
-pub const SA_ABI_VERSION: u32 = 4;
+pub const SA_ABI_VERSION: u32 = 5;
 
 /// The initial `subtr_actor_bakkesmod_set_frame_history_limit`: about 20
 /// minutes of samples at the plugin's 8 ms cadence, a few hundred MiB.
@@ -524,4 +526,18 @@ pub struct SaFlickStats {
     pub average_ball_speed_change: f32,
     pub best_ball_speed_change: f32,
     pub average_setup_duration: f32,
+}
+
+/// Cumulative per-player pinch breakdown and exit speeds. A team pinch counts
+/// for both teammates.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SaPinchStats {
+    pub count: u32,
+    pub floor_count: u32,
+    pub wall_count: u32,
+    pub ceiling_count: u32,
+    pub teammate_count: u32,
+    pub average_ball_speed: f32,
+    pub fastest_ball_speed: f32,
 }

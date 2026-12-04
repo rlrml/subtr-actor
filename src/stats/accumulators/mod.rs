@@ -73,6 +73,8 @@ pub mod one_timer;
 pub use one_timer::*;
 pub mod pass;
 pub use pass::*;
+pub mod pinch;
+pub use pinch::*;
 pub mod positioning;
 pub use positioning::*;
 pub mod possession;

@@ -179,6 +179,15 @@ mechanic_goal_tag_node!(
     TouchCalculator
 );
 mechanic_goal_tag_node!(
+    PinchGoalNode,
+    PinchGoalCalculator,
+    "pinch_goal",
+    pinch_dependency,
+    PinchCalculator,
+    touch_dependency,
+    TouchCalculator
+);
+mechanic_goal_tag_node!(
     OneTimerGoalNode,
     OneTimerGoalCalculator,
     "one_timer_goal",
@@ -425,6 +434,10 @@ pub(crate) fn boxed_bump_goal() -> Box<dyn AnalysisNodeDyn> {
 
 pub(crate) fn boxed_demo_goal() -> Box<dyn AnalysisNodeDyn> {
     Box::new(DemoGoalNode::new())
+}
+
+pub(crate) fn boxed_pinch_goal() -> Box<dyn AnalysisNodeDyn> {
+    Box::new(PinchGoalNode::new())
 }
 
 pub(crate) fn boxed_half_volley_goal() -> Box<dyn AnalysisNodeDyn> {

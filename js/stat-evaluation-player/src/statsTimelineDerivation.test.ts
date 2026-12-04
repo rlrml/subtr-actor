@@ -248,6 +248,7 @@ test("event-derived stats frame lookup applies converted modules incrementally",
     "powerslide",
     "touch",
     "half-volley",
+    "pinch",
   ]);
   assert.deepEqual(
     STATS_TIMELINE_EVENT_DERIVED_APPLIERS.filter((applier) => !applier.createFrameAccumulator).map(

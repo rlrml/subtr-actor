@@ -54,6 +54,8 @@ import type { TouchBallMovement } from "./generated/TouchBallMovement.ts";
 import type { TouchClassificationEvent } from "./generated/TouchClassificationEvent.ts";
 import type { HalfFlipEvent } from "./generated/HalfFlipEvent.ts";
 import type { HalfVolleyEvent } from "./generated/HalfVolleyEvent.ts";
+import type { PinchEvent } from "./generated/PinchEvent.ts";
+import type { PinchSurface } from "./generated/PinchSurface.ts";
 import type { WavedashEvent } from "./generated/WavedashEvent.ts";
 import type { WallAerialEvent } from "./generated/WallAerialEvent.ts";
 import type { WallAerialShotEvent } from "./generated/WallAerialShotEvent.ts";
@@ -142,6 +144,8 @@ export type {
   TouchClassificationEvent,
   HalfFlipEvent,
   HalfVolleyEvent,
+  PinchEvent,
+  PinchSurface,
   WavedashEvent,
   WallAerialEvent,
   WallAerialShotEvent,
