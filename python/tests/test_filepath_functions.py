@@ -1,5 +1,8 @@
+import gc
+import math
 import os
 
+import numpy as np
 import pytest
 
 from . import test_directory
@@ -68,6 +71,96 @@ def test_get_stats_snapshot_data_with_sampling():
     assert set(snapshot_data["frames"][0]["modules"]).issubset({"core", "boost"})
 
 
+def test_get_stats_snapshot_columns_matches_snapshot_data():
+    module_names = ["core", "movement", "boost", "ball_half"]
+    row = subtr_actor.get_stats_snapshot_data(
+        REPLAY_PATH,
+        module_names=module_names,
+        frame_step_seconds=2.0,
+    )
+    col = subtr_actor.get_stats_snapshot_columns(
+        REPLAY_PATH,
+        module_names=module_names,
+        frame_step_seconds=2.0,
+    )
+
+    assert col["replay_meta"] == row["replay_meta"]
+    assert col["config"] == row["config"]
+    assert col["modules"] == row["modules"]
+    assert col["events"] == row["events"]
+
+    rframes = row["frames"]
+    cframes = col["frames"]
+    n_frames = len(rframes)
+    n_players = len(col["players"])
+    assert n_frames > 0
+    assert n_players > 0
+    assert cframes["frame_number"].shape == (n_frames,)
+    assert cframes["frame_number"].dtype == np.int64
+    assert cframes["time"].dtype == np.float32
+    assert cframes["is_live_play"].dtype == np.bool_
+
+    player_index = {repr(p["player_id"]): idx for idx, p in enumerate(col["players"])}
+
+    for i, rf in enumerate(rframes):
+        assert int(cframes["frame_number"][i]) == rf["frame_number"]
+        assert float(cframes["time"][i]) == rf["time"]
+        assert float(cframes["dt"][i]) == rf["dt"]
+        assert cframes["gameplay_phase"][i] == rf["gameplay_phase"]
+        assert bool(cframes["is_live_play"][i]) == rf["is_live_play"]
+        if rf["seconds_remaining"] is None:
+            assert math.isnan(cframes["seconds_remaining"][i])
+        else:
+            assert float(cframes["seconds_remaining"][i]) == float(
+                rf["seconds_remaining"]
+            )
+
+        for mod_name, mod_val in rf["modules"].items():
+            cmod = cframes["modules"][mod_name]
+            for section in ("stats", "team_zero", "team_one"):
+                if section not in mod_val:
+                    continue
+                csec = cmod[section]
+                for stat_name, val in mod_val[section].items():
+                    if isinstance(val, (int, float)) and not isinstance(val, bool):
+                        assert csec[stat_name].shape == (n_frames,)
+                        assert float(csec[stat_name][i]) == float(val)
+                    elif val is None and stat_name in csec:
+                        assert math.isnan(csec[stat_name][i])
+
+            if "player_stats" in mod_val:
+                csec = cmod["player_stats"]
+                for entry in mod_val["player_stats"]:
+                    pidx = player_index[repr(entry["player_id"])]
+                    for stat_name, val in entry["stats"].items():
+                        if isinstance(val, (int, float)) and not isinstance(val, bool):
+                            assert csec[stat_name].shape == (n_frames, n_players)
+                            assert float(csec[stat_name][i, pidx]) == float(val)
+                        elif val is None and stat_name in csec:
+                            assert math.isnan(csec[stat_name][i, pidx])
+
+
+def test_bulk_conversion_preserves_gc_state():
+    was_enabled = gc.isenabled()
+    try:
+        gc.enable()
+        subtr_actor.get_stats_snapshot_data(
+            REPLAY_PATH, module_names=["boost"], frame_step_seconds=5.0
+        )
+        assert gc.isenabled() is True
+
+        gc.disable()
+        subtr_actor.get_stats_snapshot_data(
+            REPLAY_PATH, module_names=["boost"], frame_step_seconds=5.0
+        )
+        assert gc.isenabled() is False
+    finally:
+        if was_enabled:
+            gc.enable()
+        else:
+            gc.disable()
+
+
 def test_get_stats_timeline_with_sampling():
     compact_timeline = subtr_actor.get_stats_timeline(REPLAY_PATH)
     sampled_timeline = subtr_actor.get_stats_timeline(
@@ -133,6 +226,14 @@ def test_stats_functions_validate_arguments_before_reading_file():
     with pytest.raises(ValueError, match="frame_step_seconds"):
         subtr_actor.get_stats_snapshot_data(missing, frame_step_seconds=float("nan"))
     with pytest.raises(ValueError, match="Unknown builtin stats module"):
-        subtr_actor.get_legacy_stats_timeline(missing, module_names=["not_a_real_module"])
+        subtr_actor.get_stats_snapshot_columns(
+            missing, module_names=["not_a_real_module"]
+        )
+    with pytest.raises(ValueError, match="frame_step_seconds"):
+        subtr_actor.get_stats_snapshot_columns(missing, frame_step_seconds=0.0)
+    with pytest.raises(ValueError, match="Unknown builtin stats module"):
+        subtr_actor.get_legacy_stats_timeline(
+            missing, module_names=["not_a_real_module"]
+        )
     with pytest.raises(ValueError, match="frame_step_seconds"):
         subtr_actor.get_legacy_stats_timeline(missing, frame_step_seconds=0.0)

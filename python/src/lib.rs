@@ -1,18 +1,25 @@
 #![allow(clippy::useless_conversion)]
 
+mod py_ser;
+mod snapshot_columns;
+
 use numpy::IntoPyArray;
+use py_ser::{
+    PyGcGuard, PyObjectCache, serialize_vec_chunked_drop, serialize_with_cache, to_py_bulk_drop,
+    to_py_direct,
+};
 use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList};
 use pyo3::*;
-use serde_json::Value;
-use std::collections::BTreeMap;
+use snapshot_columns::{collect_columnar_snapshot_data, columnar_snapshot_data_to_py};
 use std::path::{Path, PathBuf};
 use subtr_actor::*;
 
 #[allow(clippy::useless_conversion)]
 #[pyfunction]
 fn parse_replay<'p>(py: Python<'p>, data: &[u8]) -> PyResult<Py<PyAny>> {
-    let replay = py.detach(|| to_json(replay_from_data(data)?))?;
-    convert_to_py(py, &replay)
+    let replay = py.detach(|| replay_from_data(data))?;
+    to_py_bulk_drop(py, replay)
 }
 
 fn replay_from_data(data: &[u8]) -> PyResult<boxcars::Replay> {
@@ -38,6 +45,7 @@ fn subtr_actor_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(get_stats_events, m)?)?;
     m.add_function(wrap_pyfunction!(get_summed_stats, m)?)?;
     m.add_function(wrap_pyfunction!(get_stats_snapshot_data, m)?)?;
+    m.add_function(wrap_pyfunction!(get_stats_snapshot_columns, m)?)?;
     m.add_function(wrap_pyfunction!(get_stats_timeline, m)?)?;
     m.add_function(wrap_pyfunction!(get_legacy_stats_timeline, m)?)?;
     Ok(())
@@ -45,10 +53,6 @@ fn subtr_actor_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 fn to_py_error<E: std::error::Error>(e: E) -> PyErr {
     PyErr::new::<exceptions::PyException, _>(format!("{e}"))
-}
-
-fn to_json<T: serde::Serialize>(value: T) -> PyResult<Value> {
-    serde_json::to_value(value).map_err(to_py_error)
 }
 
 fn handle_frames_exception(e: subtr_actor::SubtrActorError) -> PyErr {
@@ -75,37 +79,152 @@ fn handle_subtr_actor_exception(e: subtr_actor::SubtrActorError) -> PyErr {
     }
 }
 
-fn convert_to_py(py: Python, value: &Value) -> PyResult<Py<PyAny>> {
-    match value {
-        Value::Null => Ok(py.None()),
-        Value::Bool(b) => Ok(b.into_pyobject(py)?.to_owned().into_any().unbind()),
-        Value::Number(n) => {
-            if let Some(u) = n.as_u64() {
-                Ok(u.into_pyobject(py)?.into_any().unbind())
-            } else if let Some(i) = n.as_i64() {
-                Ok(i.into_pyobject(py)?.into_any().unbind())
-            } else if let Some(f) = n.as_f64() {
-                Ok(f.into_pyobject(py)?.into_any().unbind())
-            } else {
-                Ok(py.None())
-            }
-        }
-        Value::String(s) => Ok(s.into_pyobject(py)?.into_any().unbind()),
-        Value::Array(list) => {
-            let list: Vec<Py<PyAny>> = list
-                .iter()
-                .map(|e| convert_to_py(py, e))
-                .collect::<PyResult<_>>()?;
-            Ok(list.into_pyobject(py)?.into_any().unbind())
-        }
-        Value::Object(m) => {
-            let mut map = BTreeMap::new();
-            for (k, v) in m {
-                map.insert(k, convert_to_py(py, v)?);
-            }
-            Ok(map.into_pyobject(py)?.into_any().unbind())
-        }
-    }
+pub(crate) fn serialize_timeline_events_chunked<'py>(
+    py: Python<'py>,
+    cache: &mut PyObjectCache<'py>,
+    events: ReplayStatsTimelineEvents,
+) -> PyResult<Bound<'py, PyDict>> {
+    let ReplayStatsTimelineEvents { events } = events;
+    let dict = PyDict::new(py);
+    let key = cache.intern_static_str("events");
+    let py_events = serialize_vec_chunked_drop(py, cache, events)?;
+    dict.set_item(key, py_events)?;
+    Ok(dict)
+}
+
+fn snapshot_data_to_py<'py>(py: Python<'py>, data: StatsSnapshotData) -> PyResult<Py<PyAny>> {
+    let _gc_guard = PyGcGuard::disable(py)?;
+    let mut cache = PyObjectCache::new(py);
+    let StatsSnapshotData {
+        replay_meta,
+        config,
+        modules,
+        events,
+        frames,
+    } = data;
+
+    let dict = PyDict::new(py);
+    let key_replay_meta = cache.intern_static_str("replay_meta");
+    dict.set_item(
+        key_replay_meta,
+        serialize_with_cache(py, &mut cache, &replay_meta)?,
+    )?;
+    let key_config = cache.intern_static_str("config");
+    dict.set_item(key_config, serialize_with_cache(py, &mut cache, &config)?)?;
+    let key_modules = cache.intern_static_str("modules");
+    dict.set_item(key_modules, serialize_with_cache(py, &mut cache, &modules)?)?;
+    py.detach(|| drop((replay_meta, config, modules)));
+
+    let key_events = cache.intern_static_str("events");
+    let py_events = serialize_timeline_events_chunked(py, &mut cache, events)?;
+    dict.set_item(key_events, py_events)?;
+
+    let key_frames = cache.intern_static_str("frames");
+    let py_frames = serialize_vec_chunked_drop(py, &mut cache, frames)?;
+    dict.set_item(key_frames, py_frames)?;
+
+    Ok(dict.into_any().unbind())
+}
+
+fn timeline_scaffold_to_py<'py>(
+    py: Python<'py>,
+    scaffold: ReplayStatsTimelineScaffold,
+) -> PyResult<Py<PyAny>> {
+    let _gc_guard = PyGcGuard::disable(py)?;
+    let mut cache = PyObjectCache::new(py);
+    let ReplayStatsTimelineScaffold {
+        config,
+        replay_meta,
+        events,
+        frames,
+        activity_summary,
+        positioning_summary,
+        accumulation_tracks,
+        expected_goals_tracks,
+    } = scaffold;
+
+    let dict = PyDict::new(py);
+    let key_config = cache.intern_static_str("config");
+    dict.set_item(key_config, serialize_with_cache(py, &mut cache, &config)?)?;
+    let key_replay_meta = cache.intern_static_str("replay_meta");
+    dict.set_item(
+        key_replay_meta,
+        serialize_with_cache(py, &mut cache, &replay_meta)?,
+    )?;
+    let key_activity = cache.intern_static_str("activity_summary");
+    dict.set_item(
+        key_activity,
+        serialize_with_cache(py, &mut cache, &activity_summary)?,
+    )?;
+    let key_positioning = cache.intern_static_str("positioning_summary");
+    dict.set_item(
+        key_positioning,
+        serialize_with_cache(py, &mut cache, &positioning_summary)?,
+    )?;
+    let key_tracks = cache.intern_static_str("accumulation_tracks");
+    dict.set_item(
+        key_tracks,
+        serialize_with_cache(py, &mut cache, &accumulation_tracks)?,
+    )?;
+    let key_xg = cache.intern_static_str("expected_goals_tracks");
+    dict.set_item(
+        key_xg,
+        serialize_with_cache(py, &mut cache, &expected_goals_tracks)?,
+    )?;
+    py.detach(|| {
+        drop((
+            config,
+            replay_meta,
+            activity_summary,
+            positioning_summary,
+            accumulation_tracks,
+            expected_goals_tracks,
+        ))
+    });
+
+    let key_events = cache.intern_static_str("events");
+    let py_events = serialize_timeline_events_chunked(py, &mut cache, events)?;
+    dict.set_item(key_events, py_events)?;
+
+    let key_frames = cache.intern_static_str("frames");
+    let py_frames = serialize_vec_chunked_drop(py, &mut cache, frames)?;
+    dict.set_item(key_frames, py_frames)?;
+
+    Ok(dict.into_any().unbind())
+}
+
+fn legacy_timeline_to_py<'py>(
+    py: Python<'py>,
+    timeline: ReplayStatsTimeline,
+) -> PyResult<Py<PyAny>> {
+    let _gc_guard = PyGcGuard::disable(py)?;
+    let mut cache = PyObjectCache::new(py);
+    let ReplayStatsTimeline {
+        config,
+        replay_meta,
+        events,
+        frames,
+    } = timeline;
+
+    let dict = PyDict::new(py);
+    let key_config = cache.intern_static_str("config");
+    dict.set_item(key_config, serialize_with_cache(py, &mut cache, &config)?)?;
+    let key_replay_meta = cache.intern_static_str("replay_meta");
+    dict.set_item(
+        key_replay_meta,
+        serialize_with_cache(py, &mut cache, &replay_meta)?,
+    )?;
+    py.detach(|| drop((config, replay_meta)));
+
+    let key_events = cache.intern_static_str("events");
+    let py_events = serialize_timeline_events_chunked(py, &mut cache, events)?;
+    dict.set_item(key_events, py_events)?;
+
+    let key_frames = cache.intern_static_str("frames");
+    let py_frames = serialize_vec_chunked_drop(py, &mut cache, frames)?;
+    dict.set_item(key_frames, py_frames)?;
+
+    Ok(dict.into_any().unbind())
 }
 
 static DEFAULT_GLOBAL_FEATURE_ADDERS: [&str; 1] = ["BallRigidBody"];
@@ -217,10 +336,11 @@ where
         let (replay_meta_with_headers, rust_nd_array) = collector
             .get_meta_and_ndarray()
             .map_err(handle_frames_exception)?;
-        PyResult::Ok((to_json(&replay_meta_with_headers)?, rust_nd_array))
+        PyResult::Ok((replay_meta_with_headers, rust_nd_array))
     })?;
 
-    let python_replay_meta = convert_to_py(py, &replay_meta_with_headers)?;
+    let python_replay_meta = to_py_direct(py, &replay_meta_with_headers)?;
+    py.detach(|| drop(replay_meta_with_headers));
     let python_nd_array = rust_nd_array.into_pyarray(py).into_any().unbind();
 
     Ok((python_replay_meta, python_nd_array))
@@ -357,14 +477,14 @@ fn get_replay_meta<'p>(
             build_ndarray_collector::<f32>(global_feature_adders, player_feature_adders)
                 .map_err(handle_subtr_actor_exception)?;
         let replay = replay_from_filepath(&filepath)?;
-        to_json(
-            collector
-                .process_and_get_meta_and_headers(&replay)
-                .map_err(handle_frames_exception)?,
-        )
+        collector
+            .process_and_get_meta_and_headers(&replay)
+            .map_err(handle_frames_exception)
     })?;
 
-    convert_to_py(py, &replay_meta)
+    let py_meta = to_py_direct(py, &replay_meta)?;
+    py.detach(|| drop(replay_meta));
+    Ok(py_meta)
 }
 
 #[allow(clippy::useless_conversion)]
@@ -378,10 +498,7 @@ fn get_column_headers<'p>(
     let header_info = build_ndarray_collector::<f32>(global_feature_adders, player_feature_adders)
         .map_err(handle_subtr_actor_exception)?
         .get_column_headers();
-    convert_to_py(
-        py,
-        &serde_json::to_value(&header_info).map_err(to_py_error)?,
-    )
+    to_py_direct(py, &header_info)
 }
 
 #[allow(clippy::useless_conversion)]
@@ -396,23 +513,20 @@ fn get_replay_frames_data<'p>(py: Python<'p>, filepath: PathBuf) -> PyResult<Py<
             .process_all(&mut [&mut replay_data_collector])
             .map_err(handle_frames_exception)?;
 
-        to_json(
-            replay_data_collector
-                .into_replay_data(processor)
-                .map_err(handle_frames_exception)?,
-        )
+        replay_data_collector
+            .into_replay_data(processor)
+            .map_err(handle_frames_exception)
     })?;
 
-    convert_to_py(py, &replay_data)
+    to_py_bulk_drop(py, replay_data)
 }
 
 #[allow(clippy::useless_conversion)]
 #[pyfunction]
 fn get_stats_module_names<'p>(py: Python<'p>) -> PyResult<Py<PyAny>> {
-    convert_to_py(
-        py,
-        &serde_json::to_value(subtr_actor::builtin_stats_module_names()).map_err(to_py_error)?,
-    )
+    Ok(PyList::new(py, subtr_actor::builtin_stats_module_names())?
+        .into_any()
+        .unbind())
 }
 
 #[allow(clippy::useless_conversion)]
@@ -431,10 +545,14 @@ fn get_stats_events<'p>(
         let timeline = collector
             .get_replay_stats_timeline_scaffold(&replay)
             .map_err(handle_subtr_actor_exception)?;
-        to_json(timeline.events)
+        PyResult::Ok(timeline.events)
     })?;
 
-    convert_to_py(py, &events)
+    let _gc_guard = PyGcGuard::disable(py)?;
+    let mut cache = PyObjectCache::new(py);
+    Ok(serialize_timeline_events_chunked(py, &mut cache, events)?
+        .into_any()
+        .unbind())
 }
 
 #[allow(clippy::useless_conversion)]
@@ -448,14 +566,12 @@ fn get_summed_stats<'p>(
     let stats = py.detach(|| {
         let collector = build_stats_collector(module_names, None)?;
         let replay = replay_from_filepath(&filepath)?;
-        to_json(
-            collector
-                .get_stats(&replay)
-                .map_err(handle_subtr_actor_exception)?,
-        )
+        collector
+            .get_stats(&replay)
+            .map_err(handle_subtr_actor_exception)
     })?;
 
-    convert_to_py(py, &stats)
+    to_py_bulk_drop(py, stats)
 }
 
 #[allow(clippy::useless_conversion)]
@@ -470,14 +586,30 @@ fn get_stats_snapshot_data<'p>(
     let snapshot_data = py.detach(|| {
         let collector = build_stats_collector(module_names, frame_step_seconds)?;
         let replay = replay_from_filepath(&filepath)?;
-        to_json(
-            collector
-                .get_snapshot_data(&replay)
-                .map_err(handle_subtr_actor_exception)?,
-        )
+        collector
+            .get_snapshot_data(&replay)
+            .map_err(handle_subtr_actor_exception)
     })?;
 
-    convert_to_py(py, &snapshot_data)
+    snapshot_data_to_py(py, snapshot_data)
+}
+
+#[allow(clippy::useless_conversion)]
+#[pyfunction]
+#[pyo3(signature = (filepath, module_names=None, frame_step_seconds=None))]
+fn get_stats_snapshot_columns<'p>(
+    py: Python<'p>,
+    filepath: PathBuf,
+    module_names: Option<Vec<String>>,
+    frame_step_seconds: Option<f32>,
+) -> PyResult<Py<PyAny>> {
+    let columnar_data = py.detach(|| {
+        let collector = build_stats_collector(module_names, frame_step_seconds)?;
+        let replay = replay_from_filepath(&filepath)?;
+        collect_columnar_snapshot_data(collector, &replay).map_err(handle_subtr_actor_exception)
+    })?;
+
+    columnar_snapshot_data_to_py(py, columnar_data)
 }
 
 #[allow(clippy::useless_conversion)]
@@ -500,14 +632,12 @@ fn get_stats_timeline<'p>(
         let collector =
             build_stats_timeline_event_collector(frame_step_seconds, include_expected_goals)?;
         let replay = replay_from_filepath(&filepath)?;
-        to_json(
-            collector
-                .get_replay_stats_timeline_scaffold(&replay)
-                .map_err(handle_subtr_actor_exception)?,
-        )
+        collector
+            .get_replay_stats_timeline_scaffold(&replay)
+            .map_err(handle_subtr_actor_exception)
     })?;
 
-    convert_to_py(py, &timeline)
+    timeline_scaffold_to_py(py, timeline)
 }
 
 #[allow(clippy::useless_conversion)]
@@ -523,9 +653,9 @@ fn get_legacy_stats_timeline<'p>(
         let collector = build_stats_collector(module_names, frame_step_seconds)?;
         let replay = replay_from_filepath(&filepath)?;
         collector
-            .get_legacy_stats_timeline_value(&replay)
+            .get_legacy_replay_stats_timeline(&replay)
             .map_err(handle_subtr_actor_exception)
     })?;
 
-    convert_to_py(py, &timeline)
+    legacy_timeline_to_py(py, timeline)
 }

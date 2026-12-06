@@ -152,6 +152,34 @@ Parameters:
 - `frame_step_seconds`: optional positive sampling interval in seconds. By
   default every replay frame is captured.
 
+### `get_stats_snapshot_columns(filepath, module_names=None, frame_step_seconds=None) -> dict`
+
+Columnar alternative to `get_stats_snapshot_data` that extracts per-frame
+numeric scalar stats directly into contiguous `numpy.ndarray` columns instead of
+materializing per-frame Python dicts.
+
+Returns a dictionary containing:
+
+- `replay_meta`, `config`, `modules`, `events`: same as `get_stats_snapshot_data`
+- `players`: ordered list of `{"player_id", "name", "is_team_0"}` entries
+  corresponding to axis 1 of every `player_stats` array
+- `frames`: columnar frame metadata (`frame_number`, `time`, `dt`,
+  `seconds_remaining`, `game_state`, `ball_has_been_hit`,
+  `kickoff_countdown_time`, `gameplay_phase`, `is_live_play`) plus `modules`,
+  where each module's `stats`/`team_zero`/`team_one` numeric stats are 1D
+  `float64` arrays of shape `(num_frames,)` and `player_stats` numeric stats are
+  2D `float64` arrays of shape `(num_frames, num_players)` (`NaN` where a value
+  or player is absent on a frame). Non-scalar per-frame fields (such as labeled
+  breakdowns or list fields) are omitted from `frames`; full aggregate outputs
+  remain available in top-level `modules`.
+
+Parameters:
+
+- `filepath`: path to the replay file
+- `module_names`: optional list of builtin stats module names.
+- `frame_step_seconds`: optional positive sampling interval in seconds. By
+  default every replay frame is captured.
+
 ### `get_stats_timeline(filepath, module_names=None, frame_step_seconds=None, include_expected_goals=False) -> dict`
 
 Get the compact event-backed stats timeline for each replay sample.
