@@ -381,14 +381,32 @@ impl IncrementalTouchProjection {
         frame: &FrameInfo,
         live_play: bool,
     ) -> TouchStatsAccumulator {
+        self.fold(events, mutable_indices, frame, live_play);
+        self.snapshot(events, frame, live_play)
+    }
+
+    fn sample_frame<'a>(&'a self, frame: &'a FrameInfo, live_play: bool) -> &'a FrameInfo {
         if live_play {
-            self.last_live_frame = Some(frame.clone());
-        }
-        let sample_frame = if live_play {
             frame
         } else {
             self.last_live_frame.as_ref().unwrap_or(frame)
-        };
+        }
+    }
+
+    /// Folds settled touches into `base`. Runs every frame because each fold
+    /// samples the frame it happens on.
+    fn fold(
+        &mut self,
+        events: &[TouchClassificationEvent],
+        mutable_indices: &BTreeSet<usize>,
+        frame: &FrameInfo,
+        live_play: bool,
+    ) {
+        if live_play {
+            self.last_live_frame = Some(frame.clone());
+        }
+        let sample_frame = self.sample_frame(frame, live_play).clone();
+        let sample_frame = &sample_frame;
 
         for index in self.next_event_index..events.len() {
             self.deferred_indices.insert(index);
@@ -413,7 +431,15 @@ impl IncrementalTouchProjection {
             }
         }
         self.deferred_indices = still_deferred;
+    }
 
+    fn snapshot(
+        &self,
+        events: &[TouchClassificationEvent],
+        frame: &FrameInfo,
+        live_play: bool,
+    ) -> TouchStatsAccumulator {
+        let sample_frame = self.sample_frame(frame, live_play);
         let mut snapshot = self.base.clone();
         snapshot.begin_sample(sample_frame);
         for &index in &self.deferred_indices {
@@ -430,6 +456,7 @@ impl IncrementalTouchProjection {
 #[derive(Debug, Clone, Default)]
 pub struct StatsProjectionNode {
     include_expected_goals: bool,
+    final_only: bool,
     state: StatsProjectionState,
     cursors: StatsProjectionCursors,
     movement_projection: IncrementalMovementProjection,
@@ -507,6 +534,15 @@ impl StatsProjectionNode {
 
     pub fn with_expected_goals(mut self) -> Self {
         self.include_expected_goals = true;
+        self
+    }
+
+    /// Only materialize the overlay-based projections (touch, movement,
+    /// positioning, rotation, ball half/third, territorial pressure, boost)
+    /// in `finish`. Their per-frame values are then stale, so use this only
+    /// when the state is read after the replay finishes.
+    pub fn with_final_only_materialization(mut self) -> Self {
+        self.final_only = true;
         self
     }
 
@@ -660,7 +696,12 @@ impl StatsProjectionNode {
         }
     }
 
-    fn project_frame(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
+    fn project_frame(
+        &mut self,
+        ctx: &AnalysisStateContext<'_>,
+        finishing: bool,
+    ) -> SubtrActorResult<()> {
+        let materialize = finishing || !self.final_only;
         let frame = ctx.get::<FrameInfo>()?;
         let players = ctx.get::<PlayerFrameState>()?;
         let live_play_state = ctx.get::<LivePlayState>()?;
@@ -772,36 +813,46 @@ impl StatsProjectionNode {
         for segment in possession.new_resolved() {
             self.drain_possession_buffer_through(segment.end_frame, segment.label.as_label_value());
         }
-        let ball_half = ctx.get::<BallHalfCalculator>()?;
-        self.state.ball_half = self
-            .ball_half_projection
-            .project(ball_half.events(), ball_half.pending_event());
-        let ball_third = ctx.get::<BallThirdCalculator>()?;
-        self.state.ball_third = self
-            .ball_third_projection
-            .project(ball_third.events(), ball_third.pending_event());
         let territorial_pressure = ctx.get::<TerritorialPressureCalculator>()?;
         if live_play && self.last_territorial_pressure_sample_frame != Some(frame.frame_number) {
             self.territorial_pressure_tracked_time += frame.dt;
         }
         self.last_territorial_pressure_sample_frame = Some(frame.frame_number);
-        let active_territorial_pressure_event = territorial_pressure.active_projected_event();
-        self.state.territorial_pressure = self.territorial_pressure_projection.project(
-            territorial_pressure.events(),
-            active_territorial_pressure_event.as_ref(),
-            self.territorial_pressure_tracked_time,
-        );
-        let rotation = ctx.get::<RotationCalculator>()?;
-        self.state.rotation = self.rotation_projection.project(rotation);
+        if materialize {
+            let ball_half = ctx.get::<BallHalfCalculator>()?;
+            self.state.ball_half = self
+                .ball_half_projection
+                .project(ball_half.events(), ball_half.pending_event());
+            let ball_third = ctx.get::<BallThirdCalculator>()?;
+            self.state.ball_third = self
+                .ball_third_projection
+                .project(ball_third.events(), ball_third.pending_event());
+            let active_territorial_pressure_event = territorial_pressure.active_projected_event();
+            self.state.territorial_pressure = self.territorial_pressure_projection.project(
+                territorial_pressure.events(),
+                active_territorial_pressure_event.as_ref(),
+                self.territorial_pressure_tracked_time,
+            );
+            let rotation = ctx.get::<RotationCalculator>()?;
+            self.state.rotation = self.rotation_projection.project(rotation);
+        }
         let rush = ctx.get::<RushCalculator>()?;
         for event in Self::events_since(&mut self.cursors.rush, rush.events()) {
             self.state.rush.apply_event(event);
         }
         let touch = ctx.get::<TouchCalculator>()?;
         let mutable_touch_indices = touch.mutable_event_indices();
-        self.state.touch =
+        if materialize {
+            self.state.touch = self.touch_projection.project(
+                touch.events(),
+                &mutable_touch_indices,
+                frame,
+                live_play,
+            );
+        } else {
             self.touch_projection
-                .project(touch.events(), &mutable_touch_indices, frame, live_play);
+                .fold(touch.events(), &mutable_touch_indices, frame, live_play);
+        }
         let whiff = ctx.get::<WhiffCalculator>()?;
         if live_play {
             for event in Self::events_since(&mut self.cursors.whiff, whiff.events()) {
@@ -867,7 +918,9 @@ impl StatsProjectionNode {
         let boost = ctx.get::<BoostCalculator>()?;
         // The boost calculator now accumulates BoostStats directly as it processes frames, so we
         // mirror its accumulator instead of replaying projected ledger/state events.
-        self.state.boost = boost.boost_stats().clone();
+        if materialize {
+            self.state.boost = boost.boost_stats().clone();
+        }
         if live_play {
             self.check_boost_current_amount_consistency(frame, players);
         }
@@ -887,12 +940,14 @@ impl StatsProjectionNode {
                 self.state.pinch.apply_event(event, frame);
             }
         }
-        let movement = ctx.get::<MovementCalculator>()?;
-        self.state.movement = self
-            .movement_projection
-            .project(movement.events(), &movement.pending_events());
-        let positioning = ctx.get::<PositioningCalculator>()?;
-        self.state.positioning = self.positioning_projection.project(positioning);
+        if materialize {
+            let movement = ctx.get::<MovementCalculator>()?;
+            self.state.movement = self
+                .movement_projection
+                .project(movement.events(), &movement.pending_events());
+            let positioning = ctx.get::<PositioningCalculator>()?;
+            self.state.positioning = self.positioning_projection.project(positioning);
+        }
         let powerslide = ctx.get::<PowerslideCalculator>()?;
         let powerslide_events =
             Self::events_since(&mut self.cursors.powerslide, powerslide.events());
@@ -1005,11 +1060,11 @@ impl AnalysisNode for StatsProjectionNode {
     }
 
     fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-        self.project_frame(ctx)
+        self.project_frame(ctx, false)
     }
 
     fn finish(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-        self.project_frame(ctx)?;
+        self.project_frame(ctx, true)?;
         self.flush_possession_buffer_as_neutral();
         self.warn_for_unresolved_boost_current_amount_drift();
         Ok(())

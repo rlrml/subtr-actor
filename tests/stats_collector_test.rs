@@ -1,7 +1,8 @@
 mod common;
 
 use subtr_actor::{
-    StatsCollector, StatsFrameResolution, builtin_stats_module_names, default_stats_module_names,
+    ReplayProcessor, StatsCollector, StatsFrameResolution, builtin_stats_module_names,
+    default_stats_module_names,
 };
 
 const SMALL_STATS_FIXTURE: &str = "assets/post-eac-ranked-duel-2026-04-28-a.replay";
@@ -30,6 +31,57 @@ fn stats_collector_serializes_selected_modules_and_aliases_by_name() {
     assert!(modules.contains_key("boost"));
     assert!(modules.contains_key("movement"));
     assert!(!modules.contains_key("core"));
+}
+
+fn canonicalize_json(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Array(items) => {
+            let mut items: Vec<_> = items.into_iter().map(canonicalize_json).collect();
+            items.sort_by_cached_key(|item| item.to_string());
+            serde_json::Value::Array(items)
+        }
+        serde_json::Value::Object(map) => serde_json::Value::Object(
+            map.into_iter()
+                .map(|(key, value)| (key, canonicalize_json(value)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+#[test]
+fn get_stats_final_only_projection_matches_per_frame_projection() {
+    let modules = [
+        "ball_half",
+        "ball_third",
+        "boost",
+        "movement",
+        "positioning",
+        "rotation",
+        "territorial_pressure",
+        "touch",
+    ];
+    let replay = common::parse_replay(SMALL_STATS_FIXTURE);
+
+    let final_only = StatsCollector::with_builtin_module_names(modules)
+        .expect("builtin module selection should be valid")
+        .get_stats(&replay)
+        .expect("stats collection should succeed");
+
+    let mut per_frame_collector = StatsCollector::with_builtin_module_names(modules)
+        .expect("builtin module selection should be valid");
+    ReplayProcessor::new(&replay)
+        .expect("processor should build")
+        .process(&mut per_frame_collector)
+        .expect("replay should process");
+    let per_frame = per_frame_collector
+        .into_stats()
+        .expect("stats collection should succeed");
+
+    assert_eq!(
+        canonicalize_json(serde_json::to_value(&final_only).unwrap()),
+        canonicalize_json(serde_json::to_value(&per_frame).unwrap()),
+    );
 }
 
 #[test]

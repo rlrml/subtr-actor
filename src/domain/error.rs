@@ -168,7 +168,7 @@ pub struct SubtrActorError {
 impl SubtrActorError {
     pub fn new(variant: SubtrActorErrorVariant) -> Self {
         Self {
-            backtrace: if std::env::var_os("SUBTR_ACTOR_ERROR_BACKTRACE").is_some() {
+            backtrace: if error_backtraces_enabled() {
                 Backtrace::capture()
             } else {
                 Backtrace::disabled()
@@ -180,6 +180,13 @@ impl SubtrActorError {
     pub fn new_result<T>(variant: SubtrActorErrorVariant) -> Result<T, Self> {
         Err(Self::new(variant))
     }
+}
+
+/// Read once: getters routinely build errors that callers discard with `.ok()`,
+/// so a per-error environment lookup is measurable on the hot path.
+fn error_backtraces_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("SUBTR_ACTOR_ERROR_BACKTRACE").is_some())
 }
 
 #[allow(clippy::result_large_err)]

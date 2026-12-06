@@ -34,14 +34,34 @@ pub fn build_legacy_timeline_graph() -> AnalysisGraph {
 pub fn build_legacy_timeline_graph_with_expected_goals(
     include_expected_goals: bool,
 ) -> AnalysisGraph {
-    let mut graph = AnalysisGraph::new().with_input_state_type::<FrameInput>();
     let projection = if include_expected_goals {
         StatsProjectionNode::new().with_expected_goals()
     } else {
         StatsProjectionNode::new()
     };
+    legacy_timeline_graph(
+        include_expected_goals,
+        projection,
+        StatsTimelineFrameNode::new(),
+    )
+}
+
+/// The legacy timeline graph without per-frame `ReplayStatsFrame`
+/// materialization, for callers that read module states rather than frames.
+pub(crate) fn build_deferred_frame_legacy_timeline_graph(
+    projection: StatsProjectionNode,
+) -> AnalysisGraph {
+    legacy_timeline_graph(false, projection, StatsTimelineFrameNode::deferred())
+}
+
+fn legacy_timeline_graph(
+    include_expected_goals: bool,
+    projection: StatsProjectionNode,
+    frame_node: StatsTimelineFrameNode,
+) -> AnalysisGraph {
+    let mut graph = AnalysisGraph::new().with_input_state_type::<FrameInput>();
     graph.push_boxed_node(Box::new(projection));
-    graph.push_boxed_node(Box::new(StatsTimelineFrameNode::new()));
+    graph.push_boxed_node(Box::new(frame_node));
     let events = if include_expected_goals {
         StatsTimelineEventsNode::new().with_expected_goals()
     } else {
