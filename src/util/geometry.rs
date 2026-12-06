@@ -78,6 +78,12 @@ pub struct CarHitbox {
 }
 
 impl CarHitbox {
+    /// Radius of a sphere about the car's origin that contains the hitbox.
+    pub fn bounding_radius(&self) -> f32 {
+        glam::Vec3::new(self.offset, 0.0, self.elevation).length()
+            + glam::Vec3::new(self.length, self.width, self.height).length() / 2.0
+    }
+
     const DEFAULT_OFFSET: f32 = 13.88;
     const DEFAULT_ELEVATION: f32 = 17.05;
 
@@ -233,6 +239,12 @@ impl TouchCandidateScoring {
             || (closest_contact_gap <= self.relaxed_contact_gap_threshold
                 && (position_deviation >= self.relaxed_contact_min_position_deviation
                     || velocity_deviation >= self.relaxed_contact_min_velocity_deviation))
+    }
+
+    /// Largest gap [`Self::accepts_contact_gap`] can accept.
+    pub fn max_accepted_contact_gap(self) -> f32 {
+        self.strict_contact_gap_threshold
+            .max(self.relaxed_contact_gap_threshold)
     }
 
     pub fn score_contact_gap(self, closest_contact_gap: f32, dodge_contact: bool) -> f32 {
@@ -1192,6 +1204,42 @@ pub fn touch_candidate_rank_with_hitbox(
     })
 }
 
+const TOUCH_LOOKBACK_SECONDS: f32 = 0.12;
+const TOUCH_LOOKAHEAD_SECONDS: f32 = 0.03;
+const TOUCH_RANK_SAMPLES: usize = 9;
+
+/// A lower bound on the closest gap
+/// [`touch_candidate_contact_gap_rank_for_ball`] can report, from bounding
+/// spheres and the bodies' relative velocity over its sampling window. It is
+/// slackened by a unit to absorb float rounding, and is NaN for non-finite
+/// input, so `bound > threshold` only rejects pairs the exact check would.
+pub(crate) fn touch_candidate_contact_gap_lower_bound(
+    ball: &BallShape,
+    ball_body: &boxcars::RigidBody,
+    player_body: &boxcars::RigidBody,
+    hitbox: CarHitbox,
+) -> f32 {
+    const FLOAT_SLACK: f32 = 1.0;
+    let velocity = |body: &boxcars::RigidBody| {
+        body.linear_velocity
+            .map(|velocity| vec_to_glam(&velocity))
+            .unwrap_or(glam::Vec3::ZERO)
+    };
+    let closing_distance = (velocity(ball_body) - velocity(player_body)).length()
+        * TOUCH_LOOKBACK_SECONDS.max(TOUCH_LOOKAHEAD_SECONDS);
+    let center_to_hitbox = (vec_to_glam(&ball_body.location) - vec_to_glam(&player_body.location))
+        .length()
+        - closing_distance
+        - hitbox.bounding_radius();
+    let gap = if ball.is_sphere() {
+        center_to_hitbox - ball.contact_radius()
+    } else {
+        center_to_hitbox * std::f32::consts::FRAC_1_SQRT_2
+            - ball.contact_radius().max(ball.resting_height())
+    };
+    gap - FLOAT_SLACK
+}
+
 /// The closest a measure of the ball against the car gets around the current
 /// sample, extrapolating both bodies a little back and forward, and its
 /// current value.
@@ -1200,10 +1248,6 @@ fn touch_candidate_rank_by(
     player_body: &boxcars::RigidBody,
     measure: impl Fn(&boxcars::RigidBody, &boxcars::RigidBody) -> Option<f32>,
 ) -> Option<(f32, f32)> {
-    const TOUCH_LOOKBACK_SECONDS: f32 = 0.12;
-    const TOUCH_LOOKAHEAD_SECONDS: f32 = 0.03;
-    const TOUCH_RANK_SAMPLES: usize = 9;
-
     let current = measure(ball_body, player_body)?;
 
     let mut closest = current;

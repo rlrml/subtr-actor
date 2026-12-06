@@ -761,3 +761,71 @@ fn the_puck_stays_flat_when_the_car_rolls() {
         "{gap}"
     );
 }
+
+#[test]
+fn touch_candidate_contact_gap_lower_bound_never_exceeds_exact_gap() {
+    let mut state = 0x9e37_79b9_u32;
+    let mut next = move |scale: f32| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        (state as f32 / u32::MAX as f32 * 2.0 - 1.0) * scale
+    };
+    let families = [
+        CarHitboxFamily::Breakout,
+        CarHitboxFamily::Dominus,
+        CarHitboxFamily::Hybrid,
+        CarHitboxFamily::Merc,
+        CarHitboxFamily::Octane,
+        CarHitboxFamily::Plank,
+    ];
+    let balls = [
+        BallShape::STANDARD,
+        BallShape::HOOPS,
+        BallShape::DROPSHOT,
+        BallShape::PUCK,
+    ];
+    let mut near_misses = 0;
+    for _ in 0..20_000 {
+        let hitbox = CarHitbox::for_family(families[(next(0.5) + 0.5) as usize % families.len()]);
+        let ball = balls[(next(0.5) + 0.5) as usize % balls.len()];
+        let mut body = |extent: f32, speed: f32| boxcars::RigidBody {
+            sleeping: false,
+            location: Vector3f {
+                x: next(extent),
+                y: next(extent),
+                z: next(extent),
+            },
+            rotation: glam_to_quat(
+                &glam::Quat::from_xyzw(next(1.0), next(1.0), next(1.0), next(1.0)).normalize(),
+            ),
+            linear_velocity: Some(Vector3f {
+                x: next(speed),
+                y: next(speed),
+                z: next(speed),
+            }),
+            angular_velocity: Some(Vector3f {
+                x: next(6.0),
+                y: next(6.0),
+                z: next(6.0),
+            }),
+        };
+        let ball_body = body(400.0, 3000.0);
+        let player_body = body(400.0, 2300.0);
+        let Some((exact, _)) =
+            touch_candidate_contact_gap_rank_for_ball(&ball, &ball_body, &player_body, hitbox)
+        else {
+            continue;
+        };
+        let bound =
+            touch_candidate_contact_gap_lower_bound(&ball, &ball_body, &player_body, hitbox);
+        assert!(
+            bound <= exact,
+            "bound {bound} exceeds exact gap {exact} for {ball:?} {hitbox:?}"
+        );
+        if exact - bound < 50.0 {
+            near_misses += 1;
+        }
+    }
+    assert!(near_misses > 100, "sweep should exercise tight bounds");
+}
