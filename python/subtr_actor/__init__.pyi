@@ -50,6 +50,11 @@ def get_stats_snapshot_data(
     module_names: Sequence[str] | None = None,
     frame_step_seconds: float | None = None,
 ) -> _JsonDict: ...
+def get_stats_snapshot_columns(
+    filepath: _Path,
+    module_names: Sequence[str] | None = None,
+    frame_step_seconds: float | None = None,
+) -> _JsonDict: ...
 def get_stats_timeline(
     filepath: _Path,
     module_names: None = None,

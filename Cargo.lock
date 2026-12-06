@@ -1839,6 +1839,7 @@ dependencies = [
  "boxcars",
  "numpy",
  "pyo3",
+ "rustc-hash",
  "serde",
  "serde_json",
  "subtr-actor",
