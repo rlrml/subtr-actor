@@ -4,6 +4,57 @@ This is a rough changelog derived from git tags and commit history. It focuses o
 notable user-visible or maintenance-relevant changes rather than every formatting,
 README, or refactor-only commit.
 
+## v3.0.0 - 2026-12-05
+
+### Breaking changes
+
+- Hash maps and sets across the crate use the Fx hasher instead of SipHash.
+  Public signatures that took or returned `std::collections::HashMap` or
+  `HashSet` now use `subtr_actor::util::hash::{HashMap, HashSet}`, so callers
+  that name the std types need to switch to these or let the type be inferred
+  ([#411](https://github.com/rlrml/subtr-actor/pull/411)).
+- Pinch detection extends public types: `PlayerStatsSnapshot`,
+  `TeamStatsSnapshot`, and `StatsProjectionState` gain `pinch`;
+  `StatsTimelineConfig` gains `pinch_min_ball_speed`, `pinch_min_speed_gain`,
+  and `pinch_goal_max_event_to_goal_seconds`; and the exhaustive enums
+  `EventPayload`, `GoalTag`, `GoalTagKind`, `GoalTagEventStream`, and
+  `GoalTagEvidenceKind` gain pinch variants
+  ([#407](https://github.com/rlrml/subtr-actor/pull/407)).
+- BakkesMod live ABI moves to v5.
+
+### Pinch detection
+
+- Detect pinches: a touch that drives the ball into the floor, a wall, the
+  ceiling, or a teammate and sends it off at 4000 uu/s or more after gaining
+  at least 1000 uu/s. Touches contested by an opponent within 0.1 s are 50/50s
+  and are excluded. Adds pinch timeline events, per-player and per-team
+  `PinchStats`, a `pinch_goal` goal tag, an ndarray feature, a Pinch panel and
+  timeline markers in the stats player, and a PINCHES page in the BakkesMod
+  plugin ([#407](https://github.com/rlrml/subtr-actor/pull/407)).
+
+### Performance
+
+Stat output is unchanged. On a 10-minute replay:
+
+- `StatsCollector::get_stats` takes about 0.93 s, down from 2.3 s. It no
+  longer materializes per-frame projections when only final stats are read
+  ([#408](https://github.com/rlrml/subtr-actor/pull/408)).
+- The stats timeline takes about 0.85 s, down from 1.25 s
+  ([#410](https://github.com/rlrml/subtr-actor/pull/410),
+  [#411](https://github.com/rlrml/subtr-actor/pull/411)).
+- Errors no longer read `SUBTR_ACTOR_ERROR_BACKTRACE` from the environment
+  each time one is built
+  ([#408](https://github.com/rlrml/subtr-actor/pull/408)).
+- Touch detection skips exact hitbox geometry for players that can't reach
+  the ball ([#410](https://github.com/rlrml/subtr-actor/pull/410)).
+- Python bindings convert results to Python objects directly instead of going
+  through `serde_json::Value`, with the same return shapes.
+  `get_stats_snapshot_data` is about 4.8x faster with half the memory, and
+  `parse_replay` about 4.4x faster
+  ([#409](https://github.com/rlrml/subtr-actor/pull/409)).
+- Python adds `get_stats_snapshot_columns`, which returns stat snapshots as
+  NumPy columns ([#409](https://github.com/rlrml/subtr-actor/pull/409)).
+
 ## v2.0.0 - 2026-12-03
 
 ### Breaking changes
