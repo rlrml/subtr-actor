@@ -1,6 +1,6 @@
+use crate::util::hash::HashMap;
 use crate::{SubtrActorError, SubtrActorErrorVariant, SubtrActorResult};
 use boxcars;
-use std::collections::HashMap;
 
 /// A struct representing the state of an actor.
 ///
@@ -32,8 +32,8 @@ impl ActorState {
     /// A new `ActorState` object.
     fn new(new_actor: &boxcars::NewActor) -> Self {
         Self {
-            attributes: HashMap::new(),
-            derived_attributes: HashMap::new(),
+            attributes: HashMap::default(),
+            derived_attributes: HashMap::default(),
             object_id: new_actor.object_id,
             name_id: new_actor.name_id,
         }
@@ -103,9 +103,9 @@ impl ActorStateModeler {
     /// A new [`ActorStateModeler`]. object.
     pub fn new() -> Self {
         Self {
-            actor_states: HashMap::new(),
-            actor_ids_by_type: HashMap::new(),
-            recently_deleted_actor_states: HashMap::new(),
+            actor_states: HashMap::default(),
+            actor_ids_by_type: HashMap::default(),
+            recently_deleted_actor_states: HashMap::default(),
         }
     }
 

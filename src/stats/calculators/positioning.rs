@@ -601,7 +601,7 @@ impl PositioningCalculator {
             return Ok(());
         }
 
-        let mut facets: HashMap<PlayerId, PlayerFrameFacets> = HashMap::new();
+        let mut facets: HashMap<PlayerId, PlayerFrameFacets> = HashMap::default();
         let demoed_players: HashSet<_> = events
             .active_demos
             .iter()

@@ -1459,8 +1459,8 @@ impl BoostCalculator {
 
         let has_boost_pads = !self.pad_layout().is_empty();
         let mut current_boost_amounts = Vec::new();
-        let mut pickup_counts_by_player = HashMap::<PlayerId, usize>::new();
-        let mut respawn_amounts_by_player = HashMap::<PlayerId, f32>::new();
+        let mut pickup_counts_by_player = HashMap::<PlayerId, usize>::default();
+        let mut respawn_amounts_by_player = HashMap::<PlayerId, f32>::default();
 
         if has_boost_pads {
             for event in &events.boost_pad_events {

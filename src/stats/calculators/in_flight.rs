@@ -23,8 +23,9 @@
 //! counting events that are recognized but not yet finalized, with a
 //! `committed_only` gate so speculative candidates don't give false positives.
 
+use crate::util::hash::HashMap;
+use std::collections::VecDeque;
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 
 /// Default span, in seconds, over which finalized recognitions are retained for
@@ -371,7 +372,7 @@ impl<K, C> KeyedInFlightLedger<K, C> {
 
     pub fn with_history_window(history_window: f32) -> Self {
         Self {
-            active: HashMap::new(),
+            active: HashMap::default(),
             log: RecognitionLog::with_history_window(history_window),
         }
     }

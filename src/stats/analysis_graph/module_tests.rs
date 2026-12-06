@@ -1,5 +1,6 @@
 use super::*;
 use crate::stats::calculators::{FinalizationHorizon, LivePlayState};
+use crate::util::hash::{HashMap, HashSet};
 use crate::{
     AerialGoalCalculator, AirDribbleCalculator, AirDribbleGoalCalculator, BackboardCalculator,
     BallCarryCalculator, BumpCalculator, CenterCalculator, CounterAttackGoalCalculator,
@@ -15,7 +16,6 @@ use crate::{
 };
 use crate::{ProcessorView, TimeAdvance};
 use std::any::TypeId;
-use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 const ANALYSIS_GRAPH_REAL_REPLAY_FIXTURE: &str = "assets/post-eac-ranked-duel-2026-04-28-a.replay";
@@ -61,7 +61,7 @@ fn every_emitted_event_has_a_registered_definition() {
 /// the timeline.
 #[test]
 fn every_projected_stream_is_declared_by_exactly_one_node() {
-    let mut owner_by_stream: HashMap<&'static str, &'static str> = HashMap::new();
+    let mut owner_by_stream: HashMap<&'static str, &'static str> = HashMap::default();
     for node in all_analysis_nodes() {
         for emitted in node.emitted_events() {
             let Some(projected) = emitted.projected else {
@@ -384,8 +384,8 @@ fn interim_event_projection_matches_finish_only_on_real_replay() {
     // and per-id lifecycle only ever moves Confirmed -> Confirmed/Finalized
     // (never away from Finalized; the store also enforces this, so this is a
     // belt-and-braces readback of what a live consumer would have observed).
-    let mut lifecycle_by_id: std::collections::HashMap<&str, EventLifecycle> =
-        std::collections::HashMap::new();
+    let mut lifecycle_by_id: crate::util::hash::HashMap<&str, EventLifecycle> =
+        crate::util::hash::HashMap::default();
     let mut last_seq = None;
     for transaction in interim.event_transaction_log().transactions() {
         assert!(
@@ -440,7 +440,7 @@ impl HorizonProbe {
         Self {
             inner,
             log_cursor: 0,
-            first_finalized_at: HashMap::new(),
+            first_finalized_at: HashMap::default(),
             live_play_transitions: Vec::new(),
             last_frame_time: 0.0,
         }

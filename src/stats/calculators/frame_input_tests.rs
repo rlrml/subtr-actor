@@ -149,7 +149,7 @@ fn aggregate_events_since_last_sample_does_not_panic_after_processor_reset() {
 #[test]
 fn from_parts_supports_with_player_control_state() {
     let player_id = boxcars::RemoteId::Steam(42);
-    let mut players = std::collections::HashMap::new();
+    let mut players = crate::util::hash::HashMap::default();
     players.insert(
         player_id.clone(),
         PlayerControlSample {

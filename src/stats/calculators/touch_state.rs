@@ -825,7 +825,7 @@ impl TouchStateCalculator {
         events: &FrameEventsState,
     ) -> Vec<TouchEvent> {
         let mut touch_events = Vec::new();
-        let mut confirmed_players = HashSet::new();
+        let mut confirmed_players = HashSet::default();
 
         if let Some(ball_deviation) = self.ball_trajectory_deviation(frame, ball) {
             let candidate_events =

@@ -84,9 +84,9 @@ impl<'a> ReplayProcessor<'a> {
     /// Verifies that the discovered in-replay players match the stored player ordering.
     pub fn check_player_id_set(&self) -> SubtrActorResult<()> {
         let known_players =
-            std::collections::HashSet::<_>::from_iter(self.player_to_actor_id.keys());
+            crate::util::hash::HashSet::<_>::from_iter(self.player_to_actor_id.keys());
         let original_players =
-            std::collections::HashSet::<_>::from_iter(self.iter_player_ids_in_order());
+            crate::util::hash::HashSet::<_>::from_iter(self.iter_player_ids_in_order());
 
         if original_players != known_players {
             SubtrActorError::new_result(SubtrActorErrorVariant::InconsistentPlayerSet {

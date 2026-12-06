@@ -63,7 +63,7 @@
 //! See the [stats-runtime guide](crate::guides::calculators_and_analysis_nodes)
 //! for the full DAG map.
 
-use std::collections::HashSet;
+use crate::util::hash::HashSet;
 use std::sync::OnceLock;
 
 use crate::Collector;
@@ -228,7 +228,7 @@ where
     S: AsRef<str>,
 {
     let mut graph = AnalysisGraph::new().with_input_state_type::<FrameInput>();
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     for name in names {
         let name = name.as_ref();
         let node = boxed_analysis_node_by_name(name).ok_or_else(|| {

@@ -1,5 +1,5 @@
 use crate::stats::analysis_graph::replay_meta::ReplayMetaTracker;
-use std::collections::HashSet;
+use crate::util::hash::HashSet;
 use std::marker::PhantomData;
 
 use serde_json::{Map, Value};
@@ -62,7 +62,7 @@ impl BuiltinModuleSelection {
         S: AsRef<str>,
     {
         let mut selected = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for module_name in module_names {
             let module_name = module_name.as_ref();
             let resolved_name = builtin_stats_module_names()

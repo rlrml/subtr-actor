@@ -48,7 +48,7 @@ fn availability(
         players: vec![player(player_id.clone(), z)],
     };
     let controls = PlayerControlState {
-        players: HashMap::from([(player_id.clone(), control)]),
+        players: HashMap::from_iter([(player_id.clone(), control)]),
     };
     let events = FrameEventsState {
         dodge_refreshed_events: refreshed

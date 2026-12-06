@@ -23,9 +23,9 @@
 //! invoked in order on every frame; there is no central registry beyond that
 //! call sequence in the frame loop.
 
+use crate::util::hash::HashMap;
 use crate::*;
 use boxcars;
-use std::collections::HashMap;
 
 pub mod actor_state;
 mod boost_pad_resolution;
@@ -456,7 +456,7 @@ pub struct ReplayProcessor<'a> {
     pub demolishes: Vec<DemolishInfo>,
     current_frame_demolishes: Vec<DemolishInfo>,
     failed_demolishes: Vec<FailedDemolish>,
-    deleted_mapping_actor_ids: std::collections::HashSet<boxcars::ActorId>,
+    deleted_mapping_actor_ids: crate::util::hash::HashSet<boxcars::ActorId>,
     demolish_format: Option<DemolishFormat>,
     kickoff_phase_active_last_frame: bool,
 }
@@ -512,8 +512,8 @@ impl<'a> ReplayProcessor<'a> {
     /// attribute maps. - Sets the player order from either replay headers or
     /// frames, if available.
     pub fn new(replay: &'a boxcars::Replay) -> SubtrActorResult<Self> {
-        let mut object_id_to_name = HashMap::new();
-        let mut name_to_object_id = HashMap::new();
+        let mut object_id_to_name = HashMap::default();
+        let mut name_to_object_id = HashMap::default();
         let spatial_normalization_factor =
             Self::rigid_body_location_normalization_factor_for_net_version(replay.net_version);
         let rigid_body_velocity_normalization_factor =
@@ -558,22 +558,22 @@ impl<'a> ReplayProcessor<'a> {
             team_zero: Vec::new(),
             team_one: Vec::new(),
             ball_actor_id: None,
-            player_to_car: HashMap::new(),
-            player_to_team: HashMap::new(),
-            player_to_actor_id: HashMap::new(),
-            player_actor_to_loadout: HashMap::new(),
-            player_actor_to_camera_settings: HashMap::new(),
-            camera_settings_actor_to_player_actor: HashMap::new(),
-            player_actor_to_camera_settings_actor: HashMap::new(),
-            camera_settings_actor_to_settings: HashMap::new(),
-            car_to_player: HashMap::new(),
-            car_to_boost: HashMap::new(),
-            car_to_jump: HashMap::new(),
-            car_to_double_jump: HashMap::new(),
-            car_to_dodge: HashMap::new(),
+            player_to_car: HashMap::default(),
+            player_to_team: HashMap::default(),
+            player_to_actor_id: HashMap::default(),
+            player_actor_to_loadout: HashMap::default(),
+            player_actor_to_camera_settings: HashMap::default(),
+            camera_settings_actor_to_player_actor: HashMap::default(),
+            player_actor_to_camera_settings_actor: HashMap::default(),
+            camera_settings_actor_to_settings: HashMap::default(),
+            car_to_player: HashMap::default(),
+            car_to_boost: HashMap::default(),
+            car_to_jump: HashMap::default(),
+            car_to_double_jump: HashMap::default(),
+            car_to_dodge: HashMap::default(),
             boost_pad_events: Vec::new(),
             current_frame_boost_pad_events: Vec::new(),
-            boost_pad_pickup_sequence_times: HashMap::new(),
+            boost_pad_pickup_sequence_times: HashMap::default(),
             boost_pad_resolution: BoostPadResolutionState::for_layout(
                 crate::boost_pad_locations::boost_pad_layout_for_arena(
                     ArenaGeometry::for_replay_headers(&replay.properties).as_ref(),
@@ -582,22 +582,22 @@ impl<'a> ReplayProcessor<'a> {
             touch_events: Vec::new(),
             current_frame_touch_events: Vec::new(),
             dropshot_tile_events: Vec::new(),
-            dropshot_tile_states: HashMap::new(),
+            dropshot_tile_states: HashMap::default(),
             dodge_refreshed_events: Vec::new(),
             current_frame_dodge_refreshed_events: Vec::new(),
-            dodge_refreshed_counters: HashMap::new(),
+            dodge_refreshed_counters: HashMap::default(),
             player_camera_events: Vec::new(),
-            player_camera_state_last: HashMap::new(),
+            player_camera_state_last: HashMap::default(),
             goal_events: Vec::new(),
             current_frame_goal_events: Vec::new(),
             last_goal_explosion_signature: None,
             player_stat_events: Vec::new(),
             current_frame_player_stat_events: Vec::new(),
-            ball_touch_counters: HashMap::new(),
+            ball_touch_counters: HashMap::default(),
             reported_ball_contacts: Vec::new(),
-            first_touch_counters: HashMap::new(),
+            first_touch_counters: HashMap::default(),
             last_first_touch_award: None,
-            player_stat_counters: HashMap::new(),
+            player_stat_counters: HashMap::default(),
             demolishes: Vec::new(),
             current_frame_demolishes: Vec::new(),
             failed_demolishes: Vec::new(),
@@ -899,17 +899,17 @@ impl<'a> ReplayProcessor<'a> {
         self.deleted_mapping_actor_ids.clear();
         self.boost_pad_events = Vec::new();
         self.current_frame_boost_pad_events = Vec::new();
-        self.boost_pad_pickup_sequence_times = HashMap::new();
+        self.boost_pad_pickup_sequence_times = HashMap::default();
         self.boost_pad_resolution.reset();
         self.touch_events = Vec::new();
         self.current_frame_touch_events = Vec::new();
         self.dropshot_tile_events = Vec::new();
-        self.dropshot_tile_states = HashMap::new();
+        self.dropshot_tile_states = HashMap::default();
         self.dodge_refreshed_events = Vec::new();
         self.current_frame_dodge_refreshed_events = Vec::new();
-        self.dodge_refreshed_counters = HashMap::new();
+        self.dodge_refreshed_counters = HashMap::default();
         self.player_camera_events = Vec::new();
-        self.player_camera_state_last = HashMap::new();
+        self.player_camera_state_last = HashMap::default();
         self.goal_events = Vec::new();
         self.current_frame_goal_events = Vec::new();
         self.last_goal_explosion_signature = None;
@@ -919,7 +919,7 @@ impl<'a> ReplayProcessor<'a> {
         self.reported_ball_contacts.clear();
         self.first_touch_counters.clear();
         self.last_first_touch_award = None;
-        self.player_stat_counters = HashMap::new();
+        self.player_stat_counters = HashMap::default();
         self.demolishes = Vec::new();
         self.current_frame_demolishes = Vec::new();
         self.failed_demolishes.clear();

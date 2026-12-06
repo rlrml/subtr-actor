@@ -1072,7 +1072,7 @@ impl FlickCalculator {
             .then(|| carrying_car(&self.ball, &ball.rigid_body, players))
             .flatten()
             .map(|(id, _)| id);
-        let mut observed_players = HashSet::new();
+        let mut observed_players = HashSet::default();
         for player in &players.players {
             let restarting = self.interrupted_carries.contains_key(&player.player_id);
             // A stable roof carry can resume before the next credited touch.
@@ -1225,7 +1225,7 @@ impl FlickCalculator {
 
         let ball_position = ball.position();
         let ball_velocity = ball.rigid_body.linear_velocity.as_ref().map(vec_to_glam);
-        let mut observed_players = HashSet::new();
+        let mut observed_players = HashSet::default();
         for player in &players.players {
             if controlling_player != Some(&player.player_id)
                 || self.interrupted_carries.contains_key(&player.player_id)

@@ -1,4 +1,5 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use crate::util::hash::{HashMap, HashSet};
+use std::collections::BTreeSet;
 
 use super::*;
 use crate::stats::accumulators::*;
@@ -60,7 +61,7 @@ impl PowerslideProjectionState {
         events: &[PowerslideEvent],
         counts_toward_motion: bool,
     ) {
-        let mut started_this_frame = HashSet::new();
+        let mut started_this_frame = HashSet::default();
         for event in events {
             self.player_teams
                 .insert(event.player.clone(), event.is_team_0);
@@ -413,7 +414,7 @@ impl IncrementalTouchProjection {
         }
         self.next_event_index = events.len();
 
-        let mut blocked_players = HashSet::<&PlayerId>::new();
+        let mut blocked_players = HashSet::<&PlayerId>::default();
         let mut still_deferred = BTreeSet::new();
         for &index in &self.deferred_indices {
             let Some(event) = events.get(index) else {

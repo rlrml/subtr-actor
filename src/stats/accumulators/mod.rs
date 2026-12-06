@@ -14,7 +14,7 @@
 //! [`KickoffStats`], [`FiftyFiftyStats`], and [`CorePlayerStats`] /
 //! [`CoreTeamStats`] (core scoreboard).
 
-pub(crate) use std::collections::HashMap;
+pub(crate) use crate::util::hash::HashMap;
 
 pub(crate) use serde::{Deserialize, Serialize};
 

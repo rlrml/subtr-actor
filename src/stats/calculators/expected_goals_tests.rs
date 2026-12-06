@@ -116,7 +116,7 @@ fn goal_event(frame_number: usize, time: f32, scoring_team_is_team_0: bool) -> G
 }
 
 fn no_demoed() -> HashSet<PlayerId> {
-    HashSet::new()
+    HashSet::default()
 }
 
 /// Ball rolling toward an open attacking net.
@@ -165,7 +165,7 @@ fn update(
 ) {
     let gameplay = GameplayState::default();
     let mut threat_features = ThreatFeaturesState::default();
-    threat_features.update(time, ball, players, &events, &HashMap::new(), &live);
+    threat_features.update(time, ball, players, &events, &HashMap::default(), &live);
     calculator
         .update_parts(
             &frame(frame_number, time),
@@ -186,7 +186,7 @@ fn feature_names_and_array_agree() {
         ball.velocity().unwrap(),
         &players,
         &no_demoed(),
-        &HashMap::new(),
+        &HashMap::default(),
         true,
     )
     .unwrap();
@@ -292,20 +292,48 @@ fn temporal_history_is_causal_and_resets_across_stoppages() {
         .position(|name| *name == "history_0.5s_available")
         .unwrap();
 
-    state.update(0.0, &ball, &players, &events, &HashMap::new(), &live_play());
+    state.update(
+        0.0,
+        &ball,
+        &players,
+        &events,
+        &HashMap::default(),
+        &live_play(),
+    );
     assert_eq!(
         state.current_model().unwrap()[0].to_array()[availability_index],
         0.0
     );
-    state.update(0.5, &ball, &players, &events, &HashMap::new(), &live_play());
+    state.update(
+        0.5,
+        &ball,
+        &players,
+        &events,
+        &HashMap::default(),
+        &live_play(),
+    );
     assert_eq!(
         state.current_model().unwrap()[0].to_array()[availability_index],
         1.0
     );
 
-    state.update(0.6, &ball, &players, &events, &HashMap::new(), &stoppage());
+    state.update(
+        0.6,
+        &ball,
+        &players,
+        &events,
+        &HashMap::default(),
+        &stoppage(),
+    );
     assert!(state.current_model().is_none());
-    state.update(1.0, &ball, &players, &events, &HashMap::new(), &live_play());
+    state.update(
+        1.0,
+        &ball,
+        &players,
+        &events,
+        &HashMap::default(),
+        &live_play(),
+    );
     assert_eq!(
         state.current_model().unwrap()[0].to_array()[availability_index],
         0.0,
@@ -321,7 +349,7 @@ fn features_are_bounded() {
         ball.velocity().unwrap(),
         &players,
         &no_demoed(),
-        &HashMap::new(),
+        &HashMap::default(),
         true,
     )
     .unwrap();
@@ -388,7 +416,7 @@ fn mirrored_state_yields_identical_features_for_the_other_team() {
         ball_velocity,
         &players_team_zero_attacking,
         &no_demoed(),
-        &HashMap::new(),
+        &HashMap::default(),
         true,
     )
     .unwrap();
@@ -397,7 +425,7 @@ fn mirrored_state_yields_identical_features_for_the_other_team() {
         mirror(ball_velocity),
         &players_mirrored,
         &no_demoed(),
-        &HashMap::new(),
+        &HashMap::default(),
         false,
     )
     .unwrap();
@@ -603,7 +631,7 @@ fn player_features_are_permutation_invariant_within_each_team() {
             player(4, false, glam::Vec3::new(500.0, 4800.0, 17.0), Some(102.0)),
         ],
     };
-    let dodge_available = HashMap::from([
+    let dodge_available = HashMap::from_iter([
         (player_id(1), true),
         (player_id(2), false),
         (player_id(3), true),
@@ -1179,7 +1207,7 @@ fn pre_contact_features_exclude_contact_frame_and_do_not_cross_stoppages() {
         &before,
         &players,
         &events,
-        &HashMap::new(),
+        &HashMap::default(),
         &live_play(),
     );
     let expected = state.current_model().unwrap()[0];
@@ -1188,7 +1216,7 @@ fn pre_contact_features_exclude_contact_frame_and_do_not_cross_stoppages() {
         &before,
         &players,
         &events,
-        &HashMap::new(),
+        &HashMap::default(),
         &live_play(),
     );
     state.update(
@@ -1196,7 +1224,7 @@ fn pre_contact_features_exclude_contact_frame_and_do_not_cross_stoppages() {
         &after,
         &players,
         &events,
-        &HashMap::new(),
+        &HashMap::default(),
         &live_play(),
     );
     assert_eq!(
@@ -1217,14 +1245,21 @@ fn pre_contact_features_exclude_contact_frame_and_do_not_cross_stoppages() {
             .ball_state,
         state.current_model().unwrap()[0].current.ball_state
     );
-    state.update(1.1, &after, &players, &events, &HashMap::new(), &stoppage());
+    state.update(
+        1.1,
+        &after,
+        &players,
+        &events,
+        &HashMap::default(),
+        &stoppage(),
+    );
     assert!(state.before_touch(1.0, true).is_some());
     state.update(
         1.2,
         &after,
         &players,
         &events,
-        &HashMap::new(),
+        &HashMap::default(),
         &live_play(),
     );
     assert!(state.before_touch(1.2, true).is_none());
@@ -1298,7 +1333,7 @@ fn delayed_contact_after_stoppage_retains_pre_contact_features() {
         (2, 1.0, stoppage(), vec![]),
         (3, 1.1, stoppage(), vec![touch(2, 1.0, 1, true)]),
     ] {
-        features.update(time, &ball, &players, &events, &HashMap::new(), &live);
+        features.update(time, &ball, &players, &events, &HashMap::default(), &live);
         calculator
             .update_parts(
                 &frame(number, time),
@@ -1324,7 +1359,14 @@ fn missing_roster_during_live_play_censors_the_segment() {
     let events = FrameEventsState::default();
     for (number, state) in [players, PlayerFrameState::default()].iter().enumerate() {
         let time = number as f32;
-        features.update(time, &ball, state, &events, &HashMap::new(), &live_play());
+        features.update(
+            time,
+            &ball,
+            state,
+            &events,
+            &HashMap::default(),
+            &live_play(),
+        );
         calculator
             .update_parts(
                 &frame(number, time),
@@ -1375,7 +1417,7 @@ fn touch_xg_uses_pre_contact_state_instead_of_the_resulting_ball_flight() {
             &ball,
             &players,
             &events,
-            &HashMap::new(),
+            &HashMap::default(),
             &live_play(),
         );
     }
@@ -1388,7 +1430,7 @@ fn touch_xg_uses_pre_contact_state_instead_of_the_resulting_ball_flight() {
             &resulting_ball,
             &resulting_players,
             &events,
-            &HashMap::new(),
+            &HashMap::default(),
             &live_play(),
         );
         let mut calculator = ExpectedGoalsCalculator::new();
@@ -1464,7 +1506,7 @@ fn model_reflection_vectors_match_mirrored_world_features() {
                     velocity,
                     &players,
                     &no_demoed(),
-                    &HashMap::new(),
+                    &HashMap::default(),
                     attacking_team,
                 )
                 .unwrap(),
@@ -1475,7 +1517,7 @@ fn model_reflection_vectors_match_mirrored_world_features() {
                     mirror(velocity),
                     &reflected_players,
                     &no_demoed(),
-                    &HashMap::new(),
+                    &HashMap::default(),
                     attacking_team,
                 )
                 .unwrap(),
@@ -1511,7 +1553,7 @@ fn threat_features_follow_the_arenas_goal_mouth_and_are_absent_without_one() {
             ball_sample.velocity(),
             &players,
             &no_demoed(),
-            &HashMap::new(),
+            &HashMap::default(),
             true,
         )
     };

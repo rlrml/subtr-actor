@@ -1,7 +1,8 @@
 mod contact;
 mod physics;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use crate::util::hash::{HashMap, HashSet};
+use std::collections::VecDeque;
 
 use super::touch_state::player_sort_key;
 use super::*;
@@ -734,7 +735,7 @@ impl BumpCalculator {
             let mut component_indices = Vec::new();
             let mut stack = vec![start];
             visited[start] = true;
-            let mut component_players: HashSet<PlayerId> = HashSet::new();
+            let mut component_players: HashSet<PlayerId> = HashSet::default();
 
             while let Some(idx) = stack.pop() {
                 component_indices.push(idx);

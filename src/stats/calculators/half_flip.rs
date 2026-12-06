@@ -403,7 +403,7 @@ impl HalfFlipCalculator {
             self.maybe_start_candidate(frame, player);
         }
 
-        let mut visible_players = HashSet::new();
+        let mut visible_players = HashSet::default();
         for player in &players.players {
             visible_players.insert(player.player_id.clone());
             if let Some(candidate) = self.active_candidates.get_mut(&player.player_id) {

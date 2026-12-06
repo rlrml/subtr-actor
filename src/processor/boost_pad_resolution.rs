@@ -2,8 +2,9 @@ use crate::boost_pad_locations::{
     PadPositionEstimate, STANDARD_PAD_MATCH_RADIUS_BIG, STANDARD_PAD_MATCH_RADIUS_SMALL,
     standard_soccar_boost_pad_layout,
 };
+use crate::util::hash::{HashMap, HashSet};
 use crate::*;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
 pub(crate) struct BoostPadResolutionState {
@@ -22,7 +23,7 @@ impl BoostPadResolutionState {
     pub(crate) fn for_layout(layout: &'static [(glam::Vec3, BoostPadSize)]) -> Self {
         Self {
             layout,
-            observed_pad_positions: HashMap::new(),
+            observed_pad_positions: HashMap::default(),
             known_pad_indices: BTreeMap::new(),
         }
     }

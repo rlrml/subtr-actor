@@ -652,7 +652,7 @@ impl<'a> ReplayProcessor<'a> {
         let Ok(player_actor_ids) = self.get_player_type_actor_ids() else {
             return counts;
         };
-        let mut seen_players = std::collections::HashSet::new();
+        let mut seen_players = crate::util::hash::HashSet::default();
 
         for actor_id in &player_actor_ids {
             let Ok(player_id) = self.get_player_id_from_actor_id(actor_id) else {

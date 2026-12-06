@@ -8,7 +8,7 @@
 //! deliberately node-agnostic: nodes depend on this module (and their own
 //! calculator state), never on each other's projection code.
 
-use std::collections::HashMap;
+use crate::util::hash::HashMap;
 
 use crate::stats::timeline::types::stats_timeline_event_label;
 use crate::{Event, EventLifecycle, EventMeta, EventPayload, EventTiming, PlayerId};
@@ -52,7 +52,7 @@ pub(crate) struct EventAssembler {
 
 impl EventAssembler {
     pub(crate) fn new() -> Self {
-        Self::resume(HashMap::new())
+        Self::resume(HashMap::default())
     }
 
     /// Continues a projection whose earlier events minted `next_disambiguator`.
