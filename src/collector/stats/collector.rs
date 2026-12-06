@@ -11,6 +11,7 @@ use crate::stats::analysis_graph::{
     AnalysisGraph, StatsProjectionNode, graph_with_builtin_analysis_nodes,
 };
 use crate::stats::calculators::ReplayFrameInputBuilder;
+use crate::stats::timeline::build_deferred_frame_legacy_timeline_graph;
 use crate::*;
 
 use super::builtins::{
@@ -83,21 +84,30 @@ impl BuiltinModuleSelection {
     }
 
     fn graph(&self) -> SubtrActorResult<AnalysisGraph> {
+        self.graph_with_projection_mode(false)
+    }
+
+    /// `final_only` skips per-frame projection snapshots; only valid when
+    /// module states are read after the replay finishes.
+    fn graph_with_projection_mode(&self, final_only: bool) -> SubtrActorResult<AnalysisGraph> {
+        let include_expected_goals = self.module_names.contains(&"expected_goals");
+        let mut projection = if include_expected_goals {
+            StatsProjectionNode::new().with_expected_goals()
+        } else {
+            StatsProjectionNode::new()
+        };
+        if final_only {
+            projection = projection.with_final_only_materialization();
+        }
         if self.module_names == default_stats_module_names() {
-            return Ok(build_legacy_timeline_graph());
+            return Ok(build_deferred_frame_legacy_timeline_graph(projection));
         }
         let node_names: Vec<&str> = self
             .module_names
             .iter()
             .map(|module_name| stats_module_analysis_node_name(module_name))
             .collect();
-        let include_expected_goals = self.module_names.contains(&"expected_goals");
         let mut graph = graph_with_builtin_analysis_nodes(node_names)?;
-        let projection = if include_expected_goals {
-            StatsProjectionNode::new().with_expected_goals()
-        } else {
-            StatsProjectionNode::new()
-        };
         graph.push_node(projection);
         Ok(graph)
     }
@@ -531,6 +541,13 @@ impl<T, F> StatsCollector<T, F> {
         F: FrameTransform<Output = T>,
     {
         self.sample_mode = SampleMode::Aggregate;
+        if self.captured_frames.is_none() {
+            let mut graph = self.modules.graph_with_projection_mode(true)?;
+            if let Some(arena) = self.graph.arena_geometry_override() {
+                graph.set_arena_geometry(arena);
+            }
+            self.graph = graph;
+        }
         let mut processor = ReplayProcessor::new(replay)?;
         processor.process(&mut self)?;
         if self.replay_meta.is_none() {
