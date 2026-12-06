@@ -377,6 +377,15 @@ impl TouchStateCalculator {
             .iter()
             .filter_map(|player| {
                 let rigid_body = player.rigid_body.as_ref()?;
+                if touch_candidate_contact_gap_lower_bound(
+                    &self.ball,
+                    &ball.rigid_body,
+                    rigid_body,
+                    player.hitbox,
+                ) > TOUCH_SCORING.max_accepted_contact_gap()
+                {
+                    return None;
+                }
                 let (closest_contact_gap, _current_contact_gap) =
                     touch_candidate_contact_gap_rank_for_ball(
                         &self.ball,
