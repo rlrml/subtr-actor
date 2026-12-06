@@ -1,6 +1,7 @@
 use super::*;
 use crate::stats::accumulators::boost::{BoostStats, BoostStatsAccumulator};
 use crate::stats::timeline::types::{AccumulationPoint, AccumulationQuantity, AccumulationTrack};
+use crate::util::debug_key::{cmp_debug, cmp_player_ids};
 
 const DEMO_RESPAWN_WINDOW_SECONDS: f32 = 3.2;
 
@@ -415,9 +416,8 @@ impl BoostCalculator {
             })
             .collect();
         tracks.sort_by(|left, right| {
-            format!("{:?}", left.player_id)
-                .cmp(&format!("{:?}", right.player_id))
-                .then_with(|| format!("{:?}", left.quantity).cmp(&format!("{:?}", right.quantity)))
+            cmp_player_ids(&left.player_id, &right.player_id)
+                .then_with(|| cmp_debug(&left.quantity, &right.quantity))
         });
         tracks
     }

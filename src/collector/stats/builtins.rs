@@ -11,6 +11,7 @@ use crate::*;
 use boxcars::{Quaternion, RigidBody, Vector3f};
 
 use super::types::serialize_to_json_value;
+use crate::util::debug_key::cmp_player_ids;
 
 fn player_stats_entries<'a, T>(
     player_stats: &'a HashMap<PlayerId, T>,
@@ -22,9 +23,7 @@ fn player_stats_entries<'a, T>(
             stats,
         })
         .collect();
-    entries.sort_by(|left, right| {
-        format!("{:?}", left.player_id).cmp(&format!("{:?}", right.player_id))
-    });
+    entries.sort_by(|left, right| cmp_player_ids(&left.player_id, &right.player_id));
     entries
 }
 
@@ -1369,9 +1368,7 @@ pub(crate) fn builtin_snapshot_frame_json(
                     stats: CorePlayerStatsSnapshot::from(stats),
                 })
                 .collect();
-            player_stats.sort_by(|left, right| {
-                format!("{:?}", left.player_id).cmp(&format!("{:?}", right.player_id))
-            });
+            player_stats.sort_by(|left, right| cmp_player_ids(&left.player_id, &right.player_id));
             serialize_to_json_value(&CoreStatsSnapshotExport {
                 team_zero: projection.core.team_zero_stats().into(),
                 team_one: projection.core.team_one_stats().into(),
@@ -1538,9 +1535,7 @@ pub(crate) fn builtin_snapshot_frame_json(
                     stats: stats.clone().with_complete_labeled_touch_counts(),
                 })
                 .collect();
-            player_stats.sort_by(|left, right| {
-                format!("{:?}", left.player_id).cmp(&format!("{:?}", right.player_id))
-            });
+            player_stats.sort_by(|left, right| cmp_player_ids(&left.player_id, &right.player_id));
             serialize_to_json_value(&OwnedPlayerStatsExport { player_stats })?
         }
         "whiff" => {
@@ -1646,9 +1641,7 @@ pub(crate) fn builtin_snapshot_frame_json(
                     stats: stats.clone().with_complete_labeled_tracked_time(),
                 })
                 .collect();
-            player_stats.sort_by(|left, right| {
-                format!("{:?}", left.player_id).cmp(&format!("{:?}", right.player_id))
-            });
+            player_stats.sort_by(|left, right| cmp_player_ids(&left.player_id, &right.player_id));
             serialize_to_json_value(&TeamOwnedPlayerStatsExport {
                 team_zero: projection.movement.team_zero_stats(),
                 team_one: projection.movement.team_one_stats(),

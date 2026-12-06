@@ -1,4 +1,5 @@
 use super::*;
+use crate::util::debug_key::cmp_debug;
 
 #[path = "goal_tag_helpers.rs"]
 mod goal_tag_helpers;
@@ -2284,7 +2285,7 @@ pub fn combined_goal_tag_assignments(
     assignments.sort_by(|left, right| {
         left.goal_index
             .cmp(&right.goal_index)
-            .then_with(|| format!("{:?}", left.tag.kind()).cmp(&format!("{:?}", right.tag.kind())))
+            .then_with(|| cmp_debug(&left.tag.kind(), &right.tag.kind()))
     });
     assignments
 }
@@ -2302,14 +2303,12 @@ pub fn goal_context_events_with_tags(
     }
     for goal in &mut goals_with_tags {
         goal.tags.sort_by(|left, right| {
-            format!("{:?}", left.kind())
-                .cmp(&format!("{:?}", right.kind()))
-                .then_with(|| {
-                    right
-                        .metadata()
-                        .confidence
-                        .total_cmp(&left.metadata().confidence)
-                })
+            cmp_debug(&left.kind(), &right.kind()).then_with(|| {
+                right
+                    .metadata()
+                    .confidence
+                    .total_cmp(&left.metadata().confidence)
+            })
         });
     }
     goals_with_tags
