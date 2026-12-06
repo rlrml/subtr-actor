@@ -448,7 +448,7 @@ fn role_assignments(
     stable_first_man: Option<&PlayerId>,
     scored_players: &[(PlayerId, f32)],
 ) -> HashMap<PlayerId, RoleState> {
-    let mut assignments = HashMap::new();
+    let mut assignments = HashMap::default();
     let Some(stable_first_man) = stable_first_man else {
         for (player_id, _) in scored_players {
             assignments.insert(player_id.clone(), RoleState::Ambiguous);

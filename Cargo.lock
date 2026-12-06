@@ -1786,6 +1786,7 @@ dependencies = [
  "log",
  "ndarray",
  "pastey",
+ "rustc-hash",
  "serde",
  "serde_json",
  "thiserror",

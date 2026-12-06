@@ -706,7 +706,7 @@ impl KickoffCalculator {
             first_touch_ball_position: None,
             first_touch_ball_velocity: None,
             touches: Vec::new(),
-            speed_flip_directions: HashMap::new(),
+            speed_flip_directions: HashMap::default(),
             resolution: None,
             min_ball_y_after_first_touch: None,
             max_ball_y_after_first_touch: None,

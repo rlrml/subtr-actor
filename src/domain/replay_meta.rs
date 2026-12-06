@@ -5,7 +5,7 @@
 //! matrices — who played, on which team, and the header properties needed to
 //! interpret the rest of the [model](crate::replay_model).
 
-use std::collections::HashMap;
+use crate::util::hash::HashMap;
 
 use boxcars::{HeaderProp, RemoteId};
 

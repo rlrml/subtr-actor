@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use super::*;
-use std::collections::HashMap;
+use crate::util::hash::HashMap;
 
 fn stats_test_frame(time: f32, frame_number: usize) -> FrameInfo {
     FrameInfo {

@@ -1450,7 +1450,7 @@ pub struct PlayerInfo {
     #[ts(
         as = "Option<std::collections::HashMap<String, crate::interop::ts_bindings::HeaderPropTs>>"
     )]
-    pub stats: Option<std::collections::HashMap<String, HeaderProp>>,
+    pub stats: Option<crate::util::hash::HashMap<String, HeaderProp>>,
     /// The name of the player as represented in the replay.
     pub name: String,
     /// The replicated car body product id from the player's loadout, when present.

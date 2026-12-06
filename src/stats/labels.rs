@@ -1,5 +1,5 @@
+use crate::util::hash::HashSet;
 use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, ts_rs::TS)]

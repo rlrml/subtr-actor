@@ -1205,7 +1205,7 @@ impl MatchStatsCalculator {
             .collect();
         self.pending_goal_events.extend(pending_goal_events);
         let mut processor_event_counts: HashMap<(PlayerId, TimelineEventKind), i32> =
-            HashMap::new();
+            HashMap::default();
         for event in &events.player_stat_events {
             let kind = match event.kind {
                 PlayerStatEventKind::Shot => TimelineEventKind::Shot,

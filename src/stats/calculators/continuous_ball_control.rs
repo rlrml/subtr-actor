@@ -95,7 +95,7 @@ impl<K> Default for ContinuousBallControlTracker<K> {
     fn default() -> Self {
         Self {
             active_sequence: None,
-            pending_takeoff_touches: HashMap::new(),
+            pending_takeoff_touches: HashMap::default(),
         }
     }
 }

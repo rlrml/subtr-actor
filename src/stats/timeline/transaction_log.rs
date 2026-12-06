@@ -19,7 +19,7 @@
 //! policy explicitly via [`TimelineTransactionLog::apply_projection_with_policy`]
 //! or [`crate::AnalysisGraph::set_event_invariant_policy`].
 
-use std::collections::{HashMap, HashSet};
+use crate::util::hash::{HashMap, HashSet};
 use std::fmt;
 
 use serde::Serialize;
@@ -179,7 +179,7 @@ impl TimelineTransactionLog {
         self.projection_generation += 1;
         let generation = self.projection_generation;
         let mut changed = Vec::new();
-        let mut new_ids = HashSet::new();
+        let mut new_ids = HashSet::default();
         let mut seen_in_scope = 0;
         for (index, event) in projection.iter().enumerate() {
             match self.current.get_mut(&event.meta.id) {
@@ -260,7 +260,8 @@ impl TimelineTransactionLog {
         // Validate the whole projection before recording anything, so the
         // error policy rejects an invalid projection atomically instead of
         // half-applying it.
-        let mut projected_ids: HashSet<&str> = HashSet::with_capacity(projection.len());
+        let mut projected_ids: HashSet<&str> =
+            HashSet::with_capacity_and_hasher(projection.len(), Default::default());
         for event in projection {
             if !projected_ids.insert(event.meta.id.as_str()) {
                 self.violation(

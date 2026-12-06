@@ -1,4 +1,5 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use crate::util::hash::{HashMap, HashSet};
+use std::collections::VecDeque;
 
 use boxcars;
 use boxcars::HeaderProp;

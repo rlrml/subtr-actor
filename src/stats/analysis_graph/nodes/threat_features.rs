@@ -1,7 +1,7 @@
 use super::*;
 use crate::stats::calculators::*;
+use crate::util::hash::HashSet;
 use crate::*;
-use std::collections::HashSet;
 
 /// Publishes the canonical two team-relative threat feature rows for the
 /// current live frame. This is intentionally separate from model evaluation:
@@ -36,7 +36,7 @@ impl ThreatFeaturesNode {
             state: ThreatFeaturesState::default(),
             is_doubles: false,
             is_standard_ball: true,
-            dodge_trackers: HashMap::new(),
+            dodge_trackers: HashMap::default(),
         }
     }
 
@@ -52,7 +52,7 @@ impl ThreatFeaturesNode {
             .iter()
             .map(|event| event.player.clone())
             .collect::<HashSet<_>>();
-        let mut availability = HashMap::new();
+        let mut availability = HashMap::default();
         for player in &players.players {
             let grounded = player.position().is_some_and(|position| {
                 self.arena.height_above_floor(position) <= PLAYER_GROUND_Z_THRESHOLD

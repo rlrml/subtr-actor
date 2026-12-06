@@ -1,6 +1,6 @@
+use crate::util::hash::HashMap;
 use crate::*;
 use serde::Serialize;
-use std::collections::HashMap;
 
 /// A heuristic underside-touch candidate used to connect old flip-reset follow-up logic.
 #[derive(Debug, Clone, PartialEq, Serialize)]

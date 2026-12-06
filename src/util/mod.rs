@@ -9,5 +9,6 @@
 
 pub mod ballistics;
 pub mod geometry;
+pub mod hash;
 pub mod search;
 pub(crate) mod vec_map;

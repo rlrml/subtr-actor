@@ -1,5 +1,5 @@
+use crate::util::hash::{HashMap, HashSet};
 use std::any::{Any, TypeId, type_name};
-use std::collections::{HashMap, HashSet};
 
 use crate::stats::calculators::EmittedEvent;
 use crate::*;
@@ -104,8 +104,10 @@ impl<'a> AnalysisStateContext<'a> {
         input_states: &'a [AnalysisStateRef<'a>],
         node_count: usize,
     ) -> Self {
-        let mut states =
-            HashMap::with_capacity(root_states.len() + input_states.len() + node_count);
+        let mut states = HashMap::with_capacity_and_hasher(
+            root_states.len() + input_states.len() + node_count,
+            Default::default(),
+        );
         for (type_id, state) in root_states {
             states.insert(*type_id, state.as_ref());
         }
@@ -549,7 +551,7 @@ impl AnalysisGraph {
         loop {
             let providers = self.provider_index_by_type()?;
             let mut additions = Vec::new();
-            let mut queued_types = HashSet::new();
+            let mut queued_types = HashSet::default();
 
             for node in &self.nodes {
                 for dependency in node.dependencies() {
@@ -581,8 +583,8 @@ impl AnalysisGraph {
         }
 
         let providers = self.provider_index_by_type()?;
-        let mut visiting = HashSet::new();
-        let mut visited = HashSet::new();
+        let mut visiting = HashSet::default();
+        let mut visited = HashSet::default();
         let mut order = Vec::with_capacity(self.nodes.len());
 
         for index in 0..self.nodes.len() {
@@ -681,7 +683,8 @@ impl AnalysisGraph {
         }
 
         if input_states.len() > 1 {
-            let mut provided_input_types = HashMap::with_capacity(input_states.len());
+            let mut provided_input_types =
+                HashMap::with_capacity_and_hasher(input_states.len(), Default::default());
             for input_state in input_states {
                 if let Some(existing) =
                     provided_input_types.insert(input_state.type_id(), input_state.type_name())
@@ -799,7 +802,7 @@ impl AnalysisGraph {
         let mut projection = Vec::new();
         // Streams of fully projected nodes; nodes that report only appended
         // events have nothing that could have vanished.
-        let mut scope: HashSet<&'static str> = HashSet::new();
+        let mut scope: HashSet<&'static str> = HashSet::default();
         let mut ctx = AnalysisStateContext::from_parts(&self.root_states, &[], self.nodes.len());
         for node in &self.nodes {
             let declared_streams = || {
@@ -902,7 +905,7 @@ impl AnalysisGraph {
     }
 
     fn provider_index_by_type(&self) -> SubtrActorResult<HashMap<TypeId, usize>> {
-        let mut providers = HashMap::new();
+        let mut providers = HashMap::default();
         for (index, node) in self.nodes.iter().enumerate() {
             if self
                 .declared_root_states
@@ -943,7 +946,7 @@ impl AnalysisGraph {
     }
 
     fn collect_declared_input_dependencies(&self) -> Vec<(TypeId, &'static str)> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut required = Vec::new();
         for node in &self.nodes {
             for dependency in node.dependencies() {
@@ -1014,7 +1017,7 @@ impl AnalysisGraph {
 
         let providers = self.provider_index_by_type()?;
         let mut external_labels = Vec::new();
-        let mut external_node_ids = HashMap::new();
+        let mut external_node_ids = HashMap::default();
 
         for node in &self.nodes {
             for dependency in node.dependencies() {

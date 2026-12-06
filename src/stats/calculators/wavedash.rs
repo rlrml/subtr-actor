@@ -180,7 +180,7 @@ impl WavedashCalculator {
 
     fn update_active_candidates(&mut self, frame: &FrameInfo, players: &PlayerFrameState) {
         let mut finished = Vec::new();
-        let mut visible_players = HashSet::new();
+        let mut visible_players = HashSet::default();
 
         for player in &players.players {
             visible_players.insert(player.player_id.clone());

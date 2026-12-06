@@ -7,8 +7,9 @@ use crate::stats::analysis_graph::{
     StatsTimelineFrameState,
 };
 use crate::stats::calculators::ReplayFrameInputBuilder;
+use crate::util::hash::HashMap;
 use crate::*;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 /// The graph's reduced event view (the transaction log's current events,
 /// chronologically sorted), cloned into the batch transfer type. After
@@ -567,7 +568,7 @@ fn replay_activity_summary(
     } else {
         0.0
     };
-    let mut active_seconds_by_player = HashMap::<PlayerId, f32>::new();
+    let mut active_seconds_by_player = HashMap::<PlayerId, f32>::default();
     for event in &events.events {
         let EventPayload::PlayerActivity(activity) = &event.payload else {
             continue;

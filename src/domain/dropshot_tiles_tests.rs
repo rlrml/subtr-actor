@@ -1,6 +1,6 @@
 use super::*;
 use crate::arena_geometry::ArenaGeometry;
-use std::collections::HashSet;
+use crate::util::hash::HashSet;
 
 #[test]
 fn each_team_has_seventy_distinct_tiles_inside_the_arena() {

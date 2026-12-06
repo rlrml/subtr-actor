@@ -92,7 +92,7 @@ fn dodge_contact_touch_state(frame_number: usize, player_id: &PlayerId) -> Touch
 
 fn vertical_state(player_id: &PlayerId, height: f32) -> PlayerVerticalState {
     PlayerVerticalState {
-        players: std::collections::HashMap::from([(
+        players: crate::util::hash::HashMap::from_iter([(
             player_id.clone(),
             PlayerVerticalSample::from_height(height),
         )]),

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use crate::util::hash::HashMap;
 
 use boxcars::{Quaternion, RemoteId, RigidBody, Vector3f};
 

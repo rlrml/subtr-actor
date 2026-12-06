@@ -39,7 +39,7 @@ pub struct PlayerSpanTracker<S> {
 impl<S> Default for PlayerSpanTracker<S> {
     fn default() -> Self {
         Self {
-            open: HashMap::new(),
+            open: HashMap::default(),
             closed: EventStream::default(),
         }
     }

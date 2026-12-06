@@ -39,8 +39,8 @@ pub enum SubtrActorErrorVariant {
         "Players found in frames that were not part of original set. Found: {found:?}, Original: {original:?}"
     )]
     InconsistentPlayerSet {
-        found: std::collections::HashSet<PlayerId>,
-        original: std::collections::HashSet<PlayerId>,
+        found: crate::util::hash::HashSet<PlayerId>,
+        original: crate::util::hash::HashSet<PlayerId>,
     },
 
     #[error(
