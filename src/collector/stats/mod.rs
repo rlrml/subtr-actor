@@ -16,6 +16,7 @@
 mod builtins;
 mod collector;
 mod playback;
+mod sample;
 mod types;
 
 pub use builtins::{
@@ -28,4 +29,5 @@ pub use collector::{
     builtin_stats_graph_snapshot_json,
 };
 pub use playback::{CapturedStatsData, CapturedStatsFrame, StatsSnapshotData, StatsSnapshotFrame};
+pub use sample::{SampledStatsData, StatsSample, StatsSampleKind};
 pub use types::CollectedStats;

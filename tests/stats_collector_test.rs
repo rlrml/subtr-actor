@@ -1,8 +1,8 @@
 mod common;
 
 use subtr_actor::{
-    ReplayProcessor, StatsCollector, StatsFrameResolution, builtin_stats_module_names,
-    default_stats_module_names,
+    ReplayProcessor, StatsCollector, StatsFrameResolution, StatsSampleKind,
+    StatsTimelineEventCollector, builtin_stats_module_names, default_stats_module_names,
 };
 
 const SMALL_STATS_FIXTURE: &str = "assets/post-eac-ranked-duel-2026-04-28-a.replay";
@@ -178,5 +178,90 @@ fn stats_collector_transforms_captured_frame_modules() {
     assert_eq!(
         final_frame.modules,
         vec!["boost".to_owned(), "movement".to_owned()]
+    );
+}
+
+/// Rebuilds snapshot frames from `get_sampled_data` and checks they, and the
+/// rest of the captured data, serialize exactly like `get_snapshot_data`'s.
+#[test]
+#[allow(clippy::result_large_err)]
+fn get_sampled_data_matches_captured_snapshot_frames() {
+    let replay = common::parse_replay(SMALL_STATS_FIXTURE);
+    let resolution = StatsFrameResolution::TimeStep { seconds: 1.0 };
+    let expected = StatsCollector::new()
+        .with_frame_resolution(resolution)
+        .get_snapshot_data(&replay)
+        .expect("snapshot collection should succeed");
+
+    let mut frames = Vec::new();
+    let mut final_samples = 0;
+    let data = StatsCollector::new()
+        .with_frame_resolution(resolution)
+        .get_sampled_data(&replay, |sample| {
+            let frame = sample.snapshot_frame()?;
+            match sample.kind {
+                StatsSampleKind::Frame => frames.push(frame),
+                StatsSampleKind::FinalAppended => {
+                    final_samples += 1;
+                    frames.push(frame);
+                }
+                StatsSampleKind::FinalReplacesPrevious => {
+                    final_samples += 1;
+                    *frames.last_mut().expect("a previous sample") = frame;
+                }
+            }
+            // The typed projection is what the module JSON is built from.
+            let boost = sample.projection()?.boost.player_stats();
+            assert_eq!(
+                boost.len(),
+                sample
+                    .module_json("boost")?
+                    .and_then(|value| value["player_stats"].as_array().map(Vec::len))
+                    .unwrap_or_default(),
+            );
+            Ok(())
+        })
+        .expect("sample callback run should succeed");
+
+    assert_eq!(final_samples, 1, "expected exactly one final sample");
+    let data = data.into_captured_data(frames);
+    assert_eq!(
+        serde_json::to_string(&data).expect("samples should serialize"),
+        serde_json::to_string(&expected).expect("snapshot data should serialize"),
+    );
+}
+
+/// The events and end-of-replay summary from `get_sampled_data` match the
+/// event timeline's, so one pass can replace both collectors.
+#[test]
+#[allow(clippy::result_large_err)]
+fn get_sampled_data_summary_matches_event_timeline() {
+    let replay = common::parse_replay(SMALL_STATS_FIXTURE);
+    let timeline = StatsTimelineEventCollector::new()
+        .get_replay_stats_timeline_scaffold(&replay)
+        .expect("event timeline collection should succeed");
+    let sampled = StatsCollector::new()
+        .with_frame_resolution(StatsFrameResolution::TimeStep { seconds: 1.0 })
+        .get_sampled_data(&replay, |_| Ok(()))
+        .expect("sample callback run should succeed");
+
+    fn json<T: serde::Serialize>(value: &T) -> String {
+        serde_json::to_string(value).expect("value should serialize")
+    }
+    assert!(!timeline.events.events.is_empty());
+    assert_eq!(json(&sampled.events), json(&timeline.events));
+    assert!(sampled.summary.activity_summary.live_play_seconds > 0.0);
+    assert_eq!(
+        json(&sampled.summary.activity_summary),
+        json(&timeline.activity_summary)
+    );
+    assert_eq!(
+        json(&sampled.summary.positioning_summary),
+        json(&timeline.positioning_summary)
+    );
+    assert!(!timeline.accumulation_tracks.is_empty());
+    assert_eq!(
+        json(&sampled.summary.accumulation_tracks),
+        json(&timeline.accumulation_tracks)
     );
 }

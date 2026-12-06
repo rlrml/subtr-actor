@@ -453,6 +453,22 @@ impl IncrementalTouchProjection {
     }
 }
 
+/// Optional per-frame input state for [`StatsProjectionNode`]: whether the
+/// node should materialize [`StatsProjectionState`] on this frame.
+///
+/// Without it, the node materializes on every frame (unless built
+/// [`with_final_only_materialization`](StatsProjectionNode::with_final_only_materialization)).
+/// A driver that reads the state only on sampled frames passes it alongside
+/// the frame input, with `materialize` set on those frames. Events are still
+/// folded every frame, so the state read on a materialized frame is identical
+/// either way. On other frames, the overlay-based projections (touch,
+/// movement, positioning, rotation, ball half/third, territorial pressure,
+/// boost) are stale. `finish` always materializes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StatsProjectionMaterialization {
+    pub materialize: bool,
+}
+
 /// Folds every mechanic/state calculator's events into per-frame cumulative stat accumulators.
 #[derive(Debug, Clone, Default)]
 pub struct StatsProjectionNode {
@@ -542,6 +558,9 @@ impl StatsProjectionNode {
     /// positioning, rotation, ball half/third, territorial pressure, boost)
     /// in `finish`. Their per-frame values are then stale, so use this only
     /// when the state is read after the replay finishes.
+    ///
+    /// To read the state on some frames only, pass a
+    /// [`StatsProjectionMaterialization`] input state instead.
     pub fn with_final_only_materialization(mut self) -> Self {
         self.final_only = true;
         self
@@ -702,7 +721,10 @@ impl StatsProjectionNode {
         ctx: &AnalysisStateContext<'_>,
         finishing: bool,
     ) -> SubtrActorResult<()> {
-        let materialize = finishing || !self.final_only;
+        let requested = ctx
+            .maybe_get::<StatsProjectionMaterialization>()
+            .is_none_or(|request| request.materialize);
+        let materialize = finishing || (!self.final_only && requested);
         let frame = ctx.get::<FrameInfo>()?;
         let players = ctx.get::<PlayerFrameState>()?;
         let live_play_state = ctx.get::<LivePlayState>()?;
