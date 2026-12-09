@@ -4,6 +4,35 @@ This is a rough changelog derived from git tags and commit history. It focuses o
 notable user-visible or maintenance-relevant changes rather than every formatting,
 README, or refactor-only commit.
 
+## v3.1.1 - 2026-12-09
+
+### Performance
+
+Stat output is unchanged (bit-for-bit identical across `final`, `timeline`,
+`snapshots`, and `samples` modes). On a 5–9 minute replay, `StatsCollector::get_stats`
+is ~1.5x faster (~4.8x–4.9x faster than before v3.0.0), `StatsTimelineEventCollector`
+is ~1.6x faster (~3.0x–3.1x faster than before v3.0.0), and typed per-frame
+`StatsCollector::get_sampled_data` is ~1.8x faster:
+
+- Skip ballistic trajectory simulation in `shot_event_metadata` on zero-delta
+  `MatchShots` keyframe re-replications and add dirty guards to goal-tag
+  analysis nodes so they only re-evaluate when goal contexts or relevant
+  upstream events change.
+- Tighten bump swept-hitbox broad-phase culling using exact hitbox bounding
+  radii and swept/Hermite lower bounds, defer `last_separated` contact
+  evaluation until overlap, and compare squared distances in
+  `oriented_box_contact`.
+- Cache hot `ObjectId`s in `ReplayProcessor`, skip already-processed frames in
+  forward rigid-body update search, avoid O(N²) reverse lookups in
+  `current_in_game_team_player_counts`, and add single-pass
+  `build_gameplay_state` and `build_player_frame_and_control_states` methods on
+  `ProcessorView`.
+- Remove per-frame `HashMap` construction in `AnalysisStateContext` via
+  `split_at_mut`, make `StatLabel` `Copy` with stack-allocated label lookup and
+  pointer-equality fast paths, and reuse buffers in-place during
+  `StatsProjectionNode` materialization and hot calculators (`positioning`,
+  `boost`, `movement`, `player_state_span`, `whiff_features`, `flip_impulse`).
+
 ## v3.1.0 - 2026-12-08
 
 ### Typed per-sample stats API
