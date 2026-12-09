@@ -1,4 +1,5 @@
 use super::*;
+use crate::util::debug_key::cmp_player_ids;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MovementSpeedBand {
@@ -107,7 +108,7 @@ impl MovementCalculator {
         pending.sort_by(|left, right| {
             left.frame
                 .cmp(&right.frame)
-                .then_with(|| format!("{:?}", left.player).cmp(&format!("{:?}", right.player)))
+                .then_with(|| cmp_player_ids(&left.player, &right.player))
         });
         pending
     }
@@ -125,9 +126,10 @@ impl MovementCalculator {
             .map(|(_, pending)| pending)
             .collect();
         pending.sort_by(|left, right| {
-            left.event.frame.cmp(&right.event.frame).then_with(|| {
-                format!("{:?}", left.event.player).cmp(&format!("{:?}", right.event.player))
-            })
+            left.event
+                .frame
+                .cmp(&right.event.frame)
+                .then_with(|| cmp_player_ids(&left.event.player, &right.event.player))
         });
         self.events
             .extend(pending.into_iter().map(|pending| pending.event));

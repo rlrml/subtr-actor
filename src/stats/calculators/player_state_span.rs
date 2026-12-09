@@ -1,4 +1,5 @@
 use super::*;
+use crate::util::debug_key::cmp_player_ids;
 
 /// A span of game time during which a single player held one categorical state of
 /// one positioning facet (field third, ball-relative depth, rotation role, ...).
@@ -97,7 +98,7 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
 
     pub fn close_all(&mut self) {
         let mut spans: Vec<_> = self.open.drain().map(|(_, span)| span).collect();
-        spans.sort_by_cached_key(|span| format!("{:?}", span.player));
+        spans.sort_by(|left, right| cmp_player_ids(&left.player, &right.player));
         self.closed.extend(spans);
     }
 
@@ -115,7 +116,7 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
     pub fn projected_events(&self) -> Vec<PlayerStateSpan<S>> {
         let mut events = self.closed.all().to_vec();
         let mut open: Vec<_> = self.open.values().cloned().collect();
-        open.sort_by_cached_key(|span| format!("{:?}", span.player));
+        open.sort_by(|left, right| cmp_player_ids(&left.player, &right.player));
         events.extend(open);
         events
     }
@@ -123,7 +124,7 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
     /// The still-open spans, in the order `projected_events` appends them.
     pub fn open_events(&self) -> Vec<&PlayerStateSpan<S>> {
         let mut open: Vec<_> = self.open.values().collect();
-        open.sort_by_cached_key(|span| format!("{:?}", span.player));
+        open.sort_by(|left, right| cmp_player_ids(&left.player, &right.player));
         open
     }
 
@@ -146,7 +147,7 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
             Vec::with_capacity(self.closed.all().len() + self.open.len());
         events.extend(self.closed.all().iter().map(|span| (span.clone(), true)));
         events.extend(self.open.values().map(|span| (span.clone(), false)));
-        events.sort_by_cached_key(|(span, _)| format!("{:?}", span.player));
+        events.sort_by(|(left, _), (right, _)| cmp_player_ids(&left.player, &right.player));
         events
     }
 }

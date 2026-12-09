@@ -1,4 +1,5 @@
 use super::*;
+use crate::util::debug_key::cmp_player_ids;
 
 const DEFAULT_LEVEL_BALL_DEPTH_MARGIN: f32 = 150.0;
 const DEFAULT_CLOSEST_TO_BALL_SWITCH_MARGIN: f32 = 100.0;
@@ -869,7 +870,7 @@ impl PositioningCalculator {
         facets: &HashMap<PlayerId, PlayerFrameFacets>,
     ) {
         let mut players: Vec<_> = facets.iter().collect();
-        players.sort_by_key(|(player, _)| format!("{player:?}"));
+        players.sort_by(|(left, _), (right, _)| cmp_player_ids(left, right));
 
         let frame_start = frame.time - frame.dt;
         for (player, entry) in players {

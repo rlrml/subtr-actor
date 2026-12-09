@@ -1,4 +1,5 @@
 use super::*;
+use crate::util::debug_key::cmp_player_ids;
 
 const DEFAULT_ROLE_DEPTH_MARGIN: f32 = 150.0;
 const DEFAULT_FIRST_MAN_AMBIGUITY_MARGIN: f32 = 250.0;
@@ -331,7 +332,8 @@ impl RotationCalculator {
                     .map(|position| (player, position))
             })
             .collect();
-        team_players.sort_by_key(|(player, _)| format!("{:?}", player.player_id));
+        team_players
+            .sort_by(|(left, _), (right, _)| cmp_player_ids(&left.player_id, &right.player_id));
 
         if !(2..=3).contains(&team_size) || team_players.len() != team_size {
             self.team_tracker_mut(is_team_0).reset();

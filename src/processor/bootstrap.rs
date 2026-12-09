@@ -73,9 +73,9 @@ impl<'a> ReplayProcessor<'a> {
         self.team_one = team_one;
 
         self.team_zero
-            .sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
+            .sort_by(crate::util::debug_key::cmp_player_ids);
         self.team_one
-            .sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
+            .sort_by(crate::util::debug_key::cmp_player_ids);
 
         self.reset();
         Ok(())

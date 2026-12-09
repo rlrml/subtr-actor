@@ -8,6 +8,7 @@
 //! - `vec_map` — a crate-internal small-map structure.
 
 pub mod ballistics;
+pub(crate) mod debug_key;
 pub mod geometry;
 pub mod hash;
 pub mod search;
