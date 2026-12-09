@@ -196,8 +196,31 @@ impl PositioningStatsAccumulator {
         &self.team_one_stats
     }
 
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        self.team_zero_stats = other.team_zero_stats.clone();
+        self.team_one_stats = other.team_one_stats.clone();
+        self.player_stats
+            .retain(|player_id, _| other.player_stats.contains_key(player_id));
+        for (player_id, src) in &other.player_stats {
+            if let Some(dst) = self.player_stats.get_mut(player_id) {
+                *dst = src.clone();
+            } else {
+                self.player_stats.insert(player_id.clone(), src.clone());
+            }
+        }
+    }
+
+    #[inline]
+    fn player_stats_mut(&mut self, player: &PlayerId) -> &mut PositioningStats {
+        if self.player_stats.contains_key(player) {
+            self.player_stats.get_mut(player).unwrap()
+        } else {
+            self.player_stats.entry(player.clone()).or_default()
+        }
+    }
+
     pub fn apply_activity_event(&mut self, event: &PlayerActivityEvent) {
-        let stats = self.player_stats.entry(event.player.clone()).or_default();
+        let stats = self.player_stats_mut(&event.player);
         stats.active_game_time += event.duration;
         match event.state {
             ActivityState::Tracked => stats.tracked_time += event.duration,
@@ -206,7 +229,7 @@ impl PositioningStatsAccumulator {
     }
 
     pub fn apply_field_third_event(&mut self, event: &FieldThirdEvent) {
-        let stats = self.player_stats.entry(event.player.clone()).or_default();
+        let stats = self.player_stats_mut(&event.player);
         match event.state {
             FieldThirdState::Defensive => stats.time_defensive_zone += event.duration,
             FieldThirdState::Neutral => stats.time_neutral_zone += event.duration,
@@ -215,7 +238,7 @@ impl PositioningStatsAccumulator {
     }
 
     pub fn apply_field_half_event(&mut self, event: &FieldHalfEvent) {
-        let stats = self.player_stats.entry(event.player.clone()).or_default();
+        let stats = self.player_stats_mut(&event.player);
         match event.state {
             FieldHalfState::Defensive => stats.time_defensive_half += event.duration,
             FieldHalfState::Offensive => stats.time_offensive_half += event.duration,
@@ -223,7 +246,7 @@ impl PositioningStatsAccumulator {
     }
 
     pub fn apply_ball_depth_event(&mut self, event: &BallDepthEvent) {
-        let stats = self.player_stats.entry(event.player.clone()).or_default();
+        let stats = self.player_stats_mut(&event.player);
         match event.state {
             BallDepthState::BehindBall => stats.time_behind_ball += event.duration,
             BallDepthState::LevelWithBall => stats.time_level_with_ball += event.duration,
@@ -232,7 +255,7 @@ impl PositioningStatsAccumulator {
     }
 
     pub fn apply_depth_role_event(&mut self, event: &DepthRoleEvent) {
-        let stats = self.player_stats.entry(event.player.clone()).or_default();
+        let stats = self.player_stats_mut(&event.player);
         match event.state {
             DepthRoleState::NoTeammates => stats.time_no_teammates += event.duration,
             DepthRoleState::MostBack => stats.time_most_back += event.duration,
@@ -248,7 +271,11 @@ impl PositioningStatsAccumulator {
         } else {
             &mut self.team_one_stats
         };
-        let stats = self.player_stats.entry(event.player.clone()).or_default();
+        let stats = if let Some(stats) = self.player_stats.get_mut(&event.player) {
+            stats
+        } else {
+            self.player_stats.entry(event.player.clone()).or_default()
+        };
         if event.state.closest_to_ball_team {
             // Exactly one player per team is closest at any tracked moment, so
             // summing closest spans doubles as the team's tracked time.
@@ -266,7 +293,7 @@ impl PositioningStatsAccumulator {
     }
 
     pub fn apply_shadow_defense_event(&mut self, event: &ShadowDefenseEvent) {
-        let stats = self.player_stats.entry(event.player.clone()).or_default();
+        let stats = self.player_stats_mut(&event.player);
         match event.state {
             ShadowDefenseState::Shadowing => stats.time_shadow_defense += event.duration,
         }
@@ -276,7 +303,7 @@ impl PositioningStatsAccumulator {
     /// [`PositioningSignalSnapshot`]. Distance is a continuous magnitude rather than an event,
     /// so these fields are carried directly instead of being reconstructed from events.
     pub fn apply_signal(&mut self, player: &PlayerId, signal: &PositioningSignalSnapshot) {
-        let stats = self.player_stats.entry(player.clone()).or_default();
+        let stats = self.player_stats_mut(player);
         stats.sum_distance_to_teammates = signal.sum_distance_to_teammates;
         stats.sum_distance_to_ball = signal.sum_distance_to_ball;
         stats.sum_distance_to_ball_has_possession = signal.sum_distance_to_ball_has_possession;

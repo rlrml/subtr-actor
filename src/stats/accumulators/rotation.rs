@@ -112,10 +112,38 @@ impl RotationStatsAccumulator {
         &self.team_one_stats
     }
 
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        self.team_zero_stats = other.team_zero_stats.clone();
+        self.team_one_stats = other.team_one_stats.clone();
+        self.first_man_stint_end_grace_seconds = other.first_man_stint_end_grace_seconds;
+        self.player_stats
+            .retain(|player_id, _| other.player_stats.contains_key(player_id));
+        for (player_id, src) in &other.player_stats {
+            if let Some(dst) = self.player_stats.get_mut(player_id) {
+                *dst = src.clone();
+            } else {
+                self.player_stats.insert(player_id.clone(), src.clone());
+            }
+        }
+        self.first_man_stints
+            .retain(|player_id, _| other.first_man_stints.contains_key(player_id));
+        for (player_id, src) in &other.first_man_stints {
+            if let Some(dst) = self.first_man_stints.get_mut(player_id) {
+                *dst = *src;
+            } else {
+                self.first_man_stints.insert(player_id.clone(), *src);
+            }
+        }
+    }
+
     /// Apply one role span (or a partial extension of one — events for a
     /// player must arrive in chronological order).
     pub fn apply_role_event(&mut self, event: &RotationRoleEvent) {
-        let stats = self.player_stats.entry(event.player.clone()).or_default();
+        let stats = if let Some(stats) = self.player_stats.get_mut(&event.player) {
+            stats
+        } else {
+            self.player_stats.entry(event.player.clone()).or_default()
+        };
         stats.active_game_time += event.duration;
         match event.state {
             RoleState::FirstMan => stats.time_first_man += event.duration,
@@ -127,10 +155,13 @@ impl RotationStatsAccumulator {
         stats.current_role_state = event.state;
 
         if event.state == RoleState::FirstMan {
-            let stint = self
-                .first_man_stints
-                .entry(event.player.clone())
-                .or_default();
+            let stint = if let Some(stint) = self.first_man_stints.get_mut(&event.player) {
+                stint
+            } else {
+                self.first_man_stints
+                    .entry(event.player.clone())
+                    .or_default()
+            };
             let continues_stint = stint
                 .last_first_man_end_time
                 .is_some_and(|end| event.time - end <= self.first_man_stint_end_grace_seconds);

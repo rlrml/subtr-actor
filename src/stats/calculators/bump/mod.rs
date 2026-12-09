@@ -4,7 +4,7 @@ mod physics;
 use crate::util::hash::{HashMap, HashSet};
 use std::collections::VecDeque;
 
-use super::touch_state::player_sort_key;
+use super::touch_state::{cmp_player_sort_key, player_sort_key};
 use super::*;
 use contact::{
     broadphase_could_contact, estimate_smooth_ground_accel, pre_contact_approaches,
@@ -92,7 +92,7 @@ struct UnorderedPlayerPair {
 
 impl UnorderedPlayerPair {
     fn new(left: PlayerId, right: PlayerId) -> Self {
-        if player_sort_key(&left) <= player_sort_key(&right) {
+        if cmp_player_sort_key(&left, &right) != std::cmp::Ordering::Greater {
             Self { a: left, b: right }
         } else {
             Self { a: right, b: left }
@@ -347,16 +347,32 @@ impl BumpCalculator {
     }
 
     fn is_recent_demo_pair(&self, current_time: f32, left: &PlayerId, right: &PlayerId) -> bool {
+        if self.recent_demo_pairs.is_empty() {
+            return false;
+        }
         let key = UnorderedPlayerPair::new(left.clone(), right.clone());
         self.recent_demo_pairs.get(&key).is_some_and(|demo_time| {
             (current_time - *demo_time).abs() <= BUMP_DEMO_SUPPRESSION_WINDOW_SECONDS
         })
     }
 
+    fn is_recent_demo_pair_key(&self, current_time: f32, key: &UnorderedPlayerPair) -> bool {
+        self.recent_demo_pairs.get(key).is_some_and(|demo_time| {
+            (current_time - *demo_time).abs() <= BUMP_DEMO_SUPPRESSION_WINDOW_SECONDS
+        })
+    }
+
     fn is_on_cooldown(&self, current_time: f32, left: &PlayerId, right: &PlayerId) -> bool {
+        if self.last_emitted_pair_time.is_empty() {
+            return false;
+        }
         let key = UnorderedPlayerPair::new(left.clone(), right.clone());
+        self.is_on_cooldown_key(current_time, &key)
+    }
+
+    fn is_on_cooldown_key(&self, current_time: f32, key: &UnorderedPlayerPair) -> bool {
         self.last_emitted_pair_time
-            .get(&key)
+            .get(key)
             .is_some_and(|last_time| current_time - *last_time < BUMP_REPEAT_COOLDOWN_SECONDS)
     }
 
@@ -375,22 +391,25 @@ impl BumpCalculator {
         players: &PlayerFrameState,
         events: &FrameEventsState,
     ) {
-        let mut active_ids = Vec::with_capacity(players.players.len());
+        let mut active_count = 0usize;
         for player in &players.players {
             let Some(rigid_body) = player.rigid_body else {
                 continue;
             };
-            active_ids.push(player.player_id.clone());
+            active_count += 1;
             let had_ball_touch = events
                 .touch_events
                 .iter()
                 .any(|touch| touch.player.as_ref() == Some(&player.player_id));
             let ball_distance =
                 ball_pos.map(|bp| (bp - vec_to_glam(&rigid_body.location)).length());
-            let history = self
-                .player_history
-                .entry(player.player_id.clone())
-                .or_default();
+            let history = if let Some(history) = self.player_history.get_mut(&player.player_id) {
+                history
+            } else {
+                self.player_history
+                    .entry(player.player_id.clone())
+                    .or_default()
+            };
             history.push_back(PlayerHistorySample {
                 time: frame.time,
                 rigid_body,
@@ -408,8 +427,14 @@ impl BumpCalculator {
         }
         // Drop history for players whose car disappeared (e.g. demolished) so we
         // don't interpolate across a respawn teleport.
-        self.player_history
-            .retain(|player_id, _| active_ids.contains(player_id));
+        if self.player_history.len() > active_count {
+            self.player_history.retain(|player_id, _| {
+                players
+                    .players
+                    .iter()
+                    .any(|p| p.rigid_body.is_some() && &p.player_id == player_id)
+            });
+        }
     }
 
     fn update_existing_pending_contacts(
@@ -420,6 +445,9 @@ impl BumpCalculator {
         events: &FrameEventsState,
         fifty_fifty_state: &FiftyFiftyState,
     ) {
+        if self.pending_contacts.is_empty() {
+            return;
+        }
         let mut keys: Vec<UnorderedPlayerPair> = self.pending_contacts.keys().cloned().collect();
         keys.sort_by_key(UnorderedPlayerPair::sort_key);
 
@@ -502,16 +530,28 @@ impl BumpCalculator {
                 self.player_history
                     .get(&pending.player_b)
                     .and_then(|h| h.back()),
-            ) && let Some(swept) = swept_car_hitbox_contact(
-                &prev_a.rigid_body,
-                &body_a,
-                sa.hitbox,
-                &prev_b.rigid_body,
-                &body_b,
-                sb.hitbox,
-                frame.time - frame.dt,
-                frame.dt,
-            ) && swept.min_gap + 0.5 < pending.min_contact_gap
+            ) && pending.min_contact_gap > 0.5
+                && broadphase_could_contact(
+                    &prev_a.rigid_body,
+                    &body_a,
+                    sa.hitbox,
+                    &prev_b.rigid_body,
+                    &body_b,
+                    sb.hitbox,
+                    frame.dt,
+                    pending.min_contact_gap - 0.5,
+                )
+                && let Some(swept) = swept_car_hitbox_contact(
+                    &prev_a.rigid_body,
+                    &body_a,
+                    sa.hitbox,
+                    &prev_b.rigid_body,
+                    &body_b,
+                    sb.hitbox,
+                    frame.time - frame.dt,
+                    frame.dt,
+                )
+                && swept.min_gap + 0.5 < pending.min_contact_gap
             {
                 pending.min_contact_gap = swept.min_gap;
                 pending.contact_time = swept.contact_time;
@@ -564,9 +604,12 @@ impl BumpCalculator {
                 if !broadphase_could_contact(
                     &prev_0.rigid_body,
                     &body_0,
+                    p0.hitbox,
                     &prev_1.rigid_body,
                     &body_1,
+                    p1.hitbox,
                     frame.dt,
+                    BUMP_CONTACT_TRIGGER_GAP,
                 ) {
                     continue;
                 }
@@ -574,7 +617,9 @@ impl BumpCalculator {
                 // Canonicalize `(A, B)` order so internal pair representation and
                 // tie-breaking never depend on input player ordering.
                 let (pa, body_a, prev_a, hist_a, pb, body_b, prev_b, hist_b) =
-                    if player_sort_key(&p0.player_id) <= player_sort_key(&p1.player_id) {
+                    if cmp_player_sort_key(&p0.player_id, &p1.player_id)
+                        != std::cmp::Ordering::Greater
+                    {
                         (p0, body_0, prev_0, hist_0, p1, body_1, prev_1, hist_1)
                     } else {
                         (p1, body_1, prev_1, hist_1, p0, body_0, prev_0, hist_0)
@@ -585,8 +630,8 @@ impl BumpCalculator {
                     b: pb.player_id.clone(),
                 };
                 if self.pending_contacts.contains_key(&pair_key)
-                    || self.is_on_cooldown(frame.time, &pa.player_id, &pb.player_id)
-                    || self.is_recent_demo_pair(frame.time, &pa.player_id, &pb.player_id)
+                    || self.is_on_cooldown_key(frame.time, &pair_key)
+                    || self.is_recent_demo_pair_key(frame.time, &pair_key)
                 {
                     continue;
                 }

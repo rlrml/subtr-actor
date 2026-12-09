@@ -120,21 +120,21 @@ impl TerritorialPressureStatsAccumulator {
         let pressure_team_label = Self::pressure_team_label(event.team_is_team_0);
         self.stats
             .labeled_session_counts
-            .increment([pressure_team_label.clone()]);
+            .increment([pressure_team_label]);
 
         let offensive_half_only_time =
             (event.offensive_half_time - event.offensive_third_time).max(0.0);
         let relief_time = (event.duration - event.offensive_half_time).max(0.0);
         self.stats.labeled_time.add(
             [
-                pressure_team_label.clone(),
+                pressure_team_label,
                 StatLabel::new("territory", "offensive_half"),
             ],
             offensive_half_only_time,
         );
         self.stats.labeled_time.add(
             [
-                pressure_team_label.clone(),
+                pressure_team_label,
                 StatLabel::new("territory", "offensive_third"),
             ],
             event.offensive_third_time,

@@ -231,18 +231,26 @@ impl FlipImpulseCalculator {
             if player.position().is_some_and(|position| {
                 self.arena.height_above_floor(position) <= PLAYER_GROUND_Z_THRESHOLD
             }) {
-                self.last_ground_contacts
-                    .insert(player.player_id.clone(), frame.time);
+                if let Some(last_contact) = self.last_ground_contacts.get_mut(&player.player_id) {
+                    *last_contact = frame.time;
+                } else {
+                    self.last_ground_contacts
+                        .insert(player.player_id.clone(), frame.time);
+                }
             }
             if let Some(rigid_body) = player.rigid_body.as_ref() {
                 let forward_xy = (quat_to_glam(&rigid_body.rotation) * glam::Vec3::X)
                     .truncate()
                     .normalize_or_zero();
                 if forward_xy.length_squared() > f32::EPSILON {
-                    let history = self
-                        .recent_headings
-                        .entry(player.player_id.clone())
-                        .or_default();
+                    let history =
+                        if let Some(history) = self.recent_headings.get_mut(&player.player_id) {
+                            history
+                        } else {
+                            self.recent_headings
+                                .entry(player.player_id.clone())
+                                .or_default()
+                        };
                     history.push_back((frame.time, forward_xy));
                     while history
                         .front()
@@ -291,10 +299,14 @@ impl FlipImpulseCalculator {
     }
 
     fn maybe_start_candidate(&mut self, frame: &FrameInfo, player: &PlayerSample) {
-        let was_dodge_active = self
-            .previous_dodge_active
-            .insert(player.player_id.clone(), player.dodge_active)
-            .unwrap_or(false);
+        let was_dodge_active =
+            if let Some(prev) = self.previous_dodge_active.get_mut(&player.player_id) {
+                std::mem::replace(prev, player.dodge_active)
+            } else {
+                self.previous_dodge_active
+                    .insert(player.player_id.clone(), player.dodge_active);
+                false
+            };
         if !player.dodge_active || was_dodge_active {
             return;
         }
@@ -592,8 +604,12 @@ impl FlipImpulseCalculator {
 
         for player in &players.players {
             if let Some(velocity) = player.velocity() {
-                self.previous_velocities
-                    .insert(player.player_id.clone(), (frame.time, velocity));
+                if let Some(prev) = self.previous_velocities.get_mut(&player.player_id) {
+                    *prev = (frame.time, velocity);
+                } else {
+                    self.previous_velocities
+                        .insert(player.player_id.clone(), (frame.time, velocity));
+                }
             }
         }
         self.previous_velocities

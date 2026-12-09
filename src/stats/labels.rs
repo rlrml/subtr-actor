@@ -2,7 +2,7 @@ use crate::util::hash::HashSet;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::sync::{Mutex, OnceLock};
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, ts_rs::TS)]
 #[ts(export)]
 pub struct StatLabel {
     pub key: &'static str,
@@ -13,6 +13,102 @@ impl StatLabel {
     pub const fn new(key: &'static str, value: &'static str) -> Self {
         Self { key, value }
     }
+}
+
+/// Stack-backed buffer for collecting and sorting small label sets (typically 1..=4
+/// labels) without heap allocation on lookup/increment hits.
+#[allow(clippy::large_enum_variant)]
+enum SmallLabels {
+    Inline { buf: [StatLabel; 8], len: usize },
+    Heap(Vec<StatLabel>),
+}
+
+impl SmallLabels {
+    fn from_sorted_iter<I>(iter: I) -> Self
+    where
+        I: IntoIterator<Item = StatLabel>,
+    {
+        let mut buf = [StatLabel::new("", ""); 8];
+        let mut len = 0usize;
+        let mut iter = iter.into_iter();
+        while let Some(label) = iter.next() {
+            if len < buf.len() {
+                buf[len] = label;
+                len += 1;
+            } else {
+                let mut vec = Vec::with_capacity(len + 1 + iter.size_hint().0);
+                vec.extend_from_slice(&buf);
+                vec.push(label);
+                vec.extend(iter);
+                vec.sort_by(cmp_stat_label);
+                return Self::Heap(vec);
+            }
+        }
+        let slice = &mut buf[..len];
+        // Insertion sort for tiny slices (<= 8 elements) avoids slice::sort overhead.
+        for i in 1..slice.len() {
+            let mut j = i;
+            while j > 0 && cmp_stat_label(&slice[j - 1], &slice[j]).is_gt() {
+                slice.swap(j - 1, j);
+                j -= 1;
+            }
+        }
+        Self::Inline { buf, len }
+    }
+
+    fn as_slice(&self) -> &[StatLabel] {
+        match self {
+            Self::Inline { buf, len } => &buf[..*len],
+            Self::Heap(vec) => vec.as_slice(),
+        }
+    }
+
+    fn into_vec(self) -> Vec<StatLabel> {
+        match self {
+            Self::Inline { buf, len } => buf[..len].to_vec(),
+            Self::Heap(vec) => vec,
+        }
+    }
+}
+
+#[inline]
+fn cmp_stat_label(left: &StatLabel, right: &StatLabel) -> std::cmp::Ordering {
+    let key_ord = if std::ptr::eq(left.key, right.key) {
+        std::cmp::Ordering::Equal
+    } else {
+        left.key.cmp(right.key)
+    };
+    if key_ord != std::cmp::Ordering::Equal {
+        return key_ord;
+    }
+    if std::ptr::eq(left.value, right.value) {
+        std::cmp::Ordering::Equal
+    } else {
+        left.value.cmp(right.value)
+    }
+}
+
+#[inline]
+fn cmp_stat_labels(left: &[StatLabel], right: &[StatLabel]) -> std::cmp::Ordering {
+    let len = left.len().min(right.len());
+    for i in 0..len {
+        let ord = cmp_stat_label(&left[i], &right[i]);
+        if ord != std::cmp::Ordering::Equal {
+            return ord;
+        }
+    }
+    left.len().cmp(&right.len())
+}
+
+#[inline]
+fn stat_labels_eq(left: &[StatLabel], right: &[StatLabel]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    left.iter().zip(right).all(|(a, b)| {
+        (std::ptr::eq(a.key, b.key) || a.key == b.key)
+            && (std::ptr::eq(a.value, b.value) || a.value == b.value)
+    })
 }
 
 impl<'de> Deserialize<'de> for StatLabel {
@@ -52,17 +148,47 @@ impl LabeledCounts {
     where
         I: IntoIterator<Item = StatLabel>,
     {
-        let mut labels: Vec<_> = labels.into_iter().collect();
-        labels.sort();
+        let labels = SmallLabels::from_sorted_iter(labels);
+        let slice = labels.as_slice();
 
-        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.labels == labels) {
-            entry.count += 1;
-            return;
+        match self
+            .entries
+            .binary_search_by(|entry| cmp_stat_labels(entry.labels.as_slice(), slice))
+        {
+            Ok(index) => {
+                self.entries[index].count += 1;
+            }
+            Err(index) => {
+                self.entries.insert(
+                    index,
+                    LabeledCountEntry {
+                        labels: labels.into_vec(),
+                        count: 1,
+                    },
+                );
+            }
         }
+    }
 
-        self.entries.push(LabeledCountEntry { labels, count: 1 });
-        self.entries
-            .sort_by(|left, right| left.labels.cmp(&right.labels));
+    /// Copies entries from `other` into `self`, reusing existing `Vec<StatLabel>`
+    /// allocations when the label sets match.
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        let shared = self.entries.len().min(other.entries.len());
+        for (dst, src) in self.entries[..shared]
+            .iter_mut()
+            .zip(&other.entries[..shared])
+        {
+            if !stat_labels_eq(&dst.labels, &src.labels) {
+                dst.labels.clear();
+                dst.labels.extend_from_slice(&src.labels);
+            }
+            dst.count = src.count;
+        }
+        if other.entries.len() > shared {
+            self.entries.extend(other.entries[shared..].iter().cloned());
+        } else {
+            self.entries.truncate(other.entries.len());
+        }
     }
 
     pub fn count_matching(&self, required_labels: &[StatLabel]) -> u32 {
@@ -78,13 +204,12 @@ impl LabeledCounts {
     }
 
     pub fn count_exact(&self, labels: &[StatLabel]) -> u32 {
-        let mut normalized_labels = labels.to_vec();
-        normalized_labels.sort();
+        let normalized = SmallLabels::from_sorted_iter(labels.iter().copied());
+        let slice = normalized.as_slice();
 
         self.entries
-            .iter()
-            .find(|entry| entry.labels == normalized_labels)
-            .map(|entry| entry.count)
+            .binary_search_by(|entry| cmp_stat_labels(entry.labels.as_slice(), slice))
+            .map(|index| self.entries[index].count)
             .unwrap_or(0)
     }
 
@@ -111,7 +236,7 @@ impl LabeledCounts {
             }
 
             for label in label_sets[index] {
-                labels.push(label.clone());
+                labels.push(*label);
                 append_entries(label_sets, index + 1, labels, counts, entries);
                 labels.pop();
             }
@@ -146,17 +271,47 @@ impl LabeledFloatSums {
     where
         I: IntoIterator<Item = StatLabel>,
     {
-        let mut labels: Vec<_> = labels.into_iter().collect();
-        labels.sort();
+        let labels = SmallLabels::from_sorted_iter(labels);
+        let slice = labels.as_slice();
 
-        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.labels == labels) {
-            entry.value += value;
-            return;
+        match self
+            .entries
+            .binary_search_by(|entry| cmp_stat_labels(entry.labels.as_slice(), slice))
+        {
+            Ok(index) => {
+                self.entries[index].value += value;
+            }
+            Err(index) => {
+                self.entries.insert(
+                    index,
+                    LabeledFloatSumEntry {
+                        labels: labels.into_vec(),
+                        value,
+                    },
+                );
+            }
         }
+    }
 
-        self.entries.push(LabeledFloatSumEntry { labels, value });
-        self.entries
-            .sort_by(|left, right| left.labels.cmp(&right.labels));
+    /// Copies entries from `other` into `self`, reusing existing `Vec<StatLabel>`
+    /// allocations when the label sets match.
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        let shared = self.entries.len().min(other.entries.len());
+        for (dst, src) in self.entries[..shared]
+            .iter_mut()
+            .zip(&other.entries[..shared])
+        {
+            if !stat_labels_eq(&dst.labels, &src.labels) {
+                dst.labels.clear();
+                dst.labels.extend_from_slice(&src.labels);
+            }
+            dst.value = src.value;
+        }
+        if other.entries.len() > shared {
+            self.entries.extend(other.entries[shared..].iter().cloned());
+        } else {
+            self.entries.truncate(other.entries.len());
+        }
     }
 
     pub fn sum_matching(&self, required_labels: &[StatLabel]) -> f32 {
@@ -172,13 +327,12 @@ impl LabeledFloatSums {
     }
 
     pub fn sum_exact(&self, labels: &[StatLabel]) -> f32 {
-        let mut normalized_labels = labels.to_vec();
-        normalized_labels.sort();
+        let normalized = SmallLabels::from_sorted_iter(labels.iter().copied());
+        let slice = normalized.as_slice();
 
         self.entries
-            .iter()
-            .find(|entry| entry.labels == normalized_labels)
-            .map(|entry| entry.value)
+            .binary_search_by(|entry| cmp_stat_labels(entry.labels.as_slice(), slice))
+            .map(|index| self.entries[index].value)
             .unwrap_or(0.0)
     }
 

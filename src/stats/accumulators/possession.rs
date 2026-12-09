@@ -198,7 +198,7 @@ fn team_relative_possession_label(label: &StatLabel, is_team_zero: bool) -> Stat
                 "defensive_half"
             },
         ),
-        _ => label.clone(),
+        _ => *label,
     }
 }
 

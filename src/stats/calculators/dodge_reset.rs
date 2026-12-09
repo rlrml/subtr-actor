@@ -220,6 +220,10 @@ impl DodgeResetCalculator {
         self.events.all()
     }
 
+    pub(crate) fn events_changed(&self) -> bool {
+        self.events.changed() || self.confirmed_flip_reset_events.changed()
+    }
+
     pub fn new_events(&self) -> &[DodgeResetEvent] {
         self.events.new_events()
     }

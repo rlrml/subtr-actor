@@ -129,6 +129,20 @@ impl MovementStats {
         self.labeled_tracked_time = self.complete_labeled_tracked_time();
         self
     }
+
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        self.tracked_time = other.tracked_time;
+        self.total_distance = other.total_distance;
+        self.speed_integral = other.speed_integral;
+        self.time_slow_speed = other.time_slow_speed;
+        self.time_boost_speed = other.time_boost_speed;
+        self.time_supersonic_speed = other.time_supersonic_speed;
+        self.time_on_ground = other.time_on_ground;
+        self.time_low_air = other.time_low_air;
+        self.time_high_air = other.time_high_air;
+        self.labeled_tracked_time
+            .copy_from(&other.labeled_tracked_time);
+    }
 }
 
 /// Accumulates per-player movement stats over the replay.
@@ -156,8 +170,26 @@ impl MovementStatsAccumulator {
         &self.team_one_stats
     }
 
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        self.team_zero_stats.copy_from(&other.team_zero_stats);
+        self.team_one_stats.copy_from(&other.team_one_stats);
+        self.player_stats
+            .retain(|player_id, _| other.player_stats.contains_key(player_id));
+        for (player_id, src) in &other.player_stats {
+            if let Some(dst) = self.player_stats.get_mut(player_id) {
+                dst.copy_from(src);
+            } else {
+                self.player_stats.insert(player_id.clone(), src.clone());
+            }
+        }
+    }
+
     pub fn apply_event(&mut self, event: &MovementEvent) {
-        let stats = self.player_stats.entry(event.player.clone()).or_default();
+        let stats = if let Some(stats) = self.player_stats.get_mut(&event.player) {
+            stats
+        } else {
+            self.player_stats.entry(event.player.clone()).or_default()
+        };
         Self::apply_to_stats(stats, event);
         let team_stats = if event.is_team_0 {
             &mut self.team_zero_stats

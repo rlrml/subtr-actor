@@ -9,14 +9,8 @@ impl<'a> ReplayProcessor<'a> {
     ) -> SubtrActorResult<()> {
         self.current_frame_goal_events.clear();
 
-        let ball_explosion_data = self
-            .get_object_id_for_key(BALL_EXPLOSION_DATA_KEY)
-            .ok()
-            .copied();
-        let ball_explosion_data_extended = self
-            .get_object_id_for_key(BALL_EXPLOSION_DATA_EXTENDED_KEY)
-            .ok()
-            .copied();
+        let ball_explosion_data = self.cached_object_ids.ball_explosion_data;
+        let ball_explosion_data_extended = self.cached_object_ids.ball_explosion_data_extended;
 
         for update in &frame.updated_actors {
             let is_ball_goal_explosion = matches!(

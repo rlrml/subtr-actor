@@ -31,16 +31,19 @@ pub struct PlayerStateSpan<S> {
 /// same-state contributions per player extend the open span, a state change
 /// closes it, and an explicit `close` (the facet stopped applying to the
 /// player) ends the span so a later resumption starts fresh.
+///
+/// Open spans are kept sorted by [`cmp_player_ids`] so `open_events`,
+/// `close_all`, and `projected_events` require no per-frame sorting.
 #[derive(Debug, Clone)]
 pub struct PlayerSpanTracker<S> {
-    open: HashMap<PlayerId, PlayerStateSpan<S>>,
+    open: Vec<PlayerStateSpan<S>>,
     closed: EventStream<PlayerStateSpan<S>>,
 }
 
 impl<S> Default for PlayerSpanTracker<S> {
     fn default() -> Self {
         Self {
-            open: HashMap::default(),
+            open: Vec::new(),
             closed: EventStream::default(),
         }
     }
@@ -65,13 +68,27 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
         is_team_0: bool,
         state: S,
     ) {
-        if let Some(open) = self.open.get_mut(player)
-            && open.state == state
-        {
-            open.end_time = end_time;
-            open.end_frame = frame_number;
-            open.duration += duration;
-            open.player_position = player_position;
+        if let Some(open) = self.open.iter_mut().find(|span| &span.player == player) {
+            if open.state == state {
+                open.end_time = end_time;
+                open.end_frame = frame_number;
+                open.duration += duration;
+                open.player_position = player_position;
+                return;
+            }
+            let span = PlayerStateSpan {
+                time: start_time,
+                frame: frame_number,
+                end_time,
+                end_frame: frame_number,
+                duration,
+                player: player.clone(),
+                player_position,
+                is_team_0,
+                state,
+            };
+            let previous = std::mem::replace(open, span);
+            self.closed.push(previous);
             return;
         }
         let span = PlayerStateSpan {
@@ -85,21 +102,24 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
             is_team_0,
             state,
         };
-        if let Some(previous) = self.open.insert(player.clone(), span) {
-            self.closed.push(previous);
-        }
+        let insert_idx = self
+            .open
+            .binary_search_by(|existing| cmp_player_ids(&existing.player, &span.player))
+            .unwrap_or_else(|idx| idx);
+        self.open.insert(insert_idx, span);
     }
 
     pub fn close(&mut self, player: &PlayerId) {
-        if let Some(span) = self.open.remove(player) {
+        if let Some(index) = self.open.iter().position(|span| &span.player == player) {
+            let span = self.open.remove(index);
             self.closed.push(span);
         }
     }
 
     pub fn close_all(&mut self) {
-        let mut spans: Vec<_> = self.open.drain().map(|(_, span)| span).collect();
-        spans.sort_by(|left, right| cmp_player_ids(&left.player, &right.player));
-        self.closed.extend(spans);
+        if !self.open.is_empty() {
+            self.closed.extend(self.open.drain(..));
+        }
     }
 
     /// Spans already closed by a state change or facet gap.
@@ -114,18 +134,20 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
 
     /// All spans including still-open ones with their duration so far.
     pub fn projected_events(&self) -> Vec<PlayerStateSpan<S>> {
-        let mut events = self.closed.all().to_vec();
-        let mut open: Vec<_> = self.open.values().cloned().collect();
-        open.sort_by(|left, right| cmp_player_ids(&left.player, &right.player));
-        events.extend(open);
+        let mut events = Vec::with_capacity(self.closed.all().len() + self.open.len());
+        events.extend_from_slice(self.closed.all());
+        events.extend(self.open.iter().cloned());
         events
     }
 
     /// The still-open spans, in the order `projected_events` appends them.
     pub fn open_events(&self) -> Vec<&PlayerStateSpan<S>> {
-        let mut open: Vec<_> = self.open.values().collect();
-        open.sort_by(|left, right| cmp_player_ids(&left.player, &right.player));
-        open
+        self.open.iter().collect()
+    }
+
+    /// Zero-allocation slice view of the still-open spans in canonical player order.
+    pub(crate) fn open_events_slice(&self) -> &[PlayerStateSpan<S>] {
+        &self.open
     }
 
     /// Like [`projected_events`](Self::projected_events), but each span is
@@ -146,16 +168,91 @@ impl<S: Clone + PartialEq> PlayerSpanTracker<S> {
         let mut events: Vec<(PlayerStateSpan<S>, bool)> =
             Vec::with_capacity(self.closed.all().len() + self.open.len());
         events.extend(self.closed.all().iter().map(|span| (span.clone(), true)));
-        events.extend(self.open.values().map(|span| (span.clone(), false)));
+        events.extend(self.open.iter().map(|span| (span.clone(), false)));
         events.sort_by(|(left, _), (right, _)| cmp_player_ids(&left.player, &right.player));
         events
     }
+}
+
+/// Inline stack storage for up to 3 scalar state segments (covering 2-region
+/// and 3-region partitions without per-frame heap allocations).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ScalarStateSegments<S: Copy> {
+    items: [Option<(S, f32)>; 3],
+    len: u8,
+}
+
+impl<S: Copy> Default for ScalarStateSegments<S> {
+    fn default() -> Self {
+        Self {
+            items: [None; 3],
+            len: 0,
+        }
+    }
+}
+
+impl<S: Copy> ScalarStateSegments<S> {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    fn push(&mut self, item: (S, f32)) {
+        let idx = usize::from(self.len);
+        self.items[idx] = Some(item);
+        self.len += 1;
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (S, f32)> + '_ {
+        self.items[..usize::from(self.len)]
+            .iter()
+            .filter_map(|item| *item)
+    }
+}
+
+/// Stack-allocated variant of [`scalar_state_segments`] for partitions with at
+/// most 3 regions (`states.len() <= 3`).
+pub(crate) fn scalar_state_segments_inline<S: Copy>(
+    start: f32,
+    end: f32,
+    thresholds: &[f32],
+    states: &[S],
+) -> ScalarStateSegments<S> {
+    debug_assert_eq!(states.len(), thresholds.len() + 1);
+    debug_assert!(states.len() <= 3);
+    let mut segments = ScalarStateSegments::default();
+    if !start.is_finite() || !end.is_finite() {
+        return segments;
+    }
+    let region = |value: f32| -> usize { thresholds.iter().take_while(|&&t| value >= t).count() };
+    let start_region = region(start);
+    let end_region = region(end);
+    if (end - start).abs() <= f32::EPSILON || start_region == end_region {
+        segments.push((states[start_region], 1.0));
+        return segments;
+    }
+    let direction: isize = if end > start { 1 } else { -1 };
+    let mut current_region = start_region;
+    let mut previous_t = 0.0f32;
+    while current_region != end_region {
+        let crossing = if direction > 0 {
+            thresholds[current_region]
+        } else {
+            thresholds[current_region - 1]
+        };
+        let t = ((crossing - start) / (end - start)).clamp(0.0, 1.0);
+        segments.push((states[current_region], (t - previous_t).max(0.0)));
+        previous_t = t;
+        current_region = (current_region as isize + direction) as usize;
+    }
+    segments.push((states[end_region], (1.0 - previous_t).max(0.0)));
+    segments
 }
 
 /// Ordered `(state, fraction)` segments of a frame whose scalar moves linearly
 /// from `start` to `end`, classified against the half-open regions delimited by
 /// `thresholds` (ascending): region `i` is `[thresholds[i-1], thresholds[i])`.
 /// Fractions sum to 1 so `fraction * dt` per segment tiles the frame exactly.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn scalar_state_segments<S: Copy>(
     start: f32,
     end: f32,

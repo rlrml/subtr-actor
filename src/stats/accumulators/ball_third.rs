@@ -137,6 +137,6 @@ fn team_relative_ball_third_label(label: &StatLabel, is_team_zero: bool) -> Stat
                 "defensive_third"
             },
         ),
-        _ => label.clone(),
+        _ => *label,
     }
 }

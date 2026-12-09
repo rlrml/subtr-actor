@@ -1439,11 +1439,13 @@ impl BoostCalculator {
         }
 
         let has_boost_pads = !self.pad_layout().is_empty();
-        let mut current_boost_amounts = Vec::new();
-        let mut pickup_counts_by_player = HashMap::<PlayerId, usize>::default();
-        let mut respawn_amounts_by_player = HashMap::<PlayerId, f32>::default();
+        let has_pad_events = has_boost_pads && !events.boost_pad_events.is_empty();
+        let mut current_boost_amounts: Vec<(usize, bool, f32)> =
+            Vec::with_capacity(players.players.len());
+        let mut pickup_counts_by_player = HashMap::<&PlayerId, usize>::default();
+        let mut respawn_amounts_by_player = HashMap::<&PlayerId, f32>::default();
 
-        if has_boost_pads {
+        if has_pad_events {
             for event in &events.boost_pad_events {
                 let BoostPadEventKind::PickedUp { .. } = event.kind else {
                     continue;
@@ -1451,13 +1453,11 @@ impl BoostCalculator {
                 let Some(player_id) = &event.player else {
                     continue;
                 };
-                *pickup_counts_by_player
-                    .entry(player_id.clone())
-                    .or_default() += 1;
+                *pickup_counts_by_player.entry(player_id).or_default() += 1;
             }
         }
 
-        for player in &players.players {
+        for (player_idx, player) in players.players.iter().enumerate() {
             let Some(boost_amount) = player.boost_amount else {
                 self.note_meterless_respawn(
                     frame,
@@ -1549,9 +1549,12 @@ impl BoostCalculator {
             // Grant initial kickoff respawn the first time we see each player.
             // This handles replays that start after the kickoff countdown has
             // already ended on the first frame.
-            let first_seen_player = self
-                .initial_respawn_awarded
-                .insert(player.player_id.clone());
+            let first_seen_player = if self.initial_respawn_awarded.contains(&player.player_id) {
+                false
+            } else {
+                self.initial_respawn_awarded
+                    .insert(player.player_id.clone())
+            };
             let kickoff_respawn_due = kickoff_phase_active
                 && !self.kickoff_respawn_awarded.contains(&player.player_id)
                 && track_boost_levels;
@@ -1604,9 +1607,11 @@ impl BoostCalculator {
                     already_reported,
                 );
             }
-            respawn_amounts_by_player.insert(player.player_id.clone(), respawn_amount);
+            if has_pad_events && respawn_amount > 0.0 {
+                respawn_amounts_by_player.insert(&player.player_id, respawn_amount);
+            }
 
-            current_boost_amounts.push((player.player_id.clone(), player.is_team_0, boost_amount));
+            current_boost_amounts.push((player_idx, player.is_team_0, boost_amount));
         }
 
         self.resolve_deferred_reported_pickups(frame, players);
@@ -1882,32 +1887,50 @@ impl BoostCalculator {
                         grounded,
                         used_while_supersonic,
                     );
-                    self.player_usage_state
-                        .entry(player.player_id.clone())
-                        .or_default()
-                        .apply_used_allocation(amount_used_allocation_delta, grounded);
+                    if let Some(state) = self.player_usage_state.get_mut(&player.player_id) {
+                        state.apply_used_allocation(amount_used_allocation_delta, grounded);
+                    } else {
+                        self.player_usage_state
+                            .entry(player.player_id.clone())
+                            .or_default()
+                            .apply_used_allocation(amount_used_allocation_delta, grounded);
+                    }
                 }
                 if amount_used_delta <= 0.0 {
                     continue;
                 }
-                self.player_usage_state
-                    .entry(player.player_id.clone())
-                    .or_default()
-                    .apply_used_amount(amount_used_delta);
+                if let Some(state) = self.player_usage_state.get_mut(&player.player_id) {
+                    state.apply_used_amount(amount_used_delta);
+                } else {
+                    self.player_usage_state
+                        .entry(player.player_id.clone())
+                        .or_default()
+                        .apply_used_amount(amount_used_delta);
+                }
                 self.stats
                     .apply_used(&player.player_id, player.is_team_0, amount_used_delta);
             }
         }
-        for (player_id, is_team_0, boost_amount) in current_boost_amounts {
+        for (player_idx, is_team_0, boost_amount) in current_boost_amounts {
+            let player_id = &players.players[player_idx].player_id;
             if track_boost_levels {
-                self.record_boost_tracks(&player_id, is_team_0, frame.frame_number, boost_amount);
+                self.record_boost_tracks(player_id, is_team_0, frame.frame_number, boost_amount);
             }
-            self.previous_boost_amounts.insert(player_id, boost_amount);
+            if let Some(prev) = self.previous_boost_amounts.get_mut(player_id) {
+                *prev = boost_amount;
+            } else {
+                self.previous_boost_amounts
+                    .insert(player_id.clone(), boost_amount);
+            }
         }
         for player in &players.players {
             if let Some(speed) = player.speed() {
-                self.previous_player_speeds
-                    .insert(player.player_id.clone(), speed);
+                if let Some(prev) = self.previous_player_speeds.get_mut(&player.player_id) {
+                    *prev = speed;
+                } else {
+                    self.previous_player_speeds
+                        .insert(player.player_id.clone(), speed);
+                }
             }
         }
         self.kickoff_phase_active_last_frame = kickoff_phase_active;

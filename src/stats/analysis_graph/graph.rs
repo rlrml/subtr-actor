@@ -67,7 +67,10 @@ impl AnalysisDependency {
 }
 
 pub struct AnalysisStateContext<'a> {
-    states: HashMap<TypeId, &'a dyn Any>,
+    root_states: &'a HashMap<TypeId, Box<dyn Any>>,
+    input_states: &'a [AnalysisStateRef<'a>],
+    evaluated_nodes: &'a [Box<dyn AnalysisNodeDyn>],
+    node_index_by_type: &'a HashMap<TypeId, usize>,
 }
 
 pub struct AnalysisStateRef<'a> {
@@ -102,24 +105,15 @@ impl<'a> AnalysisStateContext<'a> {
     fn from_parts(
         root_states: &'a HashMap<TypeId, Box<dyn Any>>,
         input_states: &'a [AnalysisStateRef<'a>],
-        node_count: usize,
+        evaluated_nodes: &'a [Box<dyn AnalysisNodeDyn>],
+        node_index_by_type: &'a HashMap<TypeId, usize>,
     ) -> Self {
-        let mut states = HashMap::with_capacity_and_hasher(
-            root_states.len() + input_states.len() + node_count,
-            Default::default(),
-        );
-        for (type_id, state) in root_states {
-            states.insert(*type_id, state.as_ref());
+        Self {
+            root_states,
+            input_states,
+            evaluated_nodes,
+            node_index_by_type,
         }
-        for input_state in input_states {
-            states.insert(input_state.type_id(), input_state.state());
-        }
-        Self { states }
-    }
-
-    fn insert_node(&mut self, node: &'a dyn AnalysisNodeDyn) {
-        self.states
-            .insert(node.provides_state_type_id(), node.state_any());
     }
 
     pub fn get<T: 'static>(&self) -> SubtrActorResult<&'a T> {
@@ -132,9 +126,23 @@ impl<'a> AnalysisStateContext<'a> {
     }
 
     pub fn maybe_get<T: 'static>(&self) -> Option<&'a T> {
-        self.states
-            .get(&TypeId::of::<T>())
-            .and_then(|state| state.downcast_ref::<T>())
+        let type_id = TypeId::of::<T>();
+        if let Some(&index) = self.node_index_by_type.get(&type_id)
+            && let Some(node) = self.evaluated_nodes.get(index)
+        {
+            return node.state_any().downcast_ref::<T>();
+        }
+        for input_state in self.input_states {
+            if input_state.type_id() == type_id {
+                return input_state.state().downcast_ref::<T>();
+            }
+        }
+        if !self.root_states.is_empty()
+            && let Some(state) = self.root_states.get(&type_id)
+        {
+            return state.as_ref().downcast_ref::<T>();
+        }
+        None
     }
 }
 
@@ -727,11 +735,16 @@ impl AnalysisGraph {
         }
 
         self.finished = false;
-        let mut ctx =
-            AnalysisStateContext::from_parts(&self.root_states, input_states, self.nodes.len());
-        for node in &mut self.nodes {
-            node.evaluate(&ctx)?;
-            ctx.insert_node(&**node);
+        let node_count = self.nodes.len();
+        for index in 0..node_count {
+            let (evaluated, rest) = self.nodes.split_at_mut(index);
+            let ctx = AnalysisStateContext::from_parts(
+                &self.root_states,
+                input_states,
+                evaluated,
+                &self.node_index_by_type,
+            );
+            rest[0].evaluate(&ctx)?;
         }
 
         Ok(())
@@ -739,10 +752,16 @@ impl AnalysisGraph {
 
     pub fn finish(&mut self) -> SubtrActorResult<()> {
         self.resolve()?;
-        let mut ctx = AnalysisStateContext::from_parts(&self.root_states, &[], self.nodes.len());
-        for node in &mut self.nodes {
-            node.finish(&ctx)?;
-            ctx.insert_node(&**node);
+        let node_count = self.nodes.len();
+        for index in 0..node_count {
+            let (evaluated, rest) = self.nodes.split_at_mut(index);
+            let ctx = AnalysisStateContext::from_parts(
+                &self.root_states,
+                &[],
+                evaluated,
+                &self.node_index_by_type,
+            );
+            rest[0].finish(&ctx)?;
         }
         // One final projection in finalize-everything mode: after the node
         // finishes above, no future evidence exists by definition, so every
@@ -819,8 +838,13 @@ impl AnalysisGraph {
         // Streams of fully projected nodes; nodes that report only appended
         // events have nothing that could have vanished.
         let mut scope: HashSet<&'static str> = HashSet::default();
-        let mut ctx = AnalysisStateContext::from_parts(&self.root_states, &[], self.nodes.len());
-        for node in &self.nodes {
+        for (index, node) in self.nodes.iter().enumerate() {
+            let ctx = AnalysisStateContext::from_parts(
+                &self.root_states,
+                &[],
+                &self.nodes[..index],
+                &self.node_index_by_type,
+            );
             let declared_streams = || {
                 node.emitted_events()
                     .iter()
@@ -838,7 +862,6 @@ impl AnalysisGraph {
                 verify_projected_streams_are_declared(node.as_ref(), &events)?;
                 projection.extend(events);
             }
-            ctx.insert_node(node.as_ref());
         }
         let policy = self.event_invariant_policy();
         self.event_log
@@ -877,12 +900,16 @@ impl AnalysisGraph {
     /// any violation of that ownership assumption into a loud error).
     fn collect_projected_events(&self) -> SubtrActorResult<Vec<Event>> {
         let mut projection = Vec::new();
-        let mut ctx = AnalysisStateContext::from_parts(&self.root_states, &[], self.nodes.len());
-        for node in &self.nodes {
+        for (index, node) in self.nodes.iter().enumerate() {
+            let ctx = AnalysisStateContext::from_parts(
+                &self.root_states,
+                &[],
+                &self.nodes[..index],
+                &self.node_index_by_type,
+            );
             let node_projection = node.project_events(&ctx)?;
             verify_projected_streams_are_declared(node.as_ref(), &node_projection)?;
             projection.extend(node_projection);
-            ctx.insert_node(node.as_ref());
         }
         Ok(projection)
     }

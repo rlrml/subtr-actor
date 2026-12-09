@@ -961,7 +961,8 @@ macro_rules! impl_goal_tag_events {
 impl_goal_tag_events!(
     CounterAttackGoalCalculator,
     SustainedPressureGoalCalculator,
-    KickoffGoalCalculator
+    KickoffGoalCalculator,
+    HalfVolleyGoalCalculator
 );
 
 macro_rules! impl_goal_tag_calculator {

@@ -118,6 +118,39 @@ impl BoostStats {
     {
         self.labeled_counts.increment(labels);
     }
+
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        self.tracked_time = other.tracked_time;
+        self.boost_integral = other.boost_integral;
+        self.time_zero_boost = other.time_zero_boost;
+        self.time_hundred_boost = other.time_hundred_boost;
+        self.time_boost_0_25 = other.time_boost_0_25;
+        self.time_boost_25_50 = other.time_boost_25_50;
+        self.time_boost_50_75 = other.time_boost_50_75;
+        self.time_boost_75_100 = other.time_boost_75_100;
+        self.amount_collected = other.amount_collected;
+        self.amount_collected_inactive = other.amount_collected_inactive;
+        self.big_pads_collected_inactive = other.big_pads_collected_inactive;
+        self.small_pads_collected_inactive = other.small_pads_collected_inactive;
+        self.amount_stolen = other.amount_stolen;
+        self.big_pads_collected = other.big_pads_collected;
+        self.small_pads_collected = other.small_pads_collected;
+        self.big_pads_stolen = other.big_pads_stolen;
+        self.small_pads_stolen = other.small_pads_stolen;
+        self.amount_collected_big = other.amount_collected_big;
+        self.amount_stolen_big = other.amount_stolen_big;
+        self.amount_collected_small = other.amount_collected_small;
+        self.amount_stolen_small = other.amount_stolen_small;
+        self.amount_respawned = other.amount_respawned;
+        self.overfill_total = other.overfill_total;
+        self.overfill_from_stolen = other.overfill_from_stolen;
+        self.amount_used = other.amount_used;
+        self.amount_used_while_grounded = other.amount_used_while_grounded;
+        self.amount_used_while_airborne = other.amount_used_while_airborne;
+        self.amount_used_while_supersonic = other.amount_used_while_supersonic;
+        self.labeled_amounts.copy_from(&other.labeled_amounts);
+        self.labeled_counts.copy_from(&other.labeled_counts);
+    }
 }
 
 /// Accumulates [`BoostStats`] from typed boost transitions.
@@ -158,10 +191,30 @@ impl BoostStatsAccumulator {
         &self.team_one
     }
 
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        self.team_zero.copy_from(&other.team_zero);
+        self.team_one.copy_from(&other.team_one);
+        if self.player_stats.len() > other.player_stats.len() {
+            self.player_stats
+                .retain(|player_id, _| other.player_stats.contains_key(player_id));
+        }
+        for (player_id, src) in &other.player_stats {
+            if let Some(dst) = self.player_stats.get_mut(player_id) {
+                dst.copy_from(src);
+            } else {
+                self.player_stats.insert(player_id.clone(), src.clone());
+            }
+        }
+    }
+
     /// Apply an additive `update` to both the player's stats and their team's stats.
     /// `update` runs once per stats object.
     fn project(&mut self, player_id: &PlayerId, is_team_0: bool, update: impl Fn(&mut BoostStats)) {
-        let player_stats = self.player_stats.entry(player_id.clone()).or_default();
+        let player_stats = if let Some(stats) = self.player_stats.get_mut(player_id) {
+            stats
+        } else {
+            self.player_stats.entry(player_id.clone()).or_default()
+        };
         update(player_stats);
         let team = if is_team_0 {
             &mut self.team_zero
@@ -187,8 +240,8 @@ impl BoostStatsAccumulator {
         overfill_amount: f32,
     ) {
         self.project(player_id, is_team_0, |stats| {
-            let labels = |transaction: &'static str| -> Vec<StatLabel> {
-                vec![
+            let labels = |transaction: &'static str| -> [StatLabel; 4] {
+                [
                     boost_transaction_label(transaction),
                     boost_pad_size_label(pad_size),
                     boost_activity_label(activity),
@@ -249,7 +302,7 @@ impl BoostStatsAccumulator {
             return;
         }
         self.project(player_id, is_team_0, |stats| {
-            stats.add_labeled_amount(vec![boost_transaction_label("respawn")], amount);
+            stats.add_labeled_amount([boost_transaction_label("respawn")], amount);
             stats.amount_respawned += amount;
         });
     }
@@ -278,7 +331,7 @@ impl BoostStatsAccumulator {
         }
         self.project(player_id, is_team_0, |stats| {
             stats.add_labeled_amount(
-                vec![
+                [
                     boost_transaction_label("used"),
                     vertical_state_label(!grounded),
                     boost_supersonic_label(supersonic),

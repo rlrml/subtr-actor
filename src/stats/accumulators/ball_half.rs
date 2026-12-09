@@ -140,6 +140,6 @@ fn team_relative_ball_half_label(label: &StatLabel, is_team_zero: bool) -> StatL
                 "defensive_half"
             },
         ),
-        _ => label.clone(),
+        _ => *label,
     }
 }

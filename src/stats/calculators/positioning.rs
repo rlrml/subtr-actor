@@ -199,16 +199,23 @@ impl Default for PositioningCalculatorConfig {
     }
 }
 
-#[derive(Debug, Clone)]
-struct ClosestToBallCandidate {
-    player_id: PlayerId,
+#[derive(Debug, Clone, Copy)]
+struct ClosestToBallCandidate<'a> {
+    player_idx: usize,
+    player_id: &'a PlayerId,
     distance: f32,
 }
 
-impl ClosestToBallCandidate {
-    fn from_player(player: &PlayerSample, position: glam::Vec3, ball_position: glam::Vec3) -> Self {
+impl<'a> ClosestToBallCandidate<'a> {
+    fn from_player(
+        player_idx: usize,
+        player: &'a PlayerSample,
+        position: glam::Vec3,
+        ball_position: glam::Vec3,
+    ) -> Self {
         Self {
-            player_id: player.player_id.clone(),
+            player_idx,
+            player_id: &player.player_id,
             distance: position.distance(ball_position),
         }
     }
@@ -222,14 +229,14 @@ struct ClosestToBallDebouncer {
 }
 
 impl ClosestToBallDebouncer {
-    fn select(
+    fn select<'a>(
         &mut self,
-        candidates: &[ClosestToBallCandidate],
+        candidates: &[ClosestToBallCandidate<'a>],
         dt: f32,
         switch_margin: f32,
         switch_min_seconds: f32,
-    ) -> Option<ClosestToBallCandidate> {
-        let raw_closest = candidates
+    ) -> Option<ClosestToBallCandidate<'a>> {
+        let raw_closest = *candidates
             .iter()
             .filter(|candidate| candidate.distance.is_finite())
             .min_by(|left, right| left.distance.total_cmp(&right.distance))?;
@@ -237,27 +244,27 @@ impl ClosestToBallDebouncer {
             self.current_player = Some(raw_closest.player_id.clone());
             self.pending_player = None;
             self.pending_seconds = 0.0;
-            return Some(raw_closest.clone());
+            return Some(raw_closest);
         };
-        let Some(current) = candidates.iter().find(|candidate| {
-            candidate.player_id == *current_player && candidate.distance.is_finite()
+        let Some(&current) = candidates.iter().find(|candidate| {
+            candidate.player_id == current_player && candidate.distance.is_finite()
         }) else {
             self.current_player = Some(raw_closest.player_id.clone());
             self.pending_player = None;
             self.pending_seconds = 0.0;
-            return Some(raw_closest.clone());
+            return Some(raw_closest);
         };
         if raw_closest.player_id == current.player_id {
             self.pending_player = None;
             self.pending_seconds = 0.0;
-            return Some(current.clone());
+            return Some(current);
         }
         if raw_closest.distance + switch_margin >= current.distance {
             self.pending_player = None;
             self.pending_seconds = 0.0;
-            return Some(current.clone());
+            return Some(current);
         }
-        if self.pending_player.as_ref() == Some(&raw_closest.player_id) {
+        if self.pending_player.as_ref() == Some(raw_closest.player_id) {
             self.pending_seconds += dt;
         } else {
             self.pending_player = Some(raw_closest.player_id.clone());
@@ -267,9 +274,9 @@ impl ClosestToBallDebouncer {
             self.current_player = Some(raw_closest.player_id.clone());
             self.pending_player = None;
             self.pending_seconds = 0.0;
-            Some(raw_closest.clone())
+            Some(raw_closest)
         } else {
-            Some(current.clone())
+            Some(current)
         }
     }
 
@@ -287,9 +294,9 @@ struct PlayerFrameFacets {
     player_position: Option<[f32; 3]>,
     is_team_0: bool,
     activity: Option<ActivityState>,
-    field_third_segments: Vec<(FieldThirdState, f32)>,
-    field_half_segments: Vec<(FieldHalfState, f32)>,
-    ball_depth_segments: Vec<(BallDepthState, f32)>,
+    field_third_segments: ScalarStateSegments<FieldThirdState>,
+    field_half_segments: ScalarStateSegments<FieldHalfState>,
+    ball_depth_segments: ScalarStateSegments<BallDepthState>,
     depth_role: Option<DepthRoleState>,
     proximity: BallProximityState,
     shadow_defense: Option<ShadowDefenseState>,
@@ -316,6 +323,8 @@ pub struct PositioningCalculator {
     shadow_defense: PlayerSpanTracker<ShadowDefenseState>,
     signal: HashMap<PlayerId, PositioningSignalSnapshot>,
     arena: ArenaGeometry,
+    cached_player_order: Vec<PlayerId>,
+    cached_sorted_indices: Vec<usize>,
 }
 
 impl PositioningCalculator {
@@ -495,8 +504,12 @@ impl PositioningCalculator {
         }
         for player in &players.players {
             if let Some(position) = player.position() {
-                self.previous_player_positions
-                    .insert(player.player_id.clone(), position);
+                if let Some(prev) = self.previous_player_positions.get_mut(&player.player_id) {
+                    *prev = position;
+                } else {
+                    self.previous_player_positions
+                        .insert(player.player_id.clone(), position);
+                }
             }
         }
     }
@@ -602,26 +615,33 @@ impl PositioningCalculator {
             return Ok(());
         }
 
-        let mut facets: HashMap<PlayerId, PlayerFrameFacets> = HashMap::default();
-        let demoed_players: HashSet<_> = events
-            .active_demos
-            .iter()
-            .map(|demo| demo.victim.clone())
-            .collect();
+        let is_demoed = |player_id: &PlayerId| -> bool {
+            !events.active_demos.is_empty()
+                && events
+                    .active_demos
+                    .iter()
+                    .any(|demo| &demo.victim == player_id)
+        };
         let third_boundary_y = self.arena.field_third_boundary_y();
+        let mut facets: Vec<(&PlayerId, PlayerFrameFacets)> =
+            Vec::with_capacity(players.players.len());
 
         for player in &players.players {
-            let is_demoed = demoed_players.contains(&player.player_id);
-            let entry = facets.entry(player.player_id.clone()).or_default();
-            entry.is_team_0 = player.is_team_0;
-            entry.player_position = player.position().map(|position| position.to_array());
+            let demoed = is_demoed(&player.player_id);
+            let mut entry = PlayerFrameFacets {
+                is_team_0: player.is_team_0,
+                player_position: player.position().map(|position| position.to_array()),
+                ..PlayerFrameFacets::default()
+            };
 
-            if is_demoed {
+            if demoed {
                 entry.activity = Some(ActivityState::Demolished);
+                facets.push((&player.player_id, entry));
                 continue;
             }
 
             let Some(position) = player.position() else {
+                facets.push((&player.player_id, entry));
                 continue;
             };
             let previous_position = self
@@ -644,7 +664,7 @@ impl PositioningCalculator {
                 entry.possession_state = PositioningPossessionState::NoPossession;
             }
 
-            entry.field_third_segments = scalar_state_segments(
+            entry.field_third_segments = scalar_state_segments_inline(
                 normalized_previous_position_y,
                 normalized_position_y,
                 &[-third_boundary_y, third_boundary_y],
@@ -654,13 +674,13 @@ impl PositioningCalculator {
                     FieldThirdState::Offensive,
                 ],
             );
-            entry.field_half_segments = scalar_state_segments(
+            entry.field_half_segments = scalar_state_segments_inline(
                 normalized_previous_position_y,
                 normalized_position_y,
                 &[0.0],
                 &[FieldHalfState::Defensive, FieldHalfState::Offensive],
             );
-            entry.ball_depth_segments = scalar_state_segments(
+            entry.ball_depth_segments = scalar_state_segments_inline(
                 normalized_previous_position_y - normalized_previous_ball_y,
                 normalized_position_y - normalized_ball_y,
                 &[
@@ -702,15 +722,17 @@ impl PositioningCalculator {
                     player.is_team_0,
                 );
             }
+            facets.push((&player.player_id, entry));
         }
 
         let positioned_players: Vec<_> = players
             .players
             .iter()
-            .filter(|player| !demoed_players.contains(&player.player_id))
-            .filter_map(|player| {
+            .enumerate()
+            .filter(|(_, player)| !is_demoed(&player.player_id))
+            .filter_map(|(player_idx, player)| {
                 player.position().map(|position| {
-                    ClosestToBallCandidate::from_player(player, position, ball_position)
+                    ClosestToBallCandidate::from_player(player_idx, player, position, ball_position)
                 })
             })
             .collect();
@@ -720,9 +742,10 @@ impl PositioningCalculator {
             self.config.closest_to_ball_switch_margin,
             self.config.closest_to_ball_switch_min_seconds,
         ) {
-            if let Some(entry) = facets.get_mut(&closest_player.player_id) {
-                entry.proximity.closest_to_ball_absolute = true;
-            }
+            facets[closest_player.player_idx]
+                .1
+                .proximity
+                .closest_to_ball_absolute = true;
         } else {
             self.absolute_closest_to_ball.clear();
         }
@@ -739,13 +762,14 @@ impl PositioningCalculator {
             let team_players: Vec<_> = players
                 .players
                 .iter()
-                .filter(|player| player.is_team_0 == is_team_0)
-                .filter(|player| !demoed_players.contains(&player.player_id))
-                .filter_map(|player| {
+                .enumerate()
+                .filter(|(_, player)| player.is_team_0 == is_team_0)
+                .filter(|(_, player)| !is_demoed(&player.player_id))
+                .filter_map(|(player_idx, player)| {
                     player
                         .position()
                         .filter(|position| position.is_finite())
-                        .map(|position| (player, position))
+                        .map(|position| (player_idx, player, position))
                 })
                 .collect();
 
@@ -758,17 +782,15 @@ impl PositioningCalculator {
                 continue;
             }
 
-            for (player, position) in &team_players {
+            for &(player_idx, player, position) in &team_players {
                 let teammate_distance_sum: f32 = team_players
                     .iter()
-                    .filter(|(other_player, _)| other_player.player_id != player.player_id)
-                    .map(|(_, other_position)| position.distance(*other_position))
+                    .filter(|(_, other_player, _)| other_player.player_id != player.player_id)
+                    .map(|(_, _, other_position)| position.distance(*other_position))
                     .sum();
                 let teammate_count = team_players.len().saturating_sub(1);
-                if teammate_count > 0
-                    && let Some(entry) = facets.get_mut(&player.player_id)
-                {
-                    entry.distance_to_teammates =
+                if teammate_count > 0 {
+                    facets[player_idx].1.distance_to_teammates =
                         Some(teammate_distance_sum / teammate_count as f32);
                 }
             }
@@ -777,15 +799,13 @@ impl PositioningCalculator {
                 || team_present_player_count < team_roster_count
                 || team_players.len() < 2
             {
-                for (player, _) in &team_players {
-                    if let Some(entry) = facets.get_mut(&player.player_id) {
-                        entry.depth_role = Some(DepthRoleState::NoTeammates);
-                    }
+                for &(player_idx, _, _) in &team_players {
+                    facets[player_idx].1.depth_role = Some(DepthRoleState::NoTeammates);
                 }
             } else {
                 let mut sorted_team: Vec<_> = team_players
                     .iter()
-                    .map(|(info, pos)| (info.player_id.clone(), normalized_y(is_team_0, *pos)))
+                    .map(|&(player_idx, _, pos)| (player_idx, normalized_y(is_team_0, pos)))
                     .collect();
                 sorted_team.sort_by(|(_, a), (_, b)| a.total_cmp(b));
 
@@ -793,19 +813,17 @@ impl PositioningCalculator {
                     - sorted_team.first().map(|(_, y)| *y).unwrap_or(0.0);
 
                 if team_spread <= self.config.most_back_forward_threshold_y {
-                    for (player_id, _) in &sorted_team {
-                        if let Some(entry) = facets.get_mut(player_id) {
-                            entry.depth_role = Some(DepthRoleState::Other);
-                        }
+                    for &(player_idx, _) in &sorted_team {
+                        facets[player_idx].1.depth_role = Some(DepthRoleState::Other);
                     }
                 } else {
                     let min_y = sorted_team.first().map(|(_, y)| *y).unwrap_or(0.0);
                     let max_y = sorted_team.last().map(|(_, y)| *y).unwrap_or(0.0);
                     let can_assign_mid_role = sorted_team.len() == 3;
 
-                    for (player_id, y) in &sorted_team {
-                        let near_back = (*y - min_y) <= self.config.most_back_forward_threshold_y;
-                        let near_front = (max_y - *y) <= self.config.most_back_forward_threshold_y;
+                    for &(player_idx, y) in &sorted_team {
+                        let near_back = (y - min_y) <= self.config.most_back_forward_threshold_y;
+                        let near_front = (max_y - y) <= self.config.most_back_forward_threshold_y;
                         let role = if near_back && !near_front {
                             DepthRoleState::MostBack
                         } else if near_front && !near_back {
@@ -815,17 +833,15 @@ impl PositioningCalculator {
                         } else {
                             DepthRoleState::Other
                         };
-                        if let Some(entry) = facets.get_mut(player_id) {
-                            entry.depth_role = Some(role);
-                        }
+                        facets[player_idx].1.depth_role = Some(role);
                     }
                 }
             }
 
             let team_candidates: Vec<_> = team_players
                 .iter()
-                .map(|(player, position)| {
-                    ClosestToBallCandidate::from_player(player, *position, ball_position)
+                .map(|&(player_idx, player, position)| {
+                    ClosestToBallCandidate::from_player(player_idx, player, position, ball_position)
                 })
                 .collect();
             let team_debouncer = if is_team_0 {
@@ -838,21 +854,22 @@ impl PositioningCalculator {
                 frame.dt,
                 self.config.closest_to_ball_switch_margin,
                 self.config.closest_to_ball_switch_min_seconds,
-            ) && let Some(entry) = facets.get_mut(&closest_player.player_id)
-            {
-                entry.proximity.closest_to_ball_team = true;
+            ) {
+                facets[closest_player.player_idx]
+                    .1
+                    .proximity
+                    .closest_to_ball_team = true;
             }
 
-            if let Some((farthest_player, _)) = team_players
+            if let Some(&(farthest_idx, _, _)) = team_players
                 .iter()
-                .filter(|(_, position)| position.distance(ball_position).is_finite())
-                .max_by(|(_, a), (_, b)| {
+                .filter(|(_, _, position)| position.distance(ball_position).is_finite())
+                .max_by(|(_, _, a), (_, _, b)| {
                     a.distance(ball_position)
                         .total_cmp(&b.distance(ball_position))
                 })
-                && let Some(entry) = facets.get_mut(&farthest_player.player_id)
             {
-                entry.proximity.farthest_from_ball = true;
+                facets[farthest_idx].1.proximity.farthest_from_ball = true;
             }
         }
 
@@ -867,19 +884,38 @@ impl PositioningCalculator {
     fn record_frame_facets(
         &mut self,
         frame: &FrameInfo,
-        facets: &HashMap<PlayerId, PlayerFrameFacets>,
+        facets: &[(&PlayerId, PlayerFrameFacets)],
     ) {
-        let mut players: Vec<_> = facets.iter().collect();
-        players.sort_by(|(left, _), (right, _)| cmp_player_ids(left, right));
+        let order_matches = self.cached_player_order.len() == facets.len()
+            && self
+                .cached_player_order
+                .iter()
+                .zip(facets.iter())
+                .all(|(cached, (player, _))| cached == *player);
+        if !order_matches {
+            self.cached_player_order.clear();
+            self.cached_player_order
+                .extend(facets.iter().map(|(player, _)| (*player).clone()));
+            self.cached_sorted_indices.clear();
+            self.cached_sorted_indices.extend(0..facets.len());
+            self.cached_sorted_indices
+                .sort_by(|&left, &right| cmp_player_ids(facets[left].0, facets[right].0));
+        }
 
+        let sorted_indices = std::mem::take(&mut self.cached_sorted_indices);
         let frame_start = frame.time - frame.dt;
-        for (player, entry) in players {
+        for &idx in &sorted_indices {
+            let (player, entry) = &facets[idx];
             let tracked = entry.activity == Some(ActivityState::Tracked);
             if tracked {
-                self.signal
-                    .entry(player.clone())
-                    .or_default()
-                    .accumulate(entry, frame.dt);
+                if let Some(signal) = self.signal.get_mut(*player) {
+                    signal.accumulate(entry, frame.dt);
+                } else {
+                    self.signal
+                        .entry((*player).clone())
+                        .or_default()
+                        .accumulate(entry, frame.dt);
+                }
             }
 
             match entry.activity {
@@ -961,6 +997,7 @@ impl PositioningCalculator {
                 _ => self.shadow_defense.close(player),
             }
         }
+        self.cached_sorted_indices = sorted_indices;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1049,7 +1086,7 @@ fn record_segments<S: Copy + PartialEq>(
     frame: &FrameInfo,
     player: &PlayerId,
     entry: &PlayerFrameFacets,
-    segments: &[(S, f32)],
+    segments: &ScalarStateSegments<S>,
 ) {
     if segments.is_empty() {
         tracker.close(player);
@@ -1057,7 +1094,7 @@ fn record_segments<S: Copy + PartialEq>(
     }
     let frame_start = frame.time - frame.dt;
     let mut cumulative = 0.0f32;
-    for (state, fraction) in segments {
+    for (state, fraction) in segments.iter() {
         let start_time = frame_start + cumulative * frame.dt;
         cumulative += fraction;
         let end_time = if cumulative >= 1.0 {
@@ -1073,7 +1110,7 @@ fn record_segments<S: Copy + PartialEq>(
             player,
             entry.player_position,
             entry.is_team_0,
-            *state,
+            state,
         );
     }
 }

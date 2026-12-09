@@ -179,26 +179,6 @@ macro_rules! get_attribute_errors_expected {
     };
 }
 
-/// Obtains an attribute and its updated status from a map and ensures the
-/// attribute matches the expected type.
-///
-/// # Arguments
-///
-/// * `$self` - The struct or instance on which the function is invoked.
-/// * `$map` - The data map.
-/// * `$prop` - The attribute key.
-/// * `$type` - The expected enum path.
-///
-/// It returns a [`Result`] with a tuple of the matched attribute and its updated
-/// status, after invoking [`attribute_match!`] on the found attribute.
-macro_rules! get_attribute_and_updated {
-    ($self:ident, $map:expr_2021, $prop:expr_2021, $type:path) => {
-        $self
-            .get_attribute_and_updated($map, $prop)
-            .and_then(|(found, updated)| attribute_match!(found, $type).map(|v| (v, updated)))
-    };
-}
-
 /// Obtains an actor attribute and ensures it matches the expected type.
 ///
 /// # Arguments
@@ -263,6 +243,22 @@ struct CachedObjectIds {
     dodges_refreshed_counter: Option<boxcars::ObjectId>,
     camera_settings_pri: Option<boxcars::ObjectId>,
     camera_settings_profile: Option<boxcars::ObjectId>,
+    game_type: Option<boxcars::ObjectId>,
+    rigid_body_state: Option<boxcars::ObjectId>,
+    replicated_scored_on_team: Option<boxcars::ObjectId>,
+    team_game_score: Option<boxcars::ObjectId>,
+    handbrake: Option<boxcars::ObjectId>,
+    dodge_torque: Option<boxcars::ObjectId>,
+    match_goals: Option<boxcars::ObjectId>,
+    match_assists: Option<boxcars::ObjectId>,
+    match_saves: Option<boxcars::ObjectId>,
+    match_shots: Option<boxcars::ObjectId>,
+    match_score: Option<boxcars::ObjectId>,
+    match_first_touches: Option<boxcars::ObjectId>,
+    player_name: Option<boxcars::ObjectId>,
+    ignore_syncing: Option<boxcars::ObjectId>,
+    ball_explosion_data: Option<boxcars::ObjectId>,
+    ball_explosion_data_extended: Option<boxcars::ObjectId>,
 }
 
 impl CachedObjectIds {
@@ -320,6 +316,22 @@ impl CachedObjectIds {
             dodges_refreshed_counter: cached(DODGES_REFRESHED_COUNTER_KEY),
             camera_settings_pri: cached(CAMERA_SETTINGS_PRI_KEY),
             camera_settings_profile: cached(CAMERA_SETTINGS_PROFILE_KEY),
+            game_type: cached(GAME_TYPE),
+            rigid_body_state: cached(RIGID_BODY_STATE_KEY),
+            replicated_scored_on_team: cached(REPLICATED_SCORED_ON_TEAM_KEY),
+            team_game_score: cached(TEAM_GAME_SCORE_KEY),
+            handbrake: cached(HANDBRAKE_KEY),
+            dodge_torque: cached(DODGE_TORQUE_KEY),
+            match_goals: cached(MATCH_GOALS_KEY),
+            match_assists: cached(MATCH_ASSISTS_KEY),
+            match_saves: cached(MATCH_SAVES_KEY),
+            match_shots: cached(MATCH_SHOTS_KEY),
+            match_score: cached(MATCH_SCORE_KEY),
+            match_first_touches: cached(MATCH_FIRST_TOUCHES_KEY),
+            player_name: cached(PLAYER_NAME_KEY),
+            ignore_syncing: cached(IGNORE_SYNCING_KEY),
+            ball_explosion_data: cached(BALL_EXPLOSION_DATA_KEY),
+            ball_explosion_data_extended: cached(BALL_EXPLOSION_DATA_EXTENDED_KEY),
         }
     }
 }
@@ -459,6 +471,7 @@ pub struct ReplayProcessor<'a> {
     deleted_mapping_actor_ids: crate::util::hash::HashSet<boxcars::ActorId>,
     demolish_format: Option<DemolishFormat>,
     kickoff_phase_active_last_frame: bool,
+    last_processed_frame_index: Option<usize>,
 }
 
 struct FailedDemolish {
@@ -604,6 +617,7 @@ impl<'a> ReplayProcessor<'a> {
             deleted_mapping_actor_ids: Default::default(),
             demolish_format: None,
             kickoff_phase_active_last_frame: false,
+            last_processed_frame_index: None,
         };
         processor
             .set_player_order_from_headers()
@@ -755,21 +769,6 @@ impl<'a> ReplayProcessor<'a> {
             .ok_or_else(|| SubtrActorError::new(SubtrActorErrorVariant::ObjectIdNotFound { name }))
     }
 
-    pub(crate) fn get_player_type_actor_ids(&self) -> SubtrActorResult<Vec<boxcars::ActorId>> {
-        if self.cached_object_ids.player_types.is_empty() {
-            return SubtrActorError::new_result(SubtrActorErrorVariant::ObjectIdNotFound {
-                name: PLAYER_TYPE,
-            });
-        }
-
-        Ok(self
-            .cached_object_ids
-            .player_types
-            .iter()
-            .flat_map(|object_id| self.get_actor_ids_by_object_id(object_id).iter().copied())
-            .collect())
-    }
-
     /// [`Self::process`] takes a [`Collector`] as an argument and iterates over
     /// each frame in the replay, updating the internal state of the processor
     /// and other relevant mappings based on the current frame.
@@ -845,6 +844,7 @@ impl<'a> ReplayProcessor<'a> {
     }
 
     fn advance_frame(&mut self, frame: &boxcars::Frame, index: usize) -> SubtrActorResult<()> {
+        self.last_processed_frame_index = Some(index);
         self.actor_state.process_frame(frame, index)?;
         self.update_game_type_details();
         self.update_mappings(frame)?;
@@ -927,6 +927,7 @@ impl<'a> ReplayProcessor<'a> {
         self.failed_demolishes.clear();
         self.demolish_format = None;
         self.kickoff_phase_active_last_frame = false;
+        self.last_processed_frame_index = None;
     }
 }
 

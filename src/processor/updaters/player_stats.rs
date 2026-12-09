@@ -8,14 +8,10 @@ impl<'a> ReplayProcessor<'a> {
         frame_index: usize,
     ) -> SubtrActorResult<()> {
         self.current_frame_player_stat_events.clear();
-        let match_shots_key = self.get_object_id_for_key(MATCH_SHOTS_KEY).ok().copied();
-        let match_saves_key = self.get_object_id_for_key(MATCH_SAVES_KEY).ok().copied();
-        let match_assists_key = self.get_object_id_for_key(MATCH_ASSISTS_KEY).ok().copied();
-
-        let first_touches = self
-            .get_object_id_for_key(MATCH_FIRST_TOUCHES_KEY)
-            .ok()
-            .copied();
+        let match_shots_key = self.cached_object_ids.match_shots;
+        let match_saves_key = self.cached_object_ids.match_saves;
+        let match_assists_key = self.cached_object_ids.match_assists;
+        let first_touches = self.cached_object_ids.match_first_touches;
 
         for update in &frame.updated_actors {
             if Some(update.object_id) == first_touches {
@@ -78,6 +74,9 @@ impl<'a> ReplayProcessor<'a> {
                 continue;
             }
             let delta = bounded_counter_delta(previous_value.unwrap_or(0), new_value);
+            if delta == 0 {
+                continue;
+            }
             let shot = (kind == PlayerStatEventKind::Shot)
                 .then(|| self.shot_event_metadata(frame.time, &player_id, is_team_0))
                 .flatten();

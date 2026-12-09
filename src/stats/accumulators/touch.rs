@@ -315,6 +315,38 @@ impl TouchStats {
         self.labeled_possession_counts = self.complete_labeled_possession_counts();
         self
     }
+
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        self.touch_count = other.touch_count;
+        self.control_touch_count = other.control_touch_count;
+        self.medium_hit_count = other.medium_hit_count;
+        self.hard_hit_count = other.hard_hit_count;
+        self.aerial_touch_count = other.aerial_touch_count;
+        self.high_aerial_touch_count = other.high_aerial_touch_count;
+        self.wall_touch_count = other.wall_touch_count;
+        self.first_touch_count = other.first_touch_count;
+        self.is_last_touch = other.is_last_touch;
+        self.last_touch_time = other.last_touch_time;
+        self.last_touch_frame = other.last_touch_frame;
+        self.time_since_last_touch = other.time_since_last_touch;
+        self.frames_since_last_touch = other.frames_since_last_touch;
+        self.last_ball_speed_change = other.last_ball_speed_change;
+        self.max_ball_speed_change = other.max_ball_speed_change;
+        self.cumulative_ball_speed_change = other.cumulative_ball_speed_change;
+        self.total_ball_travel_distance = other.total_ball_travel_distance;
+        self.total_ball_advance_distance = other.total_ball_advance_distance;
+        self.total_ball_retreat_distance = other.total_ball_retreat_distance;
+        self.labeled_touch_counts
+            .copy_from(&other.labeled_touch_counts);
+        self.labeled_action_counts
+            .copy_from(&other.labeled_action_counts);
+        self.labeled_possession_counts
+            .copy_from(&other.labeled_possession_counts);
+        self.touch_counts_by_role
+            .copy_from(&other.touch_counts_by_role);
+        self.touch_counts_by_play_depth
+            .copy_from(&other.touch_counts_by_play_depth);
+    }
 }
 
 /// Accumulates touch stats over the replay from touch events.
@@ -331,6 +363,19 @@ impl TouchStatsAccumulator {
 
     pub fn player_stats(&self) -> &HashMap<PlayerId, TouchStats> {
         &self.player_stats
+    }
+
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        self.player_stats
+            .retain(|player_id, _| other.player_stats.contains_key(player_id));
+        for (player_id, src) in &other.player_stats {
+            if let Some(dst) = self.player_stats.get_mut(player_id) {
+                dst.copy_from(src);
+            } else {
+                self.player_stats.insert(player_id.clone(), src.clone());
+            }
+        }
+        self.set_current_last_touch_player_ref(other.current_last_touch_player.as_ref());
     }
 
     pub fn begin_sample(&mut self, frame: &FrameInfo) {
@@ -360,7 +405,11 @@ impl TouchStatsAccumulator {
         let possession = event.tag("possession");
         let first_touch = event.tag("reception") == Some("first_touch");
 
-        let stats = self.player_stats.entry(event.player.clone()).or_default();
+        let stats = if let Some(stats) = self.player_stats.get_mut(&event.player) {
+            stats
+        } else {
+            self.player_stats.entry(event.player.clone()).or_default()
+        };
         stats.touch_count += 1;
         match height_band {
             "low_air" => stats.aerial_touch_count += 1,
@@ -416,11 +465,17 @@ impl TouchStatsAccumulator {
             stats.total_ball_advance_distance += movement.advance_distance;
             stats.total_ball_retreat_distance += movement.retreat_distance;
         }
-        self.current_last_touch_player = Some(event.player.clone());
+        self.set_current_last_touch_player_ref(Some(&event.player));
     }
 
     pub fn set_current_last_touch_player(&mut self, player: Option<PlayerId>) {
         self.current_last_touch_player = player;
+    }
+
+    pub(crate) fn set_current_last_touch_player_ref(&mut self, player: Option<&PlayerId>) {
+        if self.current_last_touch_player.as_ref() != player {
+            self.current_last_touch_player = player.cloned();
+        }
     }
 
     pub fn restore_current_last_touch_marker(&mut self) {

@@ -121,15 +121,19 @@ fn positioning_excludes_nonfinite_candidates_from_proximity_ranking() {
 
 #[test]
 fn proximity_debouncer_drops_nonfinite_current_candidate() {
+    let player_one = boxcars::RemoteId::Steam(1);
+    let player_two = boxcars::RemoteId::Steam(2);
     for invalid in [f32::NAN, f32::from_bits(0xffc0_0000), f32::INFINITY] {
         let mut selector = ClosestToBallDebouncer::default();
         let mut candidates = vec![
             ClosestToBallCandidate {
-                player_id: boxcars::RemoteId::Steam(1),
+                player_idx: 0,
+                player_id: &player_one,
                 distance: 1.0,
             },
             ClosestToBallCandidate {
-                player_id: boxcars::RemoteId::Steam(2),
+                player_idx: 1,
+                player_id: &player_two,
                 distance: 2.0,
             },
         ];

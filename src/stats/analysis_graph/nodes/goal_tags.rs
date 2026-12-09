@@ -2,6 +2,51 @@ use super::*;
 use crate::stats::calculators::*;
 use crate::*;
 
+const GOAL_TOUCH_DIRTY_WINDOW_SECONDS: f32 = 0.1;
+
+trait GoalTagDependencyChanges {
+    fn changed_for_goals(&self, goals: &MatchStatsCalculator) -> bool;
+}
+
+impl GoalTagDependencyChanges for TouchCalculator {
+    fn changed_for_goals(&self, goals: &MatchStatsCalculator) -> bool {
+        let Some(changed_time) = self.earliest_changed_time() else {
+            return false;
+        };
+        goals
+            .goal_context_events()
+            .iter()
+            .any(|goal| changed_time <= goal.time + GOAL_TOUCH_DIRTY_WINDOW_SECONDS)
+    }
+}
+
+macro_rules! impl_events_changed_for_goals {
+    ($($ty:ty),* $(,)?) => {
+        $(
+            impl GoalTagDependencyChanges for $ty {
+                fn changed_for_goals(&self, _goals: &MatchStatsCalculator) -> bool {
+                    self.events_changed()
+                }
+            }
+        )*
+    };
+}
+
+impl_events_changed_for_goals!(
+    KickoffCalculator,
+    FlickCalculator,
+    CeilingShotCalculator,
+    DoubleTapCalculator,
+    PinchCalculator,
+    OneTimerCalculator,
+    PassCalculator,
+    AirDribbleCalculator,
+    BumpCalculator,
+    DemoCalculator,
+    DodgeResetCalculator,
+    HalfVolleyCalculator,
+);
+
 macro_rules! goal_tag_node {
     ($node:ident, $calculator:ident, $name:literal) => {
         pub struct $node {
@@ -37,7 +82,9 @@ macro_rules! goal_tag_node {
 
             fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
                 let goals = ctx.get::<MatchStatsCalculator>()?;
-                if self.initialized && !goals.goal_contexts_changed() {
+                if self.initialized
+                    && (goals.goal_context_events().is_empty() || !goals.goal_contexts_changed())
+                {
                     self.calculator.begin_update();
                     return Ok(());
                 }
@@ -99,9 +146,15 @@ macro_rules! mechanic_goal_tag_node {
 
             fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
                 let goals = ctx.get::<MatchStatsCalculator>()?;
+                if self.initialized && goals.goal_context_events().is_empty() {
+                    self.calculator.begin_update();
+                    return Ok(());
+                }
                 let mechanics = ctx.get::<$dependency_type>()?;
-                if self.initialized && !goals.goal_contexts_changed() && !mechanics.events_changed()
-                    $(&& !ctx.get::<$extra_dependency_type>()?.events_changed())?
+                if self.initialized
+                    && !goals.goal_contexts_changed()
+                    && !mechanics.changed_for_goals(goals)
+                    $(&& !ctx.get::<$extra_dependency_type>()?.changed_for_goals(goals))?
                 {
                     self.calculator.begin_update();
                     return Ok(());
@@ -232,12 +285,16 @@ mechanic_goal_tag_node!(
 
 pub struct HighAerialGoalNode {
     calculator: HighAerialGoalCalculator,
+    initialized: bool,
+    open_covered_goal_last_frame: bool,
 }
 
 impl HighAerialGoalNode {
     pub fn new() -> Self {
         Self {
             calculator: HighAerialGoalCalculator::new(),
+            initialized: false,
+            open_covered_goal_last_frame: false,
         }
     }
 }
@@ -264,105 +321,62 @@ impl AnalysisNode for HighAerialGoalNode {
     }
 
     fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-        self.calculator.update(
-            ctx.get::<MatchStatsCalculator>()?,
-            ctx.get::<TouchCalculator>()?,
-            ctx.get::<PossessionCalculator>()?,
-        )
-    }
-
-    fn state(&self) -> &Self::State {
-        &self.calculator
-    }
-}
-
-pub struct FlipResetGoalNode {
-    calculator: FlipResetGoalCalculator,
-}
-
-impl FlipResetGoalNode {
-    pub fn new() -> Self {
-        Self {
-            calculator: FlipResetGoalCalculator::new(),
+        let goals = ctx.get::<MatchStatsCalculator>()?;
+        if self.initialized && goals.goal_context_events().is_empty() {
+            self.open_covered_goal_last_frame = false;
+            self.calculator.begin_update();
+            return Ok(());
         }
-    }
-}
-
-impl Default for FlipResetGoalNode {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl AnalysisNode for FlipResetGoalNode {
-    type State = FlipResetGoalCalculator;
-
-    fn name(&self) -> &'static str {
-        "flip_reset_goal"
-    }
-
-    fn dependencies(&self) -> NodeDependencies {
-        vec![
-            match_stats_dependency(),
-            dodge_reset_dependency(),
-            touch_dependency(),
-        ]
-    }
-
-    fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-        self.calculator.update(
-            ctx.get::<MatchStatsCalculator>()?,
-            ctx.get::<DodgeResetCalculator>()?,
-            ctx.get::<TouchCalculator>()?,
-        )
-    }
-
-    fn state(&self) -> &Self::State {
-        &self.calculator
-    }
-}
-
-/// Tags goals scored via a half-volley by joining match-stats goals with half-volley events.
-pub struct HalfVolleyGoalNode {
-    calculator: HalfVolleyGoalCalculator,
-}
-
-impl HalfVolleyGoalNode {
-    pub fn new() -> Self {
-        Self {
-            calculator: HalfVolleyGoalCalculator::new(),
+        let touch = ctx.get::<TouchCalculator>()?;
+        let possession = ctx.get::<PossessionCalculator>()?;
+        let max_goal_frame = goals
+            .goal_context_events()
+            .iter()
+            .map(|goal| goal.frame)
+            .max();
+        let open_covers_goal = max_goal_frame.is_some_and(|goal_frame| {
+            possession
+                .earliest_open_event_frame()
+                .is_some_and(|open_frame| open_frame <= goal_frame)
+        });
+        let dirty = !self.initialized
+            || goals.goal_contexts_changed()
+            || touch.changed_for_goals(goals)
+            || possession.events_changed()
+            || open_covers_goal
+            || self.open_covered_goal_last_frame;
+        self.open_covered_goal_last_frame = open_covers_goal;
+        if !dirty {
+            self.calculator.begin_update();
+            return Ok(());
         }
-    }
-}
-
-impl Default for HalfVolleyGoalNode {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl AnalysisNode for HalfVolleyGoalNode {
-    type State = HalfVolleyGoalCalculator;
-
-    fn name(&self) -> &'static str {
-        "half_volley_goal"
-    }
-
-    fn dependencies(&self) -> NodeDependencies {
-        vec![match_stats_dependency(), half_volley_dependency()]
-    }
-
-    fn evaluate(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
-        self.calculator.update(
-            ctx.get::<MatchStatsCalculator>()?,
-            ctx.get::<HalfVolleyCalculator>()?,
-        )
+        self.calculator.update(goals, touch, possession)?;
+        self.initialized = true;
+        Ok(())
     }
 
     fn state(&self) -> &Self::State {
         &self.calculator
     }
 }
+
+mechanic_goal_tag_node!(
+    FlipResetGoalNode,
+    FlipResetGoalCalculator,
+    "flip_reset_goal",
+    dodge_reset_dependency,
+    DodgeResetCalculator,
+    touch_dependency,
+    TouchCalculator
+);
+
+mechanic_goal_tag_node!(
+    HalfVolleyGoalNode,
+    HalfVolleyGoalCalculator,
+    "half_volley_goal",
+    half_volley_dependency,
+    HalfVolleyCalculator
+);
 
 pub(crate) fn boxed_aerial_goal() -> Box<dyn AnalysisNodeDyn> {
     Box::new(AerialGoalNode::new())

@@ -120,6 +120,94 @@ pub trait ProcessorView {
     fn current_frame_dodge_refreshed_events(&self) -> &[DodgeRefreshedEvent];
     fn current_frame_player_stat_events(&self) -> &[PlayerStatEvent];
     fn current_frame_goal_events(&self) -> &[GoalEvent];
+
+    /// Builds [`GameplayState`] for the current frame.
+    ///
+    /// Default implementation delegates to the individual getter methods.
+    fn build_gameplay_state(&self) -> crate::stats::calculators::GameplayState {
+        let team_scores = self.get_team_scores().ok();
+        let possession_team_is_team_0 =
+            self.get_ball_hit_team_num()
+                .ok()
+                .and_then(|team_num| match team_num {
+                    0 => Some(true),
+                    1 => Some(false),
+                    _ => None,
+                });
+        let scored_on_team_is_team_0 =
+            self.get_scored_on_team_num()
+                .ok()
+                .and_then(|team_num| match team_num {
+                    0 => Some(true),
+                    1 => Some(false),
+                    _ => None,
+                });
+        crate::stats::calculators::GameplayState {
+            game_state: self.get_game_state(),
+            ball_has_been_hit: self.get_ball_has_been_hit().ok(),
+            kickoff_countdown_time: self.get_replicated_game_state_time_remaining().ok(),
+            team_zero_score: team_scores.map(|scores| scores.0),
+            team_one_score: team_scores.map(|scores| scores.1),
+            possession_team_is_team_0,
+            scored_on_team_is_team_0,
+            current_in_game_team_player_counts: self.current_in_game_team_player_counts(),
+        }
+    }
+
+    /// Builds [`PlayerFrameState`] and [`PlayerControlState`] for the current frame.
+    ///
+    /// Default implementation delegates to the individual per-player getter methods.
+    fn build_player_frame_and_control_states(
+        &self,
+        current_time: f32,
+    ) -> (
+        crate::stats::calculators::PlayerFrameState,
+        crate::stats::calculators::PlayerControlState,
+    ) {
+        let mut players = Vec::new();
+        let mut controls = HashMap::default();
+        for player_id in self.iter_player_ids_in_order() {
+            let dodge_active = self.get_dodge_active(player_id).unwrap_or(0) % 2 == 1;
+            controls.insert(
+                player_id.clone(),
+                crate::stats::calculators::PlayerControlSample {
+                    double_jump_active: self.get_double_jump_active(player_id).unwrap_or(0) % 2
+                        == 1,
+                    dodge_active,
+                },
+            );
+            let Ok(is_team_0) = self.get_player_is_team_0(player_id) else {
+                continue;
+            };
+            players.push(crate::stats::calculators::PlayerSample {
+                player_id: player_id.clone(),
+                is_team_0,
+                hitbox: self.get_player_car_hitbox(player_id),
+                rigid_body: self
+                    .get_interpolated_player_rigid_body(player_id, current_time, 0.0)
+                    .ok()
+                    .filter(|rigid_body| !rigid_body.sleeping),
+                boost_amount: self.get_player_boost_level(player_id).ok(),
+                last_boost_amount: self.get_player_last_boost_level(player_id).ok(),
+                boost_active: self.get_boost_active(player_id).unwrap_or(0) % 2 == 1,
+                dodge_active,
+                dodge_torque: self
+                    .get_dodge_torque(player_id)
+                    .ok()
+                    .map(|(x, y, z)| glam::Vec3::new(x, y, z)),
+                powerslide_active: self.get_powerslide_active(player_id).unwrap_or(false),
+                match_goals: self.get_player_match_goals(player_id).ok(),
+                match_assists: self.get_player_match_assists(player_id).ok(),
+                match_saves: self.get_player_match_saves(player_id).ok(),
+                match_shots: self.get_player_match_shots(player_id).ok(),
+                match_score: self.get_player_match_score(player_id).ok(),
+            });
+        }
+        (
+            crate::stats::calculators::PlayerFrameState { players },
+            crate::stats::calculators::PlayerControlState { players: controls },
+        )
+    }
 }
 
 impl ProcessorView for ReplayProcessor<'_> {
@@ -407,5 +495,19 @@ impl ProcessorView for ReplayProcessor<'_> {
 
     fn current_frame_goal_events(&self) -> &[GoalEvent] {
         ReplayProcessor::current_frame_goal_events(self)
+    }
+
+    fn build_gameplay_state(&self) -> crate::stats::calculators::GameplayState {
+        ReplayProcessor::build_gameplay_state(self)
+    }
+
+    fn build_player_frame_and_control_states(
+        &self,
+        current_time: f32,
+    ) -> (
+        crate::stats::calculators::PlayerFrameState,
+        crate::stats::calculators::PlayerControlState,
+    ) {
+        ReplayProcessor::build_player_frame_and_control_states(self, current_time)
     }
 }

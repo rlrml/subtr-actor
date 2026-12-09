@@ -837,7 +837,7 @@ fn closest_point_on_oriented_box(point: glam::Vec3, hitbox: OrientedCarHitbox) -
     closest
 }
 
-fn segment_segment_closest_points(
+fn segment_segment_closest_points_sq(
     left_start: glam::Vec3,
     left_end: glam::Vec3,
     right_start: glam::Vec3,
@@ -875,7 +875,7 @@ fn segment_segment_closest_points(
     let left_closest = left_start + left_delta * left_t;
     let right_closest = right_start + right_delta * right_t;
     (
-        (left_closest - right_closest).length(),
+        (left_closest - right_closest).length_squared(),
         left_closest,
         right_closest,
     )
@@ -997,39 +997,42 @@ fn oriented_box_contact(
         return None;
     }
 
-    let mut best_distance = f32::INFINITY;
+    let mut best_distance_sq = f32::INFINITY;
     let mut best_left_point = left.center;
     let mut best_right_point = right.center;
 
     for corner in left_corners {
         let closest = closest_point_on_oriented_box(corner, right);
-        let distance = (corner - closest).length();
-        if distance < best_distance {
-            best_distance = distance;
+        let distance_sq = (corner - closest).length_squared();
+        if distance_sq < best_distance_sq {
+            best_distance_sq = distance_sq;
             best_left_point = corner;
             best_right_point = closest;
         }
     }
     for corner in right_corners {
         let closest = closest_point_on_oriented_box(corner, left);
-        let distance = (corner - closest).length();
-        if distance < best_distance {
-            best_distance = distance;
+        let distance_sq = (corner - closest).length_squared();
+        if distance_sq < best_distance_sq {
+            best_distance_sq = distance_sq;
             best_left_point = closest;
             best_right_point = corner;
         }
     }
-    for (left_start, left_end) in left.edge_segments() {
-        for (right_start, right_end) in right.edge_segments() {
-            let (distance, left_closest, right_closest) =
-                segment_segment_closest_points(left_start, left_end, right_start, right_end);
-            if distance < best_distance {
-                best_distance = distance;
+    let left_edges = left.edge_segments();
+    let right_edges = right.edge_segments();
+    for (left_start, left_end) in left_edges {
+        for (right_start, right_end) in right_edges {
+            let (distance_sq, left_closest, right_closest) =
+                segment_segment_closest_points_sq(left_start, left_end, right_start, right_end);
+            if distance_sq < best_distance_sq {
+                best_distance_sq = distance_sq;
                 best_left_point = left_closest;
                 best_right_point = right_closest;
             }
         }
     }
+    let best_distance = best_distance_sq.sqrt();
 
     if !best_distance.is_finite() || !best_left_point.is_finite() || !best_right_point.is_finite() {
         return None;

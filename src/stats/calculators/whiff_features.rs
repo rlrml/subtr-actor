@@ -279,13 +279,29 @@ impl WhiffHistory {
             let position = vec_to_glam(&body.location);
             let rotation = quat_to_glam(&body.rotation);
             let (contact_gap, hitbox_distance, local_ball) = match ball_position {
-                Some(ball_position) => (
-                    car_hitbox_ball_contact_gap(ball_position, body, player.hitbox)
-                        .map_or(f64::NAN, f64::from),
-                    car_hitbox_distance(ball_position, body, player.hitbox)
-                        .map_or(f64::NAN, f64::from),
-                    dvec(rotation.inverse() * (ball_position - position)),
-                ),
+                Some(ball_position) => {
+                    let (contact_gap, hitbox_distance) =
+                        match car_hitbox_contact_estimate(ball_position, body, player.hitbox) {
+                            Some(estimate) => (
+                                f64::from(
+                                    contact_estimate_ball_shape_gap(
+                                        &BallShape::STANDARD,
+                                        &estimate,
+                                        body,
+                                        player.hitbox,
+                                    )
+                                    .max(0.0),
+                                ),
+                                f64::from(estimate.distance),
+                            ),
+                            None => (f64::NAN, f64::NAN),
+                        };
+                    (
+                        contact_gap,
+                        hitbox_distance,
+                        dvec(rotation.inverse() * (ball_position - position)),
+                    )
+                }
                 None => (f64::NAN, f64::NAN, NAN3),
             };
             samples[slot] = Some(WhiffPlayerSample {
@@ -347,14 +363,12 @@ impl WhiffHistory {
         if !frame.live || !gap.is_finite() || gap > CANDIDATE_MAX_GAP {
             return Some(false);
         }
-        let window = self.window(
-            frame.time - CANDIDATE_HALF_WINDOW_SECONDS,
-            frame.time + CANDIDATE_HALF_WINDOW_SECONDS,
-        );
         Some(
-            window
-                .into_iter()
-                .all(|f| f.gap(slot).is_nan() || f.gap(slot) >= gap),
+            self.window_iter(
+                frame.time - CANDIDATE_HALF_WINDOW_SECONDS,
+                frame.time + CANDIDATE_HALF_WINDOW_SECONDS,
+            )
+            .all(|f| f.gap(slot).is_nan() || f.gap(slot) >= gap),
         )
     }
 
@@ -375,11 +389,10 @@ impl WhiffHistory {
             .map(|(_, touch_slot)| self.slots[touch_slot].0.clone())
     }
 
-    fn window(&self, start: f64, end: f64) -> Vec<&WhiffHistoryFrame> {
+    fn window_iter(&self, start: f64, end: f64) -> impl Iterator<Item = &WhiffHistoryFrame> {
         self.frames
             .iter()
-            .filter(|f| f.time >= start && f.time <= end)
-            .collect()
+            .filter(move |f| f.time >= start && f.time <= end)
     }
 }
 

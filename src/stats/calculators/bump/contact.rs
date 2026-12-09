@@ -96,27 +96,84 @@ pub(super) fn front_bumper_alignment(
     0.55 * local_x_norm + 0.45 * nose_dot
 }
 
+/// Upper bound on the distance from a car's rigid-body origin to any point on
+/// its oriented hitbox.
+#[inline]
+pub(super) fn hitbox_origin_bounding_radius(hitbox: CarHitbox) -> f32 {
+    glam::Vec3::new(hitbox.offset, 0.0, hitbox.elevation).length()
+        + glam::Vec3::new(hitbox.length * 0.5, hitbox.width * 0.5, hitbox.height * 0.5).length()
+}
+
+#[inline]
+fn hermite_position(
+    p0: glam::Vec3,
+    p1: glam::Vec3,
+    m0: glam::Vec3,
+    m1: glam::Vec3,
+    u: f32,
+) -> glam::Vec3 {
+    let u2 = u * u;
+    let u3 = u2 * u;
+    let h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
+    let h10 = u3 - 2.0 * u2 + u;
+    let h01 = -2.0 * u3 + 3.0 * u2;
+    let h11 = u3 - u2;
+    h00 * p0 + h10 * m0 + h01 * p1 + h11 * m1
+}
+
 /// Fast bounding-sphere broadphase check run before hashing/cloning `PlayerId`s
-/// or executing OBB swept queries.
+/// or executing OBB swept queries. Returns `false` only when neither the linear
+/// sweep nor the cubic Hermite fallback in [`swept_car_hitbox_contact`] can
+/// possibly reach a surface gap `<= max_gap`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn broadphase_could_contact(
     left_prev: &boxcars::RigidBody,
     left_curr: &boxcars::RigidBody,
+    left_hitbox: CarHitbox,
     right_prev: &boxcars::RigidBody,
     right_curr: &boxcars::RigidBody,
+    right_hitbox: CarHitbox,
     dt: f32,
+    max_gap: f32,
 ) -> bool {
     let p_l0 = vec_to_glam(&left_prev.location);
     let p_l1 = vec_to_glam(&left_curr.location);
     let p_r0 = vec_to_glam(&right_prev.location);
     let p_r1 = vec_to_glam(&right_curr.location);
 
-    let mid_dist = ((p_l0 + p_l1) * 0.5 - (p_r0 + p_r1) * 0.5).length();
-    let max_step = (p_l1 - p_l0).length() + (p_r1 - p_r0).length();
-    let vel_margin = (rigid_body_velocity(left_prev).length()
-        + rigid_body_velocity(right_prev).length())
-        * dt
-        * 0.5;
-    mid_dist <= 260.0 + max_step + vel_margin
+    let r_sum = hitbox_origin_bounding_radius(left_hitbox)
+        + hitbox_origin_bounding_radius(right_hitbox)
+        + 1.0;
+    let d0 = p_l0 - p_r0;
+    let dd = (p_l1 - p_l0) - (p_r1 - p_r0);
+    let dd_sq = dd.length_squared();
+    let t_star = if dd_sq > 1e-12 {
+        (-d0.dot(dd) / dd_sq).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let min_lin_dist = (d0 + dd * t_star).length();
+    let lin_gap_lb = min_lin_dist - r_sum;
+    if !lin_gap_lb.is_finite() || lin_gap_lb <= max_gap {
+        return true;
+    }
+    // Hermite fallback only runs when linear `best_gap <= 90.0` and `dt > 0.015`.
+    if lin_gap_lb <= 90.0 && dt > 0.015 {
+        let ml0 = rigid_body_velocity(left_prev) * dt;
+        let ml1 = rigid_body_velocity(left_curr) * dt;
+        let mr0 = rigid_body_velocity(right_prev) * dt;
+        let mr1 = rigid_body_velocity(right_curr) * dt;
+        let threshold_sq = (r_sum + max_gap).max(0.0).powi(2);
+        for u in [0.25_f32, 0.5, 0.75] {
+            let pl = hermite_position(p_l0, p_l1, ml0, ml1, u);
+            let pr = hermite_position(p_r0, p_r1, mr0, mr1, u);
+            let dist_sq = (pl - pr).length_squared();
+            if !dist_sq.is_finite() || dist_sq <= threshold_sq {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Sweeps two oriented car hitboxes across `[prev_time, curr_time]` using linear
@@ -134,26 +191,50 @@ pub(super) fn swept_car_hitbox_contact(
     prev_time: f32,
     dt: f32,
 ) -> Option<SweptContactResult> {
+    let p_l0 = vec_to_glam(&left_previous.location);
+    let p_l1 = vec_to_glam(&left_current.location);
+    let q_l0 = quat_to_glam(&left_previous.rotation);
+    let q_l1 = quat_to_glam(&left_current.rotation);
+    let p_r0 = vec_to_glam(&right_previous.location);
+    let p_r1 = vec_to_glam(&right_current.location);
+    let q_r0 = quat_to_glam(&right_previous.rotation);
+    let q_r1 = quat_to_glam(&right_current.rotation);
+    let r_sum = hitbox_origin_bounding_radius(left_hitbox)
+        + hitbox_origin_bounding_radius(right_hitbox)
+        + 1.0;
+
     let mut best_gap = f32::INFINITY;
     let mut best_fraction = 1.0_f32;
     let mut best_left = *left_current;
     let mut best_right = *right_current;
     let mut best_contact = None;
-    let mut last_separated: Option<(
-        f32,
-        boxcars::RigidBody,
-        boxcars::RigidBody,
-        crate::CarHitboxPairContact,
-    )> = None;
+    enum LastSeparated {
+        Evaluated(f32, crate::CarHitboxPairContact),
+        Deferred(f32),
+    }
+    let mut last_separated: Option<LastSeparated> = None;
 
     for sample_index in 0..=BUMP_CONTACT_GAP_SAMPLES {
         let fraction = sample_index as f32 / BUMP_CONTACT_GAP_SAMPLES as f32;
-        let left_sample = interpolate_rigid_body_linear(left_previous, left_current, fraction);
-        let right_sample = interpolate_rigid_body_linear(right_previous, right_current, fraction);
+        let pos_l = p_l0.lerp(p_l1, fraction);
+        let pos_r = p_r0.lerp(p_r1, fraction);
+        let gap_lb = (pos_l - pos_r).length() - r_sum;
+        if best_gap.is_finite() && gap_lb.is_finite() && gap_lb >= best_gap {
+            // `best_gap > 0.0` (we break as soon as `best_gap <= 0.0`), so this
+            // sample is guaranteed separated and strictly worse than `best_gap`.
+            last_separated = Some(LastSeparated::Deferred(fraction));
+            continue;
+        }
+        let mut left_sample = *left_current;
+        left_sample.location = glam_to_vec(&pos_l);
+        left_sample.rotation = glam_to_quat(&q_l0.slerp(q_l1, fraction));
+        let mut right_sample = *right_current;
+        right_sample.location = glam_to_vec(&pos_r);
+        right_sample.rotation = glam_to_quat(&q_r0.slerp(q_r1, fraction));
         let contact =
             car_hitbox_pair_contact(&left_sample, left_hitbox, &right_sample, right_hitbox)?;
         if contact.gap > 0.0 {
-            last_separated = Some((fraction, left_sample, right_sample, contact));
+            last_separated = Some(LastSeparated::Evaluated(fraction, contact));
         }
         if contact.gap < best_gap {
             best_gap = contact.gap;
@@ -165,7 +246,17 @@ pub(super) fn swept_car_hitbox_contact(
                 // Bisect between the last separated sub-step and first overlap so
                 // sub-frame contact time and contact normal reflect exact first touch
                 // (avoiding deep-overlap thin-box Z-axis SAT flips).
-                if let Some((mut lo_f, mut lo_l, mut lo_r, mut lo_c)) = last_separated {
+                let resolved_separated = match last_separated {
+                    Some(LastSeparated::Evaluated(f, c)) => Some((f, c)),
+                    Some(LastSeparated::Deferred(f)) => {
+                        let sep_l = interpolate_rigid_body_linear(left_previous, left_current, f);
+                        let sep_r = interpolate_rigid_body_linear(right_previous, right_current, f);
+                        car_hitbox_pair_contact(&sep_l, left_hitbox, &sep_r, right_hitbox)
+                            .map(|c| (f, c))
+                    }
+                    None => None,
+                };
+                if let Some((mut lo_f, mut lo_c)) = resolved_separated {
                     let mut hi_f = fraction;
                     for _ in 0..4 {
                         let mid_f = 0.5 * (lo_f + hi_f);
@@ -178,8 +269,6 @@ pub(super) fn swept_car_hitbox_contact(
                         {
                             if mid_c.gap > 0.0 {
                                 lo_f = mid_f;
-                                lo_l = mid_l;
-                                lo_r = mid_r;
                                 lo_c = mid_c;
                             } else {
                                 hi_f = mid_f;
@@ -196,7 +285,6 @@ pub(super) fn swept_car_hitbox_contact(
                         c.normal_left_to_right = lo_c.normal_left_to_right;
                         c.left_point = lo_c.left_point;
                         c.right_point = lo_c.right_point;
-                        let _ = (lo_l, lo_r);
                     }
                 }
                 break;
@@ -207,11 +295,23 @@ pub(super) fn swept_car_hitbox_contact(
     // If linear interpolation saw a near miss (possible mid-frame bounce cutting
     // the corner), also sample cubic Hermite motion using pre/post velocities.
     if best_gap > 1.0 && best_gap <= 90.0 && dt > 0.015 {
+        let ml0 = rigid_body_velocity(left_previous) * dt;
+        let ml1 = rigid_body_velocity(left_current) * dt;
+        let mr0 = rigid_body_velocity(right_previous) * dt;
+        let mr1 = rigid_body_velocity(right_current) * dt;
         for fraction in [0.25_f32, 0.5, 0.75] {
-            let left_sample =
-                interpolate_rigid_body_hermite(left_previous, left_current, fraction, dt);
-            let right_sample =
-                interpolate_rigid_body_hermite(right_previous, right_current, fraction, dt);
+            let pos_l = hermite_position(p_l0, p_l1, ml0, ml1, fraction);
+            let pos_r = hermite_position(p_r0, p_r1, mr0, mr1, fraction);
+            let gap_lb = (pos_l - pos_r).length() - r_sum;
+            if gap_lb.is_finite() && gap_lb >= best_gap {
+                continue;
+            }
+            let mut left_sample = *left_current;
+            left_sample.location = glam_to_vec(&pos_l);
+            left_sample.rotation = glam_to_quat(&q_l0.slerp(q_l1, fraction));
+            let mut right_sample = *right_current;
+            right_sample.location = glam_to_vec(&pos_r);
+            right_sample.rotation = glam_to_quat(&q_r0.slerp(q_r1, fraction));
             if let Some(contact) =
                 car_hitbox_pair_contact(&left_sample, left_hitbox, &right_sample, right_hitbox)
                 && contact.gap < best_gap
@@ -228,13 +328,8 @@ pub(super) fn swept_car_hitbox_contact(
     let contact = best_contact?;
     let pos_a = vec_to_glam(&best_left.location);
     let pos_b = vec_to_glam(&best_right.location);
-    let normal_a_to_b = orient_contact_normal(
-        contact.normal_left_to_right,
-        vec_to_glam(&left_previous.location),
-        vec_to_glam(&right_previous.location),
-        pos_a,
-        pos_b,
-    )?;
+    let normal_a_to_b =
+        orient_contact_normal(contact.normal_left_to_right, p_l0, p_r0, pos_a, pos_b)?;
 
     Some(SweptContactResult {
         min_gap: best_gap,
@@ -395,35 +490,6 @@ fn interpolate_rigid_body_linear(
     let mut interpolated = *current;
     interpolated.location = glam_to_vec(&previous_position.lerp(current_position, fraction));
     interpolated.rotation = glam_to_quat(&previous_rotation.slerp(current_rotation, fraction));
-    interpolated
-}
-
-fn interpolate_rigid_body_hermite(
-    previous: &boxcars::RigidBody,
-    current: &boxcars::RigidBody,
-    u: f32,
-    dt: f32,
-) -> boxcars::RigidBody {
-    let u = u.clamp(0.0, 1.0);
-    let p0 = vec_to_glam(&previous.location);
-    let p1 = vec_to_glam(&current.location);
-    let m0 = rigid_body_velocity(previous) * dt;
-    let m1 = rigid_body_velocity(current) * dt;
-
-    let u2 = u * u;
-    let u3 = u2 * u;
-    let h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
-    let h10 = u3 - 2.0 * u2 + u;
-    let h01 = -2.0 * u3 + 3.0 * u2;
-    let h11 = u3 - u2;
-    let pos = h00 * p0 + h10 * m0 + h01 * p1 + h11 * m1;
-
-    let previous_rotation = quat_to_glam(&previous.rotation);
-    let current_rotation = quat_to_glam(&current.rotation);
-
-    let mut interpolated = *current;
-    interpolated.location = glam_to_vec(&pos);
-    interpolated.rotation = glam_to_quat(&previous_rotation.slerp(current_rotation, u));
     interpolated
 }
 

@@ -171,6 +171,36 @@ fn touch_event_score(event: &TouchEvent) -> f32 {
     )
 }
 
+pub(crate) fn cmp_player_sort_key(left: &PlayerId, right: &PlayerId) -> std::cmp::Ordering {
+    fn tag_and_id(player: &PlayerId) -> (u8, u64) {
+        match player {
+            boxcars::RemoteId::PlayStation(id) => (0, id.online_id),
+            boxcars::RemoteId::PsyNet(id) => (1, id.online_id),
+            boxcars::RemoteId::SplitScreen(id) => (2, u64::from(*id)),
+            boxcars::RemoteId::Steam(id) => (3, *id),
+            boxcars::RemoteId::Switch(id) => (4, id.online_id),
+            boxcars::RemoteId::Xbox(id) => (5, *id),
+            boxcars::RemoteId::QQ(id) => (6, *id),
+            boxcars::RemoteId::Epic(_) => (7, 0),
+            _ => (u8::MAX, 0),
+        }
+    }
+
+    tag_and_id(left)
+        .cmp(&tag_and_id(right))
+        .then_with(|| match (left, right) {
+            (boxcars::RemoteId::PlayStation(a), boxcars::RemoteId::PlayStation(b)) => {
+                a.name.cmp(&b.name)
+            }
+            (boxcars::RemoteId::Epic(a), boxcars::RemoteId::Epic(b)) => a.cmp(b),
+            (boxcars::RemoteId::Steam(_), boxcars::RemoteId::Steam(_))
+            | (boxcars::RemoteId::Xbox(_), boxcars::RemoteId::Xbox(_))
+            | (boxcars::RemoteId::SplitScreen(_), boxcars::RemoteId::SplitScreen(_))
+            | (boxcars::RemoteId::QQ(_), boxcars::RemoteId::QQ(_)) => std::cmp::Ordering::Equal,
+            _ => player_sort_key(left).2.cmp(&player_sort_key(right).2),
+        })
+}
+
 pub(crate) fn player_sort_key(player: &PlayerId) -> (u8, u64, String) {
     match player {
         boxcars::RemoteId::PlayStation(id) => (0, id.online_id, id.name.clone()),

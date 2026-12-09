@@ -868,6 +868,19 @@ impl PossessionCalculator {
         self.events.all()
     }
 
+    pub(crate) fn events_changed(&self) -> bool {
+        self.events.changed()
+    }
+
+    pub(crate) fn earliest_open_event_frame(&self) -> Option<usize> {
+        match (&self.open_event, &self.inactive_pending) {
+            (Some(a), Some(b)) => Some(a.frame.min(b.frame)),
+            (Some(a), None) => Some(a.frame),
+            (None, Some(b)) => Some(b.frame),
+            (None, None) => None,
+        }
+    }
+
     pub fn new_events(&self) -> &[PossessionEvent] {
         self.events.new_events()
     }

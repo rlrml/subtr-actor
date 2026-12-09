@@ -61,10 +61,14 @@ impl PowerslideProjectionState {
         events: &[PowerslideEvent],
         counts_toward_motion: bool,
     ) {
-        let mut started_this_frame = HashSet::default();
+        let mut has_started_this_frame = false;
         for event in events {
-            self.player_teams
-                .insert(event.player.clone(), event.is_team_0);
+            if let Some(team) = self.player_teams.get_mut(&event.player) {
+                *team = event.is_team_0;
+            } else {
+                self.player_teams
+                    .insert(event.player.clone(), event.is_team_0);
+            }
             if event.active {
                 stats.apply_sample(
                     &event.player,
@@ -74,25 +78,35 @@ impl PowerslideProjectionState {
                     frame.dt,
                     counts_toward_motion,
                 );
-                self.active_players.insert(event.player.clone(), true);
-                started_this_frame.insert(event.player.clone());
+                if let Some(active) = self.active_players.get_mut(&event.player) {
+                    *active = true;
+                } else {
+                    self.active_players.insert(event.player.clone(), true);
+                }
+                has_started_this_frame = true;
+            } else if let Some(active) = self.active_players.get_mut(&event.player) {
+                *active = false;
             } else {
                 self.active_players.insert(event.player.clone(), false);
             }
         }
 
-        let active_players = self
-            .active_players
-            .iter()
-            .filter(|(player_id, active)| **active && !started_this_frame.contains(*player_id))
-            .map(|(player_id, _)| player_id.clone())
-            .collect::<Vec<_>>();
-        for player_id in active_players {
-            let Some(is_team_0) = self.player_teams.get(&player_id).copied() else {
+        for (player_id, &active) in &self.active_players {
+            if !active {
+                continue;
+            }
+            if has_started_this_frame
+                && events
+                    .iter()
+                    .any(|event| event.active && &event.player == player_id)
+            {
+                continue;
+            }
+            let Some(is_team_0) = self.player_teams.get(player_id).copied() else {
                 continue;
             };
             stats.apply_sample(
-                &player_id,
+                player_id,
                 is_team_0,
                 true,
                 true,
@@ -131,13 +145,14 @@ struct IncrementalMovementProjection {
 }
 
 impl IncrementalMovementProjection {
-    /// Fold any newly committed events into `base`, then return the published
-    /// snapshot as `base` plus the (bounded) pending overlay.
-    fn project(
+    /// Fold any newly committed events into `base`, then materialize `base`
+    /// plus the (bounded) pending overlay in place into `dst`.
+    fn project_into<'a>(
         &mut self,
         committed: &[MovementEvent],
-        pending: &[MovementEvent],
-    ) -> MovementStatsAccumulator {
+        pending: impl IntoIterator<Item = &'a MovementEvent>,
+        dst: &mut MovementStatsAccumulator,
+    ) {
         for event in committed.get(self.committed_cursor..).unwrap_or(&[]) {
             self.base.apply_event(event);
             #[cfg(test)]
@@ -147,10 +162,20 @@ impl IncrementalMovementProjection {
         }
         self.committed_cursor = committed.len();
 
-        let mut snapshot = self.base.clone();
+        dst.copy_from(&self.base);
         for event in pending {
-            snapshot.apply_event(event);
+            dst.apply_event(event);
         }
+    }
+
+    #[cfg(test)]
+    fn project(
+        &mut self,
+        committed: &[MovementEvent],
+        pending: &[MovementEvent],
+    ) -> MovementStatsAccumulator {
+        let mut snapshot = MovementStatsAccumulator::default();
+        self.project_into(committed, pending.iter(), &mut snapshot);
         snapshot
     }
 }
@@ -251,7 +276,11 @@ struct IncrementalPositioningProjection {
 }
 
 impl IncrementalPositioningProjection {
-    fn project(&mut self, positioning: &PositioningCalculator) -> PositioningStatsAccumulator {
+    fn project_into(
+        &mut self,
+        positioning: &PositioningCalculator,
+        dst: &mut PositioningStatsAccumulator,
+    ) {
         let base = &mut self.base;
         let [
             activity,
@@ -284,32 +313,31 @@ impl IncrementalPositioningProjection {
             base.apply_shadow_defense_event(event);
         }
 
-        let mut snapshot = self.base.clone();
-        for event in positioning.activity_spans().open_events() {
-            snapshot.apply_activity_event(event);
+        dst.copy_from(&self.base);
+        for event in positioning.activity_spans().open_events_slice() {
+            dst.apply_activity_event(event);
         }
-        for event in positioning.field_third_spans().open_events() {
-            snapshot.apply_field_third_event(event);
+        for event in positioning.field_third_spans().open_events_slice() {
+            dst.apply_field_third_event(event);
         }
-        for event in positioning.field_half_spans().open_events() {
-            snapshot.apply_field_half_event(event);
+        for event in positioning.field_half_spans().open_events_slice() {
+            dst.apply_field_half_event(event);
         }
-        for event in positioning.ball_depth_spans().open_events() {
-            snapshot.apply_ball_depth_event(event);
+        for event in positioning.ball_depth_spans().open_events_slice() {
+            dst.apply_ball_depth_event(event);
         }
-        for event in positioning.depth_role_spans().open_events() {
-            snapshot.apply_depth_role_event(event);
+        for event in positioning.depth_role_spans().open_events_slice() {
+            dst.apply_depth_role_event(event);
         }
-        for event in positioning.ball_proximity_spans().open_events() {
-            snapshot.apply_ball_proximity_event(event);
+        for event in positioning.ball_proximity_spans().open_events_slice() {
+            dst.apply_ball_proximity_event(event);
         }
-        for event in positioning.shadow_defense_spans().open_events() {
-            snapshot.apply_shadow_defense_event(event);
+        for event in positioning.shadow_defense_spans().open_events_slice() {
+            dst.apply_shadow_defense_event(event);
         }
         for (player, signal) in positioning.signals() {
-            snapshot.apply_signal(player, signal);
+            dst.apply_signal(player, signal);
         }
-        snapshot
     }
 }
 
@@ -324,7 +352,7 @@ struct IncrementalRotationProjection {
 }
 
 impl IncrementalRotationProjection {
-    fn project(&mut self, rotation: &RotationCalculator) -> RotationStatsAccumulator {
+    fn project_into(&mut self, rotation: &RotationCalculator, dst: &mut RotationStatsAccumulator) {
         let base = self.base.get_or_insert_with(|| {
             RotationStatsAccumulator::with_first_man_stint_end_grace_seconds(
                 rotation.config().first_man_stint_end_grace_seconds,
@@ -339,11 +367,10 @@ impl IncrementalRotationProjection {
         ) {
             base.apply_first_man_change_event(event);
         }
-        let mut snapshot = base.clone();
-        for event in rotation.role_spans().open_events() {
-            snapshot.apply_role_event(event);
+        dst.copy_from(base);
+        for event in rotation.role_spans().open_events_slice() {
+            dst.apply_role_event(event);
         }
-        snapshot
     }
 }
 
@@ -375,6 +402,7 @@ struct IncrementalTouchProjection {
 }
 
 impl IncrementalTouchProjection {
+    #[cfg(test)]
     fn project(
         &mut self,
         events: &[TouchClassificationEvent],
@@ -383,7 +411,13 @@ impl IncrementalTouchProjection {
         live_play: bool,
     ) -> TouchStatsAccumulator {
         self.fold(events, mutable_indices, frame, live_play);
-        self.snapshot(events, frame, live_play)
+        let mut snapshot = TouchStatsAccumulator::default();
+        self.snapshot_into(events, frame, live_play, &mut snapshot);
+        snapshot
+    }
+
+    fn has_pending_work(&self, events_len: usize) -> bool {
+        !self.deferred_indices.is_empty() || self.next_event_index < events_len
     }
 
     fn sample_frame<'a>(&'a self, frame: &'a FrameInfo, live_play: bool) -> &'a FrameInfo {
@@ -391,6 +425,12 @@ impl IncrementalTouchProjection {
             frame
         } else {
             self.last_live_frame.as_ref().unwrap_or(frame)
+        }
+    }
+
+    fn record_live_frame(&mut self, frame: &FrameInfo, live_play: bool) {
+        if live_play {
+            self.last_live_frame = Some(frame.clone());
         }
     }
 
@@ -403,8 +443,9 @@ impl IncrementalTouchProjection {
         frame: &FrameInfo,
         live_play: bool,
     ) {
-        if live_play {
-            self.last_live_frame = Some(frame.clone());
+        self.record_live_frame(frame, live_play);
+        if !self.has_pending_work(events.len()) {
+            return;
         }
         let sample_frame = self.sample_frame(frame, live_play).clone();
         let sample_frame = &sample_frame;
@@ -434,22 +475,22 @@ impl IncrementalTouchProjection {
         self.deferred_indices = still_deferred;
     }
 
-    fn snapshot(
+    fn snapshot_into(
         &self,
         events: &[TouchClassificationEvent],
         frame: &FrameInfo,
         live_play: bool,
-    ) -> TouchStatsAccumulator {
+        dst: &mut TouchStatsAccumulator,
+    ) {
         let sample_frame = self.sample_frame(frame, live_play);
-        let mut snapshot = self.base.clone();
-        snapshot.begin_sample(sample_frame);
+        dst.copy_from(&self.base);
+        dst.begin_sample(sample_frame);
         for &index in &self.deferred_indices {
             if let Some(event) = events.get(index) {
-                snapshot.apply_touch_event(event, sample_frame);
+                dst.apply_touch_event(event, sample_frame);
             }
         }
-        snapshot.set_current_last_touch_player(events.last().map(|event| event.player.clone()));
-        snapshot
+        dst.set_current_last_touch_player_ref(events.last().map(|event| &event.player));
     }
 }
 
@@ -856,24 +897,28 @@ impl StatsProjectionNode {
                 self.territorial_pressure_tracked_time,
             );
             let rotation = ctx.get::<RotationCalculator>()?;
-            self.state.rotation = self.rotation_projection.project(rotation);
+            self.rotation_projection
+                .project_into(rotation, &mut self.state.rotation);
         }
         let rush = ctx.get::<RushCalculator>()?;
         for event in Self::events_since(&mut self.cursors.rush, rush.events()) {
             self.state.rush.apply_event(event);
         }
         let touch = ctx.get::<TouchCalculator>()?;
-        let mutable_touch_indices = touch.mutable_event_indices();
-        if materialize {
-            self.state.touch = self.touch_projection.project(
-                touch.events(),
-                &mutable_touch_indices,
-                frame,
-                live_play,
-            );
-        } else {
+        if self.touch_projection.has_pending_work(touch.events().len()) {
+            let mutable_touch_indices = touch.mutable_event_indices();
             self.touch_projection
                 .fold(touch.events(), &mutable_touch_indices, frame, live_play);
+        } else {
+            self.touch_projection.record_live_frame(frame, live_play);
+        }
+        if materialize {
+            self.touch_projection.snapshot_into(
+                touch.events(),
+                frame,
+                live_play,
+                &mut self.state.touch,
+            );
         }
         let whiff = ctx.get::<WhiffCalculator>()?;
         if live_play {
@@ -942,7 +987,7 @@ impl StatsProjectionNode {
         // mirror its accumulator instead of replaying projected ledger/state events.
         let boost_stats = boost.boost_stats();
         if materialize {
-            self.state.boost = boost_stats.clone();
+            self.state.boost.copy_from(boost_stats);
         }
         if live_play {
             self.check_boost_current_amount_consistency(frame, players, boost_stats);
@@ -965,11 +1010,15 @@ impl StatsProjectionNode {
         }
         if materialize {
             let movement = ctx.get::<MovementCalculator>()?;
-            self.state.movement = self
-                .movement_projection
-                .project(movement.events(), &movement.pending_events());
+            let pending_movement = movement.pending_events_sorted_refs();
+            self.movement_projection.project_into(
+                movement.events(),
+                pending_movement,
+                &mut self.state.movement,
+            );
             let positioning = ctx.get::<PositioningCalculator>()?;
-            self.state.positioning = self.positioning_projection.project(positioning);
+            self.positioning_projection
+                .project_into(positioning, &mut self.state.positioning);
         }
         let powerslide = ctx.get::<PowerslideCalculator>()?;
         let powerslide_events =

@@ -301,6 +301,7 @@ pub struct TouchCalculator {
     arena: ArenaGeometry,
     ball: BallShape,
     events: EventStream<TouchClassificationEvent>,
+    earliest_changed_time: Option<f32>,
     ball_movement: InFlightLedger<PendingTouchBallMovementCredit>,
     active_touch_index_by_player: HashMap<PlayerId, usize>,
     kickoff_contact_seen: bool,
@@ -356,8 +357,15 @@ impl TouchCalculator {
         self.events.all()
     }
 
-    pub(crate) fn events_changed(&self) -> bool {
-        self.events.changed()
+    pub(crate) fn earliest_changed_time(&self) -> Option<f32> {
+        self.earliest_changed_time
+    }
+
+    fn note_changed_time(&mut self, time: f32) {
+        self.earliest_changed_time = Some(match self.earliest_changed_time {
+            Some(current) => current.min(time),
+            None => time,
+        });
     }
 
     pub fn new_events(&self) -> &[TouchClassificationEvent] {
@@ -420,7 +428,9 @@ impl TouchCalculator {
     ) {
         for (pending, _reason) in finalized {
             if let Some(event) = self.events.get_mut(pending.touch_index) {
+                let time = event.time;
                 event.ball_movement = Some(pending.movement.finalized());
+                self.note_changed_time(time);
             }
         }
     }
@@ -649,7 +659,9 @@ impl TouchCalculator {
                 ball_movement: None,
             };
             let touch_index = self.events.len();
+            let event_time = event.time;
             self.events.push(event);
+            self.note_changed_time(event_time);
             self.active_touch_index_by_player
                 .insert(player_id.clone(), touch_index);
             // The dodge byte often lags the hit by a frame or two; if this touch
@@ -693,7 +705,9 @@ impl TouchCalculator {
             return;
         };
         if let Some(event) = self.events.get_mut(resolution.touch_index) {
+            let time = event.time;
             event.set_tag("possession", possession.as_label_value());
+            self.note_changed_time(time);
         }
     }
 
@@ -715,11 +729,14 @@ impl TouchCalculator {
     /// Raise a touch's action tag to `target` only when `target` outranks the
     /// current action, so retroactive upgrades never downgrade a touch's action.
     fn raise_action(&mut self, touch_index: usize, target: TouchAction) {
-        if let Some(event) = self.events.get_mut(touch_index) {
-            let target_label = target.as_label_value();
-            if action_rank(Some(target_label)) > action_rank(event.tag("action")) {
-                event.set_tag("action", target_label);
-            }
+        let target_label = target.as_label_value();
+        let should_raise = self.events.get(touch_index).is_some_and(|event| {
+            action_rank(Some(target_label)) > action_rank(event.tag("action"))
+        });
+        if should_raise && let Some(event) = self.events.get_mut(touch_index) {
+            let time = event.time;
+            event.set_tag("action", target_label);
+            self.note_changed_time(time);
         }
     }
 
@@ -830,7 +847,9 @@ impl TouchCalculator {
         });
         for touch_index in resolved {
             if let Some(event) = self.events.get_mut(touch_index) {
+                let time = event.time;
                 event.set_tag("dodge_state", TouchDodgeState::Dodge.as_label_value());
+                self.note_changed_time(time);
             }
         }
     }
@@ -943,7 +962,9 @@ impl TouchCalculator {
                 pending.movement.clone()
             };
             if let Some(event) = self.events.get_mut(touch_index) {
+                let time = event.time;
                 event.ball_movement = Some(merged);
+                self.note_changed_time(time);
             }
             return;
         }
@@ -955,7 +976,9 @@ impl TouchCalculator {
             self.write_finalized_ball_movement(finalized);
         }
         if let Some(event) = self.events.get_mut(touch_index) {
+            let time = event.time;
             event.ball_movement = Some(movement.clone());
+            self.note_changed_time(time);
         }
         self.ball_movement.arm(PendingTouchBallMovementCredit {
             touch_index,
@@ -1113,6 +1136,7 @@ impl TouchCalculator {
         live_play_state: &LivePlayState,
     ) -> SubtrActorResult<()> {
         self.events.begin_update();
+        self.earliest_changed_time = None;
         // The kickoff contact itself starts live play; a sampled feed can see it
         // before the ball-hit flag that ends the kickoff phase.
         self.kickoff_contact_seen = live_play_state.gameplay_phase

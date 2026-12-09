@@ -45,16 +45,24 @@ pub struct MovementEvent {
 }
 
 impl MovementEvent {
-    fn absorb_sample(&mut self, sample: Self) {
-        self.end_time = sample.time;
-        self.end_frame = sample.frame;
-        self.player_position = sample.player_position;
-        let combined_dt = self.dt + sample.dt;
+    fn absorb_fields(
+        &mut self,
+        time: f32,
+        frame: usize,
+        player_position: Option<[f32; 3]>,
+        dt: f32,
+        speed: f32,
+        distance: f32,
+    ) {
+        self.end_time = time;
+        self.end_frame = frame;
+        self.player_position = player_position;
+        let combined_dt = self.dt + dt;
         if combined_dt > 0.0 {
-            self.speed = (self.speed * self.dt + sample.speed * sample.dt) / combined_dt;
+            self.speed = (self.speed * self.dt + speed * dt) / combined_dt;
         }
         self.dt = combined_dt;
-        self.distance += sample.distance;
+        self.distance += distance;
     }
 }
 
@@ -100,10 +108,17 @@ impl MovementCalculator {
     ///
     /// [`events`]: Self::events
     pub fn pending_events(&self) -> Vec<MovementEvent> {
+        self.pending_events_sorted_refs()
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn pending_events_sorted_refs(&self) -> Vec<&MovementEvent> {
         let mut pending: Vec<_> = self
             .pending_events
             .values()
-            .map(|pending| pending.event.clone())
+            .map(|pending| &pending.event)
             .collect();
         pending.sort_by(|left, right| {
             left.frame
@@ -162,33 +177,42 @@ impl MovementCalculator {
             self.flush_pending_events();
             for player in &players.players {
                 if let Some(position) = player.position() {
-                    self.previous_positions
-                        .insert(player.player_id.clone(), position);
+                    if let Some(prev) = self.previous_positions.get_mut(&player.player_id) {
+                        *prev = position;
+                    } else {
+                        self.previous_positions
+                            .insert(player.player_id.clone(), position);
+                    }
                 }
             }
             return Ok(());
         }
 
-        let active_players: HashSet<_> = players
-            .players
-            .iter()
-            .map(|player| player.player_id.clone())
-            .collect();
-        self.flush_pending_events_for_missing_players(&active_players);
+        if !self.pending_events.is_empty() {
+            self.flush_pending_events_for_missing_players(&players.players);
+        }
 
         if frame.dt == 0.0 {
             for player in &players.players {
                 if let Some(position) = player.position() {
-                    self.previous_positions
-                        .insert(player.player_id.clone(), position);
+                    if let Some(prev) = self.previous_positions.get_mut(&player.player_id) {
+                        *prev = position;
+                    } else {
+                        self.previous_positions
+                            .insert(player.player_id.clone(), position);
+                    }
                 }
             }
             return Ok(());
         }
 
         for player in &players.players {
-            self.player_teams
-                .insert(player.player_id.clone(), player.is_team_0);
+            if let Some(team) = self.player_teams.get_mut(&player.player_id) {
+                *team = player.is_team_0;
+            } else {
+                self.player_teams
+                    .insert(player.player_id.clone(), player.is_team_0);
+            }
             let Some(position) = player.position() else {
                 self.flush_pending_event_for_player(&player.player_id);
                 continue;
@@ -205,54 +229,86 @@ impl MovementCalculator {
                 .band_for_player(&player.player_id)
                 .unwrap_or_else(|| PlayerVerticalBand::from_height(position.z));
             let classification = Self::classify_movement(speed, height_band);
-            let event = MovementEvent {
-                time: frame.time,
-                frame: frame.frame_number,
-                end_time: frame.time,
-                end_frame: frame.frame_number,
-                player: player.player_id.clone(),
-                player_position: Some(position.to_array()),
+            let state = MovementEventState {
                 is_team_0: player.is_team_0,
-                dt: frame.dt,
+                classification,
+            };
+            self.record_sample(
+                frame,
+                &player.player_id,
+                Some(position.to_array()),
+                state,
                 speed,
                 distance,
-                speed_band: classification.speed_band.as_label_value().to_owned(),
-                height_band: classification.height_band.as_label().value.to_owned(),
-            };
-            self.record_event(
-                MovementEventState {
-                    is_team_0: player.is_team_0,
-                    classification,
-                },
-                event,
             );
 
-            self.previous_positions
-                .insert(player.player_id.clone(), position);
+            if let Some(prev) = self.previous_positions.get_mut(&player.player_id) {
+                *prev = position;
+            } else {
+                self.previous_positions
+                    .insert(player.player_id.clone(), position);
+            }
         }
 
         Ok(())
     }
 
-    fn record_event(&mut self, state: MovementEventState, event: MovementEvent) {
-        let player = event.player.clone();
-        let Some(pending) = self.pending_events.get_mut(&player) else {
-            self.pending_events
-                .insert(player, PendingMovementEvent { state, event });
-            return;
-        };
-
-        if pending.state == state {
-            pending.event.absorb_sample(event);
-        } else {
-            let previous = self
-                .pending_events
-                .insert(player, PendingMovementEvent { state, event });
-            let Some(previous) = previous else {
+    fn record_sample(
+        &mut self,
+        frame: &FrameInfo,
+        player: &PlayerId,
+        player_position: Option<[f32; 3]>,
+        state: MovementEventState,
+        speed: f32,
+        distance: f32,
+    ) {
+        if let Some(pending) = self.pending_events.get_mut(player) {
+            if pending.state == state {
+                pending.event.absorb_fields(
+                    frame.time,
+                    frame.frame_number,
+                    player_position,
+                    frame.dt,
+                    speed,
+                    distance,
+                );
                 return;
+            }
+            let event = MovementEvent {
+                time: frame.time,
+                frame: frame.frame_number,
+                end_time: frame.time,
+                end_frame: frame.frame_number,
+                player: player.clone(),
+                player_position,
+                is_team_0: state.is_team_0,
+                dt: frame.dt,
+                speed,
+                distance,
+                speed_band: state.classification.speed_band.as_label_value().to_owned(),
+                height_band: state.classification.height_band.as_label().value.to_owned(),
             };
+            let previous = std::mem::replace(pending, PendingMovementEvent { state, event });
             self.events.push(previous.event);
+            return;
         }
+
+        let event = MovementEvent {
+            time: frame.time,
+            frame: frame.frame_number,
+            end_time: frame.time,
+            end_frame: frame.frame_number,
+            player: player.clone(),
+            player_position,
+            is_team_0: state.is_team_0,
+            dt: frame.dt,
+            speed,
+            distance,
+            speed_band: state.classification.speed_band.as_label_value().to_owned(),
+            height_band: state.classification.height_band.as_label().value.to_owned(),
+        };
+        self.pending_events
+            .insert(player.clone(), PendingMovementEvent { state, event });
     }
 
     fn flush_pending_event_for_player(&mut self, player_id: &PlayerId) {
@@ -262,11 +318,18 @@ impl MovementCalculator {
         self.events.push(pending.event);
     }
 
-    fn flush_pending_events_for_missing_players(&mut self, active_players: &HashSet<PlayerId>) {
+    fn flush_pending_events_for_missing_players(&mut self, active_players: &[PlayerSample]) {
+        if self
+            .pending_events
+            .keys()
+            .all(|player_id| active_players.iter().any(|p| &p.player_id == player_id))
+        {
+            return;
+        }
         let missing_players: Vec<_> = self
             .pending_events
             .keys()
-            .filter(|player_id| !active_players.contains(*player_id))
+            .filter(|player_id| !active_players.iter().any(|p| &p.player_id == *player_id))
             .cloned()
             .collect();
         for player_id in missing_players {

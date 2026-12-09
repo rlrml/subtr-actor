@@ -28,11 +28,11 @@ impl<'a> ReplayProcessor<'a> {
         };
         match direction {
             SearchDirection::Forward => {
-                for index in (current_index + 1)..frames.frames.len() {
-                    if starts_or_ends_lifetime(&frames.frames[index]) {
+                for (offset, frame) in frames.frames[(current_index + 1)..].iter().enumerate() {
+                    if starts_or_ends_lifetime(frame) {
                         break;
                     }
-                    if let Some(attribute) = frames.frames[index]
+                    if let Some(attribute) = frame
                         .updated_actors
                         .iter()
                         .find(|update| {
@@ -40,7 +40,7 @@ impl<'a> ReplayProcessor<'a> {
                         })
                         .map(|update| update.attribute.clone())
                     {
-                        return Ok((attribute, index));
+                        return Ok((attribute, current_index + 1 + offset));
                     }
                 }
             }
@@ -78,19 +78,30 @@ impl<'a> ReplayProcessor<'a> {
         self.get_player_id_from_actor_id(&self.get_player_actor_id_from_car_actor_id(actor_id)?)
     }
 
+    /// Resolves a player-controller actor id back to the owning player id reference.
+    pub(crate) fn player_id_ref_from_actor_id(
+        &self,
+        actor_id: &boxcars::ActorId,
+    ) -> Option<&PlayerId> {
+        self.player_to_actor_id
+            .iter()
+            .find_map(|(player_id, player_actor_id)| {
+                (actor_id == player_actor_id).then_some(player_id)
+            })
+    }
+
     /// Resolves a player-controller actor id back to the owning player id.
     pub(crate) fn get_player_id_from_actor_id(
         &self,
         actor_id: &boxcars::ActorId,
     ) -> SubtrActorResult<PlayerId> {
-        for (player_id, player_actor_id) in self.player_to_actor_id.iter() {
-            if actor_id == player_actor_id {
-                return Ok(player_id.clone());
-            }
-        }
-        SubtrActorError::new_result(SubtrActorErrorVariant::NoMatchingPlayerId {
-            actor_id: *actor_id,
-        })
+        self.player_id_ref_from_actor_id(actor_id)
+            .cloned()
+            .ok_or_else(|| {
+                SubtrActorError::new(SubtrActorErrorVariant::NoMatchingPlayerId {
+                    actor_id: *actor_id,
+                })
+            })
     }
 
     fn get_player_actor_id_from_car_actor_id(
@@ -243,7 +254,28 @@ impl<'a> ReplayProcessor<'a> {
         time: f32,
         close_enough: f32,
     ) -> SubtrActorResult<boxcars::RigidBody> {
-        let (frame_body, frame_index) = self.get_actor_rigid_body(actor_id)?;
+        let actor_state = self.get_actor_state(actor_id)?;
+        self.get_interpolated_actor_rigid_body_from_state(actor_id, actor_state, time, close_enough)
+    }
+
+    pub(crate) fn get_interpolated_actor_rigid_body_from_state(
+        &self,
+        actor_id: &boxcars::ActorId,
+        actor_state: &ActorState,
+        time: f32,
+        close_enough: f32,
+    ) -> SubtrActorResult<boxcars::RigidBody> {
+        let object_id = self.cached_object_ids.rigid_body_state.ok_or_else(|| {
+            SubtrActorError::new(SubtrActorErrorVariant::ObjectIdNotFound {
+                name: RIGID_BODY_STATE_KEY,
+            })
+        })?;
+        let (attribute, frame_index) = actor_state.attributes.get(&object_id).ok_or_else(|| {
+            SubtrActorError::new(SubtrActorErrorVariant::PropertyNotFoundInState {
+                property: RIGID_BODY_STATE_KEY,
+            })
+        })?;
+        let frame_body = attribute_match!(attribute, boxcars::Attribute::RigidBody)?;
         let frame_time = self.get_frame(*frame_index)?.time;
         let time_and_frame_difference = time - frame_time;
 
@@ -257,12 +289,26 @@ impl<'a> ReplayProcessor<'a> {
             SearchDirection::Backward
         };
 
-        let object_id = self.get_object_id_for_key(RIGID_BODY_STATE_KEY)?;
+        // When searching forward from the actor's live state, ActorStateModeler has
+        // already applied every update through `last_processed_frame_index`, so no
+        // update for this attribute exists in `(frame_index + 1)..=cur`.
+        let frame_count = self
+            .replay
+            .network_frames
+            .as_ref()
+            .map_or(0, |frames| frames.frames.len());
+        let search_start = match search_direction {
+            SearchDirection::Forward => match self.last_processed_frame_index {
+                Some(cur) if cur >= *frame_index && cur < frame_count => cur,
+                _ => *frame_index,
+            },
+            SearchDirection::Backward => *frame_index,
+        };
 
         let (attribute, found_frame) = match self.find_update_in_direction(
-            *frame_index,
+            search_start,
             actor_id,
-            object_id,
+            &object_id,
             search_direction,
         ) {
             Ok(update) => update,
@@ -514,8 +560,8 @@ impl<'a> ReplayProcessor<'a> {
 
     /// Returns the main game metadata actor id.
     pub fn get_metadata_actor_id(&self) -> SubtrActorResult<boxcars::ActorId> {
-        if let Ok(actor_ids) = self.get_actor_ids_by_type(GAME_TYPE)
-            && let Some(actor_id) = actor_ids.first()
+        if let Some(game_type_id) = self.cached_object_ids.game_type.as_ref()
+            && let Some(actor_id) = self.get_actor_ids_by_object_id(game_type_id).first()
         {
             return Ok(*actor_id);
         }
@@ -618,12 +664,21 @@ impl<'a> ReplayProcessor<'a> {
         &self,
         actor_id: &boxcars::ActorId,
     ) -> SubtrActorResult<(&boxcars::RigidBody, &usize)> {
-        get_attribute_and_updated!(
-            self,
-            &self.get_actor_state(actor_id)?.attributes,
-            RIGID_BODY_STATE_KEY,
-            boxcars::Attribute::RigidBody
-        )
+        let object_id = self.cached_object_ids.rigid_body_state.ok_or_else(|| {
+            SubtrActorError::new(SubtrActorErrorVariant::ObjectIdNotFound {
+                name: RIGID_BODY_STATE_KEY,
+            })
+        })?;
+        let state = self.get_actor_state(actor_id)?;
+        let (attribute, updated) = state.attributes.get(&object_id).ok_or_else(|| {
+            SubtrActorError::new(SubtrActorErrorVariant::PropertyNotFoundInState {
+                property: RIGID_BODY_STATE_KEY,
+            })
+        })?;
+        Ok((
+            attribute_match!(attribute, boxcars::Attribute::RigidBody)?,
+            updated,
+        ))
     }
 
     /// Like [`Self::get_actor_rigid_body`], but falls back to recently deleted actor state.
@@ -631,14 +686,21 @@ impl<'a> ReplayProcessor<'a> {
         &self,
         actor_id: &boxcars::ActorId,
     ) -> SubtrActorResult<(&boxcars::RigidBody, &usize)> {
-        get_attribute_and_updated!(
-            self,
-            &self
-                .get_actor_state_or_recently_deleted(actor_id)?
-                .attributes,
-            RIGID_BODY_STATE_KEY,
-            boxcars::Attribute::RigidBody
-        )
+        let object_id = self.cached_object_ids.rigid_body_state.ok_or_else(|| {
+            SubtrActorError::new(SubtrActorErrorVariant::ObjectIdNotFound {
+                name: RIGID_BODY_STATE_KEY,
+            })
+        })?;
+        let state = self.get_actor_state_or_recently_deleted(actor_id)?;
+        let (attribute, updated) = state.attributes.get(&object_id).ok_or_else(|| {
+            SubtrActorError::new(SubtrActorErrorVariant::PropertyNotFoundInState {
+                property: RIGID_BODY_STATE_KEY,
+            })
+        })?;
+        Ok((
+            attribute_match!(attribute, boxcars::Attribute::RigidBody)?,
+            updated,
+        ))
     }
 
     /// Iterates over players in the stable team-zero, then team-one ordering.
@@ -649,32 +711,55 @@ impl<'a> ReplayProcessor<'a> {
     /// Counts currently in-game players per team from live actor state.
     pub fn current_in_game_team_player_counts(&self) -> [usize; 2] {
         let mut counts = [0, 0];
-        let Ok(player_actor_ids) = self.get_player_type_actor_ids() else {
+        if self.cached_object_ids.player_types.is_empty() {
             return counts;
-        };
-        let mut seen_players = crate::util::hash::HashSet::default();
+        }
+        // Each key in `player_to_actor_id` is a unique PlayerId; deduplicate by
+        // ActorId (a plain i32) in case two PlayerIds ever alias the same actor.
+        let mut seen_inline = [boxcars::ActorId(0); 16];
+        let mut seen_len = 0usize;
+        let mut seen_overflow: Option<crate::util::hash::HashSet<boxcars::ActorId>> = None;
 
-        for actor_id in &player_actor_ids {
-            let Ok(player_id) = self.get_player_id_from_actor_id(actor_id) else {
+        for &actor_id in self.player_to_actor_id.values() {
+            let Some(actor_state) = self.actor_state.actor_states.get(&actor_id) else {
                 continue;
             };
-            if !seen_players.insert(player_id) {
+            if !self
+                .cached_object_ids
+                .player_types
+                .contains(&actor_state.object_id)
+            {
                 continue;
             }
+            if let Some(overflow) = seen_overflow.as_mut() {
+                if !overflow.insert(actor_id) {
+                    continue;
+                }
+            } else if seen_inline[..seen_len].contains(&actor_id) {
+                continue;
+            } else if seen_len < seen_inline.len() {
+                seen_inline[seen_len] = actor_id;
+                seen_len += 1;
+            } else {
+                let mut overflow: crate::util::hash::HashSet<boxcars::ActorId> =
+                    seen_inline.iter().copied().collect();
+                overflow.insert(actor_id);
+                seen_overflow = Some(overflow);
+            }
 
-            let Some(team_actor_id) = self.player_to_team.get(actor_id) else {
+            let Some(team_actor_id) = self.player_to_team.get(&actor_id) else {
                 continue;
             };
-            let Ok(team_state) = self.get_actor_state(team_actor_id) else {
+            let Some(team_state) = self.actor_state.actor_states.get(team_actor_id) else {
                 continue;
             };
             let Some(team_name) = self.object_id_to_name.get(&team_state.object_id) else {
                 continue;
             };
 
-            match team_name.chars().last() {
-                Some('0') => counts[0] += 1,
-                Some('1') => counts[1] += 1,
+            match team_name.as_bytes().last() {
+                Some(b'0') => counts[0] += 1,
+                Some(b'1') => counts[1] += 1,
                 _ => {}
             }
         }
