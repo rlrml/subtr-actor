@@ -7,17 +7,18 @@
 //! - `snapshots`: `StatsCollector::get_snapshot_data` (all modules, per-frame
 //!   snapshots)
 //! - `samples`: `StatsCollector::get_sampled_data` on the same sampling grid,
-//!   reading typed stats at each sample instead of building JSON. Its dump
-//!   rebuilds the snapshot frames, so it must equal the `snapshots` dump.
+//!   reading typed stats at each sample instead of building JSON. When
+//!   `--dump-dir` is set, a separate parity pass rebuilds the snapshot frames
+//!   (without affecting reported timing), so its dump must equal the
+//!   `snapshots` dump.
 //!
 //! Usage:
 //! `cargo run --release -p subtr-actor-tools --bin stats_bench -- \
 //!     --mode snapshots --repeat 3 --dump-dir /tmp/dumps a.replay b.replay`
 //!
 //! Reported times cover collection only, not JSON serialization.
-//! With `--dump-dir`, each replay's output from the last repetition is written
-//! as `<replay stem>.<mode>.json`. Outputs are deterministic, so two builds can
-//! be compared with `cmp`/`diff`.
+//! With `--dump-dir`, each replay's output is written as
+//! `<replay stem>.<mode>.json`.
 
 // SubtrActorError is large; boxing it is out of scope for a diagnostics tool.
 #![allow(clippy::result_large_err)]
@@ -62,7 +63,8 @@ struct Args {
     #[arg(long, default_value_t = 1)]
     repeat: usize,
 
-    /// Snapshot sampling step in seconds (`snapshots` mode). Every frame if unset.
+    /// Sampling step in seconds (`timeline`, `snapshots`, and `samples` modes).
+    /// Every frame if unset.
     #[arg(long)]
     step_seconds: Option<f32>,
 
@@ -88,90 +90,106 @@ fn to_json<T: Serialize>(value: &T) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec(value)?)
 }
 
-/// Runs one mode once. Returns the time spent collecting (excluding JSON
-/// serialization) and, if `serialize` is set, the serialized output and any
-/// extra output (`samples` writes its events and summary separately).
+fn frame_resolution(step_seconds: Option<f32>) -> StatsFrameResolution {
+    match step_seconds {
+        Some(seconds) => StatsFrameResolution::TimeStep { seconds },
+        None => StatsFrameResolution::EveryFrame,
+    }
+}
+
+/// Runs one timed collection pass. Returns the collection duration (excluding
+/// JSON serialization) and, when `serialize` is set for modes whose primary
+/// output is directly serializable, the serialized JSON bytes.
 fn run_mode(
     mode: Mode,
     replay: &boxcars::Replay,
-    step_seconds: Option<f32>,
+    resolution: StatsFrameResolution,
     serialize: bool,
-) -> Result<(Duration, Vec<u8>, Option<Vec<u8>>)> {
-    let resolution = match step_seconds {
-        Some(seconds) => StatsFrameResolution::TimeStep { seconds },
-        None => StatsFrameResolution::EveryFrame,
-    };
+) -> Result<(Duration, Option<Vec<u8>>)> {
     let start = Instant::now();
     macro_rules! timed {
         ($value:expr) => {{
             let value = $value.map_err(|e| anyhow::anyhow!("{e:?}"))?;
             let elapsed = start.elapsed();
             let output = if serialize {
-                to_json(&value)?
+                Some(to_json(&value)?)
             } else {
-                Vec::new()
+                None
             };
-            Ok((elapsed, output, None))
+            Ok((elapsed, output))
         }};
     }
     match mode {
         Mode::Final => timed!(StatsCollector::new().get_stats(replay)),
-        Mode::Timeline => {
-            timed!(StatsTimelineEventCollector::new().get_replay_stats_timeline_scaffold(replay))
-        }
+        Mode::Timeline => timed!(
+            StatsTimelineEventCollector::new()
+                .with_frame_resolution(resolution)
+                .get_replay_stats_timeline_scaffold(replay)
+        ),
         Mode::Snapshots => timed!(
             StatsCollector::new()
                 .with_frame_resolution(resolution)
                 .get_snapshot_data(replay)
         ),
-        Mode::Samples if serialize => {
-            // Rebuild the snapshot frames, for parity with `snapshots`.
-            let mut frames = Vec::new();
+        Mode::Samples => {
+            // A light typed read per sample, like a consumer copying totals.
+            let mut per_sample_boost_used = Vec::new();
             let data = StatsCollector::new()
                 .with_frame_resolution(resolution)
                 .get_sampled_data(replay, |sample| {
-                    let frame = sample.snapshot_frame()?;
-                    if sample.kind == StatsSampleKind::FinalReplacesPrevious {
-                        frames.pop();
+                    let mut sum = 0.0_f64;
+                    for stats in sample.projection()?.boost.player_stats().values() {
+                        sum += f64::from(stats.amount_used);
                     }
-                    frames.push(frame);
+                    if sample.kind == StatsSampleKind::FinalReplacesPrevious {
+                        per_sample_boost_used.pop();
+                    }
+                    per_sample_boost_used.push(sum);
                     Ok(())
                 })
                 .map_err(|e| anyhow::anyhow!("{e:?}"))?;
-            let elapsed = start.elapsed();
-            // Events and summary, for parity with the `timeline` dump.
-            // Serialized directly (not via `json!`), so floats keep their f32 text.
-            #[derive(Serialize)]
-            struct SummaryDump<'a> {
-                events: &'a subtr_actor::ReplayStatsTimelineEvents,
-                #[serde(flatten)]
-                summary: &'a subtr_actor::ReplayStatsSummary,
-            }
-            let summary = to_json(&SummaryDump {
-                events: &data.events,
-                summary: &data.summary,
-            })?;
-            let captured = data.into_captured_data(frames);
-            Ok((elapsed, to_json(&captured)?, Some(summary)))
-        }
-        Mode::Samples => {
-            // A light typed read per sample, like a consumer copying totals.
-            let mut boost_used = 0.0_f64;
-            timed!(
-                StatsCollector::new()
-                    .with_frame_resolution(resolution)
-                    .get_sampled_data(replay, |sample| {
-                        for stats in sample.projection()?.boost.player_stats().values() {
-                            boost_used += f64::from(stats.amount_used);
-                        }
-                        Ok(())
-                    })
-                    .inspect(|_| {
-                        std::hint::black_box(boost_used);
-                    })
-            )
+            std::hint::black_box((&per_sample_boost_used, &data.events, &data.summary));
+            Ok((start.elapsed(), None))
         }
     }
+}
+
+/// Runs a separate parity dump pass for `Mode::Samples`, rebuilding the
+/// snapshot frames and extracting the timeline summary without skewing the
+/// timed typed-sampling benchmark.
+fn dump_samples_parity(
+    replay: &boxcars::Replay,
+    resolution: StatsFrameResolution,
+) -> Result<(Vec<u8>, Vec<u8>)> {
+    let mut frames = Vec::new();
+    let data = StatsCollector::new()
+        .with_frame_resolution(resolution)
+        .get_sampled_data(replay, |sample| {
+            let frame = sample.snapshot_frame()?;
+            if sample.kind == StatsSampleKind::FinalReplacesPrevious {
+                frames.pop();
+            }
+            frames.push(frame);
+            Ok(())
+        })
+        .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+
+    // Events and summary, for parity with the `timeline` dump.
+    // Serialized directly (not via `json!`), so floats keep their f32 text.
+    #[derive(Serialize)]
+    struct SummaryDump<'a> {
+        events: &'a subtr_actor::ReplayStatsTimelineEvents,
+        #[serde(flatten)]
+        summary: &'a subtr_actor::ReplayStatsSummary,
+    }
+    let summary = to_json(&SummaryDump {
+        events: &data.events,
+        summary: &data.summary,
+    })?;
+    let captured = data
+        .into_captured_data(frames)
+        .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    Ok((to_json(&captured)?, summary))
 }
 
 fn main() -> Result<()> {
@@ -179,6 +197,7 @@ fn main() -> Result<()> {
     if let Some(dir) = &args.dump_dir {
         std::fs::create_dir_all(dir)?;
     }
+    let resolution = frame_resolution(args.step_seconds);
 
     println!(
         "{:<40} {:>10} {:>8} {:>10} {:>12} {:>12}",
@@ -200,17 +219,22 @@ fn main() -> Result<()> {
         for &mode in &args.mode {
             let repeat = args.repeat.max(1);
             let mut best = Duration::MAX;
-            let mut output = Vec::new();
-            let mut extra = None;
+            let mut output = None;
             for run in 0..repeat {
-                let serialize = args.dump_dir.is_some() && run + 1 == repeat;
-                let (elapsed, run_output, run_extra) =
-                    run_mode(mode, &replay, args.step_seconds, serialize)?;
+                let serialize =
+                    args.dump_dir.is_some() && run + 1 == repeat && mode != Mode::Samples;
+                let (elapsed, run_output) = run_mode(mode, &replay, resolution, serialize)?;
                 best = best.min(elapsed);
-                output = run_output;
-                extra = run_extra;
+                if run_output.is_some() {
+                    output = run_output;
+                }
             }
             let seconds = best.as_secs_f64();
+            let frames_per_second = if seconds > 0.0 {
+                frames as f64 / seconds
+            } else {
+                0.0
+            };
             println!(
                 "{:<40} {:>10} {:>8} {:>10.3} {:>12.3} {:>12.0}",
                 stem,
@@ -218,13 +242,16 @@ fn main() -> Result<()> {
                 frames,
                 decode.as_secs_f64(),
                 seconds,
-                frames as f64 / seconds
+                frames_per_second
             );
             if let Some(dir) = &args.dump_dir {
-                std::fs::write(dir.join(format!("{stem}.{}.json", mode.label())), &output)?;
-                if let Some(extra) = &extra {
+                if mode == Mode::Samples {
+                    let (captured, summary) = dump_samples_parity(&replay, resolution)?;
+                    std::fs::write(dir.join(format!("{stem}.{}.json", mode.label())), &captured)?;
                     let name = format!("{stem}.{}-summary.json", mode.label());
-                    std::fs::write(dir.join(name), extra)?;
+                    std::fs::write(dir.join(name), &summary)?;
+                } else if let Some(output) = &output {
+                    std::fs::write(dir.join(format!("{stem}.{}.json", mode.label())), output)?;
                 }
             }
         }

@@ -1,4 +1,5 @@
-use serde::Serialize;
+use std::fmt;
+
 use serde_json::{Map, Value};
 
 use crate::stats::analysis_graph::{AnalysisGraph, StatsProjectionState};
@@ -16,13 +17,18 @@ pub enum StatsSampleKind {
     /// The state after the replay finished, recorded as a new last sample.
     FinalAppended,
     /// The state after the replay finished, recorded in place of the previous
-    /// sample: it falls on the same frame or within the same time step.
-    /// Consumers that store samples should overwrite the last one.
+    /// sample because the final frame has the same `frame_number` as the
+    /// previously emitted sample (always true under
+    /// [`StatsFrameResolution::EveryFrame`], and under
+    /// [`StatsFrameResolution::TimeStep`] whenever the last frame lands on a
+    /// sample boundary). Consumers that store or aggregate samples should
+    /// overwrite the previous sample rather than appending a duplicate.
     FinalReplacesPrevious,
 }
 
 /// A borrowed view of the stats graph at one sampled frame, passed to the
-/// callback of [`StatsCollector::get_sampled_data`].
+/// callback of [`StatsCollector::get_sampled_data`] or
+/// [`StatsCollector::into_sample_collector`].
 ///
 /// [`frame`](Self::frame) holds the frame-level fields of the snapshot.
 /// The stats themselves are read from typed state, with no JSON built:
@@ -103,35 +109,110 @@ impl<'a> StatsSample<'a> {
     }
 }
 
-/// What [`StatsCollector::get_sampled_data`] returns once the replay finishes:
-/// everything from the pass except the per-sample stats, which went to the
-/// callback.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// What [`StatsCollector::get_sampled_data`] and
+/// [`StatsSampleCollector::into_sampled_data`] return once the replay finishes:
+/// replay metadata, canonical events, end-of-replay summary, and the finished
+/// analysis graph for typed final-state access.
+///
+/// JSON exports ([`config_json`](Self::config_json),
+/// [`modules_json`](Self::modules_json),
+/// [`into_captured_data`](Self::into_captured_data)) are built on demand so
+/// typed consumers pay zero `serde_json::Value` serialization cost.
 pub struct SampledStatsData {
     pub replay_meta: ReplayMeta,
-    /// Each module's snapshot config, as in [`CapturedStatsData::config`].
-    pub config: Map<String, Value>,
-    /// Each module's final stats, as in [`CapturedStatsData::modules`].
-    pub modules: Map<String, Value>,
-    /// The replay's events, the same as
-    /// [`StatsTimelineEventCollector`](crate::StatsTimelineEventCollector)'s.
+    /// Canonical graph events finalized for this pass. With the default module
+    /// set ([`StatsCollector::new`]), these match
+    /// [`StatsTimelineEventCollector`](crate::StatsTimelineEventCollector);
+    /// with a selected subset of modules, they reflect the nodes in that
+    /// selection's graph, as in [`CapturedStatsData::events`].
     pub events: ReplayStatsTimelineEvents,
-    /// Activity, positioning and boost-track summaries, the same as
-    /// [`StatsTimelineEventCollector`](crate::StatsTimelineEventCollector)'s.
+    /// Activity, positioning and boost-track summaries matching
+    /// [`StatsTimelineEventCollector`](crate::StatsTimelineEventCollector).
     pub summary: ReplayStatsSummary,
+    graph: AnalysisGraph,
+    modules: BuiltinModuleSelection,
+}
+
+impl fmt::Debug for SampledStatsData {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SampledStatsData")
+            .field("replay_meta", &self.replay_meta)
+            .field("events", &self.events)
+            .field("summary", &self.summary)
+            .field("module_names", &self.modules.module_names)
+            .finish_non_exhaustive()
+    }
 }
 
 impl SampledStatsData {
-    /// The data [`get_captured_data`](StatsCollector::get_captured_data) would
-    /// have returned, given the frames built from the samples (for example
-    /// with [`StatsSample::snapshot_frame`]). The summary is dropped.
-    pub fn into_captured_data<F>(self, frames: Vec<F>) -> CapturedStatsData<F> {
-        CapturedStatsData {
+    pub(super) fn new(
+        replay_meta: ReplayMeta,
+        events: ReplayStatsTimelineEvents,
+        summary: ReplayStatsSummary,
+        graph: AnalysisGraph,
+        modules: BuiltinModuleSelection,
+    ) -> Self {
+        Self {
+            replay_meta,
+            events,
+            summary,
+            graph,
+            modules,
+        }
+    }
+
+    /// The finished analysis graph.
+    pub fn graph(&self) -> &AnalysisGraph {
+        &self.graph
+    }
+
+    /// Consumes this result and returns the finished analysis graph.
+    pub fn into_graph(self) -> AnalysisGraph {
+        self.graph
+    }
+
+    /// Any analysis node's final state.
+    pub fn state<T: 'static>(&self) -> Option<&T> {
+        self.graph.state::<T>()
+    }
+
+    /// The final projected stats of every builtin module.
+    pub fn projection(&self) -> SubtrActorResult<&StatsProjectionState> {
+        self.graph.state::<StatsProjectionState>().ok_or_else(|| {
+            SubtrActorError::new(SubtrActorErrorVariant::CallbackError(
+                "missing StatsProjectionState in sampled stats data".to_owned(),
+            ))
+        })
+    }
+
+    /// The modules this collector was built with.
+    pub fn module_names(&self) -> &[&'static str] {
+        &self.modules.module_names
+    }
+
+    /// Each selected module's snapshot config as JSON, as in
+    /// [`CapturedStatsData::config`].
+    pub fn config_json(&self) -> SubtrActorResult<Map<String, Value>> {
+        self.modules.snapshot_config_json(&self.graph)
+    }
+
+    /// Each selected module's final stats as JSON, as in
+    /// [`CapturedStatsData::modules`].
+    pub fn modules_json(&self) -> SubtrActorResult<Map<String, Value>> {
+        self.modules.modules_json(&self.graph)
+    }
+
+    /// Builds the [`CapturedStatsData`] that
+    /// [`get_captured_data`](StatsCollector::get_captured_data) would have
+    /// returned, given the frames built from the samples (for example with
+    /// [`StatsSample::snapshot_frame`]). The summary is dropped.
+    pub fn into_captured_data<F>(self, frames: Vec<F>) -> SubtrActorResult<CapturedStatsData<F>> {
+        Ok(CapturedStatsData {
+            config: self.modules.snapshot_config_json(&self.graph)?,
+            modules: self.modules.modules_json(&self.graph)?,
             replay_meta: self.replay_meta,
-            config: self.config,
-            modules: self.modules,
             events: self.events,
             frames,
-        }
+        })
     }
 }

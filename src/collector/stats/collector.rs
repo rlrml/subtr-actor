@@ -131,7 +131,10 @@ impl BuiltinModuleSelection {
             .collect()
     }
 
-    fn modules_json(&self, graph: &AnalysisGraph) -> SubtrActorResult<Map<String, Value>> {
+    pub(super) fn modules_json(
+        &self,
+        graph: &AnalysisGraph,
+    ) -> SubtrActorResult<Map<String, Value>> {
         let mut modules = Map::new();
         for module_name in self.module_names.iter().copied() {
             modules.insert(
@@ -162,7 +165,10 @@ impl BuiltinModuleSelection {
         Ok(modules)
     }
 
-    fn snapshot_config_json(&self, graph: &AnalysisGraph) -> SubtrActorResult<Map<String, Value>> {
+    pub(super) fn snapshot_config_json(
+        &self,
+        graph: &AnalysisGraph,
+    ) -> SubtrActorResult<Map<String, Value>> {
         let mut config = Map::new();
         for module_name in self.module_names.iter().copied() {
             if let Some(module_config) = builtin_snapshot_config_json(module_name, graph)? {
@@ -401,6 +407,67 @@ impl StatsCollector<StatsSnapshotFrame, IdentityFrameTransform> {
         self.capture_frames().get_captured_data(replay)
     }
 
+    /// Wraps this collector into a [`StatsSampleCollector`] that hands each
+    /// sampled frame to `on_sample` as a borrowed [`StatsSample`] instead of
+    /// building JSON snapshot frames.
+    ///
+    /// Use this when composing stats sampling with other collectors in a single
+    /// [`ReplayProcessor::process_all`] pass; for a standalone pass over a
+    /// replay, prefer [`get_sampled_data`](Self::get_sampled_data).
+    pub fn into_sample_collector<C>(mut self, on_sample: C) -> StatsSampleCollector<C>
+    where
+        C: FnMut(&StatsSample<'_>) -> SubtrActorResult<()>,
+    {
+        self.sample_mode = SampleMode::Timeline;
+        self.captured_frames = None;
+        StatsSampleCollector {
+            collector: self,
+            on_sample,
+        }
+    }
+
+    /// Runs the replay through the same graph and frame sampling as
+    /// [`get_snapshot_data`](StatsCollector::get_snapshot_data), but instead of
+    /// building a JSON snapshot for each sampled frame, calls `on_sample` with a
+    /// borrowed [`StatsSample`] view of the graph's typed state.
+    ///
+    /// Use it to read the stats you need straight from the accumulators
+    /// ([`StatsSample::projection`]) or any node's state
+    /// ([`StatsSample::state`]) at each sample, without materializing every
+    /// module's JSON. [`StatsSample::snapshot_frame`] still builds the exact
+    /// frame `get_snapshot_data` would have captured, if you need it for some
+    /// samples.
+    ///
+    /// Samples follow [`with_frame_resolution`](StatsCollector::with_frame_resolution).
+    /// When the replay's final frame shares the previous sample's `frame_number`,
+    /// `on_sample` is invoked again after `AnalysisGraph::finish` with
+    /// [`StatsSampleKind::FinalReplacesPrevious`]; consumers that store samples
+    /// should overwrite the last entry rather than appending a duplicate.
+    ///
+    /// Returns [`SampledStatsData`] carrying replay metadata, finalized events,
+    /// the end-of-replay [`ReplayStatsSummary`], and the finished analysis
+    /// graph (with JSON exports built only if requested). With the default
+    /// module set ([`StatsCollector::new`]), `events` and `summary` match
+    /// [`StatsTimelineEventCollector`]; with a selected subset of modules,
+    /// `events` reflects only the nodes in that selection's graph, just as in
+    /// [`CapturedStatsData`].
+    pub fn get_sampled_data<C>(
+        self,
+        replay: &boxcars::Replay,
+        on_sample: C,
+    ) -> SubtrActorResult<SampledStatsData>
+    where
+        C: FnMut(&StatsSample<'_>) -> SubtrActorResult<()>,
+    {
+        let mut run = self.into_sample_collector(on_sample);
+        let mut processor = ReplayProcessor::new(replay)?;
+        processor.process(&mut run)?;
+        if run.collector.replay_meta.is_none() {
+            run.collector.replay_meta = Some(processor.get_replay_meta()?);
+        }
+        run.into_sampled_data()
+    }
+
     /// Collect the legacy full per-frame stats timeline as JSON.
     ///
     /// This serializes cumulative team/player partial sums on every captured
@@ -610,47 +677,6 @@ impl<T, F> StatsCollector<T, F> {
         self.captured_data_with_frames(frames)
     }
 
-    /// Runs the replay through the same graph and frame sampling as
-    /// [`get_snapshot_data`](StatsCollector::get_snapshot_data), but instead of
-    /// building a JSON snapshot for each sampled frame, calls `on_sample` with a
-    /// borrowed [`StatsSample`] view of the graph's typed state.
-    ///
-    /// Use it to read the stats you need straight from the accumulators
-    /// ([`StatsSample::projection`]) or any node's state
-    /// ([`StatsSample::state`]) at each sample, without materializing every
-    /// module's JSON. [`StatsSample::snapshot_frame`] still builds the exact
-    /// frame `get_snapshot_data` would have captured, if you need it for some
-    /// samples.
-    ///
-    /// Samples follow [`with_frame_resolution`](StatsCollector::with_frame_resolution).
-    /// The last sample may replace the previous one; see [`StatsSampleKind`].
-    ///
-    /// Returns everything else from the same pass: the replay's metadata,
-    /// config, final module stats and events (the same events as
-    /// [`StatsTimelineEventCollector`]), and the end-of-replay
-    /// [`ReplayStatsSummary`] that timeline carries.
-    pub fn get_sampled_data<C>(
-        mut self,
-        replay: &boxcars::Replay,
-        on_sample: C,
-    ) -> SubtrActorResult<SampledStatsData>
-    where
-        C: FnMut(&StatsSample<'_>) -> SubtrActorResult<()>,
-    {
-        self.sample_mode = SampleMode::Timeline;
-        self.captured_frames = None;
-        let mut processor = ReplayProcessor::new(replay)?;
-        let mut run = SampleCallbackRun {
-            collector: &mut self,
-            on_sample,
-        };
-        processor.process(&mut run)?;
-        if self.replay_meta.is_none() {
-            self.replay_meta = Some(processor.get_replay_meta()?);
-        }
-        self.into_sampled_data()
-    }
-
     fn into_sampled_data(mut self) -> SubtrActorResult<SampledStatsData> {
         let replay_meta = self
             .replay_meta
@@ -662,13 +688,13 @@ impl<T, F> StatsCollector<T, F> {
         let events = crate::stats::timeline::reduced_timeline_events(&self.graph);
         let summary =
             replay_stats_summary(&self.graph, &replay_meta, &events, self.live_play_seconds);
-        Ok(SampledStatsData {
-            config: self.modules.snapshot_config_json(&self.graph)?,
-            modules: self.modules.modules_json(&self.graph)?,
+        Ok(SampledStatsData::new(
             replay_meta,
             events,
             summary,
-        })
+            self.graph,
+            self.modules,
+        ))
     }
 
     fn captured_data_with_frames<U>(
@@ -896,14 +922,27 @@ where
     }
 }
 
-/// Drives a [`StatsCollector`] over a replay, handing each sample to a callback
-/// instead of capturing JSON frames.
-struct SampleCallbackRun<'c, T, F, C> {
-    collector: &'c mut StatsCollector<T, F>,
+/// A [`Collector`] that drives a [`StatsCollector`] over a replay and passes
+/// each sampled frame to a callback as a borrowed [`StatsSample`], instead of
+/// building JSON snapshot frames.
+///
+/// Built with [`StatsCollector::into_sample_collector`]. Can be run standalone
+/// via [`Collector::process_replay`] or combined with other collectors in a
+/// single pass via [`ReplayProcessor::process_all`], then finalized with
+/// [`into_sampled_data`](Self::into_sampled_data).
+pub struct StatsSampleCollector<C> {
+    collector: StatsCollector<StatsSnapshotFrame, IdentityFrameTransform>,
     on_sample: C,
 }
 
-impl<T, F, C> Collector for SampleCallbackRun<'_, T, F, C>
+impl<C> StatsSampleCollector<C> {
+    /// Consumes this collector and returns the finalized [`SampledStatsData`].
+    pub fn into_sampled_data(self) -> SubtrActorResult<SampledStatsData> {
+        self.collector.into_sampled_data()
+    }
+}
+
+impl<C> Collector for StatsSampleCollector<C>
 where
     C: FnMut(&StatsSample<'_>) -> SubtrActorResult<()>,
 {

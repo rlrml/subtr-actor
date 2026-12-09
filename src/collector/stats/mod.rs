@@ -4,7 +4,10 @@
 //! [`StatsCollector`] selects builtin stats modules (by name), drives the graph,
 //! and produces [`CollectedStats`] — suitable for builtin module selection and
 //! JSON export. Its output frame shape is pluggable via the [`FrameTransform`]
-//! family ([`IdentityFrameTransform`], [`ModuleFrameTransform`]). The playback
+//! family ([`IdentityFrameTransform`], [`ModuleFrameTransform`]), or callers
+//! can stream typed per-sample views without JSON serialization via
+//! [`StatsCollector::get_sampled_data`] / [`StatsSampleCollector`]
+//! ([`StatsSample`], [`StatsSampleKind`], [`SampledStatsData`]). The playback
 //! DTOs ([`CapturedStatsData`], [`CapturedStatsFrame`], [`StatsSnapshotData`],
 //! [`StatsSnapshotFrame`]) define the playback-facing serialized shapes.
 //!
@@ -26,7 +29,7 @@ pub use builtins::{
 };
 pub use collector::{
     FrameTransform, IdentityFrameTransform, ModuleFrameTransform, StatsCollector,
-    builtin_stats_graph_snapshot_json,
+    StatsSampleCollector, builtin_stats_graph_snapshot_json,
 };
 pub use playback::{CapturedStatsData, CapturedStatsFrame, StatsSnapshotData, StatsSnapshotFrame};
 pub use sample::{SampledStatsData, StatsSample, StatsSampleKind};

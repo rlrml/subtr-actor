@@ -676,6 +676,7 @@ impl StatsProjectionNode {
         &mut self,
         frame: &FrameInfo,
         players: &PlayerFrameState,
+        boost_stats: &BoostStatsAccumulator,
     ) {
         let empty = BoostStats::default();
         for player in &players.players {
@@ -688,9 +689,7 @@ impl StatsProjectionNode {
             else {
                 continue;
             };
-            let stats = self
-                .state
-                .boost
+            let stats = boost_stats
                 .player_stats()
                 .get(&player.player_id)
                 .unwrap_or(&empty);
@@ -941,11 +940,12 @@ impl StatsProjectionNode {
         let boost = ctx.get::<BoostCalculator>()?;
         // The boost calculator now accumulates BoostStats directly as it processes frames, so we
         // mirror its accumulator instead of replaying projected ledger/state events.
+        let boost_stats = boost.boost_stats();
         if materialize {
-            self.state.boost = boost.boost_stats().clone();
+            self.state.boost = boost_stats.clone();
         }
         if live_play {
-            self.check_boost_current_amount_consistency(frame, players);
+            self.check_boost_current_amount_consistency(frame, players, boost_stats);
         }
         let bump = ctx.get::<BumpCalculator>()?;
         for event in Self::events_since(&mut self.cursors.bump, bump.events()) {
