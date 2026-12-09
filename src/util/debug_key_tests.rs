@@ -117,6 +117,25 @@ fn player_ids() -> Vec<RemoteId> {
     ] {
         ids.push(RemoteId::Epic(epic.to_owned()));
     }
+    for online_id in [0, 1, 10, 9, u64::MAX] {
+        for unknown1 in [vec![], vec![1], vec![12], vec![1, 2], vec![2]] {
+            for name in ["", "a", "ab", "B", "under_score", "has space", "quote\""] {
+                ids.push(RemoteId::PlayStation(Ps4Id {
+                    online_id,
+                    name: name.to_owned(),
+                    unknown1: unknown1.clone(),
+                }));
+            }
+            ids.push(RemoteId::Switch(SwitchId {
+                online_id,
+                unknown1: unknown1.clone(),
+            }));
+            ids.push(RemoteId::PsyNet(PsyNetId {
+                online_id,
+                unknown1,
+            }));
+        }
+    }
     ids
 }
 

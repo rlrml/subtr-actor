@@ -92,7 +92,8 @@ pub(crate) fn cmp_debug<T: Debug + ?Sized>(a: &T, b: &T) -> Ordering {
 
 /// Compares two player ids by their `Debug` text, like [`cmp_debug`], without
 /// formatting them in the common cases: numeric ids (Steam, Xbox, QQ,
-/// split-screen) and Epic ids made of characters `Debug` leaves as they are.
+/// split-screen), Epic ids made of characters `Debug` leaves as they are, and
+/// console ids that differ in `online_id` or in a plain `name`.
 pub(crate) fn cmp_player_ids(a: &boxcars::RemoteId, b: &boxcars::RemoteId) -> Ordering {
     use boxcars::RemoteId;
 
@@ -111,6 +112,24 @@ pub(crate) fn cmp_player_ids(a: &boxcars::RemoteId, b: &boxcars::RemoteId) -> Or
             // plain character, so a prefix sorts first, as with `str`.
             a.as_bytes().cmp(b.as_bytes())
         }
+        // Console ids render `online_id` first, followed by `,`, which also
+        // sorts below every digit.
+        (RemoteId::PlayStation(a), RemoteId::PlayStation(b)) if a.online_id != b.online_id => {
+            cmp_decimal(a.online_id, b.online_id)
+        }
+        (RemoteId::Switch(a), RemoteId::Switch(b)) if a.online_id != b.online_id => {
+            cmp_decimal(a.online_id, b.online_id)
+        }
+        (RemoteId::PsyNet(a), RemoteId::PsyNet(b)) if a.online_id != b.online_id => {
+            cmp_decimal(a.online_id, b.online_id)
+        }
+        // With equal `online_id`s, the quoted `name` decides next, as for Epic.
+        (RemoteId::PlayStation(a), RemoteId::PlayStation(b))
+            if a.name != b.name && is_plain_debug_text(&a.name) && is_plain_debug_text(&b.name) =>
+        {
+            a.name.as_bytes().cmp(b.name.as_bytes())
+        }
+        _ if a == b => Ordering::Equal,
         _ => match (variant_name(a), variant_name(b)) {
             // No variant name is a prefix of another, so different variants
             // order by name alone.
@@ -120,8 +139,8 @@ pub(crate) fn cmp_player_ids(a: &boxcars::RemoteId, b: &boxcars::RemoteId) -> Or
     }
 }
 
-/// Orders two numbers by their decimal text. The text is followed by `)`,
-/// which sorts below every digit, so a prefix sorts first, as with `str`.
+/// Orders two numbers by their decimal text. The text is followed by `)` or
+/// `,`, which sort below every digit, so a prefix sorts first, as with `str`.
 fn cmp_decimal(a: u64, b: u64) -> Ordering {
     let mut a_digits = [0u8; 20];
     let mut b_digits = [0u8; 20];
