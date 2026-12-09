@@ -4,6 +4,38 @@ This is a rough changelog derived from git tags and commit history. It focuses o
 notable user-visible or maintenance-relevant changes rather than every formatting,
 README, or refactor-only commit.
 
+## v3.1.0 - 2026-12-08
+
+### Typed per-sample stats API
+
+- Add `StatsCollector::get_sampled_data` and composable
+  `StatsSampleCollector` (`StatsCollector::into_sample_collector`) to stream
+  borrowed `StatsSample` views (`StatsSampleKind`, `SampledStatsData`,
+  `ReplayStatsSummary`) at each sampled frame without per-frame JSON
+  serialization ([#412](https://github.com/rlrml/subtr-actor/pull/412)).
+  JSON exports (`config_json`, `modules_json`, `into_captured_data`) are now
+  built on demand.
+- Add optional per-frame `StatsProjectionMaterialization` input state to
+  `StatsProjectionNode` so overlay-based projections are only materialized on
+  sampled frames while keeping event folding and boost consistency checks
+  exact ([#412](https://github.com/rlrml/subtr-actor/pull/412)).
+- Add a `stats_bench` binary in `subtr-actor-tools` for timing the stats
+  pipelines and verifying output parity
+  ([#412](https://github.com/rlrml/subtr-actor/pull/412)).
+
+### Performance
+
+Stat output is unchanged:
+
+- Compare player IDs (including Steam, Xbox, QQ, split-screen, Epic,
+  PlayStation, Switch, and PsyNet IDs) directly in per-frame, bootstrap, and
+  late-join sorts instead of formatting `Debug` strings on every comparison
+  ([#413](https://github.com/rlrml/subtr-actor/pull/413)).
+- Borrow `BoostStats` and copy out its tracked totals when recording boost
+  accumulation tracks instead of cloning the full struct and its labeled
+  breakdowns on every frame
+  ([#414](https://github.com/rlrml/subtr-actor/pull/414)).
+
 ## v3.0.0 - 2026-12-05
 
 ### Breaking changes
