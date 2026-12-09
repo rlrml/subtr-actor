@@ -357,13 +357,6 @@ impl StatsTimelineEventCollector {
             .ok_or_else(|| SubtrActorError::new(SubtrActorErrorVariant::CouldNotBuildReplayMeta))
     }
 
-    fn is_team_zero_player(replay_meta: &ReplayMeta, player: &PlayerInfo) -> bool {
-        replay_meta
-            .team_zero
-            .iter()
-            .any(|team_player| team_player.remote_id == player.remote_id)
-    }
-
     fn snapshot_frame_scaffold(&self) -> SubtrActorResult<ReplayStatsFrameScaffold> {
         let replay_meta = self.replay_meta()?;
         let frame = self.graph.state::<FrameInfo>().ok_or_else(|| {
@@ -401,7 +394,7 @@ impl StatsTimelineEventCollector {
                 .map(|player| ReplayStatsPlayerIdentity {
                     player_id: player.remote_id.clone(),
                     name: player.name.clone(),
-                    is_team_0: Self::is_team_zero_player(replay_meta, player),
+                    is_team_0: is_team_zero_player(replay_meta, player),
                 })
                 .collect(),
         })
@@ -468,7 +461,7 @@ impl StatsTimelineEventCollector {
             else {
                 continue;
             };
-            let is_team_0 = Self::is_team_zero_player(&replay_meta, player);
+            let is_team_0 = is_team_zero_player(&replay_meta, player);
             let track = match self
                 .expected_goals_tracks
                 .players
@@ -513,28 +506,11 @@ impl StatsTimelineEventCollector {
             .clone()
             .ok_or_else(|| SubtrActorError::new(SubtrActorErrorVariant::CouldNotBuildReplayMeta))?;
         let events = reduced_timeline_events(&self.graph);
-        let positioning = self.graph.state::<PositioningCalculator>();
-        let positioning_summary = replay_meta
-            .player_order()
-            .map(|player| ReplayStatsPositioningSummary {
-                player_id: player.remote_id.clone(),
-                is_team_0: Self::is_team_zero_player(&replay_meta, player),
-                distance: positioning
-                    .map(|calculator| calculator.player_signal(&player.remote_id))
-                    .unwrap_or_default(),
-            })
-            .collect();
-        let accumulation_tracks = self
-            .graph
-            .state::<BoostCalculator>()
-            .map(|calculator| calculator.accumulation_tracks())
-            .unwrap_or_default();
-        let activity_summary = replay_activity_summary(
-            &replay_meta,
-            self.live_play_seconds,
-            &events,
-            ABSENT_PLAYER_MIN_MISSING_SECONDS,
-        );
+        let ReplayStatsSummary {
+            activity_summary,
+            positioning_summary,
+            accumulation_tracks,
+        } = replay_stats_summary(&self.graph, &replay_meta, &events, self.live_play_seconds);
         Ok(ReplayStatsTimelineScaffold {
             config: default_stats_timeline_config(),
             replay_meta,
@@ -555,6 +531,50 @@ impl StatsTimelineEventCollector {
         processor.process(&mut self)?;
         self.into_replay_stats_timeline_scaffold()
     }
+}
+
+/// Builds the end-of-replay summary from a finished graph that includes the
+/// positioning and boost calculators. `live_play_seconds` is the summed `dt`
+/// of every evaluated frame in live play.
+pub(crate) fn replay_stats_summary(
+    graph: &AnalysisGraph,
+    replay_meta: &ReplayMeta,
+    events: &ReplayStatsTimelineEvents,
+    live_play_seconds: f32,
+) -> ReplayStatsSummary {
+    let positioning = graph.state::<PositioningCalculator>();
+    let positioning_summary = replay_meta
+        .player_order()
+        .map(|player| ReplayStatsPositioningSummary {
+            player_id: player.remote_id.clone(),
+            is_team_0: is_team_zero_player(replay_meta, player),
+            distance: positioning
+                .map(|calculator| calculator.player_signal(&player.remote_id))
+                .unwrap_or_default(),
+        })
+        .collect();
+    let accumulation_tracks = graph
+        .state::<BoostCalculator>()
+        .map(|calculator| calculator.accumulation_tracks())
+        .unwrap_or_default();
+    let activity_summary = replay_activity_summary(
+        replay_meta,
+        live_play_seconds,
+        events,
+        ABSENT_PLAYER_MIN_MISSING_SECONDS,
+    );
+    ReplayStatsSummary {
+        activity_summary,
+        positioning_summary,
+        accumulation_tracks,
+    }
+}
+
+fn is_team_zero_player(replay_meta: &ReplayMeta, player: &PlayerInfo) -> bool {
+    replay_meta
+        .team_zero
+        .iter()
+        .any(|team_player| team_player.remote_id == player.remote_id)
 }
 
 fn replay_activity_summary(
@@ -590,7 +610,7 @@ fn replay_activity_summary(
             ReplayStatsPlayerActivitySummary {
                 player_id: player.remote_id.clone(),
                 name: player.name.clone(),
-                is_team_0: StatsTimelineEventCollector::is_team_zero_player(replay_meta, player),
+                is_team_0: is_team_zero_player(replay_meta, player),
                 active_seconds,
                 missing_live_play_seconds,
                 absent_for_extended_period: missing_live_play_seconds

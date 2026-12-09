@@ -750,3 +750,143 @@ fn incremental_touch_projection_freezes_timers_and_marker_during_non_live_frames
         "non-live stoppage should freeze time_since_last_touch at last live frame"
     );
 }
+
+#[test]
+fn projection_materialization_request_skips_non_sampled_frames_and_matches_on_sampled_frames() {
+    let mut always_graph = AnalysisGraph::new()
+        .with_input_state_type::<FrameInput>()
+        .with_node(StatsProjectionNode::new());
+    let mut sampled_graph = AnalysisGraph::new()
+        .with_input_state_type::<FrameInput>()
+        .with_node(StatsProjectionNode::new());
+    let p0 = PlayerId::Steam(1);
+
+    for frame_number in 1..=20usize {
+        let time = frame_number as f32 * 0.1;
+        let input = test_frame_input(
+            frame_number,
+            time,
+            0.1,
+            2500.0,
+            Some(1),
+            Some(true),
+            None,
+            Vec::new(),
+            Vec::new(),
+        );
+
+        let materialize = frame_number % 5 == 0;
+        let request = StatsProjectionMaterialization { materialize };
+        always_graph.evaluate_with_state(&input).unwrap();
+        sampled_graph
+            .evaluate_with_states(&[AnalysisStateRef::of(&input), AnalysisStateRef::of(&request)])
+            .unwrap();
+
+        let always = always_graph.state::<StatsProjectionState>().unwrap();
+        let sampled = sampled_graph.state::<StatsProjectionState>().unwrap();
+        if materialize {
+            assert_eq!(
+                sampled.movement.player_stats()[&p0],
+                always.movement.player_stats()[&p0],
+                "movement stats should match on materialized frame {frame_number}"
+            );
+            assert_eq!(
+                sampled.ball_half.stats(),
+                always.ball_half.stats(),
+                "ball_half stats should match on materialized frame {frame_number}"
+            );
+            assert_eq!(
+                sampled.boost.player_stats().get(&p0),
+                always.boost.player_stats().get(&p0),
+                "boost stats should match on materialized frame {frame_number}"
+            );
+        } else if frame_number < 5 {
+            // Before the first materialized frame, overlay projections stay empty.
+            assert!(
+                sampled.movement.player_stats().is_empty(),
+                "expected movement overlay to stay unmaterialized on frame {frame_number}"
+            );
+        }
+    }
+
+    always_graph.finish().unwrap();
+    sampled_graph.finish().unwrap();
+
+    let always = always_graph.state::<StatsProjectionState>().unwrap();
+    let sampled = sampled_graph.state::<StatsProjectionState>().unwrap();
+    assert_eq!(
+        sampled.movement.player_stats()[&p0],
+        always.movement.player_stats()[&p0]
+    );
+    assert_eq!(sampled.ball_half.stats(), always.ball_half.stats());
+    assert_eq!(sampled.ball_third.stats(), always.ball_third.stats());
+    assert_eq!(
+        sampled.boost.player_stats().get(&p0),
+        always.boost.player_stats().get(&p0)
+    );
+    assert_eq!(
+        sampled.positioning.player_stats().get(&p0),
+        always.positioning.player_stats().get(&p0)
+    );
+    assert_eq!(
+        sampled.rotation.player_stats().get(&p0),
+        always.rotation.player_stats().get(&p0)
+    );
+}
+
+#[test]
+fn boost_consistency_check_avoids_false_warnings_when_materialization_is_skipped() {
+    let mut node = StatsProjectionNode::new();
+    let mut boost = BoostCalculator::new();
+    let p0 = PlayerId::Steam(1);
+
+    for frame_number in 1..=10usize {
+        let time = frame_number as f32 * 0.1;
+        let input = test_frame_input(
+            frame_number,
+            time,
+            0.1,
+            2500.0,
+            Some(1),
+            Some(true),
+            None,
+            Vec::new(),
+            Vec::new(),
+        );
+        let frame = input.frame_info();
+        let gameplay = input.gameplay_state();
+        let players = input.player_frame_state();
+        let events = input.frame_events_state();
+        let live_play = LivePlayState {
+            gameplay_phase: GameplayPhase::ActivePlay,
+            is_live_play: true,
+        };
+
+        // Players start with boost=33.0; if the consistency check read stale
+        // `node.state.boost` (still empty while not materializing), it would
+        // accumulate > BOOST_CURRENT_AMOUNT_SETTLE_FRAME_WINDOW frames of
+        // bogus drift.
+        boost
+            .update_parts(
+                &frame,
+                &gameplay,
+                &players,
+                &events,
+                &PlayerVerticalState::default(),
+                &live_play,
+            )
+            .unwrap();
+        node.check_boost_current_amount_consistency(&frame, &players, boost.boost_stats());
+    }
+
+    assert!(
+        boost.boost_stats().player_stats().contains_key(&p0),
+        "expected boost calculator to track player"
+    );
+    assert!(
+        node.boost_current_amount_consistency
+            .unresolved_warnings()
+            .is_empty(),
+        "expected no false-positive boost drift warnings when projection state is unmaterialized"
+    );
+}

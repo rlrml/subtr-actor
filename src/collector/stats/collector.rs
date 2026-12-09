@@ -8,10 +8,12 @@ use crate::collector::frame_resolution::{
     FinalStatsFrameAction, StatsFramePersistenceController, StatsFrameResolution,
 };
 use crate::stats::analysis_graph::{
-    AnalysisGraph, StatsProjectionNode, graph_with_builtin_analysis_nodes,
+    AnalysisGraph, AnalysisStateRef, StatsProjectionMaterialization, StatsProjectionNode,
+    graph_with_builtin_analysis_nodes,
 };
 use crate::stats::calculators::ReplayFrameInputBuilder;
 use crate::stats::timeline::build_deferred_frame_legacy_timeline_graph;
+use crate::stats::timeline::replay_stats_summary;
 use crate::*;
 
 use super::builtins::{
@@ -21,6 +23,7 @@ use super::builtins::{
 use super::playback::{
     CapturedStatsData, CapturedStatsFrame, StatsSnapshotData, StatsSnapshotFrame,
 };
+use super::sample::{SampledStatsData, StatsSample, StatsSampleKind};
 use super::types::{CollectedStats, CollectedStatsModule, serialize_to_json_value};
 
 #[derive(Default)]
@@ -45,8 +48,8 @@ fn stats_module_analysis_node_name(module_name: &str) -> &str {
     }
 }
 
-struct BuiltinModuleSelection {
-    module_names: Vec<&'static str>,
+pub(super) struct BuiltinModuleSelection {
+    pub(super) module_names: Vec<&'static str>,
 }
 
 impl BuiltinModuleSelection {
@@ -128,7 +131,10 @@ impl BuiltinModuleSelection {
             .collect()
     }
 
-    fn modules_json(&self, graph: &AnalysisGraph) -> SubtrActorResult<Map<String, Value>> {
+    pub(super) fn modules_json(
+        &self,
+        graph: &AnalysisGraph,
+    ) -> SubtrActorResult<Map<String, Value>> {
         let mut modules = Map::new();
         for module_name in self.module_names.iter().copied() {
             modules.insert(
@@ -139,7 +145,7 @@ impl BuiltinModuleSelection {
         Ok(modules)
     }
 
-    fn frame_modules_json(
+    pub(super) fn frame_modules_json(
         &self,
         graph: &AnalysisGraph,
         replay_meta: &ReplayMeta,
@@ -159,7 +165,10 @@ impl BuiltinModuleSelection {
         Ok(modules)
     }
 
-    fn snapshot_config_json(&self, graph: &AnalysisGraph) -> SubtrActorResult<Map<String, Value>> {
+    pub(super) fn snapshot_config_json(
+        &self,
+        graph: &AnalysisGraph,
+    ) -> SubtrActorResult<Map<String, Value>> {
         let mut config = Map::new();
         for module_name in self.module_names.iter().copied() {
             if let Some(module_config) = builtin_snapshot_config_json(module_name, graph)? {
@@ -174,30 +183,40 @@ impl BuiltinModuleSelection {
         graph: &AnalysisGraph,
         replay_meta: &ReplayMeta,
     ) -> SubtrActorResult<StatsSnapshotFrame> {
-        let frame = graph.state::<FrameInfo>().ok_or_else(|| {
-            SubtrActorError::new(SubtrActorErrorVariant::CallbackError(
-                "missing FrameInfo state while snapshotting stats frame".to_owned(),
-            ))
-        })?;
-        let gameplay = graph.state::<GameplayState>().ok_or_else(|| {
-            SubtrActorError::new(SubtrActorErrorVariant::CallbackError(
-                "missing GameplayState state while snapshotting stats frame".to_owned(),
-            ))
-        })?;
-        let live_play_state = graph.state::<LivePlayState>().cloned().unwrap_or_default();
-        Ok(StatsSnapshotFrame {
-            frame_number: frame.frame_number,
-            time: frame.time,
-            dt: frame.dt,
-            seconds_remaining: frame.seconds_remaining,
-            game_state: gameplay.game_state,
-            ball_has_been_hit: gameplay.ball_has_been_hit,
-            kickoff_countdown_time: gameplay.kickoff_countdown_time,
-            gameplay_phase: live_play_state.gameplay_phase,
-            is_live_play: live_play_state.is_live_play,
-            modules: self.frame_modules_json(graph, replay_meta)?,
-        })
+        let header = stats_frame_header(graph)?;
+        let modules = self.frame_modules_json(graph, replay_meta)?;
+        header.map_modules(|()| Ok(modules))
     }
+}
+
+/// The frame-level fields of a stats snapshot (everything but the modules),
+/// read from the graph's current state.
+pub(super) fn stats_frame_header(
+    graph: &AnalysisGraph,
+) -> SubtrActorResult<CapturedStatsFrame<()>> {
+    let frame = graph.state::<FrameInfo>().ok_or_else(|| {
+        SubtrActorError::new(SubtrActorErrorVariant::CallbackError(
+            "missing FrameInfo state while snapshotting stats frame".to_owned(),
+        ))
+    })?;
+    let gameplay = graph.state::<GameplayState>().ok_or_else(|| {
+        SubtrActorError::new(SubtrActorErrorVariant::CallbackError(
+            "missing GameplayState state while snapshotting stats frame".to_owned(),
+        ))
+    })?;
+    let live_play_state = graph.state::<LivePlayState>().cloned().unwrap_or_default();
+    Ok(CapturedStatsFrame {
+        frame_number: frame.frame_number,
+        time: frame.time,
+        dt: frame.dt,
+        seconds_remaining: frame.seconds_remaining,
+        game_state: gameplay.game_state,
+        ball_has_been_hit: gameplay.ball_has_been_hit,
+        kickoff_countdown_time: gameplay.kickoff_countdown_time,
+        gameplay_phase: live_play_state.gameplay_phase,
+        is_live_play: live_play_state.is_live_play,
+        modules: (),
+    })
 }
 
 pub fn builtin_stats_graph_snapshot_json(
@@ -329,6 +348,8 @@ pub struct StatsCollector<T = StatsSnapshotFrame, F = IdentityFrameTransform> {
     frame_input_builder: ReplayFrameInputBuilder,
     replay_meta_tracker: ReplayMetaTracker,
     last_sample_time: Option<f32>,
+    /// Summed `dt` of evaluated frames in live play, for the replay summary.
+    live_play_seconds: f32,
     frame_persistence: StatsFramePersistenceController,
     _marker: PhantomData<T>,
 }
@@ -384,6 +405,67 @@ impl StatsCollector<StatsSnapshotFrame, IdentityFrameTransform> {
         IdentityFrameTransform: FrameTransform<Output = StatsSnapshotFrame>,
     {
         self.capture_frames().get_captured_data(replay)
+    }
+
+    /// Wraps this collector into a [`StatsSampleCollector`] that hands each
+    /// sampled frame to `on_sample` as a borrowed [`StatsSample`] instead of
+    /// building JSON snapshot frames.
+    ///
+    /// Use this when composing stats sampling with other collectors in a single
+    /// [`ReplayProcessor::process_all`] pass; for a standalone pass over a
+    /// replay, prefer [`get_sampled_data`](Self::get_sampled_data).
+    pub fn into_sample_collector<C>(mut self, on_sample: C) -> StatsSampleCollector<C>
+    where
+        C: FnMut(&StatsSample<'_>) -> SubtrActorResult<()>,
+    {
+        self.sample_mode = SampleMode::Timeline;
+        self.captured_frames = None;
+        StatsSampleCollector {
+            collector: self,
+            on_sample,
+        }
+    }
+
+    /// Runs the replay through the same graph and frame sampling as
+    /// [`get_snapshot_data`](StatsCollector::get_snapshot_data), but instead of
+    /// building a JSON snapshot for each sampled frame, calls `on_sample` with a
+    /// borrowed [`StatsSample`] view of the graph's typed state.
+    ///
+    /// Use it to read the stats you need straight from the accumulators
+    /// ([`StatsSample::projection`]) or any node's state
+    /// ([`StatsSample::state`]) at each sample, without materializing every
+    /// module's JSON. [`StatsSample::snapshot_frame`] still builds the exact
+    /// frame `get_snapshot_data` would have captured, if you need it for some
+    /// samples.
+    ///
+    /// Samples follow [`with_frame_resolution`](StatsCollector::with_frame_resolution).
+    /// When the replay's final frame shares the previous sample's `frame_number`,
+    /// `on_sample` is invoked again after `AnalysisGraph::finish` with
+    /// [`StatsSampleKind::FinalReplacesPrevious`]; consumers that store samples
+    /// should overwrite the last entry rather than appending a duplicate.
+    ///
+    /// Returns [`SampledStatsData`] carrying replay metadata, finalized events,
+    /// the end-of-replay [`ReplayStatsSummary`], and the finished analysis
+    /// graph (with JSON exports built only if requested). With the default
+    /// module set ([`StatsCollector::new`]), `events` and `summary` match
+    /// [`StatsTimelineEventCollector`]; with a selected subset of modules,
+    /// `events` reflects only the nodes in that selection's graph, just as in
+    /// [`CapturedStatsData`].
+    pub fn get_sampled_data<C>(
+        self,
+        replay: &boxcars::Replay,
+        on_sample: C,
+    ) -> SubtrActorResult<SampledStatsData>
+    where
+        C: FnMut(&StatsSample<'_>) -> SubtrActorResult<()>,
+    {
+        let mut run = self.into_sample_collector(on_sample);
+        let mut processor = ReplayProcessor::new(replay)?;
+        processor.process(&mut run)?;
+        if run.collector.replay_meta.is_none() {
+            run.collector.replay_meta = Some(processor.get_replay_meta()?);
+        }
+        run.into_sampled_data()
     }
 
     /// Collect the legacy full per-frame stats timeline as JSON.
@@ -473,6 +555,7 @@ impl<T, F> StatsCollector<T, F> {
             frame_input_builder: ReplayFrameInputBuilder::default(),
             replay_meta_tracker: ReplayMetaTracker::default(),
             last_sample_time: None,
+            live_play_seconds: 0.0,
             frame_persistence: StatsFramePersistenceController::new(StatsFrameResolution::default()),
             _marker: PhantomData,
         })
@@ -495,6 +578,7 @@ impl<T, F> StatsCollector<T, F> {
             frame_input_builder,
             replay_meta_tracker,
             last_sample_time,
+            live_play_seconds,
             frame_persistence,
             ..
         } = self;
@@ -509,6 +593,7 @@ impl<T, F> StatsCollector<T, F> {
             frame_input_builder,
             replay_meta_tracker,
             last_sample_time,
+            live_play_seconds,
             frame_persistence,
             _marker: PhantomData,
         }
@@ -588,19 +673,159 @@ impl<T, F> StatsCollector<T, F> {
     /// sampling does not limit events, and module dependencies may contribute
     /// additional event streams.
     pub fn into_captured_data(mut self) -> SubtrActorResult<CapturedStatsData<T>> {
+        let frames = self.captured_frames.take().unwrap_or_default();
+        self.captured_data_with_frames(frames)
+    }
+
+    fn into_sampled_data(mut self) -> SubtrActorResult<SampledStatsData> {
         let replay_meta = self
             .replay_meta
+            .take()
+            .ok_or_else(|| SubtrActorError::new(SubtrActorErrorVariant::CouldNotBuildReplayMeta))?;
+        if !self.events_finalized {
+            self.graph.project_events_now()?;
+        }
+        let events = crate::stats::timeline::reduced_timeline_events(&self.graph);
+        let summary =
+            replay_stats_summary(&self.graph, &replay_meta, &events, self.live_play_seconds);
+        Ok(SampledStatsData::new(
+            replay_meta,
+            events,
+            summary,
+            self.graph,
+            self.modules,
+        ))
+    }
+
+    fn captured_data_with_frames<U>(
+        mut self,
+        frames: Vec<U>,
+    ) -> SubtrActorResult<CapturedStatsData<U>> {
+        let replay_meta = self
+            .replay_meta
+            .take()
             .ok_or_else(|| SubtrActorError::new(SubtrActorErrorVariant::CouldNotBuildReplayMeta))?;
         if !self.events_finalized {
             self.graph.project_events_now()?;
         }
         Ok(CapturedStatsData {
-            replay_meta: replay_meta.clone(),
             config: self.modules.snapshot_config_json(&self.graph)?,
             modules: self.modules.modules_json(&self.graph)?,
             events: crate::stats::timeline::reduced_timeline_events(&self.graph),
-            frames: self.captured_frames.unwrap_or_default(),
+            replay_meta,
+            frames,
         })
+    }
+
+    /// Evaluates the graph for one frame. Returns the emitted `dt` if this
+    /// frame is a sample under the frame resolution and `sampling` is set.
+    fn advance_frame(
+        &mut self,
+        processor: &dyn ProcessorView,
+        frame_number: usize,
+        current_time: f32,
+        sampling: bool,
+    ) -> SubtrActorResult<Option<f32>> {
+        self.refresh_replay_meta(processor)?;
+
+        let dt = self
+            .last_sample_time
+            .map(|last_time| (current_time - last_time).max(0.0))
+            .unwrap_or(0.0);
+        let frame_input = match self.sample_mode {
+            SampleMode::Aggregate => {
+                self.frame_input_builder
+                    .aggregate(processor, frame_number, current_time, dt)
+            }
+            SampleMode::Timeline => {
+                self.frame_input_builder
+                    .timeline(processor, frame_number, current_time, dt)
+            }
+        };
+
+        // Whether this frame is a sample depends only on its time, so decide
+        // before evaluating and let the projection skip materializing the
+        // stats on frames nobody reads.
+        let emitted_dt = if sampling {
+            assert!(
+                self.replay_meta.is_some(),
+                "replay metadata should be initialized before snapshotting"
+            );
+            let emitted_dt = self.frame_persistence.on_frame(frame_number, current_time);
+            let materialization = StatsProjectionMaterialization {
+                materialize: emitted_dt.is_some(),
+            };
+            self.graph.evaluate_with_states(&[
+                AnalysisStateRef::of(&frame_input),
+                AnalysisStateRef::of(&materialization),
+            ])?;
+            emitted_dt
+        } else {
+            self.graph.evaluate_with_state(&frame_input)?;
+            None
+        };
+        if dt.is_finite()
+            && dt > 0.0
+            && self
+                .graph
+                .state::<LivePlayState>()
+                .is_some_and(|state| state.is_live_play)
+        {
+            self.live_play_seconds += dt;
+        }
+        self.last_sample_time = Some(current_time);
+        Ok(emitted_dt)
+    }
+
+    /// Finishes the graph and settles the replay metadata after the last frame.
+    fn finish_graph(&mut self, processor: &dyn ProcessorView) -> SubtrActorResult<()> {
+        let refreshed_meta = self
+            .replay_meta_tracker
+            .refresh(processor, &mut self.graph)?;
+        self.graph.finish()?;
+        self.events_finalized = true;
+        let replay_meta = match (refreshed_meta, self.replay_meta.take()) {
+            (Some(mut meta), Some(existing)) => {
+                preserve_resolved_player_info(&mut meta, &existing);
+                meta
+            }
+            (Some(meta), None) => meta,
+            (None, Some(existing)) => existing,
+            (None, None) => processor.get_replay_meta()?,
+        };
+        self.replay_meta = Some(replay_meta);
+        Ok(())
+    }
+
+    /// How the post-finish state should be recorded as the last sample, if at all.
+    fn final_frame_action(&self) -> Option<FinalStatsFrameAction> {
+        let frame = self.graph.state::<FrameInfo>()?;
+        self.frame_persistence
+            .final_frame_action(frame.frame_number, frame.time)
+    }
+
+    fn emit_sample<C>(
+        &self,
+        dt: f32,
+        kind: StatsSampleKind,
+        on_sample: &mut C,
+    ) -> SubtrActorResult<()>
+    where
+        C: FnMut(&StatsSample<'_>) -> SubtrActorResult<()>,
+    {
+        let replay_meta = self
+            .replay_meta
+            .as_ref()
+            .expect("replay metadata should be initialized before snapshotting");
+        let mut frame = stats_frame_header(&self.graph)?;
+        frame.dt = dt;
+        on_sample(&StatsSample::new(
+            frame,
+            kind,
+            replay_meta,
+            &self.graph,
+            &self.modules,
+        ))
     }
 
     fn capture_frame_snapshot(
@@ -655,79 +880,99 @@ where
         frame_number: usize,
         current_time: f32,
     ) -> SubtrActorResult<TimeAdvance> {
-        self.refresh_replay_meta(processor)?;
-
-        let dt = self
-            .last_sample_time
-            .map(|last_time| (current_time - last_time).max(0.0))
-            .unwrap_or(0.0);
-        let frame_input = match self.sample_mode {
-            SampleMode::Aggregate => {
-                self.frame_input_builder
-                    .aggregate(processor, frame_number, current_time, dt)
-            }
-            SampleMode::Timeline => {
-                self.frame_input_builder
-                    .timeline(processor, frame_number, current_time, dt)
-            }
-        };
-        self.graph.evaluate_with_state(&frame_input)?;
-
-        if self.captured_frames.is_some() {
+        let sampling = self.captured_frames.is_some();
+        if let Some(emitted_dt) =
+            self.advance_frame(processor, frame_number, current_time, sampling)?
+        {
             let replay_meta = self
                 .replay_meta
-                .as_ref()
-                .expect("replay metadata should be initialized before snapshotting")
-                .clone();
-            if let Some(emitted_dt) = self.frame_persistence.on_frame(frame_number, current_time) {
-                let mut frame = self.modules.snapshot_frame(&self.graph, &replay_meta)?;
-                frame.dt = emitted_dt;
-                self.capture_frame_snapshot(&replay_meta, frame)?;
-            }
+                .clone()
+                .expect("replay metadata should be initialized before snapshotting");
+            let mut frame = self.modules.snapshot_frame(&self.graph, &replay_meta)?;
+            frame.dt = emitted_dt;
+            self.capture_frame_snapshot(&replay_meta, frame)?;
         }
-        self.last_sample_time = Some(current_time);
-
         Ok(TimeAdvance::NextFrame)
     }
 
     fn finish_replay(&mut self, processor: &dyn ProcessorView) -> SubtrActorResult<()> {
-        let refreshed_meta = self
-            .replay_meta_tracker
-            .refresh(processor, &mut self.graph)?;
-        self.graph.finish()?;
-        self.events_finalized = true;
-        let replay_meta = match (refreshed_meta, self.replay_meta.as_ref()) {
-            (Some(mut meta), Some(existing)) => {
-                preserve_resolved_player_info(&mut meta, existing);
-                meta
-            }
-            (Some(meta), None) => meta,
-            (None, Some(existing)) => existing.clone(),
-            (None, None) => processor.get_replay_meta()?,
-        };
-        self.replay_meta = Some(replay_meta.clone());
+        self.finish_graph(processor)?;
         if self.captured_frames.is_none() {
             return Ok(());
         }
-        let Some(_) = self.graph.state::<FrameInfo>() else {
+        let Some(action) = self.final_frame_action() else {
             return Ok(());
         };
+        let replay_meta = self
+            .replay_meta
+            .clone()
+            .expect("replay metadata is set by finish_graph");
         let mut final_snapshot = self.modules.snapshot_frame(&self.graph, &replay_meta)?;
-        match self
-            .frame_persistence
-            .final_frame_action(final_snapshot.frame_number, final_snapshot.time)
-        {
-            Some(FinalStatsFrameAction::Append { dt }) => {
+        match action {
+            FinalStatsFrameAction::Append { dt } => {
                 final_snapshot.dt = dt;
                 self.capture_frame_snapshot(&replay_meta, final_snapshot)?;
             }
-            Some(FinalStatsFrameAction::ReplaceLast { dt }) => {
+            FinalStatsFrameAction::ReplaceLast { dt } => {
                 final_snapshot.dt = dt;
                 self.replace_last_frame_snapshot(&replay_meta, final_snapshot)?;
             }
-            None => {}
         }
         Ok(())
+    }
+}
+
+/// A [`Collector`] that drives a [`StatsCollector`] over a replay and passes
+/// each sampled frame to a callback as a borrowed [`StatsSample`], instead of
+/// building JSON snapshot frames.
+///
+/// Built with [`StatsCollector::into_sample_collector`]. Can be run standalone
+/// via [`Collector::process_replay`] or combined with other collectors in a
+/// single pass via [`ReplayProcessor::process_all`], then finalized with
+/// [`into_sampled_data`](Self::into_sampled_data).
+pub struct StatsSampleCollector<C> {
+    collector: StatsCollector<StatsSnapshotFrame, IdentityFrameTransform>,
+    on_sample: C,
+}
+
+impl<C> StatsSampleCollector<C> {
+    /// Consumes this collector and returns the finalized [`SampledStatsData`].
+    pub fn into_sampled_data(self) -> SubtrActorResult<SampledStatsData> {
+        self.collector.into_sampled_data()
+    }
+}
+
+impl<C> Collector for StatsSampleCollector<C>
+where
+    C: FnMut(&StatsSample<'_>) -> SubtrActorResult<()>,
+{
+    fn process_frame(
+        &mut self,
+        processor: &dyn ProcessorView,
+        _frame: &boxcars::Frame,
+        frame_number: usize,
+        current_time: f32,
+    ) -> SubtrActorResult<TimeAdvance> {
+        if let Some(emitted_dt) =
+            self.collector
+                .advance_frame(processor, frame_number, current_time, true)?
+        {
+            self.collector
+                .emit_sample(emitted_dt, StatsSampleKind::Frame, &mut self.on_sample)?;
+        }
+        Ok(TimeAdvance::NextFrame)
+    }
+
+    fn finish_replay(&mut self, processor: &dyn ProcessorView) -> SubtrActorResult<()> {
+        self.collector.finish_graph(processor)?;
+        let (dt, kind) = match self.collector.final_frame_action() {
+            Some(FinalStatsFrameAction::Append { dt }) => (dt, StatsSampleKind::FinalAppended),
+            Some(FinalStatsFrameAction::ReplaceLast { dt }) => {
+                (dt, StatsSampleKind::FinalReplacesPrevious)
+            }
+            None => return Ok(()),
+        };
+        self.collector.emit_sample(dt, kind, &mut self.on_sample)
     }
 }
 

@@ -683,18 +683,34 @@ impl AnalysisGraph {
         }
 
         if input_states.len() > 1 {
-            let mut provided_input_types =
-                HashMap::with_capacity_and_hasher(input_states.len(), Default::default());
-            for input_state in input_states {
-                if let Some(existing) =
-                    provided_input_types.insert(input_state.type_id(), input_state.type_name())
-                {
-                    return Err(analysis_node_graph_error(format!(
-                        "Duplicate input states for {}: {} and {}",
-                        input_state.type_name(),
-                        existing,
-                        input_state.type_name(),
-                    )));
+            if input_states.len() <= 8 {
+                for (index, input_state) in input_states.iter().enumerate() {
+                    if let Some(existing) = input_states[..index]
+                        .iter()
+                        .find(|other| AnalysisStateRef::type_id(other) == input_state.type_id())
+                    {
+                        return Err(analysis_node_graph_error(format!(
+                            "Duplicate input states for {}: {} and {}",
+                            input_state.type_name(),
+                            existing.type_name(),
+                            input_state.type_name(),
+                        )));
+                    }
+                }
+            } else {
+                let mut provided_input_types =
+                    HashMap::with_capacity_and_hasher(input_states.len(), Default::default());
+                for input_state in input_states {
+                    if let Some(existing) =
+                        provided_input_types.insert(input_state.type_id(), input_state.type_name())
+                    {
+                        return Err(analysis_node_graph_error(format!(
+                            "Duplicate input states for {}: {} and {}",
+                            input_state.type_name(),
+                            existing,
+                            input_state.type_name(),
+                        )));
+                    }
                 }
             }
         }

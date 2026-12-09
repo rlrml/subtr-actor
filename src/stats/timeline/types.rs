@@ -207,6 +207,18 @@ pub enum AccumulationQuantity {
     BoostOverfill,
 }
 
+/// End-of-replay summaries that the event timeline carries alongside its
+/// events: who was playing, average positioning, and boost tracks.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ReplayStatsSummary {
+    /// Each player's active and missing live-play time.
+    pub activity_summary: ReplayStatsActivitySummary,
+    /// Each player's summed distances to teammates and the ball.
+    pub positioning_summary: Vec<ReplayStatsPositioningSummary>,
+    /// Boost amount and cumulative boost totals per player, as change points.
+    pub accumulation_tracks: Vec<AccumulationTrack>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[ts(export)]
 pub struct ReplayStatsPositioningSummary {

@@ -1,7 +1,8 @@
 mod common;
 
 use subtr_actor::{
-    ReplayProcessor, StatsCollector, StatsFrameResolution, builtin_stats_module_names,
+    ReplayDataCollector, ReplayProcessor, StatsCollector, StatsFrameResolution, StatsSampleKind,
+    StatsTimelineEventCollector, builtin_stats_module_names, clip_replay_around_times,
     default_stats_module_names,
 };
 
@@ -179,4 +180,180 @@ fn stats_collector_transforms_captured_frame_modules() {
         final_frame.modules,
         vec!["boost".to_owned(), "movement".to_owned()]
     );
+}
+
+/// Rebuilds snapshot frames from `get_sampled_data` and checks they, the rest
+/// of the captured data, and the end-of-replay summary serialize identically to
+/// `get_snapshot_data` and `StatsTimelineEventCollector`.
+#[test]
+#[allow(clippy::result_large_err)]
+fn get_sampled_data_matches_snapshot_frames_and_event_timeline() {
+    let replay = common::parse_replay(SMALL_STATS_FIXTURE);
+    let resolution = StatsFrameResolution::TimeStep { seconds: 1.0 };
+    let expected = StatsCollector::new()
+        .with_frame_resolution(resolution)
+        .get_snapshot_data(&replay)
+        .expect("snapshot collection should succeed");
+    let timeline = StatsTimelineEventCollector::new()
+        .get_replay_stats_timeline_scaffold(&replay)
+        .expect("event timeline collection should succeed");
+
+    let mut frames = Vec::new();
+    let mut final_samples = 0;
+    let data = StatsCollector::new()
+        .with_frame_resolution(resolution)
+        .get_sampled_data(&replay, |sample| {
+            let frame = sample.snapshot_frame()?;
+            match sample.kind {
+                StatsSampleKind::Frame => frames.push(frame),
+                StatsSampleKind::FinalAppended => {
+                    final_samples += 1;
+                    frames.push(frame);
+                }
+                StatsSampleKind::FinalReplacesPrevious => {
+                    final_samples += 1;
+                    *frames.last_mut().expect("a previous sample") = frame;
+                }
+            }
+            // The typed projection is what the module JSON is built from.
+            let boost = sample.projection()?.boost.player_stats();
+            assert_eq!(
+                boost.len(),
+                sample
+                    .module_json("boost")?
+                    .and_then(|value| value["player_stats"].as_array().map(Vec::len))
+                    .unwrap_or_default(),
+            );
+            Ok(())
+        })
+        .expect("sample callback run should succeed");
+
+    assert_eq!(final_samples, 1, "expected exactly one final sample");
+
+    fn json<T: serde::Serialize>(value: &T) -> String {
+        serde_json::to_string(value).expect("value should serialize")
+    }
+    assert!(!timeline.events.events.is_empty());
+    assert_eq!(json(&data.events), json(&timeline.events));
+    assert!(data.summary.activity_summary.live_play_seconds > 0.0);
+    assert_eq!(
+        json(&data.summary.activity_summary),
+        json(&timeline.activity_summary)
+    );
+    assert_eq!(
+        json(&data.summary.positioning_summary),
+        json(&timeline.positioning_summary)
+    );
+    assert!(!timeline.accumulation_tracks.is_empty());
+    assert_eq!(
+        json(&data.summary.accumulation_tracks),
+        json(&timeline.accumulation_tracks)
+    );
+    // Typed final state is readable directly on `SampledStatsData`.
+    assert!(
+        !data
+            .projection()
+            .expect("final projection should exist")
+            .boost
+            .player_stats()
+            .is_empty()
+    );
+    assert_eq!(data.module_names(), default_stats_module_names());
+
+    let data = data
+        .into_captured_data(frames)
+        .expect("captured data conversion should succeed");
+    assert_eq!(json(&data), json(&expected));
+}
+
+/// Under `EveryFrame`, the final frame is always emitted first as `Frame` and
+/// then replaced after `finish` with `FinalReplacesPrevious`.
+#[test]
+#[allow(clippy::result_large_err)]
+fn get_sampled_data_every_frame_replaces_previous_on_finish() {
+    let replay = common::parse_replay(SMALL_STATS_FIXTURE);
+    let clip = clip_replay_around_times(&replay, 10.0, 14.0, 30, 120)
+        .expect("clip should build")
+        .to_replay();
+    let expected = StatsCollector::only_modules(["boost", "movement", "touch"])
+        .with_frame_resolution(StatsFrameResolution::EveryFrame)
+        .get_snapshot_data(&clip)
+        .expect("snapshot collection should succeed");
+
+    let mut frames = Vec::new();
+    let mut replaced_count = 0usize;
+    let data = StatsCollector::only_modules(["boost", "movement", "touch"])
+        .with_frame_resolution(StatsFrameResolution::EveryFrame)
+        .get_sampled_data(&clip, |sample| {
+            let frame = sample.snapshot_frame()?;
+            match sample.kind {
+                StatsSampleKind::Frame | StatsSampleKind::FinalAppended => frames.push(frame),
+                StatsSampleKind::FinalReplacesPrevious => {
+                    replaced_count += 1;
+                    *frames.last_mut().expect("previous sample should exist") = frame;
+                }
+            }
+            Ok(())
+        })
+        .expect("every-frame sample callback run should succeed");
+
+    assert_eq!(
+        replaced_count, 1,
+        "EveryFrame must replace the final frame after finish()"
+    );
+    assert_eq!(data.module_names(), &["boost", "movement", "touch"]);
+    let captured = data
+        .into_captured_data(frames)
+        .expect("captured data conversion should succeed");
+    assert_eq!(
+        serde_json::to_string(&captured).unwrap(),
+        serde_json::to_string(&expected).unwrap(),
+    );
+}
+
+/// `StatsSampleCollector` implements `Collector`, so it can share a single
+/// `ReplayProcessor::process_all` pass with other collectors.
+#[test]
+#[allow(clippy::result_large_err)]
+fn stats_sample_collector_composes_with_process_all() {
+    let replay = common::parse_replay(SMALL_STATS_FIXTURE);
+    let clip = clip_replay_around_times(&replay, 10.0, 14.0, 30, 120)
+        .expect("clip should build")
+        .to_replay();
+
+    let mut sampled_frames = Vec::new();
+    let mut replay_data = ReplayDataCollector::new();
+    let mut sample_collector = StatsCollector::only_modules(["boost", "movement"])
+        .with_frame_resolution(StatsFrameResolution::TimeStep { seconds: 0.5 })
+        .into_sample_collector(|sample| {
+            let entry = (
+                sample.frame.frame_number,
+                sample.projection()?.boost.player_stats().len(),
+            );
+            if sample.kind == StatsSampleKind::FinalReplacesPrevious {
+                sampled_frames.pop();
+            }
+            sampled_frames.push(entry);
+            Ok(())
+        });
+
+    let mut processor = ReplayProcessor::new(&clip).expect("processor should build");
+    processor
+        .process_all(&mut [&mut replay_data, &mut sample_collector])
+        .expect("shared replay pass should succeed");
+
+    let replay_data = replay_data
+        .into_replay_data(processor)
+        .expect("replay data should build");
+    let sampled = sample_collector
+        .into_sampled_data()
+        .expect("sampled data should build");
+
+    assert!(!sampled_frames.is_empty());
+    assert!(replay_data.frame_data.frame_count() >= sampled_frames.len());
+    assert_eq!(sampled.module_names(), &["boost", "movement"]);
+    let modules = sampled.modules_json().expect("modules JSON should build");
+    assert_eq!(modules.len(), 2);
+    assert!(modules.contains_key("boost"));
+    assert!(modules.contains_key("movement"));
 }
