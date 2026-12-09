@@ -461,63 +461,44 @@ impl BoostCalculator {
         frame: usize,
         boost_amount: f32,
     ) {
-        let stats = self.stats.player_stats_for(player_id);
-        self.record_track_point(
-            player_id,
-            is_team_0,
-            frame,
-            AccumulationQuantity::BoostAmount,
-            boost_amount,
-        );
-        self.record_track_point(
-            player_id,
-            is_team_0,
-            frame,
-            AccumulationQuantity::BoostUsed,
-            stats.amount_used,
-        );
-        self.record_track_point(
-            player_id,
-            is_team_0,
-            frame,
-            AccumulationQuantity::BoostUsedGrounded,
-            stats.amount_used_while_grounded,
-        );
-        self.record_track_point(
-            player_id,
-            is_team_0,
-            frame,
-            AccumulationQuantity::BoostUsedAirborne,
-            stats.amount_used_while_airborne,
-        );
-        self.record_track_point(
-            player_id,
-            is_team_0,
-            frame,
-            AccumulationQuantity::BoostUsedSupersonic,
-            stats.amount_used_while_supersonic,
-        );
-        self.record_track_point(
-            player_id,
-            is_team_0,
-            frame,
-            AccumulationQuantity::BoostCollected,
-            stats.amount_collected,
-        );
-        self.record_track_point(
-            player_id,
-            is_team_0,
-            frame,
-            AccumulationQuantity::BoostStolen,
-            stats.amount_stolen,
-        );
-        self.record_track_point(
-            player_id,
-            is_team_0,
-            frame,
-            AccumulationQuantity::BoostOverfill,
-            stats.overfill_total,
-        );
+        // Copy the totals out instead of cloning the player's `BoostStats`
+        // (with its labeled breakdowns) on every frame.
+        let stats = self.stats.player_stats().get(player_id);
+        let total = |field: fn(&BoostStats) -> f32| stats.map_or(0.0, field);
+        let points = [
+            (AccumulationQuantity::BoostAmount, boost_amount),
+            (
+                AccumulationQuantity::BoostUsed,
+                total(|stats| stats.amount_used),
+            ),
+            (
+                AccumulationQuantity::BoostUsedGrounded,
+                total(|stats| stats.amount_used_while_grounded),
+            ),
+            (
+                AccumulationQuantity::BoostUsedAirborne,
+                total(|stats| stats.amount_used_while_airborne),
+            ),
+            (
+                AccumulationQuantity::BoostUsedSupersonic,
+                total(|stats| stats.amount_used_while_supersonic),
+            ),
+            (
+                AccumulationQuantity::BoostCollected,
+                total(|stats| stats.amount_collected),
+            ),
+            (
+                AccumulationQuantity::BoostStolen,
+                total(|stats| stats.amount_stolen),
+            ),
+            (
+                AccumulationQuantity::BoostOverfill,
+                total(|stats| stats.overfill_total),
+            ),
+        ];
+        for (quantity, value) in points {
+            self.record_track_point(player_id, is_team_0, frame, quantity, value);
+        }
     }
 
     /// Push a reported pickup, resolving its detection against any pending inferred pickup that
