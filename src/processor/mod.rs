@@ -636,7 +636,9 @@ impl<'a> ReplayProcessor<'a> {
             updates.push((player_id.clone(), is_team_0));
         }
         if updates.len() > 1 {
-            updates.sort_by_cached_key(|(player_id, _)| format!("{player_id:?}"));
+            updates.sort_by(|(left, _), (right, _)| {
+                crate::util::debug_key::cmp_player_ids(left, right)
+            });
         }
         for (player_id, is_team_0) in updates {
             if is_team_0 {
