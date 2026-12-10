@@ -148,16 +148,8 @@ function applyFirstManChangeEvent(
   ).stats.became_first_man_count += 1;
 }
 
-function assignRotationPlayerStats(
-  target: RotationPlayerStats,
-  source: RotationPlayerStats | undefined,
-): void {
-  Object.assign(target, source ?? defaultRotationPlayerStats());
-}
-
-function assignRotationTeamStats(target: RotationTeamStats, source: RotationTeamStats): void {
-  Object.assign(target, source);
-}
+const EMPTY_ROTATION_PLAYER_STATS: RotationPlayerStats = defaultRotationPlayerStats();
+const EMPTY_ROTATION_TEAM_STATS: RotationTeamStats = defaultRotationTeamStats();
 
 export function applyRotationEventDerivedStats(
   timeline: MaterializedStatsTimeline,
@@ -182,8 +174,12 @@ export function createRotationEventDerivedStatsAccumulator(timeline: Materialize
   const activeRoleSpans: ActiveRoleSpan[] = [];
   let changeEventIndex = 0;
   const players = new Map<string, RotationPlayerState>();
+  const playerSnapshots = new Map<string, RotationPlayerStats>();
+  const dirtyPlayerKeys = new Set<string>();
   const teamZero = defaultRotationTeamStats();
   const teamOne = defaultRotationTeamStats();
+  let teamZeroSnapshot: RotationTeamStats = EMPTY_ROTATION_TEAM_STATS;
+  let teamOneSnapshot: RotationTeamStats = EMPTY_ROTATION_TEAM_STATS;
 
   return {
     applyFrame(frame: StatsFrame): void {
@@ -218,6 +214,7 @@ export function createRotationEventDerivedStatsAccumulator(timeline: Materialize
             creditedThroughTime,
             firstManStintEndGraceSeconds,
           );
+          dirtyPlayerKeys.add(entry.playerKey);
         }
         if (frame.frame_number < entry.event.end_frame) {
           activeRoleSpans[writeIndex] = entry;
@@ -226,20 +223,59 @@ export function createRotationEventDerivedStatsAccumulator(timeline: Materialize
       }
       activeRoleSpans.length = writeIndex;
 
+      let teamZeroDirty = false;
+      let teamOneDirty = false;
       while (
         changeEventIndex < changeEvents.length &&
         changeEvents[changeEventIndex]!.frame <= frame.frame_number
       ) {
         const event = changeEvents[changeEventIndex]!;
         applyFirstManChangeEvent(event.is_team_0 ? teamZero : teamOne, players, event);
+        if (event.is_team_0) {
+          teamZeroDirty = true;
+        } else {
+          teamOneDirty = true;
+        }
+        dirtyPlayerKeys.add(remoteIdKey(event.previous_first_man));
+        dirtyPlayerKeys.add(remoteIdKey(event.next_first_man));
         changeEventIndex += 1;
       }
 
-      assignRotationTeamStats(frame.team_zero.rotation, teamZero);
-      assignRotationTeamStats(frame.team_one.rotation, teamOne);
-      for (const player of frame.players) {
-        const playerState = players.get(remoteIdKey(player.player_id));
-        assignRotationPlayerStats(player.rotation, playerState?.stats);
+      if (teamZeroDirty) {
+        teamZeroSnapshot = {
+          first_man_changes_for_team: teamZero.first_man_changes_for_team,
+          rotation_count: teamZero.rotation_count,
+        };
+      }
+      if (teamOneDirty) {
+        teamOneSnapshot = {
+          first_man_changes_for_team: teamOne.first_man_changes_for_team,
+          rotation_count: teamOne.rotation_count,
+        };
+      }
+      if (dirtyPlayerKeys.size > 0) {
+        for (const playerKey of dirtyPlayerKeys) {
+          const playerState = players.get(playerKey);
+          if (playerState) {
+            playerSnapshots.set(playerKey, { ...playerState.stats });
+          }
+        }
+        dirtyPlayerKeys.clear();
+      }
+
+      frame.team_zero.rotation = teamZeroSnapshot;
+      frame.team_one.rotation = teamOneSnapshot;
+      const framePlayers = frame.players;
+      if (playerSnapshots.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.rotation = EMPTY_ROTATION_PLAYER_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        player.rotation =
+          playerSnapshots.get(remoteIdKey(player.player_id)) ?? EMPTY_ROTATION_PLAYER_STATS;
       }
     },
   };

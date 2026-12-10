@@ -3,17 +3,7 @@ import type { BackboardPlayerStats } from "./generated/BackboardPlayerStats.ts";
 import type { BackboardTeamStats } from "./generated/BackboardTeamStats.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
+import { remoteIdKey } from "./derivationUtils.ts";
 
 function defaultBackboardPlayerStats(): BackboardPlayerStats {
   return {
@@ -69,16 +59,8 @@ function applyBackboardEvent(
   stats.frames_since_last_backboard = Math.max(0, frameNumber - event.frame);
 }
 
-function assignBackboardPlayerStats(
-  target: BackboardPlayerStats,
-  source: BackboardPlayerStats | undefined,
-): void {
-  Object.assign(target, source ?? defaultBackboardPlayerStats());
-}
-
-function assignBackboardTeamStats(target: BackboardTeamStats, count: number): void {
-  target.count = count;
-}
+const EMPTY_BACKBOARD_PLAYER_STATS: BackboardPlayerStats = defaultBackboardPlayerStats();
+const EMPTY_BACKBOARD_TEAM_STATS: BackboardTeamStats = { count: 0 };
 
 export function applyBackboardEventDerivedStats(
   timeline: MaterializedStatsTimeline,
@@ -100,31 +82,40 @@ export function createBackboardEventDerivedStatsAccumulator(timeline: Materializ
   let eventIndex = 0;
   let teamZeroCount = 0;
   let teamOneCount = 0;
+  let teamZeroSnapshot: BackboardTeamStats = EMPTY_BACKBOARD_TEAM_STATS;
+  let teamOneSnapshot: BackboardTeamStats = EMPTY_BACKBOARD_TEAM_STATS;
   let lastBackboardPlayer: string | null = null;
   const players = new Map<string, BackboardPlayerStats>();
 
   return {
     applyFrame(frame: StatsFrame): void {
-      for (const [playerKey, stats] of players) {
-        advanceBackboardFrame(
-          stats,
-          frame.frame_number,
-          frame.time,
-          playerKey === lastBackboardPlayer,
-        );
+      if (players.size > 0) {
+        for (const [playerKey, stats] of players) {
+          advanceBackboardFrame(
+            stats,
+            frame.frame_number,
+            frame.time,
+            playerKey === lastBackboardPlayer,
+          );
+        }
       }
 
       let processedEvent = false;
       while (eventIndex < events.length && events[eventIndex]!.frame <= frame.frame_number) {
         const event = events[eventIndex] as BackboardBounceEvent;
         const playerKey = remoteIdKey(event.player);
-        const stats = players.get(playerKey) ?? defaultBackboardPlayerStats();
-        players.set(playerKey, stats);
+        let stats = players.get(playerKey);
+        if (!stats) {
+          stats = defaultBackboardPlayerStats();
+          players.set(playerKey, stats);
+        }
         applyBackboardEvent(stats, event, frame.frame_number, frame.time);
         if (event.is_team_0) {
           teamZeroCount += 1;
+          teamZeroSnapshot = { count: teamZeroCount };
         } else {
           teamOneCount += 1;
+          teamOneSnapshot = { count: teamOneCount };
         }
         lastBackboardPlayer = playerKey;
         processedEvent = true;
@@ -143,10 +134,19 @@ export function createBackboardEventDerivedStatsAccumulator(timeline: Materializ
         }
       }
 
-      assignBackboardTeamStats(frame.team_zero.backboard, teamZeroCount);
-      assignBackboardTeamStats(frame.team_one.backboard, teamOneCount);
-      for (const player of frame.players) {
-        assignBackboardPlayerStats(player.backboard, players.get(remoteIdKey(player.player_id)));
+      frame.team_zero.backboard = teamZeroSnapshot;
+      frame.team_one.backboard = teamOneSnapshot;
+      const framePlayers = frame.players;
+      if (players.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.backboard = EMPTY_BACKBOARD_PLAYER_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        const stats = players.get(remoteIdKey(player.player_id));
+        player.backboard = stats ? { ...stats } : EMPTY_BACKBOARD_PLAYER_STATS;
       }
     },
   };

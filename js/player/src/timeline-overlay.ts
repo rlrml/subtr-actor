@@ -75,6 +75,8 @@ interface TimelineRangeRecord {
   element: HTMLDivElement;
   startTimelineTime: number;
   endTimelineTime: number;
+  hidden: boolean;
+  active: boolean;
 }
 
 interface TimelineRangeLanePlayhead {
@@ -565,6 +567,13 @@ export function createTimelineOverlayPlugin(
   const eventLanePlayheads: TimelineEventLanePlayhead[] = [];
   let passedMarkerEndIndex = 0;
   let activeMarkers = new Set<TimelineMarkerRecord>();
+  let lastDurationText: string | null = null;
+  let lastRangeInitialized = false;
+  let lastPlaying: boolean | null = null;
+  let lastScrubbing: boolean | null = null;
+  let lastCurrentTimeLabel: string | null = null;
+  let lastRemainingTimeLabel: string | null = null;
+  let lastPlayheadLeft: string | null = null;
 
   function refreshMarkers(): void {
     if (!playerContext) {
@@ -626,50 +635,96 @@ export function createTimelineOverlayPlugin(
       buildRanges(context);
       buildGraphs(context);
       projectionCacheKey = nextProjectionCacheKey;
+      lastPlayheadLeft = null;
     }
-    range.min = "0";
-    range.max = `${duration}`;
-    range.step = "0.01";
-    range.value = `${Math.min(currentTime, duration)}`;
-    toggleButton.dataset.playing = context.state.playing ? "true" : "false";
-    toggleButton.setAttribute("aria-label", context.state.playing ? "Pause replay" : "Play replay");
-    toggleButton.title = context.state.playing ? "Pause replay" : "Play replay";
-    toggleButtonIcon.textContent = context.state.playing ? "||" : ">";
-    toggleButtonLabel.textContent = context.state.playing ? "Pause" : "Play";
-    currentTimeText.textContent = formatPlaybackTime(currentTime);
-    remainingTimeText.textContent = `-${formatPlaybackTime(duration - currentTime)}`;
-    shell.dataset.scrubbing = scrubbing ? "true" : "false";
+    if (!lastRangeInitialized) {
+      range.min = "0";
+      range.step = "0.01";
+      lastRangeInitialized = true;
+    }
+    const durationText = `${duration}`;
+    if (lastDurationText !== durationText) {
+      range.max = durationText;
+      lastDurationText = durationText;
+    }
+    const clampedTime = Math.min(currentTime, duration);
+    range.value = `${clampedTime}`;
+
+    const playing = context.state.playing;
+    if (lastPlaying !== playing) {
+      lastPlaying = playing;
+      toggleButton.dataset.playing = playing ? "true" : "false";
+      const playLabel = playing ? "Pause replay" : "Play replay";
+      toggleButton.setAttribute("aria-label", playLabel);
+      toggleButton.title = playLabel;
+      toggleButtonIcon.textContent = playing ? "||" : ">";
+      toggleButtonLabel.textContent = playing ? "Pause" : "Play";
+    }
+
+    const currentTimeLabel = formatPlaybackTime(currentTime);
+    if (lastCurrentTimeLabel !== currentTimeLabel) {
+      lastCurrentTimeLabel = currentTimeLabel;
+      currentTimeText.textContent = currentTimeLabel;
+    }
+    const remainingTimeLabel = `-${formatPlaybackTime(duration - currentTime)}`;
+    if (lastRemainingTimeLabel !== remainingTimeLabel) {
+      lastRemainingTimeLabel = remainingTimeLabel;
+      remainingTimeText.textContent = remainingTimeLabel;
+    }
+    if (lastScrubbing !== scrubbing) {
+      lastScrubbing = scrubbing;
+      shell.dataset.scrubbing = scrubbing ? "true" : "false";
+    }
 
     syncMarkerStates(currentTime);
 
-    for (const record of rangeElements) {
+    for (let index = 0; index < rangeElements.length; index += 1) {
+      const record = rangeElements[index]!;
       const leftTime = Math.max(0, record.startTimelineTime);
       const rightTime = Math.min(duration, record.endTimelineTime);
-      const widthTime = Math.max(0, rightTime - leftTime);
+      const widthTime = rightTime - leftTime;
 
       if (widthTime <= 0.0001) {
-        record.element.hidden = true;
+        if (!record.hidden) {
+          record.hidden = true;
+          record.element.hidden = true;
+        }
         continue;
       }
 
-      record.element.hidden = false;
-      record.element.dataset.active =
-        currentTime >= leftTime && currentTime <= rightTime ? "true" : "false";
+      if (record.hidden) {
+        record.hidden = false;
+        record.element.hidden = false;
+      }
+      const isActive = currentTime >= leftTime && currentTime <= rightTime;
+      if (record.active !== isActive) {
+        record.active = isActive;
+        record.element.dataset.active = isActive ? "true" : "false";
+      }
     }
 
-    const playheadLeft = markerLeftPercent(Math.min(currentTime, duration), duration);
-    for (const playhead of eventLanePlayheads) {
-      playhead.element.style.left = playheadLeft;
+    const playheadLeft = markerLeftPercent(clampedTime, duration);
+    if (lastPlayheadLeft !== playheadLeft) {
+      lastPlayheadLeft = playheadLeft;
+      for (let index = 0; index < eventLanePlayheads.length; index += 1) {
+        eventLanePlayheads[index]!.element.style.left = playheadLeft;
+      }
+      for (let index = 0; index < rangeLanePlayheads.length; index += 1) {
+        rangeLanePlayheads[index]!.element.style.left = playheadLeft;
+      }
     }
-    for (const playhead of rangeLanePlayheads) {
-      playhead.element.style.left = playheadLeft;
-    }
-    for (const playhead of graphPlayheads) {
-      const graphPlayheadX = `${(Math.min(currentTime, duration) / Math.max(duration, 0.0001)) * playhead.coordinateWidth}`;
-      playhead.element.setAttribute("x1", graphPlayheadX);
-      playhead.element.setAttribute("x2", graphPlayheadX);
-      playhead.track.setAttribute("aria-valuenow", `${Math.min(currentTime, duration)}`);
-      playhead.track.setAttribute("aria-valuetext", formatPlaybackTime(currentTime));
+    if (graphPlayheads.length > 0) {
+      const safeDuration = Math.max(duration, 0.0001);
+      const ratio = clampedTime / safeDuration;
+      const clampedTimeStr = `${clampedTime}`;
+      for (let index = 0; index < graphPlayheads.length; index += 1) {
+        const playhead = graphPlayheads[index]!;
+        const graphPlayheadX = `${ratio * playhead.coordinateWidth}`;
+        playhead.element.setAttribute("x1", graphPlayheadX);
+        playhead.element.setAttribute("x2", graphPlayheadX);
+        playhead.track.setAttribute("aria-valuenow", clampedTimeStr);
+        playhead.track.setAttribute("aria-valuetext", currentTimeLabel);
+      }
     }
   }
 
@@ -798,6 +853,7 @@ export function createTimelineOverlayPlugin(
     passedMarkerEndIndex = 0;
     activeMarkers = new Set<TimelineMarkerRecord>();
     eventLanePlayheads.splice(0, eventLanePlayheads.length);
+    lastPlayheadLeft = null;
 
     const replayEvents = resolveReplayEvents(options, context);
     eventLanes = [];
@@ -875,6 +931,7 @@ export function createTimelineOverlayPlugin(
     rangesRoot.replaceChildren();
     rangeElements.splice(0, rangeElements.length);
     rangeLanePlayheads.splice(0, rangeLanePlayheads.length);
+    lastPlayheadLeft = null;
 
     const customRanges = resolveRangeSources(extraRangeSources, context).filter(
       (range) =>
@@ -935,6 +992,8 @@ export function createTimelineOverlayPlugin(
           element: segment,
           startTimelineTime,
           endTimelineTime,
+          hidden: false,
+          active: false,
         });
       }
 
@@ -1472,6 +1531,13 @@ export function createTimelineOverlayPlugin(
       eventLanePlayheads.splice(0, eventLanePlayheads.length);
       passedMarkerEndIndex = 0;
       activeMarkers = new Set<TimelineMarkerRecord>();
+      lastDurationText = null;
+      lastRangeInitialized = false;
+      lastPlaying = null;
+      lastScrubbing = null;
+      lastCurrentTimeLabel = null;
+      lastRemainingTimeLabel = null;
+      lastPlayheadLeft = null;
       if (changedContainerPosition) {
         context.container.style.position = originalContainerPosition;
         changedContainerPosition = false;

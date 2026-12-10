@@ -1,4 +1,8 @@
-import type { RawReplayFramesData, ReplayModel } from "@rlrml/player";
+import {
+  normalizeReplayDataAsync,
+  type RawReplayFramesData,
+  type ReplayModel,
+} from "@rlrml/player";
 import {
   createStatsFrameLookup,
   type CompactStatsTimeline,
@@ -196,14 +200,30 @@ export async function loadReplayBundleInWorker(
       cleanup();
       try {
         const decoder = new TextDecoder();
-        safeOnProgress?.({ stage: "decoding-replay", progress: 0 });
-        await waitForNextPaint();
-        const replay = parseJsonBuffer<ReplayModel>(decoder, message.replayBuffer);
-        safeOnProgress?.({ stage: "decoding-replay", progress: 0.5 });
-        await waitForNextPaint();
-        const raw = parseJsonBuffer<RawReplayFramesData>(decoder, message.rawReplayBuffer);
-        safeOnProgress?.({ stage: "decoding-replay", progress: 1 });
-        await waitForNextPaint();
+        let replay: ReplayModel;
+        let raw: RawReplayFramesData;
+        if (message.replayBuffer) {
+          safeOnProgress?.({ stage: "decoding-replay", progress: 0 });
+          await waitForNextPaint();
+          replay = parseJsonBuffer<ReplayModel>(decoder, message.replayBuffer);
+          safeOnProgress?.({ stage: "decoding-replay", progress: 0.5 });
+          await waitForNextPaint();
+          raw = parseJsonBuffer<RawReplayFramesData>(decoder, message.rawReplayBuffer);
+          safeOnProgress?.({ stage: "decoding-replay", progress: 1 });
+          await waitForNextPaint();
+        } else {
+          safeOnProgress?.({ stage: "normalizing", progress: 0 });
+          await waitForNextPaint();
+          raw = parseJsonBuffer<RawReplayFramesData>(decoder, message.rawReplayBuffer);
+          replay = await normalizeReplayDataAsync(raw, {
+            progressReportMinDelta: 0.1,
+            onProgress(progress) {
+              safeOnProgress?.({ stage: "normalizing", progress });
+            },
+          });
+          safeOnProgress?.({ stage: "decoding-replay", progress: 1 });
+          await waitForNextPaint();
+        }
         const statsTimeline = await parseStatsTimelineParts(
           decoder,
           message.statsTimelineParts,

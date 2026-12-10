@@ -5,22 +5,11 @@ import type { LabeledCounts } from "./generated/LabeledCounts.ts";
 import type { StatLabel } from "./generated/StatLabel.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
-import { cloneLabeledCounts, incrementLabeledCounts } from "./derivationUtils.ts";
+import { cloneLabeledCounts, incrementLabeledCounts, remoteIdKey } from "./derivationUtils.ts";
 
 type FiftyFiftyPlayerStatsWithLabels = FiftyFiftyPlayerStats & {
   labeled_event_counts?: LabeledCounts;
 };
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
 
 function defaultFiftyFiftyTeamStats(): FiftyFiftyTeamStats {
   return {
@@ -193,22 +182,17 @@ function applyFiftyFiftyPlayerEvent(
   }
 }
 
-function assignFiftyFiftyPlayerStats(
-  target: FiftyFiftyPlayerStats,
-  source: FiftyFiftyPlayerStatsWithLabels | undefined,
-): void {
-  Object.assign(target, source ?? defaultFiftyFiftyPlayerStats());
-  if (source?.labeled_event_counts) {
-    (target as FiftyFiftyPlayerStatsWithLabels).labeled_event_counts = cloneLabeledCounts(
-      source.labeled_event_counts,
-    );
-  } else {
-    delete (target as FiftyFiftyPlayerStatsWithLabels).labeled_event_counts;
-  }
-}
+const EMPTY_FIFTY_FIFTY_PLAYER_STATS: FiftyFiftyPlayerStats = defaultFiftyFiftyPlayerStats();
+const EMPTY_FIFTY_FIFTY_TEAM_STATS: FiftyFiftyTeamStats = defaultFiftyFiftyTeamStats();
 
-function assignFiftyFiftyTeamStats(target: FiftyFiftyTeamStats, source: FiftyFiftyTeamStats): void {
-  Object.assign(target, source);
+function snapshotFiftyFiftyPlayerStats(
+  source: FiftyFiftyPlayerStatsWithLabels,
+): FiftyFiftyPlayerStats {
+  const copy: FiftyFiftyPlayerStatsWithLabels = { ...source };
+  if (source.labeled_event_counts) {
+    copy.labeled_event_counts = cloneLabeledCounts(source.labeled_event_counts);
+  }
+  return copy;
 }
 
 export function applyFiftyFiftyEventDerivedStats(
@@ -231,10 +215,14 @@ export function createFiftyFiftyEventDerivedStatsAccumulator(timeline: Materiali
   let eventIndex = 0;
   const teamZero = defaultFiftyFiftyTeamStats();
   const teamOne = defaultFiftyFiftyTeamStats();
+  let teamZeroSnapshot: FiftyFiftyTeamStats = EMPTY_FIFTY_FIFTY_TEAM_STATS;
+  let teamOneSnapshot: FiftyFiftyTeamStats = EMPTY_FIFTY_FIFTY_TEAM_STATS;
   const players = new Map<string, FiftyFiftyPlayerStatsWithLabels>();
+  const playerSnapshots = new Map<string, FiftyFiftyPlayerStats>();
 
   return {
     applyFrame(frame: StatsFrame): void {
+      let changed = false;
       while (
         eventIndex < events.length &&
         events[eventIndex]!.resolve_frame <= frame.frame_number
@@ -244,23 +232,46 @@ export function createFiftyFiftyEventDerivedStatsAccumulator(timeline: Materiali
         applyFiftyFiftyTeamEvent(teamOne, false, event);
         if (event.team_zero_player != null) {
           const playerKey = remoteIdKey(event.team_zero_player);
-          const stats = players.get(playerKey) ?? defaultFiftyFiftyPlayerStats();
-          players.set(playerKey, stats);
+          let stats = players.get(playerKey);
+          if (!stats) {
+            stats = defaultFiftyFiftyPlayerStats();
+            players.set(playerKey, stats);
+          }
           applyFiftyFiftyPlayerEvent(stats, true, event);
+          playerSnapshots.set(playerKey, snapshotFiftyFiftyPlayerStats(stats));
         }
         if (event.team_one_player != null) {
           const playerKey = remoteIdKey(event.team_one_player);
-          const stats = players.get(playerKey) ?? defaultFiftyFiftyPlayerStats();
-          players.set(playerKey, stats);
+          let stats = players.get(playerKey);
+          if (!stats) {
+            stats = defaultFiftyFiftyPlayerStats();
+            players.set(playerKey, stats);
+          }
           applyFiftyFiftyPlayerEvent(stats, false, event);
+          playerSnapshots.set(playerKey, snapshotFiftyFiftyPlayerStats(stats));
         }
+        changed = true;
         eventIndex += 1;
       }
 
-      assignFiftyFiftyTeamStats(frame.team_zero.fifty_fifty, teamZero);
-      assignFiftyFiftyTeamStats(frame.team_one.fifty_fifty, teamOne);
-      for (const player of frame.players) {
-        assignFiftyFiftyPlayerStats(player.fifty_fifty, players.get(remoteIdKey(player.player_id)));
+      if (changed) {
+        teamZeroSnapshot = { ...teamZero };
+        teamOneSnapshot = { ...teamOne };
+      }
+
+      frame.team_zero.fifty_fifty = teamZeroSnapshot;
+      frame.team_one.fifty_fifty = teamOneSnapshot;
+      const framePlayers = frame.players;
+      if (playerSnapshots.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.fifty_fifty = EMPTY_FIFTY_FIFTY_PLAYER_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        player.fifty_fifty =
+          playerSnapshots.get(remoteIdKey(player.player_id)) ?? EMPTY_FIFTY_FIFTY_PLAYER_STATS;
       }
     },
   };

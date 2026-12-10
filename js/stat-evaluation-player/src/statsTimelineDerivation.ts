@@ -144,6 +144,8 @@ import type {
 } from "./statsTimeline";
 import {
   createPlayerStatsSnapshot,
+  createShallowEmptyPlayerStatsSnapshot,
+  createShallowEmptyTeamStatsSnapshot,
   createTeamStatsSnapshot,
   type DeepPartial,
 } from "./statsSnapshotFactories.ts";
@@ -450,12 +452,10 @@ export function createEventDerivedStatsFrameLookup(
     );
     for (let index = materializedUntilIndex + 1; index <= targetIndex; index += 1) {
       const scaffoldFrame = scaffoldFrames[index];
-      const frame = scaffoldFrame
-        ? hydrateStatsFrameScaffolding(cloneStatsFrameScaffold(scaffoldFrame))
-        : undefined;
+      const frame = scaffoldFrame ? hydrateClonedStatsFrameScaffold(scaffoldFrame) : undefined;
       if (frame) {
-        for (const accumulator of incrementalAccumulators) {
-          accumulator.applyFrame(frame);
+        for (let accIndex = 0; accIndex < incrementalAccumulators.length; accIndex += 1) {
+          incrementalAccumulators[accIndex]!.applyFrame(frame);
         }
         materializedFrames.set(frame.frame_number, frame);
       }
@@ -511,18 +511,72 @@ function clonePlayerId(
   return { ...(playerId as Record<string, unknown>) } as typeof playerId;
 }
 
-function cloneStatsFrameScaffold(
-  frame: StatsFrame | StatsFrameScaffold,
-): StatsFrame | StatsFrameScaffold {
+function hasOwnKeys(value: unknown): boolean {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  for (const key in value as Record<string, unknown>) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isIdentityOnlyPlayer(player: unknown): boolean {
+  if (!player || typeof player !== "object") {
+    return false;
+  }
+  for (const key in player as Record<string, unknown>) {
+    if (
+      Object.prototype.hasOwnProperty.call(player, key) &&
+      key !== "player_id" &&
+      key !== "name" &&
+      key !== "is_team_0"
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function hydrateTeamSnapshot(team: unknown) {
+  return hasOwnKeys(team)
+    ? createTeamStatsSnapshot(team as DeepPartial<StatsFrame["team_zero"]>)
+    : createShallowEmptyTeamStatsSnapshot();
+}
+
+function hydratePlayerSnapshot(
+  player: (StatsFrame | StatsFrameScaffold)["players"][number],
+  cloneId: boolean,
+) {
+  const playerId = cloneId ? clonePlayerId(player.player_id) : player.player_id;
+  if (isIdentityOnlyPlayer(player)) {
+    return createShallowEmptyPlayerStatsSnapshot(
+      playerId ?? { Steam: "test-player" },
+      player.name ?? "Test Player",
+      player.is_team_0 ?? true,
+    );
+  }
+  return createPlayerStatsSnapshot(
+    (cloneId ? { ...player, player_id: playerId } : player) as DeepPartial<
+      StatsFrame["players"][number]
+    >,
+  );
+}
+
+function hydrateClonedStatsFrameScaffold(frame: StatsFrame | StatsFrameScaffold): StatsFrame {
+  const sourcePlayers = frame.players;
+  const players = new Array(sourcePlayers.length);
+  for (let index = 0; index < sourcePlayers.length; index += 1) {
+    players[index] = hydratePlayerSnapshot(sourcePlayers[index]!, true);
+  }
   return {
     ...frame,
-    team_zero: { ...(frame.team_zero as Record<string, unknown>) } as typeof frame.team_zero,
-    team_one: { ...(frame.team_one as Record<string, unknown>) } as typeof frame.team_one,
-    players: frame.players.map((player) => ({
-      ...player,
-      player_id: clonePlayerId(player.player_id),
-    })),
-  };
+    team_zero: hydrateTeamSnapshot(frame.team_zero),
+    team_one: hydrateTeamSnapshot(frame.team_one),
+    players,
+  } as StatsFrame;
 }
 
 function hydrateStatsTimelineFrameScaffolding(timeline: StatsTimeline): MaterializedStatsTimeline {
@@ -533,15 +587,15 @@ function hydrateStatsTimelineFrameScaffolding(timeline: StatsTimeline): Material
 }
 
 function hydrateStatsFrameScaffolding(frame: StatsFrame | StatsFrameScaffold): StatsFrame {
-  const hydratedFrame = {
+  const sourcePlayers = frame.players;
+  const players = new Array(sourcePlayers.length);
+  for (let index = 0; index < sourcePlayers.length; index += 1) {
+    players[index] = hydratePlayerSnapshot(sourcePlayers[index]!, false);
+  }
+  return {
     ...frame,
-    team_zero: createTeamStatsSnapshot(
-      (frame.team_zero ?? {}) as DeepPartial<typeof frame.team_zero>,
-    ),
-    team_one: createTeamStatsSnapshot((frame.team_one ?? {}) as DeepPartial<typeof frame.team_one>),
-    players: frame.players.map((player) =>
-      createPlayerStatsSnapshot(player as DeepPartial<typeof player>),
-    ),
-  };
-  return hydratedFrame as StatsFrame;
+    team_zero: hydrateTeamSnapshot(frame.team_zero),
+    team_one: hydrateTeamSnapshot(frame.team_one),
+    players,
+  } as StatsFrame;
 }

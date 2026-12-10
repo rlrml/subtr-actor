@@ -21,23 +21,52 @@ export interface ScoreboardWindowOptions {
 }
 
 export class ScoreboardWindowController {
+  private lastRenderKey: string | null = null;
+
   constructor(private readonly options: ScoreboardWindowOptions) {}
 
   render(frameIndex = this.options.getReplayPlayer()?.getState().frameIndex ?? 0): void {
     const { body } = this.options;
-    body.replaceChildren();
     const statsFrameLookup = this.options.getStatsFrameLookup();
     const frame = statsFrameLookup
       ? getStatsFrameForReplayFrame(statsFrameLookup, frameIndex)
       : null;
     const replay = this.options.getReplayPlayer()?.replay ?? null;
     if (!frame || !replay) {
+      if (this.lastRenderKey === "empty" && body.childElementCount > 0) {
+        return;
+      }
+      this.lastRenderKey = "empty";
+      body.replaceChildren();
       const empty = document.createElement("p");
       empty.className = "scoreboard-empty";
       empty.textContent = "Load a replay to show the scoreboard.";
       body.append(empty);
       return;
     }
+
+    const goalsZero = formatScoreboardInteger(frame.team_zero?.core.goals);
+    const goalsOne = formatScoreboardInteger(frame.team_one?.core.goals);
+    const showThreat = replay.players.length === 4;
+    let renderKey: string;
+    if (showThreat) {
+      const t0 = normalizeThreatProbability(frame.team_zero?.expected_goals.current_threat);
+      const t1 = normalizeThreatProbability(frame.team_one?.expected_goals.current_threat);
+      const xg0 = formatExpectedGoals(frame.team_zero?.expected_goals.xg);
+      const xg1 = formatExpectedGoals(frame.team_one?.expected_goals.xg);
+      const e0 = frame.team_zero?.expected_goals.evaluated_touch_count ?? 0;
+      const u0 = frame.team_zero?.expected_goals.unavailable_touch_count ?? 0;
+      const e1 = frame.team_one?.expected_goals.evaluated_touch_count ?? 0;
+      const u1 = frame.team_one?.expected_goals.unavailable_touch_count ?? 0;
+      renderKey = `${goalsZero}|${goalsOne}|1|${t0 ?? ""}|${t1 ?? ""}|${xg0}|${xg1}|${e0}|${u0}|${e1}|${u1}`;
+    } else {
+      renderKey = `${goalsZero}|${goalsOne}|0`;
+    }
+    if (this.lastRenderKey === renderKey && body.childElementCount > 0) {
+      return;
+    }
+    this.lastRenderKey = renderKey;
+    body.replaceChildren();
 
     const header = document.createElement("div");
     header.className = "scoreboard-scoreline";
@@ -48,7 +77,7 @@ export class ScoreboardWindowController {
     );
 
     body.append(header);
-    if (replay.players.length === 4) {
+    if (showThreat) {
       const readout = createThreatReadout(
         frame.team_zero?.expected_goals.current_threat,
         frame.team_one?.expected_goals.current_threat,

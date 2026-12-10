@@ -3,17 +3,7 @@ import type { PassPlayerStats } from "./generated/PassPlayerStats.ts";
 import type { PassTeamStats } from "./generated/PassTeamStats.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
+import { remoteIdKey } from "./derivationUtils.ts";
 
 function defaultPassPlayerStats(): PassPlayerStats {
   return {
@@ -82,13 +72,13 @@ function applyCompletedPassEvent(
   stats.frames_since_last_completed_pass = Math.max(0, frameNumber - event.frame);
 }
 
-function assignPassPlayerStats(target: PassPlayerStats, source: PassPlayerStats | undefined): void {
-  Object.assign(target, source ?? defaultPassPlayerStats());
-}
-
-function assignPassTeamStats(target: PassTeamStats, source: PassTeamStats): void {
-  Object.assign(target, source);
-}
+const EMPTY_PASS_PLAYER_STATS: PassPlayerStats = defaultPassPlayerStats();
+const EMPTY_PASS_TEAM_STATS: PassTeamStats = {
+  completed_pass_count: 0,
+  total_pass_distance: 0,
+  total_pass_advance: 0,
+  longest_pass_distance: 0,
+};
 
 export function applyPassEventDerivedStats(
   timeline: MaterializedStatsTimeline,
@@ -122,16 +112,20 @@ export function createPassEventDerivedStatsAccumulator(timeline: MaterializedSta
     total_pass_advance: 0,
     longest_pass_distance: 0,
   };
+  let teamZeroSnapshot: PassTeamStats = EMPTY_PASS_TEAM_STATS;
+  let teamOneSnapshot: PassTeamStats = EMPTY_PASS_TEAM_STATS;
 
   return {
     applyFrame(frame: StatsFrame): void {
-      for (const [playerKey, stats] of players) {
-        advancePassFrame(
-          stats,
-          frame.frame_number,
-          frame.time,
-          frame.is_live_play && playerKey === lastCompletedPassPlayer,
-        );
+      if (players.size > 0) {
+        for (const [playerKey, stats] of players) {
+          advancePassFrame(
+            stats,
+            frame.frame_number,
+            frame.time,
+            frame.is_live_play && playerKey === lastCompletedPassPlayer,
+          );
+        }
       }
 
       if (!frame.is_live_play) {
@@ -144,13 +138,19 @@ export function createPassEventDerivedStatsAccumulator(timeline: MaterializedSta
         ) {
           const event = events[eventIndex] as PassEvent;
           const passerKey = remoteIdKey(event.passer);
-          const passerStats = players.get(passerKey) ?? defaultPassPlayerStats();
-          players.set(passerKey, passerStats);
+          let passerStats = players.get(passerKey);
+          if (!passerStats) {
+            passerStats = defaultPassPlayerStats();
+            players.set(passerKey, passerStats);
+          }
           applyCompletedPassEvent(passerStats, event, frame.frame_number, frame.time);
 
           const receiverKey = remoteIdKey(event.receiver);
-          const receiverStats = players.get(receiverKey) ?? defaultPassPlayerStats();
-          players.set(receiverKey, receiverStats);
+          let receiverStats = players.get(receiverKey);
+          if (!receiverStats) {
+            receiverStats = defaultPassPlayerStats();
+            players.set(receiverKey, receiverStats);
+          }
           receiverStats.received_pass_count += 1;
 
           const teamStats = event.is_team_0 ? teamZero : teamOne;
@@ -161,6 +161,11 @@ export function createPassEventDerivedStatsAccumulator(timeline: MaterializedSta
             teamStats.longest_pass_distance,
             event.ball_travel_distance,
           );
+          if (event.is_team_0) {
+            teamZeroSnapshot = { ...teamZero };
+          } else {
+            teamOneSnapshot = { ...teamOne };
+          }
 
           lastCompletedPassPlayer = passerKey;
           processedEvent = true;
@@ -180,10 +185,19 @@ export function createPassEventDerivedStatsAccumulator(timeline: MaterializedSta
         }
       }
 
-      assignPassTeamStats(frame.team_zero.pass, teamZero);
-      assignPassTeamStats(frame.team_one.pass, teamOne);
-      for (const player of frame.players) {
-        assignPassPlayerStats(player.pass, players.get(remoteIdKey(player.player_id)));
+      frame.team_zero.pass = teamZeroSnapshot;
+      frame.team_one.pass = teamOneSnapshot;
+      const framePlayers = frame.players;
+      if (players.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.pass = EMPTY_PASS_PLAYER_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        const stats = players.get(remoteIdKey(player.player_id));
+        player.pass = stats ? { ...stats } : EMPTY_PASS_PLAYER_STATS;
       }
     },
   };

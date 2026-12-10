@@ -2,17 +2,7 @@ import type { FlipResetEvent } from "./generated/FlipResetEvent.ts";
 import type { FlipResetStats } from "./generated/FlipResetStats.ts";
 import type { MaterializedStatsTimeline, StatsFrame } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
+import { remoteIdKey } from "./derivationUtils.ts";
 
 function defaultFlipResetStats(): FlipResetStats {
   return {
@@ -46,9 +36,7 @@ function applyFlipResetEvent(stats: FlipResetStats, event: FlipResetEvent): void
       : Math.min(stats.min_time_to_use, event.time_since_reset);
 }
 
-function assignFlipResetStats(target: FlipResetStats, source: FlipResetStats | undefined): void {
-  Object.assign(target, source ?? defaultFlipResetStats());
-}
+const EMPTY_FLIP_RESET_STATS: FlipResetStats = defaultFlipResetStats();
 
 export function applyFlipResetEventDerivedStats(
   timeline: MaterializedStatsTimeline,
@@ -69,20 +57,34 @@ export function createFlipResetEventDerivedStatsAccumulator(timeline: Materializ
 
   let eventIndex = 0;
   const players = new Map<string, FlipResetStats>();
+  const playerSnapshots = new Map<string, FlipResetStats>();
 
   return {
     applyFrame(frame: StatsFrame): void {
       while (eventIndex < events.length && events[eventIndex]!.frame <= frame.frame_number) {
         const event = events[eventIndex] as FlipResetEvent;
         const playerKey = remoteIdKey(event.player);
-        const stats = players.get(playerKey) ?? defaultFlipResetStats();
-        players.set(playerKey, stats);
+        let stats = players.get(playerKey);
+        if (!stats) {
+          stats = defaultFlipResetStats();
+          players.set(playerKey, stats);
+        }
         applyFlipResetEvent(stats, event);
+        playerSnapshots.set(playerKey, { ...stats });
         eventIndex += 1;
       }
 
-      for (const player of frame.players) {
-        assignFlipResetStats(player.flip_reset, players.get(remoteIdKey(player.player_id)));
+      const framePlayers = frame.players;
+      if (playerSnapshots.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.flip_reset = EMPTY_FLIP_RESET_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        player.flip_reset =
+          playerSnapshots.get(remoteIdKey(player.player_id)) ?? EMPTY_FLIP_RESET_STATS;
       }
     },
   };

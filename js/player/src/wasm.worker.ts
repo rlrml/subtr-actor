@@ -1,8 +1,7 @@
 /// <reference lib="webworker" />
 
 import * as subtrActor from "@rlrml/subtr-actor";
-import { normalizeReplayData } from "./replay-data";
-import type { RawReplayFramesData, ReplayLoadProgress } from "./types";
+import type { ReplayLoadProgress } from "./types";
 import type { ReplayLoadRequest, ReplayWorkerMessage } from "./workerProtocol";
 
 let bindingsReady: Promise<unknown> | null = null;
@@ -56,33 +55,15 @@ self.onmessage = async (event: MessageEvent<ReplayLoadRequest>) => {
       event.data.reportEveryNFrames,
     );
 
-    postMessageToMain({
-      type: "progress",
-      progress: { stage: "normalizing", progress: 0 },
-    });
-    const rawReplayData = JSON.parse(new TextDecoder().decode(rawBuffer)) as RawReplayFramesData;
-    const replay = normalizeReplayData(rawReplayData, {
-      motionSmoothing: event.data.motionSmoothing,
-      smoothingBlendFactor: event.data.smoothingBlendFactor,
-      smoothingAnchorInterval: event.data.smoothingAnchorInterval,
-      progressReportFrameInterval: event.data.reportEveryNFrames,
-      onProgress(progress) {
-        postMessageToMain({
-          type: "progress",
-          progress: { stage: "normalizing", progress },
-        });
-      },
-    });
-    const replayBuffer = new TextEncoder().encode(JSON.stringify(replay));
-
-    const rawArrayBuffer = rawBuffer.buffer as ArrayBuffer;
-    const replayArrayBuffer = replayBuffer.buffer;
+    const rawArrayBuffer =
+      rawBuffer.byteOffset === 0 && rawBuffer.byteLength === rawBuffer.buffer.byteLength
+        ? (rawBuffer.buffer as ArrayBuffer)
+        : rawBuffer.slice().buffer;
     const doneMessage: ReplayWorkerMessage = {
       type: "done",
       rawBuffer: rawArrayBuffer,
-      replayBuffer: replayArrayBuffer,
     };
-    self.postMessage(doneMessage, [rawArrayBuffer, replayArrayBuffer]);
+    self.postMessage(doneMessage, [rawArrayBuffer]);
   } catch (error: unknown) {
     postMessageToMain({
       type: "error",

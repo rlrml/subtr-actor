@@ -161,6 +161,33 @@ export function statsEventEnvelopes(statsTimeline: StatsTimeline): Event[] {
   return statsTimeline.events?.events ?? [];
 }
 
+interface IndexedEventPayloads {
+  sourceLength: number;
+  byKind: Map<StatsEventPayloadKind, unknown[]>;
+}
+
+const indexedEventPayloadsCache = new WeakMap<Event[], IndexedEventPayloads>();
+
+function getIndexedEventPayloads(events: Event[]): Map<StatsEventPayloadKind, unknown[]> {
+  const cached = indexedEventPayloadsCache.get(events);
+  if (cached && cached.sourceLength === events.length) {
+    return cached.byKind;
+  }
+  const byKind = new Map<StatsEventPayloadKind, unknown[]>();
+  for (let index = 0; index < events.length; index += 1) {
+    const event = events[index]!;
+    const kind = event.payload.kind;
+    let list = byKind.get(kind);
+    if (!list) {
+      list = [];
+      byKind.set(kind, list);
+    }
+    list.push(event.payload.payload);
+  }
+  indexedEventPayloadsCache.set(events, { sourceLength: events.length, byKind });
+  return byKind;
+}
+
 export function statsEventsByStream(statsTimeline: StatsTimeline, stream: string): Event[] {
   return statsEventEnvelopes(statsTimeline).filter((event) => event.meta.stream === stream);
 }
@@ -169,11 +196,12 @@ export function statsEventPayloads<K extends StatsEventPayloadKind>(
   statsTimeline: StatsTimeline,
   kind: K,
 ): Array<StatsEventPayload<K>> {
-  return statsEventEnvelopes(statsTimeline)
-    .filter((event): event is Event & { payload: Extract<EventPayload, { kind: K }> } => {
-      return event.payload.kind === kind;
-    })
-    .map((event) => event.payload.payload) as Array<StatsEventPayload<K>>;
+  const events = statsEventEnvelopes(statsTimeline);
+  if (events.length === 0) {
+    return [];
+  }
+  const list = getIndexedEventPayloads(events).get(kind);
+  return list ? (list.slice() as Array<StatsEventPayload<K>>) : [];
 }
 
 export function statsEventPayloadsByStream<K extends StatsEventPayloadKind>(
@@ -188,31 +216,56 @@ export function statsEventPayloadsByStream<K extends StatsEventPayloadKind>(
     .map((event) => event.payload.payload) as Array<StatsEventPayload<K>>;
 }
 
-const PLAYER_IDENTITY_FIELDS = new Set(["is_team_0", "name", "player_id"]);
-
 function isEmptyRecord(value: unknown): boolean {
-  return (
-    !!value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0
-  );
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  for (const key in value as Record<string, unknown>) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function isCompactPlayerIdentity(player: unknown): boolean {
   if (!player || typeof player !== "object" || Array.isArray(player)) {
     return false;
   }
-  return Object.keys(player).every((key) => PLAYER_IDENTITY_FIELDS.has(key));
+  for (const key in player as Record<string, unknown>) {
+    if (
+      Object.prototype.hasOwnProperty.call(player, key) &&
+      key !== "is_team_0" &&
+      key !== "name" &&
+      key !== "player_id"
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function isCompactStatsFrame(frame: StatsFrame | StatsFrameScaffold): boolean {
-  return (
-    isEmptyRecord(frame.team_zero) &&
-    isEmptyRecord(frame.team_one) &&
-    frame.players.every((player) => isCompactPlayerIdentity(player))
-  );
+  if (!isEmptyRecord(frame.team_zero) || !isEmptyRecord(frame.team_one)) {
+    return false;
+  }
+  const players = frame.players;
+  for (let index = 0; index < players.length; index += 1) {
+    if (!isCompactPlayerIdentity(players[index])) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function isCompactStatsTimeline(statsTimeline: StatsTimeline): boolean {
-  return statsTimeline.frames.every((frame) => isCompactStatsFrame(frame));
+  const frames = statsTimeline.frames;
+  for (let index = 0; index < frames.length; index += 1) {
+    if (!isCompactStatsFrame(frames[index]!)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function createMaterializedStatsFrameLookup(

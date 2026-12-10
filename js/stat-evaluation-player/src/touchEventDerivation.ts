@@ -265,29 +265,27 @@ function syncLabeledSnapshots(accumulator: TouchAccumulator): void {
   accumulator.labeledCountsSnapshotVersion = accumulator.labeledCountsVersion;
 }
 
-function assignTouchStats(target: TouchStats, source: TouchAccumulator | undefined): void {
-  if (!source) {
-    Object.assign(target, DEFAULT_TOUCH_STATS);
-    delete target.touch_counts_by_role;
-    delete target.touch_counts_by_play_depth;
-    return;
-  }
+const EMPTY_TOUCH_STATS: TouchStats = { ...DEFAULT_TOUCH_STATS };
+
+function buildTouchStats(source: TouchAccumulator): TouchStats {
   syncLabeledSnapshots(source);
-  Object.assign(target, source.stats, {
+  const result: TouchStats = {
+    ...source.stats,
     labeled_touch_counts: source.labeledCountsSnapshot,
     labeled_action_counts: source.labeledActionCountsSnapshot,
     labeled_possession_counts: source.labeledPossessionCountsSnapshot,
-  });
+  };
   if (source.touchCountsByRoleSnapshot) {
-    target.touch_counts_by_role = source.touchCountsByRoleSnapshot;
+    result.touch_counts_by_role = source.touchCountsByRoleSnapshot;
   } else {
-    delete target.touch_counts_by_role;
+    delete result.touch_counts_by_role;
   }
   if (source.touchCountsByPlayDepthSnapshot) {
-    target.touch_counts_by_play_depth = source.touchCountsByPlayDepthSnapshot;
+    result.touch_counts_by_play_depth = source.touchCountsByPlayDepthSnapshot;
   } else {
-    delete target.touch_counts_by_play_depth;
+    delete result.touch_counts_by_play_depth;
   }
+  return result;
 }
 
 export function applyTouchEventDerivedStats(
@@ -387,8 +385,17 @@ export function createTouchEventDerivedStatsAccumulator(timeline: MaterializedSt
         movementEventIndex += 1;
       }
 
-      for (const player of frame.players) {
-        assignTouchStats(player.touch, players.get(remoteIdKey(player.player_id)));
+      const framePlayers = frame.players;
+      if (players.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.touch = EMPTY_TOUCH_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        const acc = players.get(remoteIdKey(player.player_id));
+        player.touch = acc ? buildTouchStats(acc) : EMPTY_TOUCH_STATS;
       }
     },
   };

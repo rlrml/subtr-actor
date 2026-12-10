@@ -146,17 +146,34 @@ export function selectAutoPossessionCameraPlayer(
   spans: readonly AutoPossessionSpan[],
   frameIndex: number,
 ): string | null {
+  const len = spans.length;
+  if (len === 0) {
+    return null;
+  }
   const normalizedFrameIndex = Math.max(0, Math.trunc(frameIndex));
-  const span = spans.find((candidate) => {
-    return (
-      normalizedFrameIndex >= candidate.startFrame && normalizedFrameIndex < candidate.endFrame
-    );
-  });
-  return span?.playerId ?? null;
+  if (normalizedFrameIndex < spans[0]!.startFrame) {
+    return null;
+  }
+  let lo = 0;
+  let hi = len - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (spans[mid]!.startFrame <= normalizedFrameIndex) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const candidate = spans[lo]!;
+  return normalizedFrameIndex >= candidate.startFrame && normalizedFrameIndex < candidate.endFrame
+    ? candidate.playerId
+    : null;
 }
 
 export class AutoPossessionCameraController {
   private spans: AutoPossessionSpan[] = [];
+  private replayPlayerIds = new Set<string>();
+  private replayPlayerIdsFor: StatsReplayPlayer | null = null;
   private unsubscribeBeforeRender: (() => void) | null = null;
   private sourcePlayer: StatsReplayPlayer | null = null;
   private sourceTimeline: StatsTimeline | null = null;
@@ -175,6 +192,8 @@ export class AutoPossessionCameraController {
     this.sourcePlayer = player;
     this.sourceTimeline = statsTimeline;
     this.spans = buildAutoPossessionCameraSpans(statsTimeline);
+    this.replayPlayerIdsFor = player;
+    this.replayPlayerIds = new Set(player ? player.replay.players.map((p) => p.id) : []);
 
     if (player) {
       this.unsubscribeBeforeRender = player.onBeforeRender((info) => this.update(info));
@@ -187,6 +206,8 @@ export class AutoPossessionCameraController {
     this.sourcePlayer = null;
     this.sourceTimeline = null;
     this.spans = [];
+    this.replayPlayerIdsFor = null;
+    this.replayPlayerIds.clear();
   }
 
   syncCurrentFrame(): void {
@@ -211,8 +232,12 @@ export class AutoPossessionCameraController {
       return;
     }
 
+    if (this.replayPlayerIdsFor !== replayPlayer) {
+      this.replayPlayerIdsFor = replayPlayer;
+      this.replayPlayerIds = new Set(replayPlayer.replay.players.map((p) => p.id));
+    }
     const playerId = selectAutoPossessionCameraPlayer(this.spans, info.frameIndex);
-    if (!playerId || !replayPlayer.replay.players.some((player) => player.id === playerId)) {
+    if (!playerId || !this.replayPlayerIds.has(playerId)) {
       return;
     }
 

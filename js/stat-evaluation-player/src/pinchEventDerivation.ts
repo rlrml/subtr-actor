@@ -41,6 +41,9 @@ function defaultPinchPlayerStats(): PinchPlayerStats {
   };
 }
 
+const EMPTY_PINCH_TEAM_STATS: PinchTeamStats = defaultPinchTeamStats();
+const EMPTY_PINCH_PLAYER_STATS: PinchPlayerStats = defaultPinchPlayerStats();
+
 function recordPinch(stats: PinchTeamStats, event: PinchEvent): void {
   stats.count += 1;
   stats[SURFACE_COUNT_FIELD[event.surface]] += 1;
@@ -86,6 +89,8 @@ export function createPinchEventDerivedStatsAccumulator(timeline: MaterializedSt
   const players = new Map<string, PinchPlayerStats>();
   const teamZero = defaultPinchTeamStats();
   const teamOne = defaultPinchTeamStats();
+  let teamZeroSnapshot: PinchTeamStats = EMPTY_PINCH_TEAM_STATS;
+  let teamOneSnapshot: PinchTeamStats = EMPTY_PINCH_TEAM_STATS;
 
   return {
     applyFrame(frame: StatsFrame): void {
@@ -120,7 +125,13 @@ export function createPinchEventDerivedStatsAccumulator(timeline: MaterializedSt
             stats.time_since_last_pinch = Math.max(0, subF32(frame.time, event.time));
             stats.frames_since_last_pinch = Math.max(0, frame.frame_number - event.frame);
           }
-          recordPinch(event.is_team_0 ? teamZero : teamOne, event);
+          if (event.is_team_0) {
+            recordPinch(teamZero, event);
+            teamZeroSnapshot = { ...teamZero };
+          } else {
+            recordPinch(teamOne, event);
+            teamOneSnapshot = { ...teamOne };
+          }
           lastPinchPlayer = remoteIdKey(event.player);
           eventIndex += 1;
         }
@@ -130,13 +141,11 @@ export function createPinchEventDerivedStatsAccumulator(timeline: MaterializedSt
         }
       }
 
-      Object.assign(frame.team_zero.pinch, teamZero);
-      Object.assign(frame.team_one.pinch, teamOne);
+      frame.team_zero.pinch = teamZeroSnapshot;
+      frame.team_one.pinch = teamOneSnapshot;
       for (const player of frame.players) {
-        Object.assign(
-          player.pinch,
-          players.get(remoteIdKey(player.player_id)) ?? defaultPinchPlayerStats(),
-        );
+        const stats = players.get(remoteIdKey(player.player_id));
+        player.pinch = stats ? { ...stats } : EMPTY_PINCH_PLAYER_STATS;
       }
     },
   };

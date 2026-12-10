@@ -6,7 +6,7 @@ import type { LabeledCounts } from "./generated/LabeledCounts.ts";
 import type { StatLabel } from "./generated/StatLabel.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
-import { cloneLabeledCounts, incrementLabeledCounts } from "./derivationUtils.ts";
+import { cloneLabeledCounts, incrementLabeledCounts, remoteIdKey } from "./derivationUtils.ts";
 
 type BallCarryStatsWithLabels = BallCarryStats & {
   labeled_event_counts?: LabeledCounts;
@@ -15,17 +15,6 @@ type BallCarryStatsWithLabels = BallCarryStats & {
 type AirDribbleStatsWithLabels = AirDribbleStats & {
   labeled_event_counts?: LabeledCounts;
 };
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
 
 function defaultBallCarryStats(): BallCarryStatsWithLabels {
   return {
@@ -135,32 +124,23 @@ function applyAirDribbleEvent(stats: AirDribbleStatsWithLabels, event: BallCarry
   stats.max_touch_count = Math.max(stats.max_touch_count, event.touch_count);
 }
 
-function assignBallCarryStats(
-  target: BallCarryStats,
-  source: BallCarryStatsWithLabels | undefined,
-): void {
-  Object.assign(target, source ?? defaultBallCarryStats());
-  if (source?.labeled_event_counts) {
-    (target as BallCarryStatsWithLabels).labeled_event_counts = cloneLabeledCounts(
-      source.labeled_event_counts,
-    );
-  } else {
-    delete (target as BallCarryStatsWithLabels).labeled_event_counts;
+const EMPTY_BALL_CARRY_STATS: BallCarryStats = defaultBallCarryStats();
+const EMPTY_AIR_DRIBBLE_STATS: AirDribbleStats = defaultAirDribbleStats();
+
+function snapshotBallCarryStats(source: BallCarryStatsWithLabels): BallCarryStats {
+  const copy: BallCarryStatsWithLabels = { ...source };
+  if (source.labeled_event_counts) {
+    copy.labeled_event_counts = cloneLabeledCounts(source.labeled_event_counts);
   }
+  return copy;
 }
 
-function assignAirDribbleStats(
-  target: AirDribbleStats,
-  source: AirDribbleStatsWithLabels | undefined,
-): void {
-  Object.assign(target, source ?? defaultAirDribbleStats());
-  if (source?.labeled_event_counts) {
-    (target as AirDribbleStatsWithLabels).labeled_event_counts = cloneLabeledCounts(
-      source.labeled_event_counts,
-    );
-  } else {
-    delete (target as AirDribbleStatsWithLabels).labeled_event_counts;
+function snapshotAirDribbleStats(source: AirDribbleStatsWithLabels): AirDribbleStats {
+  const copy: AirDribbleStatsWithLabels = { ...source };
+  if (source.labeled_event_counts) {
+    copy.labeled_event_counts = cloneLabeledCounts(source.labeled_event_counts);
   }
+  return copy;
 }
 
 export function applyBallCarryEventDerivedStats(
@@ -182,11 +162,17 @@ export function createBallCarryEventDerivedStatsAccumulator(timeline: Materializ
 
   let eventIndex = 0;
   const ballCarryPlayers = new Map<string, BallCarryStatsWithLabels>();
+  const ballCarryPlayerSnapshots = new Map<string, BallCarryStats>();
   const airDribblePlayers = new Map<string, AirDribbleStatsWithLabels>();
+  const airDribblePlayerSnapshots = new Map<string, AirDribbleStats>();
   const teamZeroBallCarry = defaultBallCarryStats();
   const teamOneBallCarry = defaultBallCarryStats();
   const teamZeroAirDribble = defaultAirDribbleStats();
   const teamOneAirDribble = defaultAirDribbleStats();
+  let teamZeroBallCarrySnapshot: BallCarryStats = EMPTY_BALL_CARRY_STATS;
+  let teamOneBallCarrySnapshot: BallCarryStats = EMPTY_BALL_CARRY_STATS;
+  let teamZeroAirDribbleSnapshot: AirDribbleStats = EMPTY_AIR_DRIBBLE_STATS;
+  let teamOneAirDribbleSnapshot: AirDribbleStats = EMPTY_AIR_DRIBBLE_STATS;
 
   return {
     applyFrame(frame: StatsFrame): void {
@@ -194,27 +180,57 @@ export function createBallCarryEventDerivedStatsAccumulator(timeline: Materializ
         const event = events[eventIndex] as BallCarryEvent;
         const playerKey = remoteIdKey(event.player_id);
         if (event.kind === "carry") {
-          const playerStats = ballCarryPlayers.get(playerKey) ?? defaultBallCarryStats();
-          ballCarryPlayers.set(playerKey, playerStats);
+          let playerStats = ballCarryPlayers.get(playerKey);
+          if (!playerStats) {
+            playerStats = defaultBallCarryStats();
+            ballCarryPlayers.set(playerKey, playerStats);
+          }
           applyBallCarryEvent(playerStats, event);
-          applyBallCarryEvent(event.is_team_0 ? teamZeroBallCarry : teamOneBallCarry, event);
+          ballCarryPlayerSnapshots.set(playerKey, snapshotBallCarryStats(playerStats));
+          if (event.is_team_0) {
+            applyBallCarryEvent(teamZeroBallCarry, event);
+            teamZeroBallCarrySnapshot = snapshotBallCarryStats(teamZeroBallCarry);
+          } else {
+            applyBallCarryEvent(teamOneBallCarry, event);
+            teamOneBallCarrySnapshot = snapshotBallCarryStats(teamOneBallCarry);
+          }
         } else {
-          const playerStats = airDribblePlayers.get(playerKey) ?? defaultAirDribbleStats();
-          airDribblePlayers.set(playerKey, playerStats);
+          let playerStats = airDribblePlayers.get(playerKey);
+          if (!playerStats) {
+            playerStats = defaultAirDribbleStats();
+            airDribblePlayers.set(playerKey, playerStats);
+          }
           applyAirDribbleEvent(playerStats, event);
-          applyAirDribbleEvent(event.is_team_0 ? teamZeroAirDribble : teamOneAirDribble, event);
+          airDribblePlayerSnapshots.set(playerKey, snapshotAirDribbleStats(playerStats));
+          if (event.is_team_0) {
+            applyAirDribbleEvent(teamZeroAirDribble, event);
+            teamZeroAirDribbleSnapshot = snapshotAirDribbleStats(teamZeroAirDribble);
+          } else {
+            applyAirDribbleEvent(teamOneAirDribble, event);
+            teamOneAirDribbleSnapshot = snapshotAirDribbleStats(teamOneAirDribble);
+          }
         }
         eventIndex += 1;
       }
 
-      assignBallCarryStats(frame.team_zero.ball_carry, teamZeroBallCarry);
-      assignBallCarryStats(frame.team_one.ball_carry, teamOneBallCarry);
-      assignAirDribbleStats(frame.team_zero.air_dribble, teamZeroAirDribble);
-      assignAirDribbleStats(frame.team_one.air_dribble, teamOneAirDribble);
-      for (const player of frame.players) {
+      frame.team_zero.ball_carry = teamZeroBallCarrySnapshot;
+      frame.team_one.ball_carry = teamOneBallCarrySnapshot;
+      frame.team_zero.air_dribble = teamZeroAirDribbleSnapshot;
+      frame.team_one.air_dribble = teamOneAirDribbleSnapshot;
+      const framePlayers = frame.players;
+      if (ballCarryPlayerSnapshots.size === 0 && airDribblePlayerSnapshots.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          const player = framePlayers[index]!;
+          player.ball_carry = EMPTY_BALL_CARRY_STATS;
+          player.air_dribble = EMPTY_AIR_DRIBBLE_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
         const playerKey = remoteIdKey(player.player_id);
-        assignBallCarryStats(player.ball_carry, ballCarryPlayers.get(playerKey));
-        assignAirDribbleStats(player.air_dribble, airDribblePlayers.get(playerKey));
+        player.ball_carry = ballCarryPlayerSnapshots.get(playerKey) ?? EMPTY_BALL_CARRY_STATS;
+        player.air_dribble = airDribblePlayerSnapshots.get(playerKey) ?? EMPTY_AIR_DRIBBLE_STATS;
       }
     },
   };

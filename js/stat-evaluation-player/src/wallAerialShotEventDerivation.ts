@@ -2,6 +2,7 @@ import type { WallAerialShotEvent } from "./generated/WallAerialShotEvent.ts";
 import type { WallAerialShotStats } from "./generated/WallAerialShotStats.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import { remoteIdKey } from "./derivationUtils.ts";
 
 const WALL_AERIAL_HIGH_CONFIDENCE = 0.78;
 
@@ -15,17 +16,6 @@ function addF32(left: number, right: number): number {
 
 function subF32(left: number, right: number): number {
   return f32(f32(left) - f32(right));
-}
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
 }
 
 function defaultWallAerialShotStats(): WallAerialShotStats {
@@ -105,12 +95,7 @@ function applyWallAerialShotEvent(
   );
 }
 
-function assignWallAerialShotStats(
-  target: WallAerialShotStats,
-  source: WallAerialShotStats | undefined,
-): void {
-  Object.assign(target, source ?? defaultWallAerialShotStats());
-}
+const EMPTY_WALL_AERIAL_SHOT_STATS: WallAerialShotStats = defaultWallAerialShotStats();
 
 export function applyWallAerialShotEventDerivedStats(
   timeline: MaterializedStatsTimeline,
@@ -137,13 +122,15 @@ export function createWallAerialShotEventDerivedStatsAccumulator(
 
   return {
     applyFrame(frame: StatsFrame): void {
-      for (const [playerKey, stats] of players) {
-        advanceWallAerialShotStats(
-          stats,
-          frame.frame_number,
-          frame.time,
-          frame.is_live_play && playerKey === lastWallAerialShotPlayer,
-        );
+      if (players.size > 0) {
+        for (const [playerKey, stats] of players) {
+          advanceWallAerialShotStats(
+            stats,
+            frame.frame_number,
+            frame.time,
+            frame.is_live_play && playerKey === lastWallAerialShotPlayer,
+          );
+        }
       }
 
       if (!frame.is_live_play) {
@@ -153,8 +140,11 @@ export function createWallAerialShotEventDerivedStatsAccumulator(
         while (eventIndex < events.length && events[eventIndex]!.frame <= frame.frame_number) {
           const event = events[eventIndex] as WallAerialShotEvent;
           const playerKey = remoteIdKey(event.player);
-          const stats = players.get(playerKey) ?? defaultWallAerialShotStats();
-          players.set(playerKey, stats);
+          let stats = players.get(playerKey);
+          if (!stats) {
+            stats = defaultWallAerialShotStats();
+            players.set(playerKey, stats);
+          }
           applyWallAerialShotEvent(stats, event, frame.frame_number, frame.time);
           lastWallAerialShotPlayer = playerKey;
           processedEvent = true;
@@ -174,11 +164,17 @@ export function createWallAerialShotEventDerivedStatsAccumulator(
         }
       }
 
-      for (const player of frame.players) {
-        assignWallAerialShotStats(
-          player.wall_aerial_shot,
-          players.get(remoteIdKey(player.player_id)),
-        );
+      const framePlayers = frame.players;
+      if (players.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.wall_aerial_shot = EMPTY_WALL_AERIAL_SHOT_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        const stats = players.get(remoteIdKey(player.player_id));
+        player.wall_aerial_shot = stats ? { ...stats } : EMPTY_WALL_AERIAL_SHOT_STATS;
       }
     },
   };

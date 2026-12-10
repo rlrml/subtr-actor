@@ -4,7 +4,7 @@ import type { BallHalfTeamStats } from "./generated/BallHalfTeamStats.ts";
 import type { StatLabel } from "./generated/StatLabel.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
-import { addF32, addLabeledFloatSum, cloneLabeledFloatSums, f32 } from "./derivationUtils.ts";
+import { addF32, addLabeledFloatSum, f32 } from "./derivationUtils.ts";
 
 interface RawBallHalfStats {
   tracked_time: number;
@@ -63,20 +63,81 @@ function relativeBallHalfLabel(label: StatLabel, isTeamZero: boolean): StatLabel
   return { ...label };
 }
 
-function ballHalfTeamStats(raw: RawBallHalfStats, isTeamZero: boolean): BallHalfTeamStats {
+const EMPTY_BALL_HALF_TEAM_STATS: BallHalfTeamStats = defaultBallHalfTeamStats();
+const DEFENSIVE_HALF_LABELS: StatLabel[] = [{ key: "field_half", value: "defensive_half" }];
+const OFFENSIVE_HALF_LABELS: StatLabel[] = [{ key: "field_half", value: "offensive_half" }];
+const NEUTRAL_HALF_LABELS: StatLabel[] = [{ key: "field_half", value: "neutral" }];
+const CUSTOM_HALF_LABEL_CACHE = new Map<string, StatLabel[]>();
+
+function relativeBallHalfLabels(fieldHalf: string, isTeamZero: boolean): StatLabel[] {
+  if (fieldHalf === "team_zero_side") {
+    return isTeamZero ? DEFENSIVE_HALF_LABELS : OFFENSIVE_HALF_LABELS;
+  }
+  if (fieldHalf === "team_one_side") {
+    return isTeamZero ? OFFENSIVE_HALF_LABELS : DEFENSIVE_HALF_LABELS;
+  }
+  if (fieldHalf === "neutral") {
+    return NEUTRAL_HALF_LABELS;
+  }
+  let cached = CUSTOM_HALF_LABEL_CACHE.get(fieldHalf);
+  if (!cached) {
+    cached = [{ key: "field_half", value: fieldHalf }];
+    CUSTOM_HALF_LABEL_CACHE.set(fieldHalf, cached);
+  }
+  return cached;
+}
+
+function buildBallHalfTeamStats(
+  raw: RawBallHalfStats,
+  isTeamZero: boolean,
+  extraFieldHalf: string | null,
+  extraDt: number,
+): BallHalfTeamStats {
+  const dt = extraFieldHalf !== null && extraDt > 0 ? f32(extraDt) : 0;
+  let tracked = raw.tracked_time;
+  let defensive = isTeamZero ? raw.team_zero_side_time : raw.team_one_side_time;
+  let offensive = isTeamZero ? raw.team_one_side_time : raw.team_zero_side_time;
+  let neutral = raw.neutral_time;
+  const rawEntries = raw.labeled_time.entries;
   const labeled_time: LabeledFloatSums = { entries: [] };
-  for (const entry of raw.labeled_time.entries) {
+
+  for (let index = 0; index < rawEntries.length; index += 1) {
+    const entry = rawEntries[index]!;
+    const labelValue = entry.labels[0]?.value ?? "";
     addLabeledFloatSum(
       labeled_time,
-      entry.labels.map((label) => relativeBallHalfLabel(label, isTeamZero)),
+      entry.labels.length === 1 && entry.labels[0]?.key === "field_half"
+        ? relativeBallHalfLabels(labelValue, isTeamZero)
+        : entry.labels.map((label) => relativeBallHalfLabel(label, isTeamZero)),
       entry.value,
     );
   }
+
+  if (extraFieldHalf !== null && dt > 0) {
+    tracked = addF32(tracked, dt);
+    if (extraFieldHalf === "team_zero_side") {
+      if (isTeamZero) {
+        defensive = addF32(defensive, dt);
+      } else {
+        offensive = addF32(offensive, dt);
+      }
+    } else if (extraFieldHalf === "team_one_side") {
+      if (isTeamZero) {
+        offensive = addF32(offensive, dt);
+      } else {
+        defensive = addF32(defensive, dt);
+      }
+    } else {
+      neutral = addF32(neutral, dt);
+    }
+    addLabeledFloatSum(labeled_time, relativeBallHalfLabels(extraFieldHalf, isTeamZero), dt);
+  }
+
   const stats: BallHalfTeamStats = {
-    tracked_time: raw.tracked_time,
-    defensive_half_time: isTeamZero ? raw.team_zero_side_time : raw.team_one_side_time,
-    offensive_half_time: isTeamZero ? raw.team_one_side_time : raw.team_zero_side_time,
-    neutral_time: raw.neutral_time,
+    tracked_time: tracked,
+    defensive_half_time: defensive,
+    offensive_half_time: offensive,
+    neutral_time: neutral,
   };
   if (labeled_time.entries.length > 0) {
     stats.labeled_time = labeled_time;
@@ -100,24 +161,6 @@ function applyBallHalfDuration(raw: RawBallHalfStats, fieldHalf: string, duratio
     raw.neutral_time = addF32(raw.neutral_time, dt);
   }
   addLabeledFloatSum(raw.labeled_time, [{ key: "field_half", value: fieldHalf }], dt);
-}
-
-function cloneRawBallHalfStats(source: RawBallHalfStats): RawBallHalfStats {
-  return {
-    ...source,
-    labeled_time: cloneLabeledFloatSums(source.labeled_time),
-  };
-}
-
-function assignBallHalfStats(
-  target: BallHalfTeamStats,
-  source: BallHalfTeamStats | undefined,
-): void {
-  const resolved = source ?? defaultBallHalfTeamStats();
-  Object.assign(target, resolved);
-  if (!resolved.labeled_time?.entries.length) {
-    delete target.labeled_time;
-  }
 }
 
 export function applyBallHalfEventDerivedStats(
@@ -145,6 +188,9 @@ export function createBallHalfEventDerivedStatsAccumulator(timeline: Materialize
   };
   let activeEvent: BallHalfEvent | null = null;
   let activeSpanDt = 0;
+  let committedDirty = false;
+  let committedTeamZero: BallHalfTeamStats = EMPTY_BALL_HALF_TEAM_STATS;
+  let committedTeamOne: BallHalfTeamStats = EMPTY_BALL_HALF_TEAM_STATS;
 
   const commitActiveSpan = (): void => {
     if (!state.active) {
@@ -154,6 +200,7 @@ export function createBallHalfEventDerivedStatsAccumulator(timeline: Materialize
     const spanDuration = activeEvent?.duration != null ? activeEvent.duration : activeSpanDt;
     if (spanDuration > 0) {
       applyBallHalfDuration(committedRaw, state.fieldHalf, spanDuration);
+      committedDirty = true;
     }
     activeSpanDt = 0;
   };
@@ -172,13 +219,28 @@ export function createBallHalfEventDerivedStatsAccumulator(timeline: Materialize
         activeSpanDt = addF32(activeSpanDt, frame.dt);
       }
 
-      const snapshotRaw =
-        state.active && activeSpanDt > 0 ? cloneRawBallHalfStats(committedRaw) : committedRaw;
       if (state.active && activeSpanDt > 0) {
-        applyBallHalfDuration(snapshotRaw, state.fieldHalf, activeSpanDt);
+        frame.team_zero.ball_half = buildBallHalfTeamStats(
+          committedRaw,
+          true,
+          state.fieldHalf,
+          activeSpanDt,
+        );
+        frame.team_one.ball_half = buildBallHalfTeamStats(
+          committedRaw,
+          false,
+          state.fieldHalf,
+          activeSpanDt,
+        );
+      } else {
+        if (committedDirty) {
+          committedTeamZero = buildBallHalfTeamStats(committedRaw, true, null, 0);
+          committedTeamOne = buildBallHalfTeamStats(committedRaw, false, null, 0);
+          committedDirty = false;
+        }
+        frame.team_zero.ball_half = committedTeamZero;
+        frame.team_one.ball_half = committedTeamOne;
       }
-      assignBallHalfStats(frame.team_zero.ball_half, ballHalfTeamStats(snapshotRaw, true));
-      assignBallHalfStats(frame.team_one.ball_half, ballHalfTeamStats(snapshotRaw, false));
     },
   };
 }

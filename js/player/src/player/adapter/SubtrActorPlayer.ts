@@ -187,12 +187,16 @@ function toRecordedCameraSettings(
 
 /** Supersonic threshold in UU/s (game value ~2200). */
 const SUPERSONIC_SPEED = 2200;
+const SUPERSONIC_SPEED_SQ = SUPERSONIC_SPEED * SUPERSONIC_SPEED;
+const ZERO_VEC3: Vec3 = Object.freeze({ x: 0, y: 0, z: 0 });
 const DEFAULT_POSITION_SMOOTHING = true;
 const DEFAULT_TIMELINE_COMPACTION = false;
 const POSITION_SMOOTHING_BLEND_FACTOR = 0.15;
 const POSITION_SMOOTHING_ANCHOR_INTERVAL = 10;
 const MAX_POSITION_CORRECTION_DT_SECONDS = 0.1;
 const MAX_POSITION_CORRECTION_DRIFT_UU = 10;
+const MAX_POSITION_CORRECTION_DRIFT_UU_SQ =
+  MAX_POSITION_CORRECTION_DRIFT_UU * MAX_POSITION_CORRECTION_DRIFT_UU;
 const FILTER_VELOCITY_THRESHOLD = 0.1;
 const FILTER_POSITION_THRESHOLD = 0.15;
 const MIN_FILTER_SPEED_UU_PER_SECOND = 10;
@@ -242,39 +246,61 @@ interface TimelineCompaction {
   compactedDuration: number;
 }
 
-function lastBefore<T extends { time: number }>(arr: T[], time: number): T | null {
-  if (arr.length === 0) return null;
+function lastBeforeIndex<T extends { time: number }>(arr: T[], time: number, hint: number): number {
+  const len = arr.length;
+  if (len === 0) return -1;
+  if (hint >= 0 && hint < len) {
+    if (arr[hint]!.time <= time) {
+      const next = hint + 1;
+      if (next >= len || arr[next]!.time > time) return hint;
+      if (arr[next]!.time <= time && (next + 1 >= len || arr[next + 1]!.time > time)) {
+        return next;
+      }
+    }
+  }
+  if (time <= arr[0]!.time) return 0;
+  let hi = len - 1;
+  if (time >= arr[hi]!.time) return hi;
   let lo = 0;
-  let hi = arr.length - 1;
-  if (time <= arr[0].time) return arr[0];
-  if (time >= arr[hi].time) return arr[hi];
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
-    if (arr[mid].time <= time) lo = mid;
+    if (arr[mid]!.time <= time) lo = mid;
     else hi = mid - 1;
   }
-  return arr[lo];
+  return lo;
 }
 
-function resolveBallCamAt(events: CameraEventKeyframe[], time: number): boolean | null {
-  if (events.length === 0 || time < events[0].time) return null;
-  let lo = 0;
-  let hi = events.length - 1;
-  if (time >= events[hi].time) {
-    lo = hi;
-  } else {
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (events[mid].time <= time) lo = mid;
-      else hi = mid - 1;
+function resolveBallCamAtIndex(
+  events: CameraEventKeyframe[],
+  time: number,
+  hint: number,
+): { index: number; ballCam: boolean | null } {
+  if (events.length === 0 || time < events[0]!.time) {
+    return { index: 0, ballCam: null };
+  }
+  const idx = lastBeforeIndex(events, time, hint);
+  for (let i = idx; i >= 0; i -= 1) {
+    if (events[i]!.ballCam != null) {
+      return { index: idx, ballCam: events[i]!.ballCam };
     }
   }
-  for (let i = lo; i >= 0; i -= 1) {
-    if (events[i].ballCam != null) {
-      return events[i].ballCam;
-    }
-  }
-  return null;
+  return { index: idx, ballCam: null };
+}
+
+interface PlayerSeekCursor {
+  name: string;
+  entity: PlayerEntity;
+  motion: MotionKeyframe[];
+  flags: FlagsKeyframe[];
+  cameraEvents: CameraEventKeyframe[];
+  motionIdx: number;
+  flagsIdx: number;
+  camIdx: number;
+}
+
+interface BoostPadSeekCursor {
+  pad: BoostPadEntity;
+  eventIdx: number;
 }
 
 /** Live mutable entity read by the renderer each frame after seek(). */
@@ -355,6 +381,13 @@ export class SubtrActorPlayer extends EventEmitter {
   private _playerCameraEvents: Record<string, CameraEventKeyframe[]> = {};
   private _teams: Record<string, number> = {};
   private _timelineCompaction: TimelineCompaction | null = null;
+  private _allPlayers: PlayerEntity[] = [];
+  private _playersById = new Map<string, PlayerEntity>();
+  private _playerCursors: PlayerSeekCursor[] = [];
+  private _boostPadCursors: BoostPadSeekCursor[] = [];
+  private _ballTimelineIdx = 0;
+  private _ballFlagsIdx = 0;
+  private _frameTimeIdx = 0;
 
   constructor(
     private raw: RawReplayData,
@@ -479,6 +512,30 @@ export class SubtrActorPlayer extends EventEmitter {
 
     this._preprocessMotionTimelines();
     this._compileBoostPads();
+
+    this._allPlayers = Array.from(this.players.values());
+    this._playersById.clear();
+    this._playerCursors = [];
+    for (let index = 0; index < this._allPlayers.length; index += 1) {
+      const entity = this._allPlayers[index]!;
+      this._playersById.set(entity.id, entity);
+      this._playerCursors.push({
+        name: entity.name,
+        entity,
+        motion: this._playerTimelines[entity.name] ?? [],
+        flags: this._playerFlags[entity.name] ?? [],
+        cameraEvents: this._playerCameraEvents[entity.name] ?? [],
+        motionIdx: 0,
+        flagsIdx: 0,
+        camIdx: 0,
+      });
+    }
+    this._boostPadCursors = [];
+    for (const pad of this.boostPads.values()) {
+      if (pad.events.length > 0) {
+        this._boostPadCursors.push({ pad, eventIdx: 0 });
+      }
+    }
 
     this.seek(0);
   }
@@ -711,61 +768,69 @@ export class SubtrActorPlayer extends EventEmitter {
   }
 
   private _applyVelocityBasedPositionCorrection(options: TimelineProcessingOptions): void {
+    const anchorInterval = options.smoothingAnchorInterval;
+    const smoothingBlendFactor = options.smoothingBlendFactor;
     const correctTimeline = (timeline: MotionKeyframe[]): void => {
-      if (timeline.length < 3) return;
+      const len = timeline.length;
+      if (len < 3) return;
 
       let startIndex = 0;
       while (
-        startIndex < timeline.length &&
-        (!timeline[startIndex].position || !timeline[startIndex].velocity)
+        startIndex < len &&
+        (!timeline[startIndex]!.position || !timeline[startIndex]!.velocity)
       ) {
         startIndex += 1;
       }
-      if (startIndex >= timeline.length - 1) return;
+      if (startIndex >= len - 1) return;
 
-      let smoothed = { ...timeline[startIndex].position };
+      const initPos = timeline[startIndex]!.position;
+      let sx = initPos.x;
+      let sy = initPos.y;
+      let sz = initPos.z;
 
-      for (let index = startIndex + 1; index < timeline.length; index += 1) {
+      for (let index = startIndex + 1; index < len; index += 1) {
         const previous = timeline[index - 1]!;
         const current = timeline[index]!;
-        if (!previous.position || !current.position) continue;
-        if (!previous.velocity || !current.velocity) {
-          smoothed = { ...current.position };
+        const curPos = current.position;
+        if (!previous.position || !curPos) continue;
+        const prevVel = previous.velocity;
+        const curVel = current.velocity;
+        if (!prevVel || !curVel) {
+          sx = curPos.x;
+          sy = curPos.y;
+          sz = curPos.z;
           continue;
         }
 
         const dt = current.time - previous.time;
         if (dt <= 0 || dt > MAX_POSITION_CORRECTION_DT_SECONDS) {
-          smoothed = { ...current.position };
+          sx = curPos.x;
+          sy = curPos.y;
+          sz = curPos.z;
           continue;
         }
 
-        if (distance(smoothed, current.position) > MAX_POSITION_CORRECTION_DRIFT_UU) {
-          smoothed = { ...current.position };
+        const dx = sx - curPos.x;
+        const dy = sy - curPos.y;
+        const dz = sz - curPos.z;
+        if (dx * dx + dy * dy + dz * dz > MAX_POSITION_CORRECTION_DRIFT_UU_SQ) {
+          sx = curPos.x;
+          sy = curPos.y;
+          sz = curPos.z;
           continue;
         }
 
-        const averageVelocity = {
-          x: (previous.velocity.x + current.velocity.x) / 2,
-          y: (previous.velocity.y + current.velocity.y) / 2,
-          z: (previous.velocity.z + current.velocity.z) / 2,
-        };
-        const predicted = {
-          x: smoothed.x + averageVelocity.x * dt,
-          y: smoothed.y + averageVelocity.y * dt,
-          z: smoothed.z + averageVelocity.z * dt,
-        };
-        const blend =
-          (index - startIndex) % options.smoothingAnchorInterval === 0
-            ? 0.5
-            : options.smoothingBlendFactor;
+        const halfDt = dt * 0.5;
+        const px = sx + (prevVel.x + curVel.x) * halfDt;
+        const py = sy + (prevVel.y + curVel.y) * halfDt;
+        const pz = sz + (prevVel.z + curVel.z) * halfDt;
+        const blend = (index - startIndex) % anchorInterval === 0 ? 0.5 : smoothingBlendFactor;
+        const invBlend = 1 - blend;
 
-        smoothed = {
-          x: predicted.x * (1 - blend) + current.position.x * blend,
-          y: predicted.y * (1 - blend) + current.position.y * blend,
-          z: predicted.z * (1 - blend) + current.position.z * blend,
-        };
-        current.position = { ...smoothed };
+        sx = px * invBlend + curPos.x * blend;
+        sy = py * invBlend + curPos.y * blend;
+        sz = pz * invBlend + curPos.z * blend;
+        current.position = { x: sx, y: sy, z: sz };
       }
     };
 
@@ -910,62 +975,101 @@ export class SubtrActorPlayer extends EventEmitter {
   }
 
   private _updateEntities(time: number): void {
-    const b = lastBefore(this._ballTimeline, time);
-    if (b) {
+    const bIdx = lastBeforeIndex(this._ballTimeline, time, this._ballTimelineIdx);
+    if (bIdx >= 0) {
+      this._ballTimelineIdx = bIdx;
+      const b = this._ballTimeline[bIdx]!;
       this.ball.position = b.position;
       this.ball.rotation = b.rotation ?? this.ball.rotation;
       this.ball.velocity = b.velocity;
-      this.ball.angularVelocity = b.angularVelocity ?? { x: 0, y: 0, z: 0 };
+      this.ball.angularVelocity = b.angularVelocity ?? ZERO_VEC3;
       this.ball.sleeping = b.sleeping;
     }
-    const bf = lastBefore(this._ballFlags, time);
+    const bfIdx = lastBeforeIndex(this._ballFlags, time, this._ballFlagsIdx);
+    const bf = bfIdx >= 0 ? this._ballFlags[bfIdx]! : null;
+    if (bfIdx >= 0) this._ballFlagsIdx = bfIdx;
     const isEmpty = !(bf !== null && bf.time <= time && bf.present);
     this.ball.visible = !isEmpty;
-    for (const [name, entity] of this.players) {
-      const m = lastBefore(this._playerTimelines[name] ?? [], time);
-      if (m) {
+
+    const playerCursors = this._playerCursors;
+    for (let i = 0; i < playerCursors.length; i += 1) {
+      const cursor = playerCursors[i]!;
+      const entity = cursor.entity;
+      const mIdx = lastBeforeIndex(cursor.motion, time, cursor.motionIdx);
+      if (mIdx >= 0) {
+        cursor.motionIdx = mIdx;
+        const m = cursor.motion[mIdx]!;
         entity.position = m.position;
         entity.rotation = m.rotation ?? entity.rotation;
         entity.velocity = m.velocity;
-        entity.angularVelocity = m.angularVelocity ?? { x: 0, y: 0, z: 0 };
+        entity.angularVelocity = m.angularVelocity ?? ZERO_VEC3;
         entity.sleeping = m.sleeping;
         const v = m.velocity;
-        entity.isSupersonic = Math.hypot(v.x, v.y, v.z) >= SUPERSONIC_SPEED;
+        entity.isSupersonic = v.x * v.x + v.y * v.y + v.z * v.z >= SUPERSONIC_SPEED_SQ;
       }
-      const fl = lastBefore(this._playerFlags[name] ?? [], time);
-      if (fl) {
-        entity.boost = fl.boost;
-        entity.isBoosting = fl.isBoosting;
+      const flIdx = lastBeforeIndex(cursor.flags, time, cursor.flagsIdx);
+      const fl = flIdx >= 0 ? cursor.flags[flIdx]! : null;
+      if (flIdx >= 0) {
+        cursor.flagsIdx = flIdx;
+        entity.boost = fl!.boost;
+        entity.isBoosting = fl!.isBoosting;
         // Replay-driven wheel steering (ActorManager reads entity.steer).
-        entity.steer = fl.steer;
+        entity.steer = fl!.steer;
       }
       // Replay-driven ball cam from the coalesced event stream; fall back to
       // the default ball-cam state when no non-null event has occurred yet.
-      const ballCam = resolveBallCamAt(this._playerCameraEvents[name] ?? [], time);
-      entity.isBallCam = ballCam ?? true;
+      if (cursor.cameraEvents.length > 0) {
+        const cam = resolveBallCamAtIndex(cursor.cameraEvents, time, cursor.camIdx);
+        cursor.camIdx = cam.index;
+        entity.isBallCam = cam.ballCam ?? true;
+      } else {
+        entity.isBallCam = true;
+      }
       entity.isVisible = fl !== null && fl.time <= time && fl.present;
     }
-    for (const pad of this.boostPads.values()) {
-      if (pad.events.length === 0) continue; // no events recorded -> always available
-      const e = lastBefore(pad.events, time);
+
+    const boostPadCursors = this._boostPadCursors;
+    for (let i = 0; i < boostPadCursors.length; i += 1) {
+      const cursor = boostPadCursors[i]!;
+      const pad = cursor.pad;
+      const eIdx = lastBeforeIndex(pad.events, time, cursor.eventIdx);
+      cursor.eventIdx = eIdx >= 0 ? eIdx : 0;
+      const e = eIdx >= 0 ? pad.events[eIdx]! : null;
       // Before the first event the pad is in its initial (available) state.
-      pad.isAvailable = e && e.time <= time ? e.available : true;
+      pad.isAvailable = e !== null && e.time <= time ? e.available : true;
     }
   }
 
   /** Index of the last frame at or before `time` (binary search over frameTimes). */
   frameIndexAt(time: number): number {
     const times = this.frameTimes;
-    if (times.length === 0) return 0;
-    if (time <= times[0]) return 0;
+    const len = times.length;
+    if (len === 0) return 0;
+    const hint = this._frameTimeIdx;
+    if (hint >= 0 && hint < len && times[hint]! <= time) {
+      const next = hint + 1;
+      if (next >= len || times[next]! > time) return hint;
+      if (times[next]! <= time && (next + 1 >= len || times[next + 1]! > time)) {
+        this._frameTimeIdx = next;
+        return next;
+      }
+    }
+    if (time <= times[0]!) {
+      this._frameTimeIdx = 0;
+      return 0;
+    }
+    let hi = len - 1;
+    if (time >= times[hi]!) {
+      this._frameTimeIdx = hi;
+      return hi;
+    }
     let lo = 0;
-    let hi = times.length - 1;
-    if (time >= times[hi]) return hi;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if (times[mid] <= time) lo = mid;
+      if (times[mid]! <= time) lo = mid;
       else hi = mid - 1;
     }
+    this._frameTimeIdx = lo;
     return lo;
   }
 
@@ -976,13 +1080,10 @@ export class SubtrActorPlayer extends EventEmitter {
     return this.players.get(name);
   }
   getPlayerById(id: string): PlayerEntity | undefined {
-    for (const entity of this.players.values()) {
-      if (entity.id === id) return entity;
-    }
-    return undefined;
+    return this._playersById.get(id);
   }
   getAllPlayers(): PlayerEntity[] {
-    return Array.from(this.players.values());
+    return this._allPlayers;
   }
   getPlayerTeams(): Record<string, number> {
     return { ...this._teams };

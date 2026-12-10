@@ -3,17 +3,7 @@ import type { DoubleTapPlayerStats } from "./generated/DoubleTapPlayerStats.ts";
 import type { DoubleTapTeamStats } from "./generated/DoubleTapTeamStats.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
+import { remoteIdKey } from "./derivationUtils.ts";
 
 function defaultDoubleTapPlayerStats(): DoubleTapPlayerStats {
   return {
@@ -69,16 +59,8 @@ function applyDoubleTapEvent(
   stats.frames_since_last_double_tap = Math.max(0, frameNumber - event.frame);
 }
 
-function assignDoubleTapPlayerStats(
-  target: DoubleTapPlayerStats,
-  source: DoubleTapPlayerStats | undefined,
-): void {
-  Object.assign(target, source ?? defaultDoubleTapPlayerStats());
-}
-
-function assignDoubleTapTeamStats(target: DoubleTapTeamStats, count: number): void {
-  target.count = count;
-}
+const EMPTY_DOUBLE_TAP_PLAYER_STATS: DoubleTapPlayerStats = defaultDoubleTapPlayerStats();
+const EMPTY_DOUBLE_TAP_TEAM_STATS: DoubleTapTeamStats = { count: 0 };
 
 export function applyDoubleTapEventDerivedStats(
   timeline: MaterializedStatsTimeline,
@@ -100,31 +82,40 @@ export function createDoubleTapEventDerivedStatsAccumulator(timeline: Materializ
   let eventIndex = 0;
   let teamZeroCount = 0;
   let teamOneCount = 0;
+  let teamZeroSnapshot: DoubleTapTeamStats = EMPTY_DOUBLE_TAP_TEAM_STATS;
+  let teamOneSnapshot: DoubleTapTeamStats = EMPTY_DOUBLE_TAP_TEAM_STATS;
   let lastDoubleTapPlayer: string | null = null;
   const players = new Map<string, DoubleTapPlayerStats>();
 
   return {
     applyFrame(frame: StatsFrame): void {
-      for (const [playerKey, stats] of players) {
-        advanceDoubleTapFrame(
-          stats,
-          frame.frame_number,
-          frame.time,
-          playerKey === lastDoubleTapPlayer,
-        );
+      if (players.size > 0) {
+        for (const [playerKey, stats] of players) {
+          advanceDoubleTapFrame(
+            stats,
+            frame.frame_number,
+            frame.time,
+            playerKey === lastDoubleTapPlayer,
+          );
+        }
       }
 
       let processedEvent = false;
       while (eventIndex < events.length && events[eventIndex]!.frame <= frame.frame_number) {
         const event = events[eventIndex] as DoubleTapEvent;
         const playerKey = remoteIdKey(event.player);
-        const stats = players.get(playerKey) ?? defaultDoubleTapPlayerStats();
-        players.set(playerKey, stats);
+        let stats = players.get(playerKey);
+        if (!stats) {
+          stats = defaultDoubleTapPlayerStats();
+          players.set(playerKey, stats);
+        }
         applyDoubleTapEvent(stats, event, frame.frame_number, frame.time);
         if (event.is_team_0) {
           teamZeroCount += 1;
+          teamZeroSnapshot = { count: teamZeroCount };
         } else {
           teamOneCount += 1;
+          teamOneSnapshot = { count: teamOneCount };
         }
         lastDoubleTapPlayer = playerKey;
         processedEvent = true;
@@ -143,10 +134,19 @@ export function createDoubleTapEventDerivedStatsAccumulator(timeline: Materializ
         }
       }
 
-      assignDoubleTapTeamStats(frame.team_zero.double_tap, teamZeroCount);
-      assignDoubleTapTeamStats(frame.team_one.double_tap, teamOneCount);
-      for (const player of frame.players) {
-        assignDoubleTapPlayerStats(player.double_tap, players.get(remoteIdKey(player.player_id)));
+      frame.team_zero.double_tap = teamZeroSnapshot;
+      frame.team_one.double_tap = teamOneSnapshot;
+      const framePlayers = frame.players;
+      if (players.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.double_tap = EMPTY_DOUBLE_TAP_PLAYER_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        const stats = players.get(remoteIdKey(player.player_id));
+        player.double_tap = stats ? { ...stats } : EMPTY_DOUBLE_TAP_PLAYER_STATS;
       }
     },
   };

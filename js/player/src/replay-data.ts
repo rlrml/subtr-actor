@@ -85,62 +85,33 @@ const MOTION_SMOOTHING_ANCHOR_INTERVAL = 10;
 const MAX_POSITION_CORRECTION_DT_SECONDS = 0.1;
 const MAX_POSITION_CORRECTION_DRIFT_UU = 10;
 
-function normalizeVector(value: Vec3): Vec3 | null {
-  const magnitude = Math.hypot(value.x, value.y, value.z);
-  if (magnitude < 0.000001) {
-    return null;
-  }
-
-  return {
-    x: value.x / magnitude,
-    y: value.y / magnitude,
-    z: value.z / magnitude,
-  };
-}
-
 function normalizeQuaternion(raw: Quaternion): Quaternion | null {
-  const magnitude = Math.hypot(raw.x, raw.y, raw.z, raw.w);
-  if (magnitude < 0.000001) {
+  const { x, y, z, w } = raw;
+  const magnitude = Math.sqrt(x * x + y * y + z * z + w * w);
+  if (!(magnitude >= 0.000001)) {
     return null;
   }
 
+  const invMagnitude = 1 / magnitude;
   return {
-    x: raw.x / magnitude,
-    y: raw.y / magnitude,
-    z: raw.z / magnitude,
-    w: raw.w / magnitude,
+    x: x * invMagnitude,
+    y: y * invMagnitude,
+    z: z * invMagnitude,
+    w: w * invMagnitude,
   };
 }
 
-function multiplyQuaternions(left: Quaternion, right: Quaternion): Quaternion {
-  return {
-    w: left.w * right.w - left.x * right.x - left.y * right.y - left.z * right.z,
-    x: left.w * right.x + left.x * right.w + left.y * right.z - left.z * right.y,
-    y: left.w * right.y - left.x * right.z + left.y * right.w + left.z * right.x,
-    z: left.w * right.z + left.x * right.y - left.y * right.x + left.z * right.w,
-  };
-}
+function unitVec3(x: number, y: number, z: number): Vec3 | null {
+  const magnitude = Math.sqrt(x * x + y * y + z * z);
+  if (!(magnitude >= 0.000001)) {
+    return null;
+  }
 
-function rotateVectorByQuaternion(vector: Vec3, quaternion: Quaternion): Vec3 {
-  const rotated = multiplyQuaternions(
-    multiplyQuaternions(quaternion, {
-      x: vector.x,
-      y: vector.y,
-      z: vector.z,
-      w: 0,
-    }),
-    {
-      x: -quaternion.x,
-      y: -quaternion.y,
-      z: -quaternion.z,
-      w: quaternion.w,
-    },
-  );
-
+  const invMagnitude = 1 / magnitude;
   return {
-    x: rotated.x,
-    y: rotated.y,
-    z: rotated.z,
+    x: x * invMagnitude,
+    y: y * invMagnitude,
+    z: z * invMagnitude,
   };
 }
 
@@ -220,12 +191,22 @@ function parsePlayerFrame(frame: RawPlayerFrame): PlayerSample {
 
   const rigidBody = frame.Data.rigid_body;
   const rotation = normalizeQuaternion(rigidBody.rotation);
-  const forward = rotation
-    ? normalizeVector(rotateVectorByQuaternion({ x: 1, y: 0, z: 0 }, rotation))
-    : null;
-  const up = rotation
-    ? normalizeVector(rotateVectorByQuaternion({ x: 0, y: 0, z: 1 }, rotation))
-    : null;
+  let forward: Vec3 | null = null;
+  let up: Vec3 | null = null;
+  if (rotation) {
+    const { x, y, z, w } = rotation;
+    const xx = x * x;
+    const yy = y * y;
+    const zz = z * z;
+    const xy = x * y;
+    const xz = x * z;
+    const yz = y * z;
+    const wx = w * x;
+    const wy = w * y;
+    const wz = w * z;
+    forward = unitVec3(1 - 2 * (yy + zz), 2 * (xy + wz), 2 * (xz - wy));
+    up = unitVec3(2 * (xz + wy), 2 * (yz - wx), 1 - 2 * (xx + yy));
+  }
 
   const camera = frame.Data.camera;
   const input = frame.Data.input;
@@ -300,13 +281,8 @@ function fillBoundedPlayerSampleGaps(frames: PlayerSample[]): void {
   }
 }
 
-function distance(left: Vec3, right: Vec3): number {
-  return Math.hypot(left.x - right.x, left.y - right.y, left.z - right.z);
-}
-
-function clonePosition(position: Vec3): Vec3 {
-  return { x: position.x, y: position.y, z: position.z };
-}
+const MAX_POSITION_CORRECTION_DRIFT_UU_SQ =
+  MAX_POSITION_CORRECTION_DRIFT_UU * MAX_POSITION_CORRECTION_DRIFT_UU;
 
 function sampleIsAbsent(sample: BallSample | PlayerSample | undefined): boolean {
   return Boolean(sample && "isPresent" in sample && sample.isPresent === false);
@@ -339,16 +315,26 @@ function applyVelocityBasedPositionCorrection(
     return;
   }
 
-  let smoothed = clonePosition(samples[startIndex]!.position!);
+  const initialPos = samples[startIndex]!.position!;
+  let sx = initialPos.x;
+  let sy = initialPos.y;
+  let sz = initialPos.z;
+  const anchorInterval = options.smoothingAnchorInterval;
+  const smoothingBlendFactor = options.smoothingBlendFactor;
 
   for (let index = startIndex + 1; index < samples.length; index += 1) {
     const previous = samples[index - 1]!;
     const current = samples[index]!;
-    if (!previous.position || !current.position || sampleIsAbsent(current)) {
+    const curPos = current.position;
+    if (!previous.position || !curPos || sampleIsAbsent(current)) {
       continue;
     }
-    if (!previous.linearVelocity || !current.linearVelocity) {
-      smoothed = clonePosition(current.position);
+    const prevVel = previous.linearVelocity;
+    const curVel = current.linearVelocity;
+    if (!prevVel || !curVel) {
+      sx = curPos.x;
+      sy = curPos.y;
+      sz = curPos.z;
       continue;
     }
 
@@ -356,36 +342,33 @@ function applyVelocityBasedPositionCorrection(
     const previousFrame = frames[index - 1];
     const dt = currentFrame && previousFrame ? currentFrame.time - previousFrame.time : 0;
     if (dt <= 0 || dt > MAX_POSITION_CORRECTION_DT_SECONDS) {
-      smoothed = clonePosition(current.position);
+      sx = curPos.x;
+      sy = curPos.y;
+      sz = curPos.z;
       continue;
     }
 
-    if (distance(smoothed, current.position) > MAX_POSITION_CORRECTION_DRIFT_UU) {
-      smoothed = clonePosition(current.position);
+    const dx = sx - curPos.x;
+    const dy = sy - curPos.y;
+    const dz = sz - curPos.z;
+    if (dx * dx + dy * dy + dz * dz > MAX_POSITION_CORRECTION_DRIFT_UU_SQ) {
+      sx = curPos.x;
+      sy = curPos.y;
+      sz = curPos.z;
       continue;
     }
 
-    const averageVelocity = {
-      x: (previous.linearVelocity.x + current.linearVelocity.x) / 2,
-      y: (previous.linearVelocity.y + current.linearVelocity.y) / 2,
-      z: (previous.linearVelocity.z + current.linearVelocity.z) / 2,
-    };
-    const predicted = {
-      x: smoothed.x + averageVelocity.x * dt,
-      y: smoothed.y + averageVelocity.y * dt,
-      z: smoothed.z + averageVelocity.z * dt,
-    };
-    const blend =
-      (index - startIndex) % options.smoothingAnchorInterval === 0
-        ? 0.5
-        : options.smoothingBlendFactor;
+    const halfDt = dt * 0.5;
+    const px = sx + (prevVel.x + curVel.x) * halfDt;
+    const py = sy + (prevVel.y + curVel.y) * halfDt;
+    const pz = sz + (prevVel.z + curVel.z) * halfDt;
+    const blend = (index - startIndex) % anchorInterval === 0 ? 0.5 : smoothingBlendFactor;
+    const invBlend = 1 - blend;
 
-    smoothed = {
-      x: predicted.x * (1 - blend) + current.position.x * blend,
-      y: predicted.y * (1 - blend) + current.position.y * blend,
-      z: predicted.z * (1 - blend) + current.position.z * blend,
-    };
-    current.position = clonePosition(smoothed);
+    sx = px * invBlend + curPos.x * blend;
+    sy = py * invBlend + curPos.y * blend;
+    sz = pz * invBlend + curPos.z * blend;
+    current.position = { x: sx, y: sy, z: sz };
   }
 }
 
@@ -469,7 +452,6 @@ function createNormalizationProgressTracker(
   let completedFrameUnits = 0;
   let lastReportedProgress = -1;
   let lastReportedFrameUnits = -1;
-  let lastYieldedAt = currentTimeMs();
   const yieldEveryMs = options.yieldEveryMs ?? Number.POSITIVE_INFINITY;
   const progressReportMinDelta =
     options.progressReportMinDelta ?? NORMALIZATION_PROGRESS_REPORT_MIN_DELTA;
@@ -510,9 +492,31 @@ function createNormalizationProgressTracker(
     return false;
   };
 
+  const hasFinitePositiveYield = Number.isFinite(yieldEveryMs) && yieldEveryMs > 0;
+  let lastYieldedAt = hasFinitePositiveYield ? currentTimeMs() : 0;
+  let unitsSinceYieldCheck = 0;
+
   const shouldYield = (force = false) => {
+    if (force) {
+      unitsSinceYieldCheck = 0;
+      if (hasFinitePositiveYield) {
+        lastYieldedAt = currentTimeMs();
+      }
+      return true;
+    }
+    if (!Number.isFinite(yieldEveryMs)) {
+      return false;
+    }
+    if (yieldEveryMs <= 0) {
+      return true;
+    }
+    unitsSinceYieldCheck += 1;
+    if (unitsSinceYieldCheck < 64) {
+      return false;
+    }
+    unitsSinceYieldCheck = 0;
     const now = currentTimeMs();
-    if (!force && now - lastYieldedAt < yieldEveryMs) {
+    if (now - lastYieldedAt < yieldEveryMs) {
       return false;
     }
     lastYieldedAt = now;

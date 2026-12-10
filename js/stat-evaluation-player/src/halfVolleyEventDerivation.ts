@@ -3,6 +3,7 @@ import type { HalfVolleyPlayerStats } from "./generated/HalfVolleyPlayerStats.ts
 import type { HalfVolleyTeamStats } from "./generated/HalfVolleyTeamStats.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import { remoteIdKey } from "./derivationUtils.ts";
 
 function f32(value: number): number {
   return Math.fround(value);
@@ -14,17 +15,6 @@ function addF32(left: number, right: number): number {
 
 function subF32(left: number, right: number): number {
   return f32(f32(left) - f32(right));
-}
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
 }
 
 function defaultHalfVolleyPlayerStats(): HalfVolleyPlayerStats {
@@ -94,16 +84,12 @@ function applyHalfVolleyEvent(
   stats.frames_since_last_half_volley = Math.max(0, frameNumber - event.frame);
 }
 
-function assignHalfVolleyPlayerStats(
-  target: HalfVolleyPlayerStats,
-  source: HalfVolleyPlayerStats | undefined,
-): void {
-  Object.assign(target, source ?? defaultHalfVolleyPlayerStats());
-}
-
-function assignHalfVolleyTeamStats(target: HalfVolleyTeamStats, source: HalfVolleyTeamStats): void {
-  Object.assign(target, source);
-}
+const EMPTY_HALF_VOLLEY_PLAYER_STATS: HalfVolleyPlayerStats = defaultHalfVolleyPlayerStats();
+const EMPTY_HALF_VOLLEY_TEAM_STATS: HalfVolleyTeamStats = {
+  count: 0,
+  total_ball_speed: 0,
+  fastest_ball_speed: 0,
+};
 
 export function applyHalfVolleyEventDerivedStats(
   timeline: MaterializedStatsTimeline,
@@ -127,16 +113,20 @@ export function createHalfVolleyEventDerivedStatsAccumulator(timeline: Materiali
   const players = new Map<string, HalfVolleyPlayerStats>();
   const teamZero: HalfVolleyTeamStats = { count: 0, total_ball_speed: 0, fastest_ball_speed: 0 };
   const teamOne: HalfVolleyTeamStats = { count: 0, total_ball_speed: 0, fastest_ball_speed: 0 };
+  let teamZeroSnapshot: HalfVolleyTeamStats = EMPTY_HALF_VOLLEY_TEAM_STATS;
+  let teamOneSnapshot: HalfVolleyTeamStats = EMPTY_HALF_VOLLEY_TEAM_STATS;
 
   return {
     applyFrame(frame: StatsFrame): void {
-      for (const [playerKey, stats] of players) {
-        advanceHalfVolleyFrame(
-          stats,
-          frame.frame_number,
-          frame.time,
-          frame.is_live_play && playerKey === lastHalfVolleyPlayer,
-        );
+      if (players.size > 0) {
+        for (const [playerKey, stats] of players) {
+          advanceHalfVolleyFrame(
+            stats,
+            frame.frame_number,
+            frame.time,
+            frame.is_live_play && playerKey === lastHalfVolleyPlayer,
+          );
+        }
       }
 
       if (!frame.is_live_play) {
@@ -149,14 +139,22 @@ export function createHalfVolleyEventDerivedStatsAccumulator(timeline: Materiali
         ) {
           const event = events[eventIndex] as HalfVolleyEvent;
           const playerKey = remoteIdKey(event.player);
-          const stats = players.get(playerKey) ?? defaultHalfVolleyPlayerStats();
-          players.set(playerKey, stats);
+          let stats = players.get(playerKey);
+          if (!stats) {
+            stats = defaultHalfVolleyPlayerStats();
+            players.set(playerKey, stats);
+          }
           applyHalfVolleyEvent(stats, event, frame.frame_number, frame.time);
 
           const teamStats = event.is_team_0 ? teamZero : teamOne;
           teamStats.count += 1;
           teamStats.total_ball_speed = addF32(teamStats.total_ball_speed, event.ball_speed);
           teamStats.fastest_ball_speed = Math.max(teamStats.fastest_ball_speed, event.ball_speed);
+          if (event.is_team_0) {
+            teamZeroSnapshot = { ...teamZero };
+          } else {
+            teamOneSnapshot = { ...teamOne };
+          }
 
           lastHalfVolleyPlayer = playerKey;
           processedEvent = true;
@@ -176,10 +174,19 @@ export function createHalfVolleyEventDerivedStatsAccumulator(timeline: Materiali
         }
       }
 
-      assignHalfVolleyTeamStats(frame.team_zero.half_volley, teamZero);
-      assignHalfVolleyTeamStats(frame.team_one.half_volley, teamOne);
-      for (const player of frame.players) {
-        assignHalfVolleyPlayerStats(player.half_volley, players.get(remoteIdKey(player.player_id)));
+      frame.team_zero.half_volley = teamZeroSnapshot;
+      frame.team_one.half_volley = teamOneSnapshot;
+      const framePlayers = frame.players;
+      if (players.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.half_volley = EMPTY_HALF_VOLLEY_PLAYER_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        const stats = players.get(remoteIdKey(player.player_id));
+        player.half_volley = stats ? { ...stats } : EMPTY_HALF_VOLLEY_PLAYER_STATS;
       }
     },
   };

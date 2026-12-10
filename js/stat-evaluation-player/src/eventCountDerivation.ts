@@ -6,6 +6,7 @@ import type {
   TeamStatsSnapshot,
 } from "./statsTimeline.ts";
 import { statsEventEnvelopes } from "./statsTimeline.ts";
+import { remoteIdKey as cachedRemoteIdKey } from "./derivationUtils.ts";
 import { isVisibleMechanicKind } from "./timelinePresentation.ts";
 
 export const STATS_EVENT_STREAM_COUNT_TYPES = [
@@ -100,10 +101,6 @@ export function createEmptyEventCountStats(): EventCountStats {
   ) as EventCountStats;
 }
 
-function cloneEventCounts(counts: EventCountStats | undefined): EventCountStats {
-  return { ...(counts ?? createEmptyEventCountStats()) };
-}
-
 function incrementEventCount(counts: EventCountStats, eventType: StatsEventCountType): void {
   counts[eventType] += 1;
 }
@@ -116,14 +113,7 @@ function remoteIdKey(playerId: unknown): string | null {
   if (playerId === null || playerId === undefined) {
     return null;
   }
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
+  return cachedRemoteIdKey(playerId);
 }
 
 function eventPlayerKey(event: Event): string | null {
@@ -193,25 +183,51 @@ export function applyEventCountDerivedStats(
   return timeline;
 }
 
+const EMPTY_EVENT_COUNT_STATS: EventCountStats = createEmptyEventCountStats();
+
 export function createEventCountDerivedStatsAccumulator(timeline: MaterializedStatsTimeline): {
   applyFrame(frame: StatsFrame): void;
 } {
-  const eventGroups = STATS_EVENT_COUNT_TYPES.map((eventType) => ({
-    eventType,
-    events: sortEvents(
-      statsEventEnvelopes(timeline).filter((event) => event.meta.stream === eventType),
-    ),
-    index: 0,
-  }));
+  const validTypes = new Set<string>(STATS_EVENT_COUNT_TYPES);
+  const eventsByType = new Map<StatsEventCountType, Event[]>();
+  const envelopes = statsEventEnvelopes(timeline);
+  for (let index = 0; index < envelopes.length; index += 1) {
+    const event = envelopes[index]!;
+    const stream = event.meta.stream;
+    if (!validTypes.has(stream)) {
+      continue;
+    }
+    const eventType = stream as StatsEventCountType;
+    let bucket = eventsByType.get(eventType);
+    if (!bucket) {
+      bucket = [];
+      eventsByType.set(eventType, bucket);
+    }
+    bucket.push(event);
+  }
+  const eventGroups: { eventType: StatsEventCountType; events: Event[]; index: number }[] = [];
+  for (const [eventType, bucket] of eventsByType) {
+    eventGroups.push({
+      eventType,
+      events: sortEvents(bucket),
+      index: 0,
+    });
+  }
+
   const playerCounts = new Map<string, EventCountStats>();
-  const teamCounts = {
-    teamZero: createEmptyEventCountStats(),
-    teamOne: createEmptyEventCountStats(),
-  };
+  const playerSnapshots = new Map<string, EventCountStats>();
+  const teamZero = createEmptyEventCountStats();
+  const teamOne = createEmptyEventCountStats();
+  let teamZeroSnapshot: EventCountStats = EMPTY_EVENT_COUNT_STATS;
+  let teamOneSnapshot: EventCountStats = EMPTY_EVENT_COUNT_STATS;
+  const dirtyPlayerKeys = new Set<string>();
 
   return {
     applyFrame(frame: StatsFrame): void {
-      for (const group of eventGroups) {
+      let teamZeroDirty = false;
+      let teamOneDirty = false;
+      for (let groupIndex = 0; groupIndex < eventGroups.length; groupIndex += 1) {
+        const group = eventGroups[groupIndex]!;
         while (
           group.index < group.events.length &&
           eventOccursOnOrBeforeFrame(group.events[group.index]!, frame)
@@ -220,8 +236,11 @@ export function createEventCountDerivedStatsAccumulator(timeline: MaterializedSt
           const playerKey = eventPlayerKey(event);
           const mechanicEventType = mechanicEventCountType(event);
           if (playerKey !== null) {
-            const counts = playerCounts.get(playerKey) ?? createEmptyEventCountStats();
-            playerCounts.set(playerKey, counts);
+            let counts = playerCounts.get(playerKey);
+            if (!counts) {
+              counts = createEmptyEventCountStats();
+              playerCounts.set(playerKey, counts);
+            }
             incrementEventCount(counts, group.eventType);
             if (mechanicEventType !== null && mechanicEventType !== group.eventType) {
               incrementEventCount(counts, mechanicEventType);
@@ -230,11 +249,12 @@ export function createEventCountDerivedStatsAccumulator(timeline: MaterializedSt
               (counts as Record<string, number>).mechanics =
                 ((counts as Record<string, number>).mechanics ?? 0) + 1;
             }
+            dirtyPlayerKeys.add(playerKey);
           }
 
           const isTeamZero = eventTeamIsTeam0(event);
           if (isTeamZero !== null) {
-            const counts = isTeamZero ? teamCounts.teamZero : teamCounts.teamOne;
+            const counts = isTeamZero ? teamZero : teamOne;
             incrementEventCount(counts, group.eventType);
             if (mechanicEventType !== null && mechanicEventType !== group.eventType) {
               incrementEventCount(counts, mechanicEventType);
@@ -242,6 +262,11 @@ export function createEventCountDerivedStatsAccumulator(timeline: MaterializedSt
             if (isVisibleMechanicKind(event.meta.stream)) {
               (counts as Record<string, number>).mechanics =
                 ((counts as Record<string, number>).mechanics ?? 0) + 1;
+            }
+            if (isTeamZero) {
+              teamZeroDirty = true;
+            } else {
+              teamOneDirty = true;
             }
           }
 
@@ -249,19 +274,34 @@ export function createEventCountDerivedStatsAccumulator(timeline: MaterializedSt
         }
       }
 
-      for (const player of frame.players as EventCountedPlayerStatsSnapshot[]) {
-        const playerKey = remoteIdKey(player.player_id);
-        player.event_counts = cloneEventCounts(
-          playerKey === null ? undefined : playerCounts.get(playerKey),
-        );
+      if (teamZeroDirty) {
+        teamZeroSnapshot = { ...teamZero };
+      }
+      if (teamOneDirty) {
+        teamOneSnapshot = { ...teamOne };
+      }
+      if (dirtyPlayerKeys.size > 0) {
+        for (const playerKey of dirtyPlayerKeys) {
+          const counts = playerCounts.get(playerKey);
+          if (counts) {
+            playerSnapshots.set(playerKey, { ...counts });
+          }
+        }
+        dirtyPlayerKeys.clear();
       }
 
-      (frame.team_zero as EventCountedTeamStatsSnapshot).event_counts = cloneEventCounts(
-        teamCounts.teamZero,
-      );
-      (frame.team_one as EventCountedTeamStatsSnapshot).event_counts = cloneEventCounts(
-        teamCounts.teamOne,
-      );
+      const framePlayers = frame.players as EventCountedPlayerStatsSnapshot[];
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        const playerKey = remoteIdKey(player.player_id);
+        player.event_counts =
+          playerKey === null
+            ? EMPTY_EVENT_COUNT_STATS
+            : (playerSnapshots.get(playerKey) ?? EMPTY_EVENT_COUNT_STATS);
+      }
+
+      (frame.team_zero as EventCountedTeamStatsSnapshot).event_counts = teamZeroSnapshot;
+      (frame.team_one as EventCountedTeamStatsSnapshot).event_counts = teamOneSnapshot;
     },
   };
 }

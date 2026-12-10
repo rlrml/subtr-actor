@@ -4,10 +4,7 @@ import type { ExpectedGoalsTeamStats } from "./generated/ExpectedGoalsTeamStats.
 import type { ExpectedGoalsTeamTimelinePoint } from "./generated/ExpectedGoalsTeamTimelinePoint.ts";
 import type { ExpectedGoalsTimelineTracks } from "./generated/ExpectedGoalsTimelineTracks.ts";
 import type { MaterializedStatsTimeline, StatsFrame } from "./statsTimeline.ts";
-
-function remoteIdKey(playerId: unknown): string {
-  return JSON.stringify(playerId);
-}
+import { remoteIdKey } from "./derivationUtils.ts";
 
 class SnapshotCursor<T extends { frame: number; stats: unknown }> {
   private index = 0;
@@ -73,14 +70,16 @@ export function createExpectedGoalsTrackDerivedStatsAccumulator(
         ExpectedGoalsTeamStats | undefined;
       const teamOne = teamCursors.get(false)?.sample(frame.frame_number) as
         ExpectedGoalsTeamStats | undefined;
-      if (teamZero) Object.assign(frame.team_zero.expected_goals, teamZero);
-      if (teamOne) Object.assign(frame.team_one.expected_goals, teamOne);
+      if (teamZero) frame.team_zero.expected_goals = teamZero;
+      if (teamOne) frame.team_one.expected_goals = teamOne;
 
-      for (const player of frame.players) {
+      const framePlayers = frame.players;
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
         const stats = playerCursors
           .get(remoteIdKey(player.player_id))
           ?.sample(frame.frame_number) as ExpectedGoalsPlayerStats | undefined;
-        if (stats) Object.assign(player.expected_goals, stats);
+        if (stats) player.expected_goals = stats;
       }
     },
   };

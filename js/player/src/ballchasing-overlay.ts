@@ -36,6 +36,11 @@ interface PlayerOverlayElements {
   teamHudEntry: HTMLDivElement | null;
   teamHudFill: HTMLDivElement | null;
   teamHudText: HTMLSpanElement | null;
+  isAttached: boolean;
+  lastPercent: number;
+  lastInactive: boolean | null;
+  lastFloatingHidden: boolean | null;
+  lastTransform: string;
 }
 
 interface FollowedPlayerHudElements {
@@ -43,6 +48,10 @@ interface FollowedPlayerHudElements {
   ring: HTMLDivElement;
   value: HTMLSpanElement;
   name: HTMLSpanElement;
+  lastHidden: boolean;
+  lastPercent: number;
+  lastPlayerName: string;
+  lastIsTeamZero: boolean | null;
 }
 
 const STYLE_ID = "subtr-actor-ballchasing-overlay-styles";
@@ -474,17 +483,16 @@ function replayBoostAmountAtTime(
   return THREE.MathUtils.lerp(currentAmount, nextAmount, alpha);
 }
 
-function setBoostBar(
+function setBoostBarPercent(
   fill: HTMLElement | null,
   text: HTMLElement | null,
-  amount: number,
+  percent: number,
   playerName: string,
 ): void {
   if (!fill || !text) {
     return;
   }
 
-  const percent = Math.max(0, Math.min(100, Math.round(boostAmountToPercent(amount))));
   fill.style.width = `${percent}%`;
   text.textContent = `${percent} ${playerName}`;
 }
@@ -500,13 +508,35 @@ function setFollowedHud(
   }
 
   const percent = Math.max(0, Math.min(100, Math.round(boostAmountToPercent(amount))));
-  elements.root.hidden = false;
-  elements.root.classList.toggle("sap-bc-followed-hud-blue", isTeamZero);
-  elements.root.classList.toggle("sap-bc-followed-hud-orange", !isTeamZero);
-  elements.root.setAttribute("aria-label", `${playerName} boost ${percent}`);
-  elements.ring.style.setProperty("--sap-bc-followed-boost", `${percent}%`);
-  elements.value.textContent = `${percent}`;
-  elements.name.textContent = playerName;
+  if (elements.lastHidden) {
+    elements.root.hidden = false;
+    elements.lastHidden = false;
+  }
+  if (elements.lastIsTeamZero !== isTeamZero) {
+    elements.root.classList.toggle("sap-bc-followed-hud-blue", isTeamZero);
+    elements.root.classList.toggle("sap-bc-followed-hud-orange", !isTeamZero);
+    elements.lastIsTeamZero = isTeamZero;
+  }
+  if (elements.lastPercent !== percent || elements.lastPlayerName !== playerName) {
+    elements.root.setAttribute("aria-label", `${playerName} boost ${percent}`);
+  }
+  if (elements.lastPercent !== percent) {
+    elements.ring.style.setProperty("--sap-bc-followed-boost", `${percent}%`);
+    elements.value.textContent = `${percent}`;
+    elements.lastPercent = percent;
+  }
+  if (elements.lastPlayerName !== playerName) {
+    elements.name.textContent = playerName;
+    elements.lastPlayerName = playerName;
+  }
+}
+
+function hideFollowedHud(elements: FollowedPlayerHudElements | null): void {
+  if (!elements || elements.lastHidden) {
+    return;
+  }
+  elements.root.hidden = true;
+  elements.lastHidden = true;
 }
 
 function makePlayerSelectable(
@@ -543,7 +573,8 @@ function projectToContainer(
   mesh: THREE.Object3D,
   worldOffset: THREE.Vector3,
   camera: THREE.Camera,
-  container: HTMLElement,
+  width: number,
+  height: number,
   out: THREE.Vector3,
 ): boolean {
   mesh.getWorldPosition(out);
@@ -554,8 +585,6 @@ function projectToContainer(
     return false;
   }
 
-  const width = container.clientWidth || 1;
-  const height = container.clientHeight || 1;
   out.x = ((out.x + 1) * width) / 2;
   out.y = ((1 - out.y) * height) / 2;
 
@@ -602,6 +631,7 @@ export function createBallchasingOverlayPlugin(
   function syncAttachedPlayer(attachedPlayerId: string | null): void {
     for (const [playerId, elements] of playerElements.entries()) {
       const isAttached = playerId === attachedPlayerId;
+      elements.isAttached = isAttached;
       elements.floatingRoot?.classList.toggle("sap-bc-player-following", isAttached);
       elements.teamHudEntry?.classList.toggle("sap-bc-player-following", isAttached);
       elements.floatingRoot?.setAttribute("aria-pressed", isAttached ? "true" : "false");
@@ -611,9 +641,7 @@ export function createBallchasingOverlayPlugin(
 
   function syncFollowedHud(context: ReplayPlayerPluginStateContext): void {
     if (!followedHud || !context.state.attachedPlayerId) {
-      if (followedHud) {
-        followedHud.root.hidden = true;
-      }
+      hideFollowedHud(followedHud);
       return;
     }
 
@@ -621,13 +649,13 @@ export function createBallchasingOverlayPlugin(
       (player) => player.id === context.state.attachedPlayerId,
     );
     if (!track) {
-      followedHud.root.hidden = true;
+      hideFollowedHud(followedHud);
       return;
     }
 
     const boostAmount = replayBoostAmountAtTime(context, track.id);
     if (boostAmount === null) {
-      followedHud.root.hidden = true;
+      hideFollowedHud(followedHud);
       return;
     }
 
@@ -689,6 +717,10 @@ export function createBallchasingOverlayPlugin(
         ring: followedHudRing,
         value: followedHudValue,
         name: followedHudName,
+        lastHidden: true,
+        lastPercent: -1,
+        lastPlayerName: "",
+        lastIsTeamZero: null,
       };
     } else {
       followedHud = null;
@@ -755,6 +787,11 @@ export function createBallchasingOverlayPlugin(
         teamHudEntry,
         teamHudFill,
         teamHudText,
+        isAttached: false,
+        lastPercent: -1,
+        lastInactive: null,
+        lastFloatingHidden: true,
+        lastTransform: "",
       });
     }
 
@@ -790,6 +827,11 @@ export function createBallchasingOverlayPlugin(
         return;
       }
 
+      // Read layout dimensions once BEFORE any DOM writes to prevent forced
+      // synchronous layout reflows inside the per-player loop.
+      const containerWidth = context.container.clientWidth || 1;
+      const containerHeight = context.container.clientHeight || 1;
+
       // Recompute the lift each frame so a live UI control takes effect
       // immediately, and so the up axis tracks whichever scene we render in.
       floatingOffset
@@ -798,30 +840,45 @@ export function createBallchasingOverlayPlugin(
         .multiplyScalar(resolveFloatingLiftUu() * (context.options.fieldScale ?? 1));
 
       let followedHudUpdated = false;
-      for (const [playerIndex, player] of context.players.entries()) {
+      const players = context.players;
+      for (let playerIndex = 0; playerIndex < players.length; playerIndex += 1) {
+        const player = players[playerIndex]!;
         const elements = playerElements.get(player.track.id);
         if (!elements) {
           continue;
         }
 
         const boostAmount = lerpBoostAmount(context, playerIndex);
-        const isAttachedPlayer =
-          elements.floatingRoot?.classList.contains("sap-bc-player-following") ?? false;
+        const isAttachedPlayer = elements.isAttached;
         if (isAttachedPlayer) {
           setFollowedHud(followedHud, boostAmount, player.track.name, player.track.isTeamZero);
           followedHudUpdated = true;
         }
-        setBoostBar(
-          elements.floatingBoostFill,
-          elements.floatingBoostText,
-          boostAmount,
-          player.track.name,
-        );
-        setBoostBar(elements.teamHudFill, elements.teamHudText, boostAmount, player.track.name);
+
+        const percent = Math.max(0, Math.min(100, Math.round(boostAmountToPercent(boostAmount))));
+        if (elements.lastPercent !== percent) {
+          elements.lastPercent = percent;
+          setBoostBarPercent(
+            elements.floatingBoostFill,
+            elements.floatingBoostText,
+            percent,
+            player.track.name,
+          );
+          setBoostBarPercent(
+            elements.teamHudFill,
+            elements.teamHudText,
+            percent,
+            player.track.name,
+          );
+        }
 
         const mesh = player.mesh;
         const active = mesh !== null && player.interpolatedPosition !== null;
-        elements.teamHudEntry?.classList.toggle("sap-bc-hud-player-inactive", !active);
+        const inactive = !active;
+        if (elements.lastInactive !== inactive) {
+          elements.lastInactive = inactive;
+          elements.teamHudEntry?.classList.toggle("sap-bc-hud-player-inactive", inactive);
+        }
 
         if (!elements.floatingRoot) {
           continue;
@@ -829,27 +886,38 @@ export function createBallchasingOverlayPlugin(
 
         if (
           isAttachedPlayer ||
-          !active ||
+          inactive ||
           !projectToContainer(
             mesh,
             floatingOffset,
             context.scene.camera,
-            context.container,
+            containerWidth,
+            containerHeight,
             projected,
           )
         ) {
-          elements.floatingRoot.hidden = true;
+          if (elements.lastFloatingHidden !== true) {
+            elements.lastFloatingHidden = true;
+            elements.floatingRoot.hidden = true;
+          }
           continue;
         }
 
-        elements.floatingRoot.hidden = false;
-        elements.floatingRoot.style.transform =
+        if (elements.lastFloatingHidden !== false) {
+          elements.lastFloatingHidden = false;
+          elements.floatingRoot.hidden = false;
+        }
+        const transform =
           `translate(${projected.x.toFixed(1)}px, ${projected.y.toFixed(1)}px) ` +
           "translate(-50%, -100%)";
+        if (elements.lastTransform !== transform) {
+          elements.lastTransform = transform;
+          elements.floatingRoot.style.transform = transform;
+        }
       }
 
-      if (!followedHudUpdated && followedHud) {
-        followedHud.root.hidden = true;
+      if (!followedHudUpdated) {
+        hideFollowedHud(followedHud);
       }
     },
   };

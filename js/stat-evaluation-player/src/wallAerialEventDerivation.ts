@@ -90,9 +90,7 @@ function applyWallAerialEvent(
   );
 }
 
-function assignWallAerialStats(target: WallAerialStats, source: WallAerialStats | undefined): void {
-  Object.assign(target, source ?? defaultWallAerialStats());
-}
+const EMPTY_WALL_AERIAL_STATS: WallAerialStats = defaultWallAerialStats();
 
 export function applyWallAerialEventDerivedStats(
   timeline: MaterializedStatsTimeline,
@@ -117,8 +115,10 @@ export function createWallAerialEventDerivedStatsAccumulator(timeline: Materiali
 
   return {
     applyFrame(frame: StatsFrame): void {
-      for (const stats of players.values()) {
-        advanceWallAerialStats(stats, frame.frame_number, frame.time);
+      if (players.size > 0) {
+        for (const stats of players.values()) {
+          advanceWallAerialStats(stats, frame.frame_number, frame.time);
+        }
       }
 
       if (!frame.is_live_play) {
@@ -130,8 +130,11 @@ export function createWallAerialEventDerivedStatsAccumulator(timeline: Materiali
         ) {
           const event = events[eventIndex] as WallAerialEvent;
           const playerKey = remoteIdKey(event.player);
-          const stats = players.get(playerKey) ?? defaultWallAerialStats();
-          players.set(playerKey, stats);
+          let stats = players.get(playerKey);
+          if (!stats) {
+            stats = defaultWallAerialStats();
+            players.set(playerKey, stats);
+          }
           applyWallAerialEvent(stats, event, frame.frame_number, frame.time);
           lastWallAerialPlayer = playerKey;
           eventIndex += 1;
@@ -145,8 +148,17 @@ export function createWallAerialEventDerivedStatsAccumulator(timeline: Materiali
         }
       }
 
-      for (const player of frame.players) {
-        assignWallAerialStats(player.wall_aerial, players.get(remoteIdKey(player.player_id)));
+      const framePlayers = frame.players;
+      if (players.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.wall_aerial = EMPTY_WALL_AERIAL_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        const stats = players.get(remoteIdKey(player.player_id));
+        player.wall_aerial = stats ? { ...stats } : EMPTY_WALL_AERIAL_STATS;
       }
     },
   };

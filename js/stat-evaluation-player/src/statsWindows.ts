@@ -78,6 +78,8 @@ export function formatTime(seconds: number): string {
 export class StatsWindowsController {
   private readonly statsWindows = new Map<string, StatsWindowState>();
   private nextStatsWindowId = 1;
+  private statRegistryCacheSource: StatDefinition[] | null = null;
+  private statRegistryById = new Map<string, StatDefinition>();
 
   constructor(private readonly options: StatsWindowsControllerOptions) {}
 
@@ -198,7 +200,12 @@ export class StatsWindowsController {
   }
 
   private getStatById(statId: string): StatDefinition | null {
-    return this.options.getStatRegistry().find((definition) => definition.id === statId) ?? null;
+    const registry = this.options.getStatRegistry();
+    if (this.statRegistryCacheSource !== registry) {
+      this.statRegistryCacheSource = registry;
+      this.statRegistryById = new Map(registry.map((definition) => [definition.id, definition]));
+    }
+    return this.statRegistryById.get(statId) ?? null;
   }
 
   private getCurrentStatsFrame(frameIndex: number): StatsFrame | null {

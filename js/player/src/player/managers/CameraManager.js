@@ -73,6 +73,30 @@ export class CameraManager {
     this.baseDuration = 0.5; // Base transition duration in seconds
 
     // Track previous state for yaw initialization
+    this._worldUp = new THREE.Vector3(0, 1, 0);
+    this._scratchCarToCamera = new THREE.Vector3();
+    this._scratchFinalPos = new THREE.Vector3();
+    this._scratchFinalQuat = new THREE.Quaternion();
+    this._scratchHandoffPos = new THREE.Vector3();
+    this._scratchHandoffQuat = new THREE.Quaternion();
+    this._scratchLookDir = new THREE.Vector3();
+    this._scratchBallToCar = new THREE.Vector3();
+    this._scratchBallCamPos = new THREE.Vector3();
+    this._scratchBallCamLookTarget = new THREE.Vector3();
+    this._scratchBallCamCarTarget = new THREE.Vector3();
+    this._ballCamState = {
+      cameraPos: this._scratchBallCamPos,
+      lookTarget: this._scratchBallCamLookTarget,
+    };
+    this._scratchCarMovement = new THREE.Vector3();
+    this._scratchCarForward = new THREE.Vector3();
+    this._scratchCarUp = new THREE.Vector3();
+    this._scratchCarCamPos = new THREE.Vector3();
+    this._scratchCarCamLookTarget = new THREE.Vector3();
+    this._carCamState = {
+      cameraPos: this._scratchCarCamPos,
+      lookTarget: this._scratchCarCamLookTarget,
+    };
     this.lastIsBallCam = null;
     this.targetHandoff = null;
 
@@ -554,9 +578,9 @@ export class CameraManager {
     // When switching TO car cam, initialize smoothedCarYaw from current camera position
     // to avoid camera jump
     if (this.lastIsBallCam !== null && this.lastIsBallCam !== isBallCam && !isBallCam) {
-      const carToCamera = new THREE.Vector3().subVectors(this.camera.position, carPos);
+      const carToCamera = this._scratchCarToCamera.subVectors(this.camera.position, carPos);
       carToCamera.y = 0;
-      if (carToCamera.length() > 0.01) {
+      if (carToCamera.lengthSq() > 0.0001) {
         carToCamera.normalize();
         this.smoothedCarYaw = Math.atan2(-carToCamera.x, -carToCamera.z);
       }
@@ -593,7 +617,7 @@ export class CameraManager {
 
     // === POSITION: Linear interpolation (LERP) ===
     // The arc-like visual is emergent from SLERP rotation + car movement
-    const finalPos = new THREE.Vector3().lerpVectors(
+    const finalPos = this._scratchFinalPos.lerpVectors(
       carCamState.cameraPos,
       ballCamState.cameraPos,
       alpha,
@@ -603,19 +627,11 @@ export class CameraManager {
     // This is critical for smooth rotation without gimbal lock
 
     // Calculate quaternion for car cam orientation
-    this._tempMatrix.lookAt(
-      carCamState.cameraPos,
-      carCamState.lookTarget,
-      new THREE.Vector3(0, 1, 0),
-    );
+    this._tempMatrix.lookAt(carCamState.cameraPos, carCamState.lookTarget, this._worldUp);
     this._tempQuatCarCam.setFromRotationMatrix(this._tempMatrix);
 
     // Calculate quaternion for ball cam orientation
-    this._tempMatrix.lookAt(
-      ballCamState.cameraPos,
-      ballCamState.lookTarget,
-      new THREE.Vector3(0, 1, 0),
-    );
+    this._tempMatrix.lookAt(ballCamState.cameraPos, ballCamState.lookTarget, this._worldUp);
     this._tempQuatBallCam.setFromRotationMatrix(this._tempMatrix);
 
     // Check dot product - if negative, negate one quaternion to take shortest path
@@ -629,7 +645,7 @@ export class CameraManager {
     }
 
     // SLERP between the two orientations
-    const finalQuat = new THREE.Quaternion().slerpQuaternions(
+    const finalQuat = this._scratchFinalQuat.slerpQuaternions(
       this._tempQuatCarCam,
       this._tempQuatBallCam,
       alpha,
@@ -639,8 +655,8 @@ export class CameraManager {
       this.targetHandoff.elapsed += delta;
       const handoffT = Math.min(1, this.targetHandoff.elapsed / this.targetHandoff.duration);
       const handoffAlpha = handoffT * handoffT * (3 - 2 * handoffT);
-      const targetPos = finalPos.clone();
-      const targetQuat = finalQuat.clone();
+      const targetPos = this._scratchHandoffPos.copy(finalPos);
+      const targetQuat = this._scratchHandoffQuat.copy(finalQuat);
       finalPos.lerpVectors(this.targetHandoff.startPosition, targetPos, handoffAlpha);
       finalQuat.slerpQuaternions(this.targetHandoff.startQuaternion, targetQuat, handoffAlpha);
       if (handoffT >= 1) {
@@ -666,8 +682,8 @@ export class CameraManager {
     if (!this.currentLookTarget) this.currentLookTarget = new THREE.Vector3();
     this.currentCamPos.copy(finalPos);
     // Calculate look target from quaternion for compatibility
-    const lookDir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
-    this.currentLookTarget.copy(finalPos).add(lookDir.multiplyScalar(100));
+    const lookDir = this._scratchLookDir.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    this.currentLookTarget.copy(finalPos).addScaledVector(lookDir, 100);
 
     this.enforceMinHeight();
   }
@@ -682,15 +698,17 @@ export class CameraManager {
       return this.calculateCarCamPosition(carPos, carQuaternion, delta);
     }
 
-    const ballPos = this.targetBall.position.clone();
+    const ballPos = this.targetBall.position;
 
     // Calculate direction FROM ball TO car (camera goes on opposite side of ball)
-    const ballToCar = new THREE.Vector3().subVectors(carPos, ballPos);
+    const ballToCar = this._scratchBallToCar.subVectors(carPos, ballPos);
     ballToCar.y = 0;
     ballToCar.normalize();
 
     // Position camera behind car relative to ball (use followDistance setting)
-    const cameraPos = carPos.clone().add(ballToCar.multiplyScalar(this.followDistance));
+    const cameraPos = this._scratchBallCamPos
+      .copy(carPos)
+      .addScaledVector(ballToCar, this.followDistance);
 
     // Calculate blend factor for aerial adjustments (in UU)
     const ballHeightDiff = ballPos.y - carPos.y;
@@ -705,13 +723,10 @@ export class CameraManager {
     }
 
     // lookTarget blends from ball (when close) to a point closer to car (when ball is high)
-    const lookTarget = new THREE.Vector3().lerpVectors(
-      ballPos,
-      new THREE.Vector3(carPos.x, carPos.y + 100, carPos.z),
-      blendFactor * 0.6,
-    );
+    const carLookTarget = this._scratchBallCamCarTarget.set(carPos.x, carPos.y + 100, carPos.z);
+    this._scratchBallCamLookTarget.lerpVectors(ballPos, carLookTarget, blendFactor * 0.6);
 
-    return { cameraPos, lookTarget };
+    return this._ballCamState;
   }
 
   /**
@@ -725,18 +740,16 @@ export class CameraManager {
     }
 
     // Calculate car's movement direction (velocity-based)
-    const movement = new THREE.Vector3().subVectors(carPos, this.lastCarPos);
+    const movement = this._scratchCarMovement.subVectors(carPos, this.lastCarPos);
     movement.y = 0; // Only horizontal movement
     const movementSpeed = movement.length();
 
     // Get car's orientation-based forward direction
-    const forward = new THREE.Vector3(1, 0, 0);
-    forward.applyQuaternion(carQuaternion);
+    const forward = this._scratchCarForward.set(1, 0, 0).applyQuaternion(carQuaternion);
     const orientationYaw = Math.atan2(forward.x, forward.z);
 
     // Check if car is likely flipping (up vector is not pointing up)
-    const up = new THREE.Vector3(0, 1, 0);
-    up.applyQuaternion(carQuaternion);
+    const up = this._scratchCarUp.set(0, 1, 0).applyQuaternion(carQuaternion);
     const isFlipping = up.y < 0.5; // Car is tilted more than ~60 degrees
 
     // Determine target yaw
@@ -788,13 +801,13 @@ export class CameraManager {
     this.smoothedCarYaw += yawDiff * Math.min(1, yawLerpSpeed * (1 / 60));
 
     // Calculate camera position using smoothed yaw
-    const backwardX = -Math.sin(this.smoothedCarYaw);
-    const backwardZ = -Math.cos(this.smoothedCarYaw);
+    const sinYaw = Math.sin(this.smoothedCarYaw);
+    const cosYaw = Math.cos(this.smoothedCarYaw);
 
-    const cameraPos = new THREE.Vector3(
-      carPos.x + backwardX * this.followDistance,
+    const cameraPos = this._scratchCarCamPos.set(
+      carPos.x - sinYaw * this.followDistance,
       carPos.y + this.followHeight,
-      carPos.z + backwardZ * this.followDistance,
+      carPos.z - cosYaw * this.followDistance,
     );
 
     if (cameraPos.y < this.minHeight) {
@@ -804,13 +817,13 @@ export class CameraManager {
     // Look target is slightly in front of the car (using smoothed yaw)
     // The angle adjustment is applied separately via camera.rotateX() in update()
     const lookAheadDistance = 50;
-    const lookTarget = new THREE.Vector3(
-      carPos.x + Math.sin(this.smoothedCarYaw) * lookAheadDistance,
+    this._scratchCarCamLookTarget.set(
+      carPos.x + sinYaw * lookAheadDistance,
       carPos.y,
-      carPos.z + Math.cos(this.smoothedCarYaw) * lookAheadDistance,
+      carPos.z + cosYaw * lookAheadDistance,
     );
 
-    return { cameraPos, lookTarget };
+    return this._carCamState;
   }
 
   /**

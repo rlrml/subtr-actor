@@ -140,15 +140,16 @@ function applyFlickEvent(
   );
 }
 
-function assignFlickStats(target: FlickStats, source: FlickStatsWithLabels | undefined): void {
-  Object.assign(target, source ?? defaultFlickStats());
-  if (source?.labeled_event_counts) {
-    (target as FlickStatsWithLabels).labeled_event_counts = cloneLabeledCounts(
-      source.labeled_event_counts,
-    );
-  } else {
-    delete (target as FlickStatsWithLabels).labeled_event_counts;
+const EMPTY_FLICK_STATS: FlickStats = defaultFlickStats();
+
+function snapshotFlickStats(
+  source: FlickStatsWithLabels,
+  labeledSnapshot?: LabeledCounts,
+): FlickStats {
+  if (labeledSnapshot) {
+    return { ...source, labeled_event_counts: labeledSnapshot } as FlickStats;
   }
+  return { ...source };
 }
 
 export function applyFlickEventDerivedStats(
@@ -171,12 +172,16 @@ export function createFlickEventDerivedStatsAccumulator(timeline: MaterializedSt
   let eventIndex = 0;
   let lastFlickPlayer: string | null = null;
   const players = new Map<string, FlickStatsWithLabels>();
+  const playerLabeledSnapshots = new Map<string, LabeledCounts>();
+  const frozenSnapshots = new Map<string, FlickStats>();
 
   return {
     applyFrame(frame: StatsFrame): void {
       if (frame.is_live_play) {
-        for (const stats of players.values()) {
-          advanceFlickStats(stats, frame.frame_number, frame.time);
+        if (players.size > 0) {
+          for (const stats of players.values()) {
+            advanceFlickStats(stats, frame.frame_number, frame.time);
+          }
         }
 
         while (
@@ -185,9 +190,15 @@ export function createFlickEventDerivedStatsAccumulator(timeline: MaterializedSt
         ) {
           const event = events[eventIndex] as FlickEvent;
           const playerKey = remoteIdKey(event.player);
-          const stats = players.get(playerKey) ?? defaultFlickStats();
-          players.set(playerKey, stats);
+          let stats = players.get(playerKey);
+          if (!stats) {
+            stats = defaultFlickStats();
+            players.set(playerKey, stats);
+          }
           applyFlickEvent(stats, event, frame.frame_number, frame.time);
+          if (stats.labeled_event_counts) {
+            playerLabeledSnapshots.set(playerKey, cloneLabeledCounts(stats.labeled_event_counts));
+          }
           lastFlickPlayer = playerKey;
           eventIndex += 1;
         }
@@ -197,12 +208,52 @@ export function createFlickEventDerivedStatsAccumulator(timeline: MaterializedSt
             stats.is_last_flick = true;
           }
         }
+
+        const framePlayers = frame.players;
+        if (players.size === 0) {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            framePlayers[index]!.flick = EMPTY_FLICK_STATS;
+          }
+          return;
+        }
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          const player = framePlayers[index]!;
+          const playerKey = remoteIdKey(player.player_id);
+          const stats = players.get(playerKey);
+          if (stats) {
+            const snapshot = snapshotFlickStats(stats, playerLabeledSnapshots.get(playerKey));
+            player.flick = snapshot;
+            frozenSnapshots.set(playerKey, snapshot);
+          } else {
+            player.flick = EMPTY_FLICK_STATS;
+          }
+        }
       } else {
         lastFlickPlayer = null;
-      }
-
-      for (const player of frame.players) {
-        assignFlickStats(player.flick, players.get(remoteIdKey(player.player_id)));
+        const framePlayers = frame.players;
+        if (players.size === 0) {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            framePlayers[index]!.flick = EMPTY_FLICK_STATS;
+          }
+          return;
+        }
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          const player = framePlayers[index]!;
+          const playerKey = remoteIdKey(player.player_id);
+          const frozen = frozenSnapshots.get(playerKey);
+          if (frozen) {
+            player.flick = frozen;
+          } else {
+            const stats = players.get(playerKey);
+            if (stats) {
+              const snapshot = snapshotFlickStats(stats, playerLabeledSnapshots.get(playerKey));
+              frozenSnapshots.set(playerKey, snapshot);
+              player.flick = snapshot;
+            } else {
+              player.flick = EMPTY_FLICK_STATS;
+            }
+          }
+        }
       }
     },
   };
