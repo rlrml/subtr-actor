@@ -106,18 +106,16 @@ function applyCeilingShotEvent(
   stats.cumulative_confidence = addF32(stats.cumulative_confidence, event.confidence);
 }
 
-function assignCeilingShotStats(
-  target: CeilingShotStats,
-  source: CeilingShotStatsWithLabels | undefined,
-): void {
-  Object.assign(target, source ?? defaultCeilingShotStats());
-  if (source?.labeled_event_counts) {
-    (target as CeilingShotStatsWithLabels).labeled_event_counts = cloneLabeledCounts(
-      source.labeled_event_counts,
-    );
-  } else {
-    delete (target as CeilingShotStatsWithLabels).labeled_event_counts;
+const EMPTY_CEILING_SHOT_STATS: CeilingShotStats = defaultCeilingShotStats();
+
+function snapshotCeilingShotStats(
+  source: CeilingShotStatsWithLabels,
+  labeledSnapshot?: LabeledCounts,
+): CeilingShotStats {
+  if (labeledSnapshot) {
+    return { ...source, labeled_event_counts: labeledSnapshot } as CeilingShotStats;
   }
+  return { ...source };
 }
 
 export function applyCeilingShotEventDerivedStats(
@@ -142,20 +140,31 @@ export function createCeilingShotEventDerivedStatsAccumulator(
   let eventIndex = 0;
   let lastCeilingShotPlayer: string | null = null;
   const players = new Map<string, CeilingShotStatsWithLabels>();
+  const playerLabeledSnapshots = new Map<string, LabeledCounts>();
+  const frozenSnapshots = new Map<string, CeilingShotStats>();
 
   return {
     applyFrame(frame: StatsFrame): void {
+      const framePlayers = frame.players;
       if (frame.is_live_play) {
-        for (const stats of players.values()) {
-          advanceCeilingShotStats(stats, frame.frame_number, frame.time);
+        if (players.size > 0) {
+          for (const stats of players.values()) {
+            advanceCeilingShotStats(stats, frame.frame_number, frame.time);
+          }
         }
 
         while (eventIndex < events.length && events[eventIndex]!.frame <= frame.frame_number) {
           const event = events[eventIndex] as CeilingShotEvent;
           const playerKey = remoteIdKey(event.player);
-          const stats = players.get(playerKey) ?? defaultCeilingShotStats();
-          players.set(playerKey, stats);
+          let stats = players.get(playerKey);
+          if (!stats) {
+            stats = defaultCeilingShotStats();
+            players.set(playerKey, stats);
+          }
           applyCeilingShotEvent(stats, event, frame.frame_number, frame.time);
+          if (stats.labeled_event_counts) {
+            playerLabeledSnapshots.set(playerKey, cloneLabeledCounts(stats.labeled_event_counts));
+          }
           lastCeilingShotPlayer = playerKey;
           eventIndex += 1;
         }
@@ -166,12 +175,53 @@ export function createCeilingShotEventDerivedStatsAccumulator(
             stats.is_last_ceiling_shot = true;
           }
         }
+
+        if (players.size === 0) {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            framePlayers[index]!.ceiling_shot = EMPTY_CEILING_SHOT_STATS;
+          }
+          return;
+        }
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          const player = framePlayers[index]!;
+          const playerKey = remoteIdKey(player.player_id);
+          const stats = players.get(playerKey);
+          if (stats) {
+            const snapshot = snapshotCeilingShotStats(stats, playerLabeledSnapshots.get(playerKey));
+            player.ceiling_shot = snapshot;
+            frozenSnapshots.set(playerKey, snapshot);
+          } else {
+            player.ceiling_shot = EMPTY_CEILING_SHOT_STATS;
+          }
+        }
       } else {
         lastCeilingShotPlayer = null;
-      }
-
-      for (const player of frame.players) {
-        assignCeilingShotStats(player.ceiling_shot, players.get(remoteIdKey(player.player_id)));
+        if (players.size === 0) {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            framePlayers[index]!.ceiling_shot = EMPTY_CEILING_SHOT_STATS;
+          }
+          return;
+        }
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          const player = framePlayers[index]!;
+          const playerKey = remoteIdKey(player.player_id);
+          const frozen = frozenSnapshots.get(playerKey);
+          if (frozen) {
+            player.ceiling_shot = frozen;
+          } else {
+            const stats = players.get(playerKey);
+            if (stats) {
+              const snapshot = snapshotCeilingShotStats(
+                stats,
+                playerLabeledSnapshots.get(playerKey),
+              );
+              frozenSnapshots.set(playerKey, snapshot);
+              player.ceiling_shot = snapshot;
+            } else {
+              player.ceiling_shot = EMPTY_CEILING_SHOT_STATS;
+            }
+          }
+        }
       }
     },
   };

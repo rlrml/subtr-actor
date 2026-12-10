@@ -87,13 +87,6 @@ function applySessionTotals(
   );
 }
 
-function assignTerritorialPressureStats(
-  target: TerritorialPressureTeamStats,
-  source: TerritorialPressureTeamStats,
-): void {
-  Object.assign(target, source);
-}
-
 export function applyTerritorialPressureEventDerivedStats(
   timeline: MaterializedStatsTimeline,
 ): MaterializedStatsTimeline {
@@ -260,8 +253,8 @@ export function createTerritorialPressureEventDerivedStatsAccumulator(
         );
       }
 
-      assignTerritorialPressureStats(frame.team_zero.territorial_pressure, teamZero);
-      assignTerritorialPressureStats(frame.team_one.territorial_pressure, teamOne);
+      frame.team_zero.territorial_pressure = teamZero;
+      frame.team_one.territorial_pressure = teamOne;
     },
   };
 }

@@ -4,7 +4,7 @@ import type { BallThirdTeamStats } from "./generated/BallThirdTeamStats.ts";
 import type { StatLabel } from "./generated/StatLabel.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
-import { addF32, addLabeledFloatSum, cloneLabeledFloatSums, f32 } from "./derivationUtils.ts";
+import { addF32, addLabeledFloatSum, f32 } from "./derivationUtils.ts";
 
 interface RawBallThirdStats {
   tracked_time: number;
@@ -63,20 +63,81 @@ function relativeBallThirdLabel(label: StatLabel, isTeamZero: boolean): StatLabe
   return { ...label };
 }
 
-function ballThirdTeamStats(raw: RawBallThirdStats, isTeamZero: boolean): BallThirdTeamStats {
+const EMPTY_BALL_THIRD_TEAM_STATS: BallThirdTeamStats = defaultBallThirdTeamStats();
+const DEFENSIVE_THIRD_LABELS: StatLabel[] = [{ key: "field_third", value: "defensive_third" }];
+const NEUTRAL_THIRD_LABELS: StatLabel[] = [{ key: "field_third", value: "neutral_third" }];
+const OFFENSIVE_THIRD_LABELS: StatLabel[] = [{ key: "field_third", value: "offensive_third" }];
+const CUSTOM_THIRD_LABEL_CACHE = new Map<string, StatLabel[]>();
+
+function relativeBallThirdLabels(fieldThird: string, isTeamZero: boolean): StatLabel[] {
+  if (fieldThird === "team_zero_third") {
+    return isTeamZero ? DEFENSIVE_THIRD_LABELS : OFFENSIVE_THIRD_LABELS;
+  }
+  if (fieldThird === "team_one_third") {
+    return isTeamZero ? OFFENSIVE_THIRD_LABELS : DEFENSIVE_THIRD_LABELS;
+  }
+  if (fieldThird === "neutral_third") {
+    return NEUTRAL_THIRD_LABELS;
+  }
+  let cached = CUSTOM_THIRD_LABEL_CACHE.get(fieldThird);
+  if (!cached) {
+    cached = [{ key: "field_third", value: fieldThird }];
+    CUSTOM_THIRD_LABEL_CACHE.set(fieldThird, cached);
+  }
+  return cached;
+}
+
+function buildBallThirdTeamStats(
+  raw: RawBallThirdStats,
+  isTeamZero: boolean,
+  extraFieldThird: string | null,
+  extraDt: number,
+): BallThirdTeamStats {
+  const dt = extraFieldThird !== null && extraDt > 0 ? f32(extraDt) : 0;
+  let tracked = raw.tracked_time;
+  let defensive = isTeamZero ? raw.team_zero_third_time : raw.team_one_third_time;
+  let neutral = raw.neutral_third_time;
+  let offensive = isTeamZero ? raw.team_one_third_time : raw.team_zero_third_time;
+  const rawEntries = raw.labeled_time.entries;
   const labeled_time: LabeledFloatSums = { entries: [] };
-  for (const entry of raw.labeled_time.entries) {
+
+  for (let index = 0; index < rawEntries.length; index += 1) {
+    const entry = rawEntries[index]!;
+    const labelValue = entry.labels[0]?.value ?? "";
     addLabeledFloatSum(
       labeled_time,
-      entry.labels.map((label) => relativeBallThirdLabel(label, isTeamZero)),
+      entry.labels.length === 1 && entry.labels[0]?.key === "field_third"
+        ? relativeBallThirdLabels(labelValue, isTeamZero)
+        : entry.labels.map((label) => relativeBallThirdLabel(label, isTeamZero)),
       entry.value,
     );
   }
+
+  if (extraFieldThird !== null && dt > 0) {
+    tracked = addF32(tracked, dt);
+    if (extraFieldThird === "team_zero_third") {
+      if (isTeamZero) {
+        defensive = addF32(defensive, dt);
+      } else {
+        offensive = addF32(offensive, dt);
+      }
+    } else if (extraFieldThird === "team_one_third") {
+      if (isTeamZero) {
+        offensive = addF32(offensive, dt);
+      } else {
+        defensive = addF32(defensive, dt);
+      }
+    } else {
+      neutral = addF32(neutral, dt);
+    }
+    addLabeledFloatSum(labeled_time, relativeBallThirdLabels(extraFieldThird, isTeamZero), dt);
+  }
+
   const stats: BallThirdTeamStats = {
-    tracked_time: raw.tracked_time,
-    defensive_third_time: isTeamZero ? raw.team_zero_third_time : raw.team_one_third_time,
-    neutral_third_time: raw.neutral_third_time,
-    offensive_third_time: isTeamZero ? raw.team_one_third_time : raw.team_zero_third_time,
+    tracked_time: tracked,
+    defensive_third_time: defensive,
+    neutral_third_time: neutral,
+    offensive_third_time: offensive,
   };
   if (labeled_time.entries.length > 0) {
     stats.labeled_time = labeled_time;
@@ -106,24 +167,6 @@ function applyBallThirdDuration(
   addLabeledFloatSum(raw.labeled_time, [{ key: "field_third", value: fieldThird }], dt);
 }
 
-function cloneRawBallThirdStats(source: RawBallThirdStats): RawBallThirdStats {
-  return {
-    ...source,
-    labeled_time: cloneLabeledFloatSums(source.labeled_time),
-  };
-}
-
-function assignBallThirdStats(
-  target: BallThirdTeamStats,
-  source: BallThirdTeamStats | undefined,
-): void {
-  const resolved = source ?? defaultBallThirdTeamStats();
-  Object.assign(target, resolved);
-  if (!resolved.labeled_time?.entries.length) {
-    delete target.labeled_time;
-  }
-}
-
 export function applyBallThirdEventDerivedStats(
   timeline: MaterializedStatsTimeline,
 ): MaterializedStatsTimeline {
@@ -149,6 +192,9 @@ export function createBallThirdEventDerivedStatsAccumulator(timeline: Materializ
   };
   let activeEvent: BallThirdEvent | null = null;
   let activeSpanDt = 0;
+  let committedDirty = false;
+  let committedTeamZero: BallThirdTeamStats = EMPTY_BALL_THIRD_TEAM_STATS;
+  let committedTeamOne: BallThirdTeamStats = EMPTY_BALL_THIRD_TEAM_STATS;
 
   const commitActiveSpan = (): void => {
     if (!state.active) {
@@ -158,6 +204,7 @@ export function createBallThirdEventDerivedStatsAccumulator(timeline: Materializ
     const spanDuration = activeEvent?.duration != null ? activeEvent.duration : activeSpanDt;
     if (spanDuration > 0) {
       applyBallThirdDuration(committedRaw, state.fieldThird, spanDuration);
+      committedDirty = true;
     }
     activeSpanDt = 0;
   };
@@ -176,13 +223,28 @@ export function createBallThirdEventDerivedStatsAccumulator(timeline: Materializ
         activeSpanDt = addF32(activeSpanDt, frame.dt);
       }
 
-      const snapshotRaw =
-        state.active && activeSpanDt > 0 ? cloneRawBallThirdStats(committedRaw) : committedRaw;
       if (state.active && activeSpanDt > 0) {
-        applyBallThirdDuration(snapshotRaw, state.fieldThird, activeSpanDt);
+        frame.team_zero.ball_third = buildBallThirdTeamStats(
+          committedRaw,
+          true,
+          state.fieldThird,
+          activeSpanDt,
+        );
+        frame.team_one.ball_third = buildBallThirdTeamStats(
+          committedRaw,
+          false,
+          state.fieldThird,
+          activeSpanDt,
+        );
+      } else {
+        if (committedDirty) {
+          committedTeamZero = buildBallThirdTeamStats(committedRaw, true, null, 0);
+          committedTeamOne = buildBallThirdTeamStats(committedRaw, false, null, 0);
+          committedDirty = false;
+        }
+        frame.team_zero.ball_third = committedTeamZero;
+        frame.team_one.ball_third = committedTeamOne;
       }
-      assignBallThirdStats(frame.team_zero.ball_third, ballThirdTeamStats(snapshotRaw, true));
-      assignBallThirdStats(frame.team_one.ball_third, ballThirdTeamStats(snapshotRaw, false));
     },
   };
 }

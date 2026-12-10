@@ -231,18 +231,117 @@ function applyShadowDefenseEvent(
   }
 }
 
-function assignPositioningStats(
-  target: PositioningStats,
-  source: PositioningStats | undefined,
-): void {
-  Object.assign(target, source ?? defaultPositioningStats());
+const EMPTY_POSITIONING_STATS: PositioningStats = defaultPositioningStats();
+const EMPTY_POSITIONING_TEAM_STATS: PositioningTeamStats = defaultPositioningTeamStats();
+
+function resetOverlayPositioningStats(stats: PositioningStats): void {
+  stats.active_game_time = 0;
+  stats.tracked_time = 0;
+  stats.time_demolished = 0;
+  stats.time_no_teammates = 0;
+  stats.time_most_back = 0;
+  stats.time_most_forward = 0;
+  stats.time_mid_role = 0;
+  stats.time_other_role = 0;
+  stats.time_defensive_third = 0;
+  stats.time_neutral_third = 0;
+  stats.time_offensive_third = 0;
+  stats.time_defensive_half = 0;
+  stats.time_offensive_half = 0;
+  stats.time_closest_to_ball_team = 0;
+  stats.time_closest_to_ball_absolute = 0;
+  stats.time_farthest_from_ball = 0;
+  stats.time_shadow_defense = 0;
+  stats.time_behind_ball = 0;
+  stats.time_level_with_ball = 0;
+  stats.time_in_front_of_ball = 0;
 }
 
-function assignPositioningTeamStats(
-  target: PositioningTeamStats,
-  source: PositioningTeamStats | undefined,
-): void {
-  Object.assign(target, source ?? defaultPositioningTeamStats());
+function buildPositioningStats(
+  committed: PositioningStats | undefined,
+  overlay: PositioningStats | undefined,
+  distanceSummary: Partial<PositioningStats> | undefined,
+): PositioningStats {
+  const base = committed ?? EMPTY_POSITIONING_STATS;
+  const result: PositioningStats = overlay
+    ? {
+        active_game_time: addF32(base.active_game_time, overlay.active_game_time),
+        tracked_time: addF32(base.tracked_time, overlay.tracked_time),
+        sum_distance_to_teammates: base.sum_distance_to_teammates,
+        sum_distance_to_ball: base.sum_distance_to_ball,
+        sum_distance_to_ball_has_possession: base.sum_distance_to_ball_has_possession,
+        time_has_possession: base.time_has_possession,
+        sum_distance_to_ball_no_possession: base.sum_distance_to_ball_no_possession,
+        time_no_possession: base.time_no_possession,
+        time_demolished: addF32(base.time_demolished, overlay.time_demolished),
+        time_no_teammates: addF32(base.time_no_teammates, overlay.time_no_teammates),
+        time_most_back: addF32(base.time_most_back, overlay.time_most_back),
+        time_most_forward: addF32(base.time_most_forward, overlay.time_most_forward),
+        time_mid_role: addF32(base.time_mid_role, overlay.time_mid_role),
+        time_other_role: addF32(base.time_other_role, overlay.time_other_role),
+        time_defensive_third: addF32(base.time_defensive_third, overlay.time_defensive_third),
+        time_neutral_third: addF32(base.time_neutral_third, overlay.time_neutral_third),
+        time_offensive_third: addF32(base.time_offensive_third, overlay.time_offensive_third),
+        time_defensive_half: addF32(base.time_defensive_half, overlay.time_defensive_half),
+        time_offensive_half: addF32(base.time_offensive_half, overlay.time_offensive_half),
+        time_closest_to_ball_team: addF32(
+          base.time_closest_to_ball_team,
+          overlay.time_closest_to_ball_team,
+        ),
+        time_closest_to_ball_absolute: addF32(
+          base.time_closest_to_ball_absolute,
+          overlay.time_closest_to_ball_absolute,
+        ),
+        time_farthest_from_ball: addF32(
+          base.time_farthest_from_ball,
+          overlay.time_farthest_from_ball,
+        ),
+        time_shadow_defense: addF32(base.time_shadow_defense, overlay.time_shadow_defense),
+        time_behind_ball: addF32(base.time_behind_ball, overlay.time_behind_ball),
+        time_level_with_ball: addF32(base.time_level_with_ball, overlay.time_level_with_ball),
+        time_in_front_of_ball: addF32(base.time_in_front_of_ball, overlay.time_in_front_of_ball),
+      }
+    : { ...base };
+  if (distanceSummary) {
+    if (distanceSummary.sum_distance_to_teammates !== undefined) {
+      result.sum_distance_to_teammates = distanceSummary.sum_distance_to_teammates;
+    }
+    if (distanceSummary.sum_distance_to_ball !== undefined) {
+      result.sum_distance_to_ball = distanceSummary.sum_distance_to_ball;
+    }
+    if (distanceSummary.sum_distance_to_ball_has_possession !== undefined) {
+      result.sum_distance_to_ball_has_possession =
+        distanceSummary.sum_distance_to_ball_has_possession;
+    }
+    if (distanceSummary.time_has_possession !== undefined) {
+      result.time_has_possession = distanceSummary.time_has_possession;
+    }
+    if (distanceSummary.sum_distance_to_ball_no_possession !== undefined) {
+      result.sum_distance_to_ball_no_possession =
+        distanceSummary.sum_distance_to_ball_no_possession;
+    }
+    if (distanceSummary.time_no_possession !== undefined) {
+      result.time_no_possession = distanceSummary.time_no_possession;
+    }
+  }
+  return result;
+}
+
+function buildPositioningTeamStats(
+  committed: PositioningTeamStats,
+  overlay: PositioningTeamStats,
+): PositioningTeamStats {
+  return {
+    tracked_time: addF32(committed.tracked_time, overlay.tracked_time),
+    time_closest_to_ball_team: addF32(
+      committed.time_closest_to_ball_team,
+      overlay.time_closest_to_ball_team,
+    ),
+    time_closest_to_ball_absolute: addF32(
+      committed.time_closest_to_ball_absolute,
+      overlay.time_closest_to_ball_absolute,
+    ),
+  };
 }
 
 function createEventStreamCursor<TEvent extends PositioningSpanEvent>(
@@ -372,56 +471,6 @@ export function applyPositioningEventDerivedStats(
   return timeline;
 }
 
-function addOverlayPositioningStats(target: PositioningStats, overlay: PositioningStats): void {
-  target.active_game_time = addF32(target.active_game_time, overlay.active_game_time);
-  target.tracked_time = addF32(target.tracked_time, overlay.tracked_time);
-  target.time_demolished = addF32(target.time_demolished, overlay.time_demolished);
-  target.time_no_teammates = addF32(target.time_no_teammates, overlay.time_no_teammates);
-  target.time_most_back = addF32(target.time_most_back, overlay.time_most_back);
-  target.time_most_forward = addF32(target.time_most_forward, overlay.time_most_forward);
-  target.time_mid_role = addF32(target.time_mid_role, overlay.time_mid_role);
-  target.time_other_role = addF32(target.time_other_role, overlay.time_other_role);
-  target.time_defensive_third = addF32(target.time_defensive_third, overlay.time_defensive_third);
-  target.time_neutral_third = addF32(target.time_neutral_third, overlay.time_neutral_third);
-  target.time_offensive_third = addF32(target.time_offensive_third, overlay.time_offensive_third);
-  target.time_defensive_half = addF32(target.time_defensive_half, overlay.time_defensive_half);
-  target.time_offensive_half = addF32(target.time_offensive_half, overlay.time_offensive_half);
-  target.time_closest_to_ball_team = addF32(
-    target.time_closest_to_ball_team,
-    overlay.time_closest_to_ball_team,
-  );
-  target.time_closest_to_ball_absolute = addF32(
-    target.time_closest_to_ball_absolute,
-    overlay.time_closest_to_ball_absolute,
-  );
-  target.time_farthest_from_ball = addF32(
-    target.time_farthest_from_ball,
-    overlay.time_farthest_from_ball,
-  );
-  target.time_shadow_defense = addF32(target.time_shadow_defense, overlay.time_shadow_defense);
-  target.time_behind_ball = addF32(target.time_behind_ball, overlay.time_behind_ball);
-  target.time_level_with_ball = addF32(target.time_level_with_ball, overlay.time_level_with_ball);
-  target.time_in_front_of_ball = addF32(
-    target.time_in_front_of_ball,
-    overlay.time_in_front_of_ball,
-  );
-}
-
-function addOverlayPositioningTeamStats(
-  target: PositioningTeamStats,
-  overlay: PositioningTeamStats,
-): void {
-  target.tracked_time = addF32(target.tracked_time, overlay.tracked_time);
-  target.time_closest_to_ball_team = addF32(
-    target.time_closest_to_ball_team,
-    overlay.time_closest_to_ball_team,
-  );
-  target.time_closest_to_ball_absolute = addF32(
-    target.time_closest_to_ball_absolute,
-    overlay.time_closest_to_ball_absolute,
-  );
-}
-
 export function createPositioningEventDerivedStatsAccumulator(
   timeline: MaterializedStatsTimeline,
 ): {
@@ -431,12 +480,40 @@ export function createPositioningEventDerivedStatsAccumulator(
   const teamZero = defaultPositioningTeamStats();
   const teamOne = defaultPositioningTeamStats();
   const positioningSummaryByPlayer = buildPositioningSummaryMap(timeline);
+  const overlayPool = new Map<string, PositioningStats>();
+  const activeOverlayPlayers = new Map<string, PositioningStats>();
+  const overlayTeamZero = defaultPositioningTeamStats();
+  const overlayTeamOne = defaultPositioningTeamStats();
+  const getOverlayPlayer = (
+    overlayPlayers: Map<string, PositioningStats>,
+    playerKey: string,
+  ): PositioningStats => {
+    let stats = overlayPlayers.get(playerKey);
+    if (!stats) {
+      stats = overlayPool.get(playerKey);
+      if (!stats) {
+        stats = defaultPositioningStats();
+        overlayPool.set(playerKey, stats);
+      } else {
+        resetOverlayPositioningStats(stats);
+      }
+      overlayPlayers.set(playerKey, stats);
+    }
+    return stats;
+  };
+  const getTargetPlayer = (
+    targetPlayers: Map<string, PositioningStats>,
+    playerKey: string,
+  ): PositioningStats =>
+    targetPlayers === activeOverlayPlayers
+      ? getOverlayPlayer(targetPlayers, playerKey)
+      : playerStatsForKey(targetPlayers, playerKey);
 
   const streams: EventStreamCursor[] = [
     createEventStreamCursor(
       statsEventPayloads(timeline, "player_activity"),
       (event, playerKey, duration, targetPlayers) =>
-        applyActivityEvent(playerStatsForKey(targetPlayers, playerKey), event, duration),
+        applyActivityEvent(getTargetPlayer(targetPlayers, playerKey), event, duration),
       players,
       teamZero,
       teamOne,
@@ -444,7 +521,7 @@ export function createPositioningEventDerivedStatsAccumulator(
     createEventStreamCursor(
       statsEventPayloads(timeline, "field_third"),
       (event, playerKey, duration, targetPlayers) =>
-        applyFieldThirdEvent(playerStatsForKey(targetPlayers, playerKey), event, duration),
+        applyFieldThirdEvent(getTargetPlayer(targetPlayers, playerKey), event, duration),
       players,
       teamZero,
       teamOne,
@@ -452,7 +529,7 @@ export function createPositioningEventDerivedStatsAccumulator(
     createEventStreamCursor(
       statsEventPayloads(timeline, "field_half"),
       (event, playerKey, duration, targetPlayers) =>
-        applyFieldHalfEvent(playerStatsForKey(targetPlayers, playerKey), event, duration),
+        applyFieldHalfEvent(getTargetPlayer(targetPlayers, playerKey), event, duration),
       players,
       teamZero,
       teamOne,
@@ -460,7 +537,7 @@ export function createPositioningEventDerivedStatsAccumulator(
     createEventStreamCursor(
       statsEventPayloads(timeline, "ball_depth"),
       (event, playerKey, duration, targetPlayers) =>
-        applyBallDepthEvent(playerStatsForKey(targetPlayers, playerKey), event, duration),
+        applyBallDepthEvent(getTargetPlayer(targetPlayers, playerKey), event, duration),
       players,
       teamZero,
       teamOne,
@@ -468,7 +545,7 @@ export function createPositioningEventDerivedStatsAccumulator(
     createEventStreamCursor(
       statsEventPayloads(timeline, "depth_role"),
       (event, playerKey, duration, targetPlayers) =>
-        applyDepthRoleEvent(playerStatsForKey(targetPlayers, playerKey), event, duration),
+        applyDepthRoleEvent(getTargetPlayer(targetPlayers, playerKey), event, duration),
       players,
       teamZero,
       teamOne,
@@ -477,7 +554,7 @@ export function createPositioningEventDerivedStatsAccumulator(
       statsEventPayloads(timeline, "ball_proximity"),
       (event, playerKey, duration, targetPlayers, targetTeamZero, targetTeamOne) =>
         applyBallProximityEvent(
-          playerStatsForKey(targetPlayers, playerKey),
+          getTargetPlayer(targetPlayers, playerKey),
           event.is_team_0 ? targetTeamZero : targetTeamOne,
           event,
           duration,
@@ -489,7 +566,7 @@ export function createPositioningEventDerivedStatsAccumulator(
     createEventStreamCursor(
       statsEventPayloads(timeline, "shadow_defense"),
       (event, playerKey, duration, targetPlayers) =>
-        applyShadowDefenseEvent(playerStatsForKey(targetPlayers, playerKey), event, duration),
+        applyShadowDefenseEvent(getTargetPlayer(targetPlayers, playerKey), event, duration),
       players,
       teamZero,
       teamOne,
@@ -498,28 +575,46 @@ export function createPositioningEventDerivedStatsAccumulator(
 
   return {
     applyFrame(frame: StatsFrame): void {
-      const overlayPlayers = new Map<string, PositioningStats>();
-      const overlayTeamZero = defaultPositioningTeamStats();
-      const overlayTeamOne = defaultPositioningTeamStats();
-      for (const stream of streams) {
-        stream.advanceFrame(frame, overlayPlayers, overlayTeamZero, overlayTeamOne);
+      activeOverlayPlayers.clear();
+      overlayTeamZero.tracked_time = 0;
+      overlayTeamZero.time_closest_to_ball_team = 0;
+      overlayTeamZero.time_closest_to_ball_absolute = 0;
+      overlayTeamOne.tracked_time = 0;
+      overlayTeamOne.time_closest_to_ball_team = 0;
+      overlayTeamOne.time_closest_to_ball_absolute = 0;
+      for (let index = 0; index < streams.length; index += 1) {
+        streams[index]!.advanceFrame(frame, activeOverlayPlayers, overlayTeamZero, overlayTeamOne);
       }
 
-      assignPositioningTeamStats(frame.team_zero.positioning, teamZero);
-      addOverlayPositioningTeamStats(frame.team_zero.positioning, overlayTeamZero);
-      assignPositioningTeamStats(frame.team_one.positioning, teamOne);
-      addOverlayPositioningTeamStats(frame.team_one.positioning, overlayTeamOne);
-      for (const player of frame.players) {
+      frame.team_zero.positioning =
+        overlayTeamZero.tracked_time === 0 &&
+        overlayTeamZero.time_closest_to_ball_team === 0 &&
+        overlayTeamZero.time_closest_to_ball_absolute === 0 &&
+        teamZero.tracked_time === 0 &&
+        teamZero.time_closest_to_ball_team === 0 &&
+        teamZero.time_closest_to_ball_absolute === 0
+          ? EMPTY_POSITIONING_TEAM_STATS
+          : buildPositioningTeamStats(teamZero, overlayTeamZero);
+      frame.team_one.positioning =
+        overlayTeamOne.tracked_time === 0 &&
+        overlayTeamOne.time_closest_to_ball_team === 0 &&
+        overlayTeamOne.time_closest_to_ball_absolute === 0 &&
+        teamOne.tracked_time === 0 &&
+        teamOne.time_closest_to_ball_team === 0 &&
+        teamOne.time_closest_to_ball_absolute === 0
+          ? EMPTY_POSITIONING_TEAM_STATS
+          : buildPositioningTeamStats(teamOne, overlayTeamOne);
+      const framePlayers = frame.players;
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
         const playerKey = remoteIdKey(player.player_id);
-        assignPositioningStats(player.positioning, players.get(playerKey));
-        const overlay = overlayPlayers.get(playerKey);
-        if (overlay) {
-          addOverlayPositioningStats(player.positioning, overlay);
-        }
+        const committed = players.get(playerKey);
+        const overlay = activeOverlayPlayers.get(playerKey);
         const distanceSummary = positioningSummaryByPlayer.get(playerKey);
-        if (distanceSummary) {
-          Object.assign(player.positioning, distanceSummary);
-        }
+        player.positioning =
+          !committed && !overlay && !distanceSummary
+            ? EMPTY_POSITIONING_STATS
+            : buildPositioningStats(committed, overlay, distanceSummary);
       }
     },
   };

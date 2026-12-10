@@ -1,8 +1,6 @@
 /// <reference lib="webworker" />
 
 import * as subtrActor from "@rlrml/subtr-actor";
-import { normalizeReplayData } from "@rlrml/player";
-import type { RawReplayFramesData } from "@rlrml/player";
 import type { ReplayLoadProgress } from "./replayLoadProgress.ts";
 import type {
   ReplayDoneMessage,
@@ -86,26 +84,10 @@ self.onmessage = async (event: MessageEvent<ReplayLoadRequest>) => {
       true,
     );
 
-    postMessageToMain({
-      type: "progress",
-      progress: { stage: "normalizing", progress: 0 },
-    });
-    const rawReplayData = JSON.parse(
-      new TextDecoder().decode(replayBundle.rawReplayData),
-    ) as RawReplayFramesData;
-    const replay = normalizeReplayData(rawReplayData, {
-      progressReportFrameInterval: event.data.reportEveryNFrames,
-      onProgress(progress) {
-        postMessageToMain({
-          type: "progress",
-          progress: { stage: "normalizing", progress },
-        });
-      },
-    });
-    const replayBuffer = new TextEncoder().encode(JSON.stringify(replay));
-
     // Convert each typed-array view into an owned, tightly-sized ArrayBuffer
-    // before transferring across postMessage.
+    // before transferring across postMessage. Normalization runs on the main
+    // thread directly on the parsed raw replay data so we avoid parsing raw
+    // twice and serializing/re-parsing a large normalized ReplayModel JSON.
     const toOwnedArrayBuffer = (view: Uint8Array): ArrayBuffer =>
       view.byteOffset === 0 && view.byteLength === view.buffer.byteLength
         ? (view.buffer as ArrayBuffer)
@@ -137,13 +119,11 @@ self.onmessage = async (event: MessageEvent<ReplayLoadRequest>) => {
 
     const doneMessage: ReplayDoneMessage = {
       type: "done",
-      replayBuffer: replayBuffer.buffer,
       rawReplayBuffer,
       statsTimelineParts,
     };
 
     self.postMessage(doneMessage, [
-      replayBuffer.buffer,
       rawReplayBuffer,
       statsTimelineParts.configBuffer,
       statsTimelineParts.replayMetaBuffer,

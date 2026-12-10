@@ -345,7 +345,6 @@ function disposeDirectionMarker(marker: DirectionMarker): void {
 }
 
 export class ThresholdZoneOverlay {
-  private replay: ReplayModel;
   private extent: FieldExtent;
   private blueBack: ThresholdZone;
   private blueForward: ThresholdZone;
@@ -353,60 +352,104 @@ export class ThresholdZoneOverlay {
   private orangeBack: ThresholdZone;
   private orangeForward: ThresholdZone;
   private orangeOther: ThresholdZone;
+  private readonly blueZones: Map<BandKind, ThresholdZone>;
+  private readonly orangeZones: Map<BandKind, ThresholdZone>;
+  private readonly allZones: ThresholdZone[];
+  private readonly blueLane: TeamLaneBounds;
+  private readonly orangeLane: TeamLaneBounds;
+  private readonly bluePlayers: ReplayModel["players"];
+  private readonly orangePlayers: ReplayModel["players"];
+  private readonly rawYsScratch: number[] = [];
 
   constructor(parent: THREE.Object3D, replay: ReplayModel, fieldScale: number) {
     this.extent = fieldExtentForReplay(replay);
-    this.replay = replay;
     this.blueBack = makeThresholdZone(fieldScale, BLUE_TEAM_ACCENT_COLOR);
     this.blueForward = makeThresholdZone(fieldScale, BLUE_TEAM_ACCENT_COLOR);
     this.blueOther = makeThresholdZone(fieldScale, BLUE_TEAM_ACCENT_COLOR);
     this.orangeBack = makeThresholdZone(fieldScale, ORANGE_TEAM_ACCENT_COLOR);
     this.orangeForward = makeThresholdZone(fieldScale, ORANGE_TEAM_ACCENT_COLOR);
     this.orangeOther = makeThresholdZone(fieldScale, ORANGE_TEAM_ACCENT_COLOR);
+    this.blueZones = new Map<BandKind, ThresholdZone>([
+      ["back", this.blueBack],
+      ["forward", this.blueForward],
+      ["other", this.blueOther],
+    ]);
+    this.orangeZones = new Map<BandKind, ThresholdZone>([
+      ["back", this.orangeBack],
+      ["forward", this.orangeForward],
+      ["other", this.orangeOther],
+    ]);
+    this.allZones = [
+      this.blueBack,
+      this.blueForward,
+      this.blueOther,
+      this.orangeBack,
+      this.orangeForward,
+      this.orangeOther,
+    ];
+    this.blueLane = getTeamLaneBounds(true, this.extent);
+    this.orangeLane = getTeamLaneBounds(false, this.extent);
+    this.bluePlayers = replay.players.filter((player) => player.isTeamZero);
+    this.orangePlayers = replay.players.filter((player) => !player.isTeamZero);
 
-    for (const zone of this.getZones()) {
+    for (const zone of this.allZones) {
       parent.add(zone.group);
     }
   }
 
   update(info: FrameRenderInfo, fieldScale: number): void {
     const { frameIndex } = info;
-    const threshold = MOST_BACK_FORWARD_THRESHOLD_Y;
+    this.updateTeam(true, this.bluePlayers, this.blueLane, this.blueZones, frameIndex, fieldScale);
+    this.updateTeam(
+      false,
+      this.orangePlayers,
+      this.orangeLane,
+      this.orangeZones,
+      frameIndex,
+      fieldScale,
+    );
+  }
 
-    for (const isTeamZero of [true, false]) {
-      const teamRosterCount = this.replay.players.filter(
-        (player) => player.isTeamZero === isTeamZero,
-      ).length;
-      const rawYs: number[] = [];
+  private updateTeam(
+    isTeamZero: boolean,
+    teamPlayers: ReplayModel["players"],
+    lane: TeamLaneBounds,
+    teamZones: Map<BandKind, ThresholdZone>,
+    frameIndex: number,
+    fieldScale: number,
+  ): void {
+    const rawYs = this.rawYsScratch;
+    rawYs.length = 0;
 
-      for (const player of this.replay.players) {
-        if (player.isTeamZero !== isTeamZero) continue;
-        const frame = player.frames[frameIndex];
-        if (!frame?.position) continue;
-        rawYs.push(frame.position.y);
-      }
+    for (let index = 0; index < teamPlayers.length; index += 1) {
+      const frame = teamPlayers[index]!.frames[frameIndex];
+      if (!frame?.position) continue;
+      rawYs.push(frame.position.y);
+    }
 
-      const lane = getTeamLaneBounds(isTeamZero, this.extent);
-      const teamZones = this.getTeamZones(isTeamZero);
-      for (const zone of teamZones.values()) {
-        hideZone(zone);
-      }
+    for (const zone of teamZones.values()) {
+      hideZone(zone);
+    }
 
-      if (teamRosterCount < 2 || rawYs.length !== teamRosterCount) {
-        continue;
-      }
+    if (teamPlayers.length < 2 || rawYs.length !== teamPlayers.length) {
+      return;
+    }
 
-      const descriptors = computeTeamBandDescriptors(rawYs, isTeamZero, threshold);
-      for (const descriptor of descriptors) {
-        const zone = teamZones.get(descriptor.kind);
-        if (!zone) continue;
-        updateZone(zone, descriptor, lane, fieldScale, this.extent);
-      }
+    const descriptors = computeTeamBandDescriptors(
+      rawYs,
+      isTeamZero,
+      MOST_BACK_FORWARD_THRESHOLD_Y,
+    );
+    for (let index = 0; index < descriptors.length; index += 1) {
+      const descriptor = descriptors[index]!;
+      const zone = teamZones.get(descriptor.kind);
+      if (!zone) continue;
+      updateZone(zone, descriptor, lane, fieldScale, this.extent);
     }
   }
 
   dispose(): void {
-    for (const zone of this.getZones()) {
+    for (const zone of this.allZones) {
       zone.group.removeFromParent();
       zone.floorGeom.dispose();
       zone.floorMaterial.dispose();
@@ -415,33 +458,6 @@ export class ThresholdZoneOverlay {
       disposeDirectionMarker(zone.primaryMarker);
       disposeDirectionMarker(zone.secondaryMarker);
     }
-  }
-
-  private getTeamZones(isTeamZero: boolean): Map<BandKind, ThresholdZone> {
-    if (isTeamZero) {
-      return new Map<BandKind, ThresholdZone>([
-        ["back", this.blueBack],
-        ["forward", this.blueForward],
-        ["other", this.blueOther],
-      ]);
-    }
-
-    return new Map<BandKind, ThresholdZone>([
-      ["back", this.orangeBack],
-      ["forward", this.orangeForward],
-      ["other", this.orangeOther],
-    ]);
-  }
-
-  private getZones(): ThresholdZone[] {
-    return [
-      this.blueBack,
-      this.blueForward,
-      this.blueOther,
-      this.orangeBack,
-      this.orangeForward,
-      this.orangeOther,
-    ];
   }
 }
 
@@ -459,6 +475,7 @@ export class HalfFieldOverlay {
   private group: THREE.Group;
   private teamZeroSide: HalfFieldSide;
   private teamOneSide: HalfFieldSide;
+  private lastBallSide: "team-zero" | "team-one" | null | undefined = undefined;
 
   constructor(
     parent: THREE.Object3D,
@@ -484,6 +501,10 @@ export class HalfFieldOverlay {
 
   update(ballY: number | null | undefined): void {
     const ballSide = getBallSideFromY(ballY);
+    if (this.lastBallSide === ballSide) {
+      return;
+    }
+    this.lastBallSide = ballSide;
     this.teamZeroSide.material.opacity =
       ballSide === "team-zero" ? HALF_FIELD_ACTIVE_OPACITY : HALF_FIELD_BASE_OPACITY;
     this.teamOneSide.material.opacity =

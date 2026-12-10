@@ -31,16 +31,6 @@ function defaultWhiffStats(): WhiffStats {
   };
 }
 
-function copyWhiffStats(stats: WhiffStats): WhiffStats {
-  const copy: WhiffStats = { ...stats };
-  if (stats.labeled_whiff_counts && stats.labeled_whiff_counts.entries.length > 0) {
-    copy.labeled_whiff_counts = cloneLabeledCounts(stats.labeled_whiff_counts);
-  } else {
-    delete copy.labeled_whiff_counts;
-  }
-  return copy;
-}
-
 function sortWhiffEvents(events: readonly WhiffEvent[]): WhiffEvent[] {
   return events
     .map((event, index) => ({ event, index }))
@@ -111,13 +101,14 @@ function applyWhiffEvent(
   );
 }
 
-function assignWhiffStats(target: WhiffStats, source: WhiffStats | undefined): void {
-  Object.assign(target, source ?? defaultWhiffStats());
-  if (source?.labeled_whiff_counts && source.labeled_whiff_counts.entries.length > 0) {
-    target.labeled_whiff_counts = cloneLabeledCounts(source.labeled_whiff_counts);
-  } else {
-    delete target.labeled_whiff_counts;
+const EMPTY_WHIFF_STATS: WhiffStats = defaultWhiffStats();
+
+function snapshotWhiffStats(stats: WhiffStats): WhiffStats {
+  const copy: WhiffStats = { ...stats };
+  if (stats.labeled_whiff_counts && stats.labeled_whiff_counts.entries.length > 0) {
+    copy.labeled_whiff_counts = cloneLabeledCounts(stats.labeled_whiff_counts);
   }
+  return copy;
 }
 
 export function applyWhiffEventDerivedStats(
@@ -148,9 +139,12 @@ export function createWhiffEventDerivedStatsAccumulator(timeline: MaterializedSt
 
   return {
     applyFrame(frame: StatsFrame): void {
+      const framePlayers = frame.players;
       if (frame.is_live_play) {
-        for (const stats of players.values()) {
-          advanceWhiffFrame(stats, frame.frame_number, frame.time);
+        if (players.size > 0) {
+          for (const stats of players.values()) {
+            advanceWhiffFrame(stats, frame.frame_number, frame.time);
+          }
         }
 
         while (
@@ -159,8 +153,11 @@ export function createWhiffEventDerivedStatsAccumulator(timeline: MaterializedSt
         ) {
           const event = events[eventIndex] as WhiffEvent;
           const playerKey = remoteIdKey(event.player);
-          const stats = players.get(playerKey) ?? defaultWhiffStats();
-          players.set(playerKey, stats);
+          let stats = players.get(playerKey);
+          if (!stats) {
+            stats = defaultWhiffStats();
+            players.set(playerKey, stats);
+          }
           applyWhiffEvent(stats, event, frame.frame_number, frame.time);
           if ((event.kind ?? "whiff") === "whiff") {
             lastWhiffPlayer = playerKey;
@@ -174,8 +171,11 @@ export function createWhiffEventDerivedStatsAccumulator(timeline: MaterializedSt
         ) {
           const event = beatenToBallEvents[beatenToBallEventIndex] as BeatenToBallEvent;
           const playerKey = remoteIdKey(event.player);
-          const stats = players.get(playerKey) ?? defaultWhiffStats();
-          players.set(playerKey, stats);
+          let stats = players.get(playerKey);
+          if (!stats) {
+            stats = defaultWhiffStats();
+            players.set(playerKey, stats);
+          }
           stats.beaten_to_ball_count += 1;
           beatenToBallEventIndex += 1;
         }
@@ -187,16 +187,35 @@ export function createWhiffEventDerivedStatsAccumulator(timeline: MaterializedSt
           }
         }
 
-        for (const player of frame.players) {
-          const playerKey = remoteIdKey(player.player_id);
-          const stats = players.get(playerKey);
-          assignWhiffStats(player.whiff, stats);
-          frozenPlayers.set(playerKey, copyWhiffStats(stats ?? defaultWhiffStats()));
+        if (players.size === 0) {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            framePlayers[index]!.whiff = EMPTY_WHIFF_STATS;
+          }
+        } else {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            const player = framePlayers[index]!;
+            const playerKey = remoteIdKey(player.player_id);
+            const stats = players.get(playerKey);
+            if (stats) {
+              const snapshot = snapshotWhiffStats(stats);
+              player.whiff = snapshot;
+              frozenPlayers.set(playerKey, snapshot);
+            } else {
+              player.whiff = EMPTY_WHIFF_STATS;
+            }
+          }
         }
       } else {
-        for (const player of frame.players) {
-          const playerKey = remoteIdKey(player.player_id);
-          assignWhiffStats(player.whiff, frozenPlayers.get(playerKey));
+        if (frozenPlayers.size === 0) {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            framePlayers[index]!.whiff = EMPTY_WHIFF_STATS;
+          }
+        } else {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            const player = framePlayers[index]!;
+            const frozen = frozenPlayers.get(remoteIdKey(player.player_id));
+            player.whiff = frozen ? snapshotWhiffStats(frozen) : EMPTY_WHIFF_STATS;
+          }
         }
         lastWhiffPlayer = null;
       }

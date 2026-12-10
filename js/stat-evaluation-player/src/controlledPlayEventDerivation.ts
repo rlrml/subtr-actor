@@ -2,6 +2,7 @@ import type { ControlledPlayEvent } from "./generated/ControlledPlayEvent.ts";
 import type { ControlledPlayStats } from "./generated/ControlledPlayStats.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import { remoteIdKey } from "./derivationUtils.ts";
 
 function f32(value: number): number {
   return Math.fround(value);
@@ -9,17 +10,6 @@ function f32(value: number): number {
 
 function addF32(left: number, right: number): number {
   return f32(f32(left) + f32(right));
-}
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
 }
 
 function defaultControlledPlayStats(): ControlledPlayStats {
@@ -55,12 +45,7 @@ function applyControlledPlayEvent(stats: ControlledPlayStats, event: ControlledP
   stats.total_advance_distance = addF32(stats.total_advance_distance, event.total_advance_distance);
 }
 
-function assignControlledPlayStats(
-  target: ControlledPlayStats,
-  source: ControlledPlayStats | undefined,
-): void {
-  Object.assign(target, source ?? defaultControlledPlayStats());
-}
+const EMPTY_CONTROLLED_PLAY_STATS: ControlledPlayStats = defaultControlledPlayStats();
 
 export function applyControlledPlayEventDerivedStats(
   timeline: MaterializedStatsTimeline,
@@ -83,28 +68,47 @@ export function createControlledPlayEventDerivedStatsAccumulator(
 
   let eventIndex = 0;
   const players = new Map<string, ControlledPlayStats>();
+  const playerSnapshots = new Map<string, ControlledPlayStats>();
   const teamZero = defaultControlledPlayStats();
   const teamOne = defaultControlledPlayStats();
+  let teamZeroSnapshot: ControlledPlayStats = EMPTY_CONTROLLED_PLAY_STATS;
+  let teamOneSnapshot: ControlledPlayStats = EMPTY_CONTROLLED_PLAY_STATS;
 
   return {
     applyFrame(frame: StatsFrame): void {
       while (eventIndex < events.length && events[eventIndex]!.end_frame < frame.frame_number) {
         const event = events[eventIndex] as ControlledPlayEvent;
         const playerKey = remoteIdKey(event.player_id);
-        const playerStats = players.get(playerKey) ?? defaultControlledPlayStats();
-        players.set(playerKey, playerStats);
+        let playerStats = players.get(playerKey);
+        if (!playerStats) {
+          playerStats = defaultControlledPlayStats();
+          players.set(playerKey, playerStats);
+        }
         applyControlledPlayEvent(playerStats, event);
-        applyControlledPlayEvent(event.is_team_0 ? teamZero : teamOne, event);
+        playerSnapshots.set(playerKey, { ...playerStats });
+        if (event.is_team_0) {
+          applyControlledPlayEvent(teamZero, event);
+          teamZeroSnapshot = { ...teamZero };
+        } else {
+          applyControlledPlayEvent(teamOne, event);
+          teamOneSnapshot = { ...teamOne };
+        }
         eventIndex += 1;
       }
 
-      assignControlledPlayStats(frame.team_zero.controlled_play, teamZero);
-      assignControlledPlayStats(frame.team_one.controlled_play, teamOne);
-      for (const player of frame.players) {
-        assignControlledPlayStats(
-          player.controlled_play,
-          players.get(remoteIdKey(player.player_id)),
-        );
+      frame.team_zero.controlled_play = teamZeroSnapshot;
+      frame.team_one.controlled_play = teamOneSnapshot;
+      const framePlayers = frame.players;
+      if (playerSnapshots.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.controlled_play = EMPTY_CONTROLLED_PLAY_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        player.controlled_play =
+          playerSnapshots.get(remoteIdKey(player.player_id)) ?? EMPTY_CONTROLLED_PLAY_STATS;
       }
     },
   };

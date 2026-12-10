@@ -18,15 +18,27 @@ export function mulF32(left: number, right: number): number {
   return f32(f32(left) * f32(right));
 }
 
+const remoteIdKeyCache = new WeakMap<object, string>();
+
 export function remoteIdKey(playerId: unknown): string {
   if (!playerId || typeof playerId !== "object") {
     return String(playerId);
   }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
+  const cached = remoteIdKeyCache.get(playerId);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const record = playerId as Record<string, unknown>;
+  let key = "Unknown:unknown";
+  for (const kind in record) {
+    if (Object.prototype.hasOwnProperty.call(record, kind)) {
+      const value = record[kind];
+      key = `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
+      break;
+    }
+  }
+  remoteIdKeyCache.set(playerId, key);
+  return key;
 }
 
 /** Deterministic code-unit (ASCII lexicographic) comparator matching Rust's `str::cmp`. */
@@ -49,40 +61,70 @@ export function compareStatLabels(left: readonly StatLabel[], right: readonly St
   return left.length - right.length;
 }
 
+function areStatLabelsSorted(labels: readonly StatLabel[]): boolean {
+  for (let index = 1; index < labels.length; index += 1) {
+    if (compareStatLabel(labels[index - 1]!, labels[index]!) > 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function sortStatLabels(labels: readonly StatLabel[]): StatLabel[] {
-  return labels.map((label) => ({ ...label })).sort(compareStatLabel);
+  const copy = new Array<StatLabel>(labels.length);
+  for (let index = 0; index < labels.length; index += 1) {
+    const label = labels[index]!;
+    copy[index] = { key: label.key, value: label.value };
+  }
+  if (!areStatLabelsSorted(copy)) {
+    copy.sort(compareStatLabel);
+  }
+  return copy;
 }
 
 export function statLabelsEqual(left: readonly StatLabel[], right: readonly StatLabel[]): boolean {
-  return (
-    left.length === right.length &&
-    left.every(
-      (label, index) => label.key === right[index]?.key && label.value === right[index]?.value,
-    )
-  );
+  const length = left.length;
+  if (length !== right.length) {
+    return false;
+  }
+  for (let index = 0; index < length; index += 1) {
+    const leftLabel = left[index]!;
+    const rightLabel = right[index]!;
+    if (leftLabel.key !== rightLabel.key || leftLabel.value !== rightLabel.value) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function incrementLabeledCounts(
   counts: LabeledCounts,
   rawLabels: readonly StatLabel[],
 ): void {
-  const labels = sortStatLabels(rawLabels);
-  const existing = counts.entries.find((entry) => statLabelsEqual(entry.labels, labels));
-  if (existing) {
-    existing.count += 1;
-  } else {
-    counts.entries.push({ labels, count: 1 });
-    counts.entries.sort((left, right) => compareStatLabels(left.labels, right.labels));
+  const labels = areStatLabelsSorted(rawLabels) ? rawLabels : sortStatLabels(rawLabels);
+  const entries = counts.entries;
+  for (let index = 0; index < entries.length; index += 1) {
+    const existing = entries[index]!;
+    if (statLabelsEqual(existing.labels, labels)) {
+      existing.count += 1;
+      return;
+    }
   }
+  entries.push({ labels: sortStatLabels(labels), count: 1 });
+  entries.sort((left, right) => compareStatLabels(left.labels, right.labels));
 }
 
 export function cloneLabeledCounts(counts: LabeledCounts): LabeledCounts {
-  return {
-    entries: counts.entries.map((entry) => ({
-      labels: entry.labels.map((label) => ({ ...label })),
+  const source = counts.entries;
+  const entries = new Array(source.length);
+  for (let index = 0; index < source.length; index += 1) {
+    const entry = source[index]!;
+    entries[index] = {
+      labels: entry.labels,
       count: entry.count,
-    })),
-  };
+    };
+  }
+  return { entries };
 }
 
 export function addLabeledFloatSum(
@@ -90,21 +132,28 @@ export function addLabeledFloatSum(
   rawLabels: readonly StatLabel[],
   value: number,
 ): void {
-  const labels = sortStatLabels(rawLabels);
-  const existing = sums.entries.find((entry) => statLabelsEqual(entry.labels, labels));
-  if (existing) {
-    existing.value = addF32(existing.value, value);
-  } else {
-    sums.entries.push({ labels, value: f32(value) });
-    sums.entries.sort((left, right) => compareStatLabels(left.labels, right.labels));
+  const labels = areStatLabelsSorted(rawLabels) ? rawLabels : sortStatLabels(rawLabels);
+  const entries = sums.entries;
+  for (let index = 0; index < entries.length; index += 1) {
+    const existing = entries[index]!;
+    if (statLabelsEqual(existing.labels, labels)) {
+      existing.value = addF32(existing.value, value);
+      return;
+    }
   }
+  entries.push({ labels: sortStatLabels(labels), value: f32(value) });
+  entries.sort((left, right) => compareStatLabels(left.labels, right.labels));
 }
 
 export function cloneLabeledFloatSums(sums: LabeledFloatSums): LabeledFloatSums {
-  return {
-    entries: sums.entries.map((entry) => ({
-      labels: entry.labels.map((label) => ({ ...label })),
+  const source = sums.entries;
+  const entries = new Array(source.length);
+  for (let index = 0; index < source.length; index += 1) {
+    const entry = source[index]!;
+    entries[index] = {
+      labels: entry.labels,
       value: entry.value,
-    })),
-  };
+    };
+  }
+  return { entries };
 }

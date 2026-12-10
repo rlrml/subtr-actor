@@ -6,21 +6,11 @@ import type { GoalPlayerContext } from "./generated/GoalPlayerContext.ts";
 import type { CoreTeamStats } from "./generated/CoreTeamStats.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import { remoteIdKey } from "./derivationUtils.ts";
 
 const GOAL_CAUGHT_AHEAD_MAX_BALL_Y = -1200;
 const GOAL_CAUGHT_AHEAD_MIN_PLAYER_Y = -250;
 const GOAL_CAUGHT_AHEAD_MIN_BALL_DELTA_Y = 2200;
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
 
 function addF32(left: number, right: number): number {
   return Math.fround(Math.fround(left) + Math.fround(right));
@@ -89,12 +79,15 @@ function sortCoreEvents<T extends { time: number; frame: number }>(events: reado
     .map(({ event }) => event);
 }
 
-function assignCorePlayerStats(target: CorePlayerStats, source: CorePlayerStats | undefined): void {
-  Object.assign(target, source ?? defaultCorePlayerStats());
+const EMPTY_CORE_PLAYER_STATS: CorePlayerStats = defaultCorePlayerStats();
+const EMPTY_CORE_TEAM_STATS: CoreTeamStats = defaultCoreTeamStats();
+
+function cloneCorePlayerStats(source: CorePlayerStats): CorePlayerStats {
+  return { ...source };
 }
 
-function assignCoreTeamStats(target: CoreTeamStats, source: CoreTeamStats): void {
-  Object.assign(target, source);
+function cloneCoreTeamStats(source: CoreTeamStats): CoreTeamStats {
+  return { ...source };
 }
 
 function applyCorePlayerScoreboardEvent(
@@ -285,22 +278,38 @@ export function createCoreEventDerivedStatsAccumulator(timeline: MaterializedSta
   let playerEventIndex = 0;
   let goalContextEventIndex = 0;
   const players = new Map<string, CorePlayerStats>();
+  const playerSnapshots = new Map<string, CorePlayerStats>();
   const teamZero = defaultCoreTeamStats();
   const teamOne = defaultCoreTeamStats();
+  let teamZeroSnapshot: CoreTeamStats = EMPTY_CORE_TEAM_STATS;
+  let teamOneSnapshot: CoreTeamStats = EMPTY_CORE_TEAM_STATS;
+  const dirtyPlayerKeys = new Set<string>();
 
   return {
     applyFrame(frame: StatsFrame): void {
+      let teamZeroDirty = false;
+      let teamOneDirty = false;
+
       while (
         playerEventIndex < playerEvents.length &&
         playerEvents[playerEventIndex]!.frame <= frame.frame_number
       ) {
         const event = playerEvents[playerEventIndex] as CorePlayerScoreboardEvent;
         const playerKey = remoteIdKey(event.player);
-        const stats = players.get(playerKey) ?? defaultCorePlayerStats();
-        players.set(playerKey, stats);
+        let stats = players.get(playerKey);
+        if (!stats) {
+          stats = defaultCorePlayerStats();
+          players.set(playerKey, stats);
+        }
         applyCorePlayerScoreboardEvent(stats, event);
-        const teamStats = event.is_team_0 ? teamZero : teamOne;
-        applyCorePlayerScoreboardEvent(teamStats as CorePlayerStats, event);
+        dirtyPlayerKeys.add(playerKey);
+        if (event.is_team_0) {
+          applyCorePlayerScoreboardEvent(teamZero as CorePlayerStats, event);
+          teamZeroDirty = true;
+        } else {
+          applyCorePlayerScoreboardEvent(teamOne as CorePlayerStats, event);
+          teamOneDirty = true;
+        }
         playerEventIndex += 1;
       }
 
@@ -310,13 +319,39 @@ export function createCoreEventDerivedStatsAccumulator(timeline: MaterializedSta
       ) {
         const event = goalContextEvents[goalContextEventIndex] as GoalContextEvent;
         applyGoalContextEvent(players, teamZero, teamOne, event);
+        if (event.scoring_team_is_team_0) {
+          teamZeroDirty = true;
+        } else {
+          teamOneDirty = true;
+        }
+        for (const player of event.players) {
+          dirtyPlayerKeys.add(remoteIdKey(player.player));
+        }
         goalContextEventIndex += 1;
       }
 
-      assignCoreTeamStats(frame.team_zero.core, teamZero);
-      assignCoreTeamStats(frame.team_one.core, teamOne);
-      for (const player of frame.players) {
-        assignCorePlayerStats(player.core, players.get(remoteIdKey(player.player_id)));
+      if (teamZeroDirty) {
+        teamZeroSnapshot = cloneCoreTeamStats(teamZero);
+      }
+      if (teamOneDirty) {
+        teamOneSnapshot = cloneCoreTeamStats(teamOne);
+      }
+      if (dirtyPlayerKeys.size > 0) {
+        for (const playerKey of dirtyPlayerKeys) {
+          const stats = players.get(playerKey);
+          if (stats) {
+            playerSnapshots.set(playerKey, cloneCorePlayerStats(stats));
+          }
+        }
+        dirtyPlayerKeys.clear();
+      }
+
+      frame.team_zero.core = teamZeroSnapshot;
+      frame.team_one.core = teamOneSnapshot;
+      const framePlayers = frame.players;
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        player.core = playerSnapshots.get(remoteIdKey(player.player_id)) ?? EMPTY_CORE_PLAYER_STATS;
       }
     },
   };

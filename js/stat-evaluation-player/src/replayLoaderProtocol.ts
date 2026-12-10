@@ -24,7 +24,10 @@ export interface TransferableStatsTimelineParts {
 
 export interface ReplayDoneMessage {
   type: "done";
-  replayBuffer: ArrayBuffer;
+  /** Optional pre-normalized ReplayModel JSON (UTF-8). When omitted, the main
+   * thread normalizes from `rawReplayBuffer` directly without an extra
+   * stringify/parse round-trip. */
+  replayBuffer?: ArrayBuffer;
   /** Raw subtr-actor ReplayData JSON (UTF-8) — parsed on the main thread for
    * consumers that need the unnormalized data (the @rlrml/player adapter). */
   rawReplayBuffer: ArrayBuffer;

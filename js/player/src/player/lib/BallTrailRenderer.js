@@ -144,6 +144,12 @@ class BallTrailSegment {
     this._updateColors();
     this._updateIntensity();
 
+    // Scratch objects reused per frame in updatePosition()
+    this._direction = new THREE.Vector3();
+    this._offset = new THREE.Vector3();
+    this._quaternion = new THREE.Quaternion();
+    this._up = new THREE.Vector3(0, 0, 1);
+
     // Activate immediately
     this.mainTrail.activate();
     this.secondaryTrails.forEach((trail) => trail.activate());
@@ -293,30 +299,27 @@ class BallTrailSegment {
   updatePosition(position, velocity, currentRotation) {
     if (this.dying) return;
 
-    // Calculate movement direction for orientation
-    const direction = velocity.clone().normalize();
+    // Calculate movement direction for orientation once per frame
+    const direction = this._direction.copy(velocity);
+    const hasDirection = direction.lengthSq() > 1e-6;
+    if (hasDirection) {
+      direction.normalize();
+      this._quaternion.setFromUnitVectors(this._up, direction);
+    }
 
     // Main trail position
     this.mainTarget.position.copy(position);
     this.mainTarget.updateMatrixWorld();
 
     // Update secondary trail positions (rotating around main trail)
+    const offsetRadius = this.config.secondaryTrailOffset;
+    const offset = this._offset;
     for (let i = 0; i < 4; i++) {
-      const baseAngle = (i / 4) * Math.PI * 2;
-      const angle = baseAngle + currentRotation;
+      const angle = (i / 4) * Math.PI * 2 + currentRotation;
+      offset.set(Math.cos(angle) * offsetRadius, Math.sin(angle) * offsetRadius, 0);
 
-      const offset = new THREE.Vector3(
-        Math.cos(angle) * this.config.secondaryTrailOffset,
-        Math.sin(angle) * this.config.secondaryTrailOffset,
-        0,
-      );
-
-      // Rotate offset to align with movement direction
-      if (direction.lengthSq() > 0.001) {
-        const up = new THREE.Vector3(0, 0, 1);
-        const quaternion = new THREE.Quaternion();
-        quaternion.setFromUnitVectors(up, direction);
-        offset.applyQuaternion(quaternion);
+      if (hasDirection) {
+        offset.applyQuaternion(this._quaternion);
       }
 
       this.secondaryTargets[i].position.copy(position).add(offset);

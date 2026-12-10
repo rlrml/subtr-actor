@@ -50,9 +50,7 @@ function applyRushEvent(stats: RushTeamStats, event: RushEvent): void {
   }
 }
 
-function assignRushTeamStats(target: RushTeamStats, source: RushTeamStats): void {
-  Object.assign(target, source);
-}
+const EMPTY_RUSH_TEAM_STATS: RushTeamStats = defaultRushTeamStats();
 
 export function applyRushEventDerivedStats(
   timeline: MaterializedStatsTimeline,
@@ -74,6 +72,8 @@ export function createRushEventDerivedStatsAccumulator(timeline: MaterializedSta
   let eventIndex = 0;
   const teamZero = defaultRushTeamStats();
   const teamOne = defaultRushTeamStats();
+  let teamZeroSnapshot: RushTeamStats = EMPTY_RUSH_TEAM_STATS;
+  let teamOneSnapshot: RushTeamStats = EMPTY_RUSH_TEAM_STATS;
   const minRetainedSeconds = timeline.config.rush_min_possession_retained_seconds;
 
   return {
@@ -84,12 +84,18 @@ export function createRushEventDerivedStatsAccumulator(timeline: MaterializedSta
         frame.time - events[eventIndex]!.start_time >= minRetainedSeconds
       ) {
         const event = events[eventIndex] as RushEvent;
-        applyRushEvent(event.is_team_0 ? teamZero : teamOne, event);
+        if (event.is_team_0) {
+          applyRushEvent(teamZero, event);
+          teamZeroSnapshot = { ...teamZero };
+        } else {
+          applyRushEvent(teamOne, event);
+          teamOneSnapshot = { ...teamOne };
+        }
         eventIndex += 1;
       }
 
-      assignRushTeamStats(frame.team_zero.rush, teamZero);
-      assignRushTeamStats(frame.team_one.rush, teamOne);
+      frame.team_zero.rush = teamZeroSnapshot;
+      frame.team_one.rush = teamOneSnapshot;
     },
   };
 }

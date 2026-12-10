@@ -3,17 +3,7 @@ import type { OneTimerPlayerStats } from "./generated/OneTimerPlayerStats.ts";
 import type { OneTimerTeamStats } from "./generated/OneTimerTeamStats.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
+import { remoteIdKey } from "./derivationUtils.ts";
 
 function defaultOneTimerPlayerStats(): OneTimerPlayerStats {
   return {
@@ -75,16 +65,12 @@ function applyOneTimerEvent(
   stats.frames_since_last_one_timer = Math.max(0, frameNumber - event.frame);
 }
 
-function assignOneTimerPlayerStats(
-  target: OneTimerPlayerStats,
-  source: OneTimerPlayerStats | undefined,
-): void {
-  Object.assign(target, source ?? defaultOneTimerPlayerStats());
-}
-
-function assignOneTimerTeamStats(target: OneTimerTeamStats, source: OneTimerTeamStats): void {
-  Object.assign(target, source);
-}
+const EMPTY_ONE_TIMER_PLAYER_STATS: OneTimerPlayerStats = defaultOneTimerPlayerStats();
+const EMPTY_ONE_TIMER_TEAM_STATS: OneTimerTeamStats = {
+  count: 0,
+  total_ball_speed: 0,
+  fastest_ball_speed: 0,
+};
 
 export function applyOneTimerEventDerivedStats(
   timeline: MaterializedStatsTimeline,
@@ -108,16 +94,20 @@ export function createOneTimerEventDerivedStatsAccumulator(timeline: Materialize
   const players = new Map<string, OneTimerPlayerStats>();
   const teamZero: OneTimerTeamStats = { count: 0, total_ball_speed: 0, fastest_ball_speed: 0 };
   const teamOne: OneTimerTeamStats = { count: 0, total_ball_speed: 0, fastest_ball_speed: 0 };
+  let teamZeroSnapshot: OneTimerTeamStats = EMPTY_ONE_TIMER_TEAM_STATS;
+  let teamOneSnapshot: OneTimerTeamStats = EMPTY_ONE_TIMER_TEAM_STATS;
 
   return {
     applyFrame(frame: StatsFrame): void {
-      for (const [playerKey, stats] of players) {
-        advanceOneTimerFrame(
-          stats,
-          frame.frame_number,
-          frame.time,
-          frame.is_live_play && playerKey === lastOneTimerPlayer,
-        );
+      if (players.size > 0) {
+        for (const [playerKey, stats] of players) {
+          advanceOneTimerFrame(
+            stats,
+            frame.frame_number,
+            frame.time,
+            frame.is_live_play && playerKey === lastOneTimerPlayer,
+          );
+        }
       }
 
       if (!frame.is_live_play) {
@@ -127,14 +117,22 @@ export function createOneTimerEventDerivedStatsAccumulator(timeline: Materialize
         while (eventIndex < events.length && events[eventIndex]!.frame <= frame.frame_number) {
           const event = events[eventIndex] as OneTimerEvent;
           const playerKey = remoteIdKey(event.player);
-          const stats = players.get(playerKey) ?? defaultOneTimerPlayerStats();
-          players.set(playerKey, stats);
+          let stats = players.get(playerKey);
+          if (!stats) {
+            stats = defaultOneTimerPlayerStats();
+            players.set(playerKey, stats);
+          }
           applyOneTimerEvent(stats, event, frame.frame_number, frame.time);
 
           const teamStats = event.is_team_0 ? teamZero : teamOne;
           teamStats.count += 1;
           teamStats.total_ball_speed += event.ball_speed;
           teamStats.fastest_ball_speed = Math.max(teamStats.fastest_ball_speed, event.ball_speed);
+          if (event.is_team_0) {
+            teamZeroSnapshot = { ...teamZero };
+          } else {
+            teamOneSnapshot = { ...teamOne };
+          }
 
           lastOneTimerPlayer = playerKey;
           processedEvent = true;
@@ -154,10 +152,19 @@ export function createOneTimerEventDerivedStatsAccumulator(timeline: Materialize
         }
       }
 
-      assignOneTimerTeamStats(frame.team_zero.one_timer, teamZero);
-      assignOneTimerTeamStats(frame.team_one.one_timer, teamOne);
-      for (const player of frame.players) {
-        assignOneTimerPlayerStats(player.one_timer, players.get(remoteIdKey(player.player_id)));
+      frame.team_zero.one_timer = teamZeroSnapshot;
+      frame.team_one.one_timer = teamOneSnapshot;
+      const framePlayers = frame.players;
+      if (players.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.one_timer = EMPTY_ONE_TIMER_PLAYER_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        const stats = players.get(remoteIdKey(player.player_id));
+        player.one_timer = stats ? { ...stats } : EMPTY_ONE_TIMER_PLAYER_STATS;
       }
     },
   };

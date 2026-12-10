@@ -81,11 +81,11 @@ function createCountTexture(count: number, color: string): THREE.CanvasTexture {
   return texture;
 }
 
-function disposeTexture(texture: THREE.Texture | null): void {
-  texture?.dispose();
-}
-
-function createPickupGroup(color: string): {
+function createPickupGroup(
+  color: string,
+  ringGeometry: THREE.RingGeometry,
+  initialTexture: THREE.CanvasTexture,
+): {
   group: THREE.Group;
   textMaterial: THREE.SpriteMaterial;
   ringMaterial: THREE.MeshBasicMaterial;
@@ -95,9 +95,8 @@ function createPickupGroup(color: string): {
   group.renderOrder = 60;
   group.frustumCulled = false;
 
-  const texture = createCountTexture(1, color);
   const textMaterial = new THREE.SpriteMaterial({
-    map: texture,
+    map: initialTexture,
     transparent: true,
     depthTest: false,
     depthWrite: false,
@@ -117,10 +116,7 @@ function createPickupGroup(color: string): {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(RING_BASE_RADIUS * 0.72, RING_BASE_RADIUS, 36),
-    ringMaterial,
-  );
+  const ring = new THREE.Mesh(ringGeometry, ringMaterial);
   ring.position.z = RING_Z;
   ring.renderOrder = 61;
   ring.frustumCulled = false;
@@ -129,18 +125,39 @@ function createPickupGroup(color: string): {
   return { group, textMaterial, ringMaterial };
 }
 
-function syncPickupCountTexture(event: BoostPickupAnimationEvent, count: number): void {
+function getOrCreateCountTexture(
+  cache: Map<string, THREE.CanvasTexture>,
+  count: number,
+  color: string,
+): THREE.CanvasTexture {
+  const key = `${color}:${count}`;
+  let texture = cache.get(key);
+  if (!texture) {
+    texture = createCountTexture(count, color);
+    cache.set(key, texture);
+  }
+  return texture;
+}
+
+function syncPickupCountTexture(
+  event: BoostPickupAnimationEvent,
+  count: number,
+  textureCache: Map<string, THREE.CanvasTexture>,
+): void {
   if (event.currentCount === count) {
     return;
   }
 
-  disposeTexture(event.textMaterial.map);
-  event.textMaterial.map = createCountTexture(count, event.color);
+  event.textMaterial.map = getOrCreateCountTexture(textureCache, count, event.color);
   event.textMaterial.needsUpdate = true;
   event.currentCount = count;
 }
 
-function buildAnimationEvents(context: ReplayPlayerPluginContext): BoostPickupAnimationEvent[] {
+function buildAnimationEvents(
+  context: ReplayPlayerPluginContext,
+  ringGeometry: THREE.RingGeometry,
+  textureCache: Map<string, THREE.CanvasTexture>,
+): BoostPickupAnimationEvent[] {
   const playersById = new Map<string, ReplayPlayerTrack>();
   for (const player of context.replay.players) {
     playersById.set(player.id, player);
@@ -176,7 +193,12 @@ function buildAnimationEvents(context: ReplayPlayerPluginContext): BoostPickupAn
     }
 
     const color = teamColor(player.isTeamZero);
-    const { group, textMaterial, ringMaterial } = createPickupGroup(color);
+    const initialTexture = getOrCreateCountTexture(textureCache, 1, color);
+    const { group, textMaterial, ringMaterial } = createPickupGroup(
+      color,
+      ringGeometry,
+      initialTexture,
+    );
     group.position.copy(pad.position);
     context.scene.replayRoot.add(group);
     animationEvents.push({
@@ -232,6 +254,10 @@ export function createBoostPickupAnimationPlugin(
 ): ReplayPlayerPlugin {
   const durationSeconds = Math.max(0.1, options.durationSeconds ?? DEFAULT_DURATION_SECONDS);
   let events: BoostPickupAnimationEvent[] = [];
+  let sharedRingGeometry: THREE.RingGeometry | null = null;
+  const textureCache = new Map<string, THREE.CanvasTexture>();
+  const visibleEvents = new Set<BoostPickupAnimationEvent>();
+  const countsByPlayer = new Map<string, number>();
 
   function includeEvent(event: BoostPickupAnimationEvent): boolean {
     return (
@@ -244,15 +270,21 @@ export function createBoostPickupAnimationPlugin(
   }
 
   function hideAll(): void {
-    for (const event of events) {
+    if (visibleEvents.size === 0) {
+      return;
+    }
+    for (const event of visibleEvents) {
       event.group.visible = false;
     }
+    visibleEvents.clear();
   }
 
   return {
     id: "boost-pickup-animation",
     setup(context): void {
-      events = buildAnimationEvents(context);
+      sharedRingGeometry = new THREE.RingGeometry(RING_BASE_RADIUS * 0.72, RING_BASE_RADIUS, 36);
+      events = buildAnimationEvents(context, sharedRingGeometry, textureCache);
+      visibleEvents.clear();
     },
     beforeRender(context: ReplayPlayerRenderContext): void {
       if (!context.state.boostPickupAnimationEnabled) {
@@ -261,40 +293,57 @@ export function createBoostPickupAnimationPlugin(
       }
 
       const startTime = context.currentTime - durationSeconds;
-      const countsByPlayer = new Map<string, number>();
-      for (const event of events) {
-        if (event.time > context.currentTime) {
+      if (visibleEvents.size > 0) {
+        for (const event of visibleEvents) {
           event.group.visible = false;
-          continue;
+        }
+        visibleEvents.clear();
+      }
+      countsByPlayer.clear();
+      for (let index = 0; index < events.length; index += 1) {
+        const event = events[index]!;
+        if (event.time > context.currentTime) {
+          break;
         }
         if (!includeEvent(event)) {
-          event.group.visible = false;
           continue;
         }
 
         const pickupCount = (countsByPlayer.get(event.player.id) ?? 0) + 1;
         countsByPlayer.set(event.player.id, pickupCount);
         if (event.time < startTime) {
-          event.group.visible = false;
           continue;
         }
 
-        syncPickupCountTexture(event, pickupCount);
+        syncPickupCountTexture(event, pickupCount, textureCache);
         updateAnimationEvent(event, context.currentTime - event.time, durationSeconds);
+        visibleEvents.add(event);
       }
     },
     teardown(): void {
+      const disposedGeometries = new Set<THREE.BufferGeometry>();
       for (const event of events) {
         event.group.removeFromParent();
         event.group.traverse((node) => {
-          if (node instanceof THREE.Mesh || node instanceof THREE.Sprite) {
-            node.geometry?.dispose();
+          if ((node instanceof THREE.Mesh || node instanceof THREE.Sprite) && node.geometry) {
+            if (!disposedGeometries.has(node.geometry)) {
+              disposedGeometries.add(node.geometry);
+              node.geometry.dispose();
+            }
           }
         });
-        event.textMaterial.map?.dispose();
         event.textMaterial.dispose();
         event.ringMaterial.dispose();
       }
+      if (sharedRingGeometry && !disposedGeometries.has(sharedRingGeometry)) {
+        sharedRingGeometry.dispose();
+      }
+      sharedRingGeometry = null;
+      for (const texture of textureCache.values()) {
+        texture.dispose();
+      }
+      textureCache.clear();
+      visibleEvents.clear();
       events = [];
     },
   };

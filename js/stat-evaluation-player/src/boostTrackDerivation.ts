@@ -9,6 +9,7 @@ import type {
   MaterializedStatsTimeline,
 } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
+import { remoteIdKey } from "./derivationUtils.ts";
 
 // Boost per-frame stat derivation for the event-only scaffold.
 //
@@ -111,18 +112,45 @@ function boostPercentToAmount(boostPercent: number): number {
   return f32(mulF32(divF32(boostPercent, 100), BOOST_MAX_AMOUNT));
 }
 
+const BOOST_25_RAW = boostPercentToAmount(25);
+const BOOST_50_RAW = boostPercentToAmount(50);
+const BOOST_75_RAW = boostPercentToAmount(75);
+const BOOST_MAX_EXCLUSIVE_RAW = BOOST_MAX_AMOUNT + 1;
+
 function createDerivedBoostStats(): DerivedBoostStats {
-  const stats = {} as DerivedBoostStats;
-  for (const field of DERIVED_BOOST_FIELDS) {
-    stats[field] = 0;
-  }
-  return stats;
+  return {
+    tracked_time: 0,
+    boost_integral: 0,
+    time_zero_boost: 0,
+    time_hundred_boost: 0,
+    time_boost_0_25: 0,
+    time_boost_25_50: 0,
+    time_boost_50_75: 0,
+    time_boost_75_100: 0,
+    amount_used: 0,
+    amount_used_while_grounded: 0,
+    amount_used_while_airborne: 0,
+    amount_used_while_supersonic: 0,
+    amount_collected: 0,
+    amount_collected_inactive: 0,
+    big_pads_collected_inactive: 0,
+    small_pads_collected_inactive: 0,
+    amount_stolen: 0,
+    big_pads_collected: 0,
+    small_pads_collected: 0,
+    big_pads_stolen: 0,
+    small_pads_stolen: 0,
+    amount_collected_big: 0,
+    amount_stolen_big: 0,
+    amount_collected_small: 0,
+    amount_stolen_small: 0,
+    amount_respawned: 0,
+    overfill_total: 0,
+    overfill_from_stolen: 0,
+  };
 }
 
-function remoteIdKey(playerId: Record<string, unknown>): string {
-  const [kind, value] = Object.entries(playerId)[0] ?? ["Unknown", "unknown"];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
+const EMPTY_DERIVED_BOOST_STATS = createDerivedBoostStats();
 
 function intervalFractionInBoostRange(
   startBoost: number,
@@ -167,60 +195,53 @@ function addContinuousBoostSample(
         previous,
         current,
         BOOST_FULL_BAND_MIN_RAW,
-        BOOST_MAX_AMOUNT + 1,
+        BOOST_MAX_EXCLUSIVE_RAW,
       ),
     ),
   );
   stats.time_boost_0_25 = addF32(
     stats.time_boost_0_25,
-    mulF32(sampleDt, intervalFractionInBoostRange(previous, current, 0, boostPercentToAmount(25))),
+    mulF32(sampleDt, intervalFractionInBoostRange(previous, current, 0, BOOST_25_RAW)),
   );
   stats.time_boost_25_50 = addF32(
     stats.time_boost_25_50,
-    mulF32(
-      sampleDt,
-      intervalFractionInBoostRange(
-        previous,
-        current,
-        boostPercentToAmount(25),
-        boostPercentToAmount(50),
-      ),
-    ),
+    mulF32(sampleDt, intervalFractionInBoostRange(previous, current, BOOST_25_RAW, BOOST_50_RAW)),
   );
   stats.time_boost_50_75 = addF32(
     stats.time_boost_50_75,
-    mulF32(
-      sampleDt,
-      intervalFractionInBoostRange(
-        previous,
-        current,
-        boostPercentToAmount(50),
-        boostPercentToAmount(75),
-      ),
-    ),
+    mulF32(sampleDt, intervalFractionInBoostRange(previous, current, BOOST_50_RAW, BOOST_75_RAW)),
   );
   stats.time_boost_75_100 = addF32(
     stats.time_boost_75_100,
     mulF32(
       sampleDt,
-      intervalFractionInBoostRange(
-        previous,
-        current,
-        boostPercentToAmount(75),
-        BOOST_MAX_AMOUNT + 1,
-      ),
+      intervalFractionInBoostRange(previous, current, BOOST_75_RAW, BOOST_MAX_EXCLUSIVE_RAW),
     ),
   );
+}
+
+interface PlayerTrackCursors {
+  boostAmount?: TrackCursor;
+  boostUsed?: TrackCursor;
+  boostUsedGrounded?: TrackCursor;
+  boostUsedAirborne?: TrackCursor;
+  boostUsedSupersonic?: TrackCursor;
 }
 
 interface BoostAccumulator {
   stats: DerivedBoostStats;
   previousBoostAmount: number | null;
   isTeamZero: boolean;
+  cursors: PlayerTrackCursors | undefined;
 }
 
-function createBoostAccumulator(): BoostAccumulator {
-  return { stats: createDerivedBoostStats(), previousBoostAmount: null, isTeamZero: true };
+function createBoostAccumulator(cursors?: PlayerTrackCursors): BoostAccumulator {
+  return {
+    stats: createDerivedBoostStats(),
+    previousBoostAmount: null,
+    isTeamZero: true,
+    cursors,
+  };
 }
 
 function applyPickupEvent(accumulator: BoostAccumulator, event: BoostPickupEvent): void {
@@ -298,20 +319,31 @@ class TrackCursor {
   }
 }
 
-type TrackKey = `${string}:${AccumulationQuantity}`;
-
-function trackKey(playerKey: string, quantity: AccumulationQuantity): TrackKey {
-  return `${playerKey}:${quantity}`;
-}
-
-function buildTrackCursors(timeline: MaterializedStatsTimeline): Map<TrackKey, TrackCursor> {
-  const cursors = new Map<TrackKey, TrackCursor>();
+function buildTrackCursors(timeline: MaterializedStatsTimeline): Map<string, PlayerTrackCursors> {
+  const cursorsByPlayer = new Map<string, PlayerTrackCursors>();
   const tracks = (timeline as { accumulation_tracks?: AccumulationTrack[] }).accumulation_tracks;
   for (const track of tracks ?? []) {
     const playerKey = remoteIdKey(track.player_id as unknown as Record<string, unknown>);
-    cursors.set(trackKey(playerKey, track.quantity), new TrackCursor(track.points));
+    let entry = cursorsByPlayer.get(playerKey);
+    if (!entry) {
+      entry = {};
+      cursorsByPlayer.set(playerKey, entry);
+    }
+    const cursor = new TrackCursor(track.points);
+    const quantity: AccumulationQuantity = track.quantity;
+    if (quantity === "boost_amount") {
+      entry.boostAmount = cursor;
+    } else if (quantity === "boost_used") {
+      entry.boostUsed = cursor;
+    } else if (quantity === "boost_used_grounded") {
+      entry.boostUsedGrounded = cursor;
+    } else if (quantity === "boost_used_airborne") {
+      entry.boostUsedAirborne = cursor;
+    } else if (quantity === "boost_used_supersonic") {
+      entry.boostUsedSupersonic = cursor;
+    }
   }
-  return cursors;
+  return cursorsByPlayer;
 }
 
 function sortedPickupEvents(timeline: MaterializedStatsTimeline): BoostPickupEvent[] {
@@ -326,10 +358,44 @@ function sortedRespawnEvents(timeline: MaterializedStatsTimeline): RespawnEvent[
   );
 }
 
-function copyDerivedBoostStats(target: BoostStats, source: DerivedBoostStats): void {
-  for (const field of DERIVED_BOOST_FIELDS) {
-    target[field] = source[field];
+function buildBoostSnapshot(source: DerivedBoostStats, existing?: BoostStats): BoostStats {
+  const result: BoostStats = {
+    tracked_time: source.tracked_time,
+    boost_integral: source.boost_integral,
+    time_zero_boost: source.time_zero_boost,
+    time_hundred_boost: source.time_hundred_boost,
+    time_boost_0_25: source.time_boost_0_25,
+    time_boost_25_50: source.time_boost_25_50,
+    time_boost_50_75: source.time_boost_50_75,
+    time_boost_75_100: source.time_boost_75_100,
+    amount_used: source.amount_used,
+    amount_used_while_grounded: source.amount_used_while_grounded,
+    amount_used_while_airborne: source.amount_used_while_airborne,
+    amount_used_while_supersonic: source.amount_used_while_supersonic,
+    amount_collected: source.amount_collected,
+    amount_collected_inactive: source.amount_collected_inactive,
+    big_pads_collected_inactive: source.big_pads_collected_inactive,
+    small_pads_collected_inactive: source.small_pads_collected_inactive,
+    amount_stolen: source.amount_stolen,
+    big_pads_collected: source.big_pads_collected,
+    small_pads_collected: source.small_pads_collected,
+    big_pads_stolen: source.big_pads_stolen,
+    small_pads_stolen: source.small_pads_stolen,
+    amount_collected_big: source.amount_collected_big,
+    amount_stolen_big: source.amount_stolen_big,
+    amount_collected_small: source.amount_collected_small,
+    amount_stolen_small: source.amount_stolen_small,
+    amount_respawned: source.amount_respawned,
+    overfill_total: source.overfill_total,
+    overfill_from_stolen: source.overfill_from_stolen,
+  };
+  if (existing?.labeled_amounts) {
+    result.labeled_amounts = existing.labeled_amounts;
   }
+  if (existing?.labeled_counts) {
+    result.labeled_counts = existing.labeled_counts;
+  }
+  return result;
 }
 
 interface BoostFrameAccumulator {
@@ -348,7 +414,7 @@ function createAccumulatorState(timeline: MaterializedStatsTimeline): {
 } {
   const pickupEvents = sortedPickupEvents(timeline);
   const respawnEvents = sortedRespawnEvents(timeline);
-  const cursors = buildTrackCursors(timeline);
+  const cursorsByPlayer = buildTrackCursors(timeline);
   let pickupIndex = 0;
   let respawnIndex = 0;
   let previousBoostLevelsLive = false;
@@ -356,29 +422,18 @@ function createAccumulatorState(timeline: MaterializedStatsTimeline): {
   const teamZero = createBoostAccumulator();
   const teamOne = createBoostAccumulator();
 
-  const playerFor = (playerId: Record<string, unknown>, isTeamZero: boolean): BoostAccumulator => {
-    const key = remoteIdKey(playerId);
+  const playerForKey = (key: string, isTeamZero: boolean): BoostAccumulator => {
     let player = players.get(key);
     if (!player) {
-      player = createBoostAccumulator();
+      player = createBoostAccumulator(cursorsByPlayer.get(key));
       players.set(key, player);
     }
     player.isTeamZero = isTeamZero;
     return player;
   };
 
-  const applyCumulativeTracks = (
-    stats: DerivedBoostStats,
-    playerKey: string,
-    frameNumber: number,
-  ): void => {
-    const read = (quantity: AccumulationQuantity): number =>
-      cursors.get(trackKey(playerKey, quantity))?.sample(frameNumber) ?? 0;
-    stats.amount_used = read("boost_used");
-    stats.amount_used_while_grounded = read("boost_used_grounded");
-    stats.amount_used_while_airborne = read("boost_used_airborne");
-    stats.amount_used_while_supersonic = read("boost_used_supersonic");
-  };
+  const playerFor = (playerId: Record<string, unknown>, isTeamZero: boolean): BoostAccumulator =>
+    playerForKey(remoteIdKey(playerId), isTeamZero);
 
   return {
     applyFrame(frame, onPlayer): void {
@@ -411,17 +466,23 @@ function createAccumulatorState(timeline: MaterializedStatsTimeline): {
       // (ActivePlay and KickoffWaitingForTouch, matching Rust's counts_toward_player_motion()).
       const boostLevelsLive = countsTowardPlayerMotion(frame);
       const boostLevelsResumedThisSample = boostLevelsLive && !previousBoostLevelsLive;
+      const framePlayers = frame.players;
+      const frameNumber = frame.frame_number;
       if (boostLevelsLive) {
-        for (const player of frame.players) {
-          const key = remoteIdKey(player.player_id as Record<string, unknown>);
-          const cursor = cursors.get(trackKey(key, "boost_amount"));
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          const player = framePlayers[index]!;
+          const key = remoteIdKey(player.player_id);
+          let accumulator = players.get(key);
+          const cursor = accumulator
+            ? accumulator.cursors?.boostAmount
+            : cursorsByPlayer.get(key)?.boostAmount;
           if (!cursor) {
             continue;
           }
-          const boostAmount = cursor.sample(frame.frame_number);
-          const accumulator =
-            players.get(key) ??
-            playerFor(player.player_id as Record<string, unknown>, player.is_team_0);
+          const boostAmount = cursor.sample(frameNumber);
+          if (!accumulator) {
+            accumulator = playerForKey(key, player.is_team_0);
+          }
           const previous =
             boostLevelsResumedThisSample || accumulator.previousBoostAmount == null
               ? boostAmount
@@ -440,27 +501,56 @@ function createAccumulatorState(timeline: MaterializedStatsTimeline): {
 
       // Cumulative used (+ vertical breakdown) is read per player off the tracks; team totals are
       // the sum of their players (there are no team-level tracks).
-      for (const field of TRACK_BOOST_FIELDS) {
-        teamZero.stats[field] = 0;
-        teamOne.stats[field] = 0;
-      }
-      for (const [key, accumulator] of players) {
-        applyCumulativeTracks(accumulator.stats, key, frame.frame_number);
-        const team = accumulator.isTeamZero ? teamZero : teamOne;
-        for (const field of TRACK_BOOST_FIELDS) {
-          team.stats[field] = addF32(team.stats[field], accumulator.stats[field]);
-        }
-      }
-      for (const player of frame.players) {
-        const key = remoteIdKey(player.player_id as Record<string, unknown>);
-        onPlayer?.(key, player.is_team_0, players.get(key)?.stats ?? createDerivedBoostStats());
+      teamZero.stats.amount_used = 0;
+      teamZero.stats.amount_used_while_grounded = 0;
+      teamZero.stats.amount_used_while_airborne = 0;
+      teamZero.stats.amount_used_while_supersonic = 0;
+      teamOne.stats.amount_used = 0;
+      teamOne.stats.amount_used_while_grounded = 0;
+      teamOne.stats.amount_used_while_airborne = 0;
+      teamOne.stats.amount_used_while_supersonic = 0;
+
+      for (const accumulator of players.values()) {
+        const stats = accumulator.stats;
+        const playerCursors = accumulator.cursors;
+        const used = playerCursors?.boostUsed?.sample(frameNumber) ?? 0;
+        const usedGrounded = playerCursors?.boostUsedGrounded?.sample(frameNumber) ?? 0;
+        const usedAirborne = playerCursors?.boostUsedAirborne?.sample(frameNumber) ?? 0;
+        const usedSupersonic = playerCursors?.boostUsedSupersonic?.sample(frameNumber) ?? 0;
+        stats.amount_used = used;
+        stats.amount_used_while_grounded = usedGrounded;
+        stats.amount_used_while_airborne = usedAirborne;
+        stats.amount_used_while_supersonic = usedSupersonic;
+        const teamStats = accumulator.isTeamZero ? teamZero.stats : teamOne.stats;
+        teamStats.amount_used = addF32(teamStats.amount_used, used);
+        teamStats.amount_used_while_grounded = addF32(
+          teamStats.amount_used_while_grounded,
+          usedGrounded,
+        );
+        teamStats.amount_used_while_airborne = addF32(
+          teamStats.amount_used_while_airborne,
+          usedAirborne,
+        );
+        teamStats.amount_used_while_supersonic = addF32(
+          teamStats.amount_used_while_supersonic,
+          usedSupersonic,
+        );
       }
 
-      copyDerivedBoostStats(frame.team_zero.boost, teamZero.stats);
-      copyDerivedBoostStats(frame.team_one.boost, teamOne.stats);
-      for (const player of frame.players) {
-        const key = remoteIdKey(player.player_id as Record<string, unknown>);
-        copyDerivedBoostStats(player.boost, players.get(key)?.stats ?? createDerivedBoostStats());
+      frame.team_zero.boost = buildBoostSnapshot(teamZero.stats, frame.team_zero.boost);
+      frame.team_one.boost = buildBoostSnapshot(teamOne.stats, frame.team_one.boost);
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        const key = remoteIdKey(player.player_id);
+        const stats = players.get(key)?.stats;
+        if (onPlayer) {
+          onPlayer(key, player.is_team_0, stats ?? EMPTY_DERIVED_BOOST_STATS);
+        }
+        player.boost = stats
+          ? buildBoostSnapshot(stats, player.boost)
+          : player.boost?.labeled_amounts || player.boost?.labeled_counts
+            ? buildBoostSnapshot(EMPTY_DERIVED_BOOST_STATS, player.boost)
+            : EMPTY_DERIVED_BOOST_STATS;
       }
     },
   };

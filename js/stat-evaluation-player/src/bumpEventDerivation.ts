@@ -3,17 +3,7 @@ import type { BumpPlayerStats } from "./generated/BumpPlayerStats.ts";
 import type { BumpTeamStats } from "./generated/BumpTeamStats.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
+import { remoteIdKey } from "./derivationUtils.ts";
 
 function defaultBumpPlayerStats(): BumpPlayerStats {
   return {
@@ -95,13 +85,8 @@ function recordBumpTeamStats(stats: BumpTeamStats, event: BumpEvent): void {
   }
 }
 
-function assignBumpPlayerStats(target: BumpPlayerStats, source: BumpPlayerStats | undefined): void {
-  Object.assign(target, source ?? defaultBumpPlayerStats());
-}
-
-function assignBumpTeamStats(target: BumpTeamStats, source: BumpTeamStats): void {
-  Object.assign(target, source);
-}
+const EMPTY_BUMP_PLAYER_STATS: BumpPlayerStats = defaultBumpPlayerStats();
+const EMPTY_BUMP_TEAM_STATS: BumpTeamStats = defaultBumpTeamStats();
 
 export function applyBumpEventDerivedStats(
   timeline: MaterializedStatsTimeline,
@@ -122,8 +107,11 @@ export function createBumpEventDerivedStatsAccumulator(timeline: MaterializedSta
 
   let eventIndex = 0;
   const players = new Map<string, BumpPlayerStats>();
+  const playerSnapshots = new Map<string, BumpPlayerStats>();
   const teamZero = defaultBumpTeamStats();
   const teamOne = defaultBumpTeamStats();
+  let teamZeroSnapshot: BumpTeamStats = EMPTY_BUMP_TEAM_STATS;
+  let teamOneSnapshot: BumpTeamStats = EMPTY_BUMP_TEAM_STATS;
 
   return {
     applyFrame(frame: StatsFrame): void {
@@ -133,23 +121,45 @@ export function createBumpEventDerivedStatsAccumulator(timeline: MaterializedSta
       ) {
         const event = events[eventIndex] as BumpEvent;
         const initiatorKey = remoteIdKey(event.initiator);
-        const initiatorStats = players.get(initiatorKey) ?? defaultBumpPlayerStats();
-        players.set(initiatorKey, initiatorStats);
+        let initiatorStats = players.get(initiatorKey);
+        if (!initiatorStats) {
+          initiatorStats = defaultBumpPlayerStats();
+          players.set(initiatorKey, initiatorStats);
+        }
         recordBumpInflicted(initiatorStats, event);
+        playerSnapshots.set(initiatorKey, { ...initiatorStats });
 
         const victimKey = remoteIdKey(event.victim);
-        const victimStats = players.get(victimKey) ?? defaultBumpPlayerStats();
-        players.set(victimKey, victimStats);
+        let victimStats = players.get(victimKey);
+        if (!victimStats) {
+          victimStats = defaultBumpPlayerStats();
+          players.set(victimKey, victimStats);
+        }
         recordBumpTaken(victimStats, event);
+        playerSnapshots.set(victimKey, { ...victimStats });
 
-        recordBumpTeamStats(event.initiator_is_team_0 ? teamZero : teamOne, event);
+        if (event.initiator_is_team_0) {
+          recordBumpTeamStats(teamZero, event);
+          teamZeroSnapshot = { ...teamZero };
+        } else {
+          recordBumpTeamStats(teamOne, event);
+          teamOneSnapshot = { ...teamOne };
+        }
         eventIndex += 1;
       }
 
-      assignBumpTeamStats(frame.team_zero.bump, teamZero);
-      assignBumpTeamStats(frame.team_one.bump, teamOne);
-      for (const player of frame.players) {
-        assignBumpPlayerStats(player.bump, players.get(remoteIdKey(player.player_id)));
+      frame.team_zero.bump = teamZeroSnapshot;
+      frame.team_one.bump = teamOneSnapshot;
+      const framePlayers = frame.players;
+      if (playerSnapshots.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.bump = EMPTY_BUMP_PLAYER_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        player.bump = playerSnapshots.get(remoteIdKey(player.player_id)) ?? EMPTY_BUMP_PLAYER_STATS;
       }
     },
   };

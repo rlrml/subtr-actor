@@ -17,7 +17,7 @@ export interface ReplayProgressMessage {
 export interface ReplayDoneMessage {
   type: "done";
   rawBuffer: ArrayBuffer;
-  replayBuffer: ArrayBuffer;
+  replayBuffer?: ArrayBuffer;
 }
 
 export interface ReplayErrorMessage {

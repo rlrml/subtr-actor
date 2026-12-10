@@ -318,20 +318,12 @@ export class ActorManager {
     this.ballTimeline = timelines.ballTimeline || [];
     this.playerTimelineMap = timelines.playerTimelines || {};
 
-    // Create CORRECTED timelines for physics-sim mode
-    // This fixes time-shifted positions by extrapolating with velocity
-    this.ballTimelineCorrected = this._correctTimeShiftedPositions(this.ballTimeline);
-    this.playerTimelineMapCorrected = {};
-    Object.entries(this.playerTimelineMap).forEach(([name, timeline]) => {
-      this.playerTimelineMapCorrected[name] = this._correctTimeShiftedPositions(timeline);
-    });
-
-    // Create FILTERED timelines for time-shifted mode (removes bad frames)
-    this.ballTimelineFiltered = this._filterBadFrames(this.ballTimeline);
-    this.playerTimelineMapFiltered = {};
-    Object.entries(this.playerTimelineMap).forEach(([name, timeline]) => {
-      this.playerTimelineMapFiltered[name] = this._filterBadFrames(timeline);
-    });
+    // Corrected (physics-sim) and filtered (time-shifted) timelines are built
+    // lazily the first time those non-default debug interpolation modes run.
+    this.ballTimelineCorrected = null;
+    this.playerTimelineMapCorrected = null;
+    this.ballTimelineFiltered = null;
+    this.playerTimelineMapFiltered = null;
 
     // Create search index cache for faster binary search (fallback)
     this.timelineIndices = {
@@ -363,17 +355,34 @@ export class ActorManager {
     }
 
     this.interpolantsInitialized = true;
-    const filteredBallCount = this.ballTimeline.length - this.ballTimelineFiltered.length;
-    const correctedBallCount = this.ballTimelineCorrected._correctedCount || 0;
-    console.log(
-      `  Ball: ${this.ballTimeline.length} keyframes (${correctedBallCount} corrected, ${filteredBallCount} filtered)`,
-    );
+    console.log(`  Ball: ${this.ballTimeline.length} keyframes`);
     Object.entries(this.playerTimelineMap).forEach(([name, timeline]) => {
-      const correctedCount = this.playerTimelineMapCorrected[name]?._correctedCount || 0;
-      console.log(`  ${name}: ${timeline.length} keyframes (${correctedCount} corrected)`);
+      console.log(`  ${name}: ${timeline.length} keyframes`);
     });
     console.log(`  Replay duration: ${this.replayDuration.toFixed(2)}s`);
     console.log("[ActorManager] Animation system ready");
+  }
+
+  _ensureCorrectedTimelines() {
+    if (this.ballTimelineCorrected !== null && this.playerTimelineMapCorrected !== null) {
+      return;
+    }
+    this.ballTimelineCorrected = this._correctTimeShiftedPositions(this.ballTimeline);
+    this.playerTimelineMapCorrected = {};
+    Object.entries(this.playerTimelineMap).forEach(([name, timeline]) => {
+      this.playerTimelineMapCorrected[name] = this._correctTimeShiftedPositions(timeline);
+    });
+  }
+
+  _ensureFilteredTimelines() {
+    if (this.ballTimelineFiltered !== null && this.playerTimelineMapFiltered !== null) {
+      return;
+    }
+    this.ballTimelineFiltered = this._filterBadFrames(this.ballTimeline);
+    this.playerTimelineMapFiltered = {};
+    Object.entries(this.playerTimelineMap).forEach(([name, timeline]) => {
+      this.playerTimelineMapFiltered[name] = this._filterBadFrames(timeline);
+    });
   }
 
   /**
@@ -2024,10 +2033,9 @@ export class ActorManager {
     const dx = k1.position.x - k0.position.x;
     const dy = k1.position.y - k0.position.y;
     const dz = k1.position.z - k0.position.z;
-    const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
     // If distance > 2000 UU, it's a teleport
-    if (dist > 2000) {
+    if (dx * dx + dy * dy + dz * dz > 4000000) {
       if (k0.sleeping) {
         return null; // Ball is destroyed, hide it
       }
@@ -2164,6 +2172,7 @@ export class ActorManager {
         // 2. Using Hermite splines with RL gravity
 
         // Use corrected timeline for physics-sim mode
+        this._ensureCorrectedTimelines();
         const correctedTimeline = this.ballTimelineCorrected;
         if (correctedTimeline && correctedTimeline.length >= 2) {
           const correctedIdx = this._findKeyframeIndex(
@@ -2207,6 +2216,7 @@ export class ActorManager {
         // This avoids the acc/decel artifacts from time-shifted positions
 
         // Use the filtered timeline instead of raw timeline
+        this._ensureFilteredTimelines();
         const filteredTimeline = this.ballTimelineFiltered;
         if (!filteredTimeline || filteredTimeline.length < 2) {
           // Fallback to lerp if no filtered timeline
@@ -2531,6 +2541,7 @@ export class ActorManager {
         // Produces smooth curves respecting velocity
 
         // Use corrected timeline for physics-sim mode
+        this._ensureCorrectedTimelines();
         const correctedTimelinePlayer = this.playerTimelineMapCorrected[playerName];
         if (correctedTimelinePlayer && correctedTimelinePlayer.length >= 2) {
           const correctedIdxPlayer = this._findKeyframeIndex(
@@ -2568,6 +2579,7 @@ export class ActorManager {
 
       case "time-shifted": {
         // Time-shifted: Uses PRE-FILTERED timeline (bad frames already removed)
+        this._ensureFilteredTimelines();
         const filteredTimeline = this.playerTimelineMapFiltered[playerName];
         if (!filteredTimeline || filteredTimeline.length < 2) {
           pos = {
@@ -2909,42 +2921,57 @@ export class ActorManager {
         this.ballIndicator.visible = ball.visible;
       }
 
-      // Update vertical line
+      // Update vertical line in place without reallocating a Float32Array / BufferAttribute per frame
       if (this.ballVerticalLine) {
         const groundY = 2;
-        const linePositions = new Float32Array([
-          ball.position.x,
-          groundY,
-          ball.position.z,
-          ball.position.x,
-          ball.position.y,
-          ball.position.z,
-        ]);
-        this.ballVerticalLine.geometry.setAttribute(
-          "position",
-          new THREE.BufferAttribute(linePositions, 3),
-        );
-        this.ballVerticalLine.geometry.attributes.position.needsUpdate = true;
+        const posAttr = this.ballVerticalLine.geometry.getAttribute("position");
+        if (posAttr && posAttr.array.length >= 6) {
+          const arr = posAttr.array;
+          arr[0] = ball.position.x;
+          arr[1] = groundY;
+          arr[2] = ball.position.z;
+          arr[3] = ball.position.x;
+          arr[4] = ball.position.y;
+          arr[5] = ball.position.z;
+          posAttr.needsUpdate = true;
+        } else {
+          const linePositions = new Float32Array([
+            ball.position.x,
+            groundY,
+            ball.position.z,
+            ball.position.x,
+            ball.position.y,
+            ball.position.z,
+          ]);
+          this.ballVerticalLine.geometry.setAttribute(
+            "position",
+            new THREE.BufferAttribute(linePositions, 3),
+          );
+        }
         this.ballVerticalLine.visible = ball.visible;
       }
 
       // Update ball trail
       if (ball.userData.velocity && ball.visible) {
         let closestCarTeam = this.lastBallTouchTeam;
-        let minDistance = this.BALL_TOUCH_DISTANCE;
+        const touchDistSq = this.BALL_TOUCH_DISTANCE * this.BALL_TOUCH_DISTANCE;
+        let minDistanceSq = touchDistSq;
 
-        Object.keys(this.actors).forEach((actorId) => {
-          const actor = this.actors[actorId];
+        const players = player.getAllPlayers();
+        for (let i = 0; i < players.length; i++) {
+          const carId = this.playerNameToCarActorId[players[i].name];
+          if (!carId) continue;
+          const actor = this.actors[carId];
           if (actor && actor.userData.isCar && actor.userData.playerId) {
-            const distance = ball.position.distanceTo(actor.position);
-            if (distance < minDistance) {
-              minDistance = distance;
+            const distSq = ball.position.distanceToSquared(actor.position);
+            if (distSq < minDistanceSq) {
+              minDistanceSq = distSq;
               closestCarTeam = actor.userData.team || 0;
             }
           }
-        });
+        }
 
-        if (minDistance < this.BALL_TOUCH_DISTANCE) {
+        if (minDistanceSq < touchDistSq) {
           this.lastBallTouchTeam = closestCarTeam;
         }
 
@@ -2957,12 +2984,14 @@ export class ActorManager {
     }
 
     // Update cars
-    player.getAllPlayers().forEach((playerEntity) => {
+    const allPlayers = player.getAllPlayers();
+    for (let i = 0; i < allPlayers.length; i++) {
+      const playerEntity = allPlayers[i];
       const carId = this.playerNameToCarActorId[playerEntity.name];
-      if (!carId) return;
+      if (!carId) continue;
 
       const mesh = this.actors[carId];
-      if (!mesh) return;
+      if (!mesh) continue;
 
       const playerName = playerEntity.name;
 
@@ -3007,9 +3036,9 @@ export class ActorManager {
       mesh.userData.steer = playerEntity.steer || 0;
 
       // Visibility
-      const hasValidPosition = mesh.position.length() > 0.1;
+      const hasValidPosition = mesh.position.lengthSq() > 0.01;
       mesh.visible = playerEntity.isVisible && hasValidPosition && !mesh.userData.sleeping;
-    });
+    }
 
     // Fire goal explosions as playback reaches them (and hide the ball inside
     // the blast during the celebration window).
@@ -3794,13 +3823,13 @@ export class ActorManager {
       this._previousCarPositions = new Map();
     }
 
-    Object.keys(this.actors).forEach((actorId) => {
+    for (const actorId in this.actors) {
       const mesh = this.actors[actorId];
 
       // Only process car models with wheels (FBX or GLB with wheel sockets)
-      if (!mesh || !mesh.userData.isCar) return;
-      if (!mesh.userData.isFBXModel && !mesh.userData.hasWheelSockets) return;
-      if (!mesh.userData.wheels || mesh.userData.wheels.length === 0) return;
+      if (!mesh || !mesh.userData.isCar) continue;
+      if (!mesh.userData.isFBXModel && !mesh.userData.hasWheelSockets) continue;
+      if (!mesh.userData.wheels || mesh.userData.wheels.length === 0) continue;
 
       // Get current position
       const currentPos = mesh.position;
@@ -3812,15 +3841,14 @@ export class ActorManager {
         this._previousCarPositions.set(actorId, prevPos);
       }
 
-      // Calculate position delta (distance traveled this frame)
-      const deltaPos = new THREE.Vector3().subVectors(currentPos, prevPos);
-      const distanceTraveled = deltaPos.length();
+      // Calculate position delta (distance traveled this frame) without allocating
+      const distanceTraveled = currentPos.distanceTo(prevPos);
 
-      // Store current position for next frame
-      this._previousCarPositions.set(actorId, currentPos.clone());
+      // Update stored previous position in place for next frame
+      prevPos.copy(currentPos);
 
       // Skip if car hasn't moved
-      if (distanceTraveled < 0.01) return;
+      if (distanceTraveled < 0.01) continue;
 
       // Simple approach: wheels always rotate forward
       // In Rocket League, reversing is rare and brief, so this is visually acceptable
@@ -3871,7 +3899,7 @@ export class ActorManager {
           }
         }
       });
-    });
+    }
   }
 
   /**

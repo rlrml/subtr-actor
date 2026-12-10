@@ -154,17 +154,37 @@ async function loadReplayFromBytesWithWorker(
 
       cleanup();
       try {
-        notifyProgress(options.onProgress, { stage: "decoding-replay", progress: 0 });
-        await waitForNextPaint();
         const decoder = new TextDecoder();
-        const raw = JSON.parse(
-          decoder.decode(new Uint8Array(message.rawBuffer)),
-        ) as RawReplayFramesData;
-        notifyProgress(options.onProgress, { stage: "decoding-replay", progress: 0.5 });
-        const replay = JSON.parse(
-          decoder.decode(new Uint8Array(message.replayBuffer)),
-        ) as ReplayLoadResult["replay"];
-        notifyProgress(options.onProgress, { stage: "decoding-replay", progress: 1 });
+        let raw: RawReplayFramesData;
+        let replay: ReplayLoadResult["replay"];
+        if (message.replayBuffer) {
+          notifyProgress(options.onProgress, { stage: "decoding-replay", progress: 0 });
+          await waitForNextPaint();
+          raw = JSON.parse(
+            decoder.decode(new Uint8Array(message.rawBuffer)),
+          ) as RawReplayFramesData;
+          notifyProgress(options.onProgress, { stage: "decoding-replay", progress: 0.5 });
+          replay = JSON.parse(
+            decoder.decode(new Uint8Array(message.replayBuffer)),
+          ) as ReplayLoadResult["replay"];
+          notifyProgress(options.onProgress, { stage: "decoding-replay", progress: 1 });
+        } else {
+          notifyProgress(options.onProgress, { stage: "normalizing", progress: 0 });
+          await waitForNextPaint();
+          raw = JSON.parse(
+            decoder.decode(new Uint8Array(message.rawBuffer)),
+          ) as RawReplayFramesData;
+          replay = await normalizeReplayDataAsync(raw, {
+            motionSmoothing: options.motionSmoothing,
+            smoothingBlendFactor: options.smoothingBlendFactor,
+            smoothingAnchorInterval: options.smoothingAnchorInterval,
+            progressReportMinDelta: 0.1,
+            onProgress(progress) {
+              notifyProgress(options.onProgress, { stage: "normalizing", progress });
+            },
+          });
+          notifyProgress(options.onProgress, { stage: "decoding-replay", progress: 1 });
+        }
         succeed({
           raw,
           replay,

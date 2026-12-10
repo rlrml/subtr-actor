@@ -1,19 +1,36 @@
 import type { BallHalfEvent } from "./generated/BallHalfEvent.ts";
 import type { BallThirdEvent } from "./generated/BallThirdEvent.ts";
+import type { LabeledFloatSumEntry } from "./generated/LabeledFloatSumEntry.ts";
 import type { LabeledFloatSums } from "./generated/LabeledFloatSums.ts";
 import type { PossessionEvent } from "./generated/PossessionEvent.ts";
 import type { PossessionTeamStats } from "./generated/PossessionTeamStats.ts";
 import type { StatLabel } from "./generated/StatLabel.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
-import { addF32, addLabeledFloatSum, f32 } from "./derivationUtils.ts";
+import {
+  addF32,
+  cloneLabeledFloatSums,
+  compareStatLabels,
+  f32,
+  sortStatLabels,
+} from "./derivationUtils.ts";
+
+interface IndexedLabeledSums {
+  sums: LabeledFloatSums;
+  byKey: Map<string, LabeledFloatSumEntry>;
+}
 
 interface RawPossessionStats {
   tracked_time: number;
   team_zero_time: number;
   team_one_time: number;
   neutral_time: number;
-  labeled_time: LabeledFloatSums;
+  teamZeroLabeled: IndexedLabeledSums;
+  teamOneLabeled: IndexedLabeledSums;
+  version: number;
+  cachedSnapshotVersion: number;
+  cachedTeamZeroStats: PossessionTeamStats;
+  cachedTeamOneStats: PossessionTeamStats;
 }
 
 interface PossessionState {
@@ -23,22 +40,25 @@ interface PossessionState {
   fieldHalf: string | null;
 }
 
+const EMPTY_POSSESSION_TEAM_STATS: PossessionTeamStats = {
+  tracked_time: 0,
+  possession_time: 0,
+  opponent_possession_time: 0,
+  neutral_time: 0,
+};
+
 function defaultRawPossessionStats(): RawPossessionStats {
   return {
     tracked_time: 0,
     team_zero_time: 0,
     team_one_time: 0,
     neutral_time: 0,
-    labeled_time: { entries: [] },
-  };
-}
-
-function defaultPossessionTeamStats(): PossessionTeamStats {
-  return {
-    tracked_time: 0,
-    possession_time: 0,
-    opponent_possession_time: 0,
-    neutral_time: 0,
+    teamZeroLabeled: { sums: { entries: [] }, byKey: new Map() },
+    teamOneLabeled: { sums: { entries: [] }, byKey: new Map() },
+    version: 0,
+    cachedSnapshotVersion: 0,
+    cachedTeamZeroStats: EMPTY_POSSESSION_TEAM_STATS,
+    cachedTeamOneStats: EMPTY_POSSESSION_TEAM_STATS,
   };
 }
 
@@ -83,25 +103,37 @@ function relativePossessionLabel(label: StatLabel, isTeamZero: boolean): StatLab
   return { ...label };
 }
 
-function possessionTeamStats(raw: RawPossessionStats, isTeamZero: boolean): PossessionTeamStats {
-  const labeled_time: LabeledFloatSums = { entries: [] };
-  for (const entry of raw.labeled_time.entries) {
-    addLabeledFloatSum(
-      labeled_time,
-      entry.labels.map((label) => relativePossessionLabel(label, isTeamZero)),
-      entry.value,
+function addIndexedRelativePossessionTime(
+  indexed: IndexedLabeledSums,
+  cacheKey: string,
+  state: PossessionState,
+  isTeamZero: boolean,
+  dt: number,
+): void {
+  const existing = indexed.byKey.get(cacheKey);
+  if (existing) {
+    existing.value = addF32(existing.value, dt);
+    return;
+  }
+
+  const rawLabels: StatLabel[] = [
+    relativePossessionLabel({ key: "possession_state", value: state.possessionState }, isTeamZero),
+  ];
+  if (state.fieldThird != null) {
+    rawLabels.push(
+      relativePossessionLabel({ key: "field_third", value: state.fieldThird }, isTeamZero),
     );
   }
-  const stats: PossessionTeamStats = {
-    tracked_time: raw.tracked_time,
-    possession_time: isTeamZero ? raw.team_zero_time : raw.team_one_time,
-    opponent_possession_time: isTeamZero ? raw.team_one_time : raw.team_zero_time,
-    neutral_time: raw.neutral_time,
-  };
-  if (labeled_time.entries.length > 0) {
-    stats.labeled_time = labeled_time;
+  if (state.fieldHalf != null) {
+    rawLabels.push(
+      relativePossessionLabel({ key: "field_half", value: state.fieldHalf }, isTeamZero),
+    );
   }
-  return stats;
+  const labels = sortStatLabels(rawLabels);
+  const entry: LabeledFloatSumEntry = { labels, value: f32(dt) };
+  indexed.byKey.set(cacheKey, entry);
+  indexed.sums.entries.push(entry);
+  indexed.sums.entries.sort((left, right) => compareStatLabels(left.labels, right.labels));
 }
 
 function applyPossessionEvent(state: PossessionState, event: PossessionEvent): void {
@@ -128,25 +160,40 @@ function accumulatePossessionFrame(
     raw.neutral_time = addF32(raw.neutral_time, dt);
   }
 
-  const labels: StatLabel[] = [{ key: "possession_state", value: state.possessionState }];
-  if (state.fieldThird != null) {
-    labels.push({ key: "field_third", value: state.fieldThird });
-  }
-  if (state.fieldHalf != null) {
-    labels.push({ key: "field_half", value: state.fieldHalf });
-  }
-  addLabeledFloatSum(raw.labeled_time, labels, dt);
+  const cacheKey = `${state.possessionState}|${state.fieldThird ?? ""}|${state.fieldHalf ?? ""}`;
+  addIndexedRelativePossessionTime(raw.teamZeroLabeled, cacheKey, state, true, dt);
+  addIndexedRelativePossessionTime(raw.teamOneLabeled, cacheKey, state, false, dt);
+  raw.version += 1;
 }
 
-function assignPossessionStats(
-  target: PossessionTeamStats,
-  source: PossessionTeamStats | undefined,
-): void {
-  const resolved = source ?? defaultPossessionTeamStats();
-  Object.assign(target, resolved);
-  if (!resolved.labeled_time?.entries.length) {
-    delete target.labeled_time;
+function assignPossessionStatsFromRaw(raw: RawPossessionStats, frame: StatsFrame): void {
+  if (raw.cachedSnapshotVersion !== raw.version) {
+    raw.cachedSnapshotVersion = raw.version;
+    const teamZeroStats: PossessionTeamStats = {
+      tracked_time: raw.tracked_time,
+      possession_time: raw.team_zero_time,
+      opponent_possession_time: raw.team_one_time,
+      neutral_time: raw.neutral_time,
+    };
+    if (raw.teamZeroLabeled.sums.entries.length > 0) {
+      teamZeroStats.labeled_time = cloneLabeledFloatSums(raw.teamZeroLabeled.sums);
+    }
+    raw.cachedTeamZeroStats = teamZeroStats;
+
+    const teamOneStats: PossessionTeamStats = {
+      tracked_time: raw.tracked_time,
+      possession_time: raw.team_one_time,
+      opponent_possession_time: raw.team_zero_time,
+      neutral_time: raw.neutral_time,
+    };
+    if (raw.teamOneLabeled.sums.entries.length > 0) {
+      teamOneStats.labeled_time = cloneLabeledFloatSums(raw.teamOneLabeled.sums);
+    }
+    raw.cachedTeamOneStats = teamOneStats;
   }
+
+  frame.team_zero.possession = raw.cachedTeamZeroStats;
+  frame.team_one.possession = raw.cachedTeamOneStats;
 }
 
 export function applyPossessionEventDerivedStats(
@@ -230,8 +277,7 @@ export function createPossessionEventDerivedStatsAccumulator(timeline: Materiali
       }
 
       accumulatePossessionFrame(raw, state, frame);
-      assignPossessionStats(frame.team_zero.possession, possessionTeamStats(raw, true));
-      assignPossessionStats(frame.team_one.possession, possessionTeamStats(raw, false));
+      assignPossessionStatsFromRaw(raw, frame);
     },
   };
 }

@@ -1293,14 +1293,17 @@ export class ReplayPlayer extends EventTarget {
     this.sceneManager.updateSkyboxAnimation(this.playing ? dt * this.speed : 0);
     this.controls.update();
 
-    if (this.beforeRenderCallbacks.length > 0) {
-      const info = this.computeFrameRenderInfo();
+    const frameInfo =
+      this.beforeRenderCallbacks.length > 0 || this.plugins.length > 0
+        ? this.computeFrameRenderInfo()
+        : null;
+    if (this.beforeRenderCallbacks.length > 0 && frameInfo) {
       for (const callback of [...this.beforeRenderCallbacks]) {
-        callback(info);
+        callback(frameInfo);
       }
     }
-    if (this.plugins.length > 0) {
-      const renderContext = this.createRenderContext();
+    if (this.plugins.length > 0 && frameInfo) {
+      const renderContext = this.createRenderContext(frameInfo);
       for (const entry of this.plugins) {
         if (entry.active) entry.plugin.beforeRender?.(renderContext);
       }
@@ -1464,6 +1467,7 @@ export class ReplayPlayer extends EventTarget {
     const player: ReplayPlayer = this;
     // Stand-in until the ball actor spawns (ReplayScene.ballMesh is non-null).
     const fallbackBallMesh = new THREE.Mesh();
+    const cachedPlayerMeshes = new Map<string, THREE.Object3D>();
     return {
       get scene() {
         return player.scene;
@@ -1484,15 +1488,32 @@ export class ReplayPlayer extends EventTarget {
         const ball = am.ballActorId != null ? am.actors[am.ballActorId] : null;
         return (ball as THREE.Mesh) ?? fallbackBallMesh;
       },
-      // Car Object3Ds keyed by stable player id, rebuilt per access.
+      // Car Object3Ds keyed by stable player id, synced in place when actors change.
       get playerMeshes(): Map<string, THREE.Object3D> {
-        const map = new Map<string, THREE.Object3D>();
-        for (const info of player.adapter.playerList) {
+        const list = player.adapter.playerList;
+        let expectedSize = 0;
+        let dirty = false;
+        for (let i = 0; i < list.length; i += 1) {
+          const info = list[i]!;
           const actorId = am.playerNameToCarActorId[info.name];
           const mesh = actorId != null ? am.actors[actorId] : undefined;
-          if (mesh) map.set(info.id, mesh);
+          if (mesh) {
+            expectedSize += 1;
+            if (cachedPlayerMeshes.get(info.id) !== mesh) {
+              dirty = true;
+            }
+          }
         }
-        return map;
+        if (dirty || cachedPlayerMeshes.size !== expectedSize) {
+          cachedPlayerMeshes.clear();
+          for (let i = 0; i < list.length; i += 1) {
+            const info = list[i]!;
+            const actorId = am.playerNameToCarActorId[info.name];
+            const mesh = actorId != null ? am.actors[actorId] : undefined;
+            if (mesh) cachedPlayerMeshes.set(info.id, mesh);
+          }
+        }
+        return cachedPlayerMeshes;
       },
       // Schematic-player internals with no counterpart in this renderer.
       playerBodyMeshes: new Map(),
@@ -1520,7 +1541,7 @@ export class ReplayPlayer extends EventTarget {
     return { ...this.createPluginContext(), state };
   }
 
-  private createRenderContext(): PlayerRenderContext {
+  private createRenderContext(frameInfo?: FrameRenderInfo): PlayerRenderContext {
     // ActorManager is untyped JS; view the two lookup tables we read with types.
     const am = this.actorManager as unknown as {
       ballActorId: string | number | null;
@@ -1535,9 +1556,12 @@ export class ReplayPlayer extends EventTarget {
       visible: ball.visible,
       object3d: am.ballActorId != null ? (am.actors[am.ballActorId] ?? null) : null,
     };
-    const cars: CarRenderState[] = this.adapter.getAllPlayers().map((entity) => {
+    const allPlayers = this.adapter.getAllPlayers();
+    const cars = new Array<CarRenderState>(allPlayers.length);
+    for (let i = 0; i < allPlayers.length; i += 1) {
+      const entity = allPlayers[i]!;
       const carActorId = am.playerNameToCarActorId[entity.name];
-      return {
+      cars[i] = {
         id: entity.id,
         name: entity.name,
         team: entity.team,
@@ -1551,10 +1575,10 @@ export class ReplayPlayer extends EventTarget {
         visible: entity.isVisible,
         object3d: carActorId != null ? (am.actors[carActorId] ?? null) : null,
       };
-    });
+    }
     return {
       ...this.createPluginContext(),
-      ...this.computeFrameRenderInfo(),
+      ...(frameInfo ?? this.computeFrameRenderInfo()),
       state: this.getState(),
       time: this.currentTime,
       ball: ballState,

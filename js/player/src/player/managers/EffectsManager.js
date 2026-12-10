@@ -2002,6 +2002,9 @@ class BoostTrail {
     this.points = new THREE.Points(geometry, material);
     this.points.frustumCulled = false; // Disable frustum culling since particles move dynamically
     this.nextParticleIndex = 0;
+    this.activeCount = 0;
+    this._rearOffset = new THREE.Vector3();
+    this._backwardDir = new THREE.Vector3();
   }
 
   setActive(active) {
@@ -2016,50 +2019,44 @@ class BoostTrail {
     const baseEmit = Math.floor(Math.random() * 3) + 3;
     const emitCount = Math.max(1, Math.round(baseEmit * playbackSpeed));
 
-    for (let i = 0; i < emitCount; i++) {
-      const particle = this.particles[this.nextParticleIndex];
-      const positions = this.geometry.attributes.position.array;
-      const alphas = this.geometry.attributes.alpha.array;
-      const sizes = this.geometry.attributes.size.array;
-      const colors = this.geometry.attributes.color.array;
-      const idx = this.nextParticleIndex;
+    const positions = this.geometry.attributes.position.array;
+    const alphas = this.geometry.attributes.alpha.array;
+    const sizes = this.geometry.attributes.size.array;
+    const colors = this.geometry.attributes.color.array;
 
-      // Position particles at rear of car (in UU)
-      const rearOffset = new THREE.Vector3(-55, 0, 0); // Rear of car in local space
-      rearOffset.applyQuaternion(rotation);
+    // Rear offset & backward unit direction depend only on car rotation — compute once per emit()
+    const rearOffset = this._rearOffset.set(-55, 0, 0).applyQuaternion(rotation);
+    const backwardDir = this._backwardDir.set(-1, 0, 0).applyQuaternion(rotation);
+    const basePosX = position.x + rearOffset.x;
+    const basePosY = position.y + rearOffset.y;
+    const basePosZ = position.z + rearOffset.z;
+    const inheritVelX = velocity.x * 0.2;
+    const inheritVelY = velocity.y * 0.2;
+    const inheritVelZ = velocity.z * 0.2;
+
+    for (let i = 0; i < emitCount; i++) {
+      const idx = this.nextParticleIndex;
+      const particle = this.particles[idx];
 
       // Tighter spread for more focused flame (in UU)
-      const spread = new THREE.Vector3(
-        (Math.random() - 0.5) * 10,
-        (Math.random() - 0.5) * 15,
-        (Math.random() - 0.5) * 15,
-      );
+      positions[idx * 3] = basePosX + (Math.random() - 0.5) * 10;
+      positions[idx * 3 + 1] = basePosY + (Math.random() - 0.5) * 15;
+      positions[idx * 3 + 2] = basePosZ + (Math.random() - 0.5) * 15;
 
-      const startPos = position.clone().add(rearOffset).add(spread);
-      positions[idx * 3] = startPos.x;
-      positions[idx * 3 + 1] = startPos.y;
-      positions[idx * 3 + 2] = startPos.z;
-
-      // Velocity: opposite to car direction + inherit some car velocity (in UU)
-      const backwardDir = new THREE.Vector3(-1, 0, 0);
-      backwardDir.applyQuaternion(rotation);
-      backwardDir.multiplyScalar(150 + Math.random() * 80); // Slightly slower for denser look
-
-      particle.velocity.copy(backwardDir);
-      particle.velocity.add(velocity.clone().multiplyScalar(0.2)); // Inherit 20% of car velocity
-
-      // Less turbulence for more cohesive flame (in UU)
-      particle.velocity.add(
-        new THREE.Vector3(
-          (Math.random() - 0.5) * 30,
-          (Math.random() - 0.5) * 30,
-          (Math.random() - 0.5) * 30,
-        ),
+      // Velocity: opposite to car direction + inherit 20% of car velocity + light turbulence
+      const speed = 150 + Math.random() * 80;
+      particle.velocity.set(
+        backwardDir.x * speed + inheritVelX + (Math.random() - 0.5) * 30,
+        backwardDir.y * speed + inheritVelY + (Math.random() - 0.5) * 30,
+        backwardDir.z * speed + inheritVelZ + (Math.random() - 0.5) * 30,
       );
 
       particle.life = 0;
       particle.maxLife = 0.3 + Math.random() * 0.3; // Shorter life (0.3-0.6s) for tighter flame
-      particle.active = true;
+      if (!particle.active) {
+        particle.active = true;
+        this.activeCount += 1;
+      }
 
       // Start with high alpha and larger size (intense at exhaust)
       alphas[idx] = 1.0;
@@ -2081,6 +2078,8 @@ class BoostTrail {
   }
 
   update(delta) {
+    if (this.activeCount === 0) return;
+
     const positions = this.geometry.attributes.position.array;
     const alphas = this.geometry.attributes.alpha.array;
     const sizes = this.geometry.attributes.size.array;
@@ -2094,6 +2093,7 @@ class BoostTrail {
 
       if (particle.life >= particle.maxLife) {
         particle.active = false;
+        this.activeCount -= 1;
         alphas[i] = 0;
         sizes[i] = 0;
         continue;
@@ -2795,6 +2795,13 @@ class SupersonicTrailV2 {
 
     // Track if we were grounded last frame (to detect landing)
     this.wasGrounded = true;
+
+    // Reusable scratch vectors for emit() and isGrounded()
+    this._leftOffset = new THREE.Vector3();
+    this._rightOffset = new THREE.Vector3();
+    this._leftPos = new THREE.Vector3();
+    this._rightPos = new THREE.Vector3();
+    this._groundResult = { grounded: false, surface: null, normalX: 0, normalZ: 0 };
   }
 
   setTeam(team) {
@@ -2827,22 +2834,35 @@ class SupersonicTrailV2 {
   isGrounded(position) {
     const threshold = this.groundedThreshold;
     const bounds = this.arenaBounds;
+    const result = this._groundResult;
+    result.normalX = 0;
+    result.normalZ = 0;
 
     if (position.y < threshold) {
-      return { grounded: true, surface: "floor", normal: new THREE.Vector3(0, 1, 0) };
+      result.grounded = true;
+      result.surface = "floor";
+      return result;
     }
     if (position.y > bounds.ceiling - threshold) {
-      return { grounded: true, surface: "ceiling", normal: new THREE.Vector3(0, -1, 0) };
+      result.grounded = true;
+      result.surface = "ceiling";
+      return result;
     }
     if (Math.abs(position.x) > bounds.wallX - threshold) {
-      const normalX = position.x > 0 ? -1 : 1;
-      return { grounded: true, surface: "wall", normal: new THREE.Vector3(normalX, 0, 0) };
+      result.grounded = true;
+      result.surface = "wall";
+      result.normalX = position.x > 0 ? -1 : 1;
+      return result;
     }
     if (Math.abs(position.z) > bounds.wallZ - threshold) {
-      const normalZ = position.z > 0 ? -1 : 1;
-      return { grounded: true, surface: "wall", normal: new THREE.Vector3(0, 0, normalZ) };
+      result.grounded = true;
+      result.surface = "wall";
+      result.normalZ = position.z > 0 ? -1 : 1;
+      return result;
     }
-    return { grounded: false, surface: null, normal: null };
+    result.grounded = false;
+    result.surface = null;
+    return result;
   }
 
   emit(position, rotation, velocity) {
@@ -2883,14 +2903,11 @@ class SupersonicTrailV2 {
     // X: -30 = behind car center (toward rear wheels)
     // Y: 5 = slightly above ground
     // Z: ±40 = lateral offset (positive = left, negative = right)
-    const leftOffset = new THREE.Vector3(-30, 5, 40);
-    const rightOffset = new THREE.Vector3(-30, 5, -40);
+    const leftOffset = this._leftOffset.set(-30, 5, 40).applyQuaternion(rotation);
+    const rightOffset = this._rightOffset.set(-30, 5, -40).applyQuaternion(rotation);
 
-    leftOffset.applyQuaternion(rotation);
-    rightOffset.applyQuaternion(rotation);
-
-    const leftPos = position.clone().add(leftOffset);
-    const rightPos = position.clone().add(rightOffset);
+    const leftPos = this._leftPos.copy(position).add(leftOffset);
+    const rightPos = this._rightPos.copy(position).add(rightOffset);
 
     // Snap to surface (in UU)
     const snapOffset = 2;
@@ -2901,16 +2918,16 @@ class SupersonicTrailV2 {
       leftPos.y = this.arenaBounds.ceiling - snapOffset;
       rightPos.y = this.arenaBounds.ceiling - snapOffset;
     } else if (groundCheck.surface === "wall") {
-      if (groundCheck.normal.x !== 0) {
+      if (groundCheck.normalX !== 0) {
         const wallX =
-          groundCheck.normal.x > 0
+          groundCheck.normalX > 0
             ? -this.arenaBounds.wallX + snapOffset
             : this.arenaBounds.wallX - snapOffset;
         leftPos.x = wallX;
         rightPos.x = wallX;
-      } else if (groundCheck.normal.z !== 0) {
+      } else if (groundCheck.normalZ !== 0) {
         const wallZ =
-          groundCheck.normal.z > 0
+          groundCheck.normalZ > 0
             ? -this.arenaBounds.wallZ + snapOffset
             : this.arenaBounds.wallZ - snapOffset;
         leftPos.z = wallZ;

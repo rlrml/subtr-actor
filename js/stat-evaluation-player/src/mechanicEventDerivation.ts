@@ -66,6 +66,9 @@ interface QualityMechanicAccumulator {
   bestQuality: number;
   cumulativeQuality: number;
   labeledCounts: LabeledCounts;
+  labeledCountsVersion: number;
+  labeledCountsSnapshotVersion: number;
+  labeledCountsSnapshot: LabeledCounts | undefined;
 }
 
 function createQualityMechanicAccumulator(): QualityMechanicAccumulator {
@@ -80,7 +83,23 @@ function createQualityMechanicAccumulator(): QualityMechanicAccumulator {
     bestQuality: 0,
     cumulativeQuality: 0,
     labeledCounts: { entries: [] },
+    labeledCountsVersion: 0,
+    labeledCountsSnapshotVersion: -1,
+    labeledCountsSnapshot: undefined,
   };
+}
+
+function getLabeledCountsSnapshot(
+  accumulator: QualityMechanicAccumulator | undefined,
+): LabeledCounts | undefined {
+  if (!accumulator || accumulator.labeledCounts.entries.length === 0) {
+    return undefined;
+  }
+  if (accumulator.labeledCountsSnapshotVersion !== accumulator.labeledCountsVersion) {
+    accumulator.labeledCountsSnapshot = cloneLabeledCounts(accumulator.labeledCounts);
+    accumulator.labeledCountsSnapshotVersion = accumulator.labeledCountsVersion;
+  }
+  return accumulator.labeledCountsSnapshot;
 }
 
 function confidenceBandLabel(confidence: number, highConfidenceThreshold: number): StatLabel {
@@ -108,6 +127,7 @@ function applyQualityMechanicEvent(
   incrementLabeledCount(accumulator.labeledCounts, [
     confidenceBandLabel(event.confidence, highConfidenceThreshold),
   ]);
+  accumulator.labeledCountsVersion += 1;
   accumulator.lastTime = event.time;
   accumulator.lastFrame = event.frame;
   accumulator.lastResolvedTime = resolvedTime;
@@ -242,6 +262,7 @@ function applySpeedFlipEvent(accumulator: SpeedFlipAccumulator, event: SpeedFlip
     { key: "boost_mode", value: boostMode },
     { key: "primary_flaw", value: primaryFlaw },
   ]);
+  accumulator.labeledCountsVersion += 1;
   accumulator.lastTime = event.time;
   accumulator.lastFrame = event.frame;
   accumulator.lastResolvedTime = event.resolved_time;
@@ -349,160 +370,111 @@ function applySpeedFlipEvent(accumulator: SpeedFlipAccumulator, event: SpeedFlip
   }
 }
 
-function applySpeedFlipStats(
-  stats: SpeedFlipStats,
+function buildSpeedFlipStats(
   accumulator: SpeedFlipAccumulator | undefined,
   frame: StatsFrame,
   isLastPlayer: boolean,
-): void {
-  stats.count = accumulator?.count ?? 0;
-  stats.high_confidence_count = accumulator?.highConfidenceCount ?? 0;
-  stats.is_last_speed_flip = isLastPlayer;
-  stats.last_speed_flip_time = accumulator?.lastTime ?? null;
-  stats.last_speed_flip_frame = accumulator?.lastFrame ?? null;
-  stats.time_since_last_speed_flip = timeSinceLast(accumulator, frame);
-  stats.frames_since_last_speed_flip = framesSinceLast(accumulator, frame);
-  stats.last_quality = accumulator?.lastQuality ?? null;
-  stats.best_quality = accumulator?.bestQuality ?? 0;
-  stats.cumulative_quality = accumulator?.cumulativeQuality ?? 0;
-  stats.clean_count = accumulator?.cleanCount ?? 0;
-  stats.elite_quality_count = accumulator?.eliteQualityCount ?? 0;
-  stats.solid_quality_count = accumulator?.solidQualityCount ?? 0;
-  stats.rough_quality_count = accumulator?.roughQualityCount ?? 0;
-  stats.boosted_count = accumulator?.boostedCount ?? 0;
-  stats.boostless_count = accumulator?.boostlessCount ?? 0;
-  stats.kickoff_count = accumulator?.kickoffCount ?? 0;
-  stats.supersonic_count = accumulator?.supersonicCount ?? 0;
-  stats.nose_scrape_count = accumulator?.noseScrapeCount ?? 0;
-  stats.last_cancel_onset_ms = accumulator?.lastCancelOnsetMs ?? null;
-  stats.best_cancel_onset_ms = accumulator?.bestCancelOnsetMs ?? null;
-  stats.cumulative_cancel_onset_ms = accumulator?.cumulativeCancelOnsetMs ?? 0;
-  stats.cancel_onset_sample_count = accumulator?.cancelOnsetSampleCount ?? 0;
-  stats.last_dodge_angle_degrees = accumulator?.lastDodgeAngleDegrees ?? null;
-  stats.cumulative_dodge_angle_degrees = accumulator?.cumulativeDodgeAngleDegrees ?? 0;
-  stats.dodge_angle_sample_count = accumulator?.dodgeAngleSampleCount ?? 0;
-  stats.quality_sample_count = accumulator?.qualitySampleCount ?? 0;
-  stats.cumulative_cancel_timing_score = accumulator?.cumulativeCancelTimingScore ?? 0;
-  stats.cumulative_cancel_hold_score = accumulator?.cumulativeCancelHoldScore ?? 0;
-  stats.cumulative_dodge_angle_score = accumulator?.cumulativeDodgeAngleScore ?? 0;
-  stats.cumulative_jump_crispness_score = accumulator?.cumulativeJumpCrispnessScore ?? 0;
-  stats.cumulative_recovery_score = accumulator?.cumulativeRecoveryScore ?? 0;
-  stats.cumulative_boost_efficiency_score = accumulator?.cumulativeBoostEfficiencyScore ?? 0;
-  stats.boost_efficiency_sample_count = accumulator?.boostEfficiencySampleCount ?? 0;
-  stats.cumulative_pre_turn_angle_degrees = accumulator?.cumulativePreTurnAngleDegrees ?? 0;
-  stats.cumulative_max_height = accumulator?.cumulativeMaxHeight ?? 0;
-  stats.cumulative_first_jump_delay_seconds = accumulator?.cumulativeFirstJumpDelaySeconds ?? 0;
-  stats.first_jump_delay_sample_count = accumulator?.firstJumpDelaySampleCount ?? 0;
-  stats.last_primary_flaw = accumulator?.lastPrimaryFlaw ?? null;
-  if (accumulator?.labeledCounts.entries.length) {
-    stats.labeled_event_counts = cloneLabeledCounts(accumulator.labeledCounts);
-  } else {
-    delete stats.labeled_event_counts;
+): SpeedFlipStats {
+  const speedFlipLabeledCounts = getLabeledCountsSnapshot(accumulator);
+  const result: SpeedFlipStats = {
+    count: accumulator?.count ?? 0,
+    high_confidence_count: accumulator?.highConfidenceCount ?? 0,
+    is_last_speed_flip: isLastPlayer,
+    last_speed_flip_time: accumulator?.lastTime ?? null,
+    last_speed_flip_frame: accumulator?.lastFrame ?? null,
+    time_since_last_speed_flip: timeSinceLast(accumulator, frame),
+    frames_since_last_speed_flip: framesSinceLast(accumulator, frame),
+    last_quality: accumulator?.lastQuality ?? null,
+    best_quality: accumulator?.bestQuality ?? 0,
+    cumulative_quality: accumulator?.cumulativeQuality ?? 0,
+    clean_count: accumulator?.cleanCount ?? 0,
+    elite_quality_count: accumulator?.eliteQualityCount ?? 0,
+    solid_quality_count: accumulator?.solidQualityCount ?? 0,
+    rough_quality_count: accumulator?.roughQualityCount ?? 0,
+    boosted_count: accumulator?.boostedCount ?? 0,
+    boostless_count: accumulator?.boostlessCount ?? 0,
+    kickoff_count: accumulator?.kickoffCount ?? 0,
+    supersonic_count: accumulator?.supersonicCount ?? 0,
+    nose_scrape_count: accumulator?.noseScrapeCount ?? 0,
+    last_cancel_onset_ms: accumulator?.lastCancelOnsetMs ?? null,
+    best_cancel_onset_ms: accumulator?.bestCancelOnsetMs ?? null,
+    cumulative_cancel_onset_ms: accumulator?.cumulativeCancelOnsetMs ?? 0,
+    cancel_onset_sample_count: accumulator?.cancelOnsetSampleCount ?? 0,
+    last_dodge_angle_degrees: accumulator?.lastDodgeAngleDegrees ?? null,
+    cumulative_dodge_angle_degrees: accumulator?.cumulativeDodgeAngleDegrees ?? 0,
+    dodge_angle_sample_count: accumulator?.dodgeAngleSampleCount ?? 0,
+    quality_sample_count: accumulator?.qualitySampleCount ?? 0,
+    cumulative_cancel_timing_score: accumulator?.cumulativeCancelTimingScore ?? 0,
+    cumulative_cancel_hold_score: accumulator?.cumulativeCancelHoldScore ?? 0,
+    cumulative_dodge_angle_score: accumulator?.cumulativeDodgeAngleScore ?? 0,
+    cumulative_jump_crispness_score: accumulator?.cumulativeJumpCrispnessScore ?? 0,
+    cumulative_recovery_score: accumulator?.cumulativeRecoveryScore ?? 0,
+    cumulative_boost_efficiency_score: accumulator?.cumulativeBoostEfficiencyScore ?? 0,
+    boost_efficiency_sample_count: accumulator?.boostEfficiencySampleCount ?? 0,
+    cumulative_pre_turn_angle_degrees: accumulator?.cumulativePreTurnAngleDegrees ?? 0,
+    cumulative_max_height: accumulator?.cumulativeMaxHeight ?? 0,
+    cumulative_first_jump_delay_seconds: accumulator?.cumulativeFirstJumpDelaySeconds ?? 0,
+    first_jump_delay_sample_count: accumulator?.firstJumpDelaySampleCount ?? 0,
+    last_primary_flaw: accumulator?.lastPrimaryFlaw ?? null,
+  };
+  if (speedFlipLabeledCounts) {
+    result.labeled_event_counts = speedFlipLabeledCounts;
   }
+  return result;
 }
 
-function applyHalfFlipStats(
-  stats: HalfFlipStats,
+function buildHalfFlipStats(
   accumulator: QualityMechanicAccumulator | undefined,
   frame: StatsFrame,
   isLastPlayer: boolean,
-): void {
-  stats.count = accumulator?.count ?? 0;
-  stats.high_confidence_count = accumulator?.highConfidenceCount ?? 0;
-  stats.is_last_half_flip = isLastPlayer;
-  stats.last_half_flip_time = accumulator?.lastTime ?? null;
-  stats.last_half_flip_frame = accumulator?.lastFrame ?? null;
-  stats.time_since_last_half_flip = timeSinceLast(accumulator, frame);
-  stats.frames_since_last_half_flip = framesSinceLast(accumulator, frame);
-  stats.last_quality = accumulator?.lastQuality ?? null;
-  stats.best_quality = accumulator?.bestQuality ?? 0;
-  stats.cumulative_quality = accumulator?.cumulativeQuality ?? 0;
-  if (accumulator?.labeledCounts.entries.length) {
-    stats.labeled_event_counts = cloneLabeledCounts(accumulator.labeledCounts);
-  } else {
-    delete stats.labeled_event_counts;
+): HalfFlipStats {
+  const halfFlipLabeledCounts = getLabeledCountsSnapshot(accumulator);
+  const result: HalfFlipStats = {
+    count: accumulator?.count ?? 0,
+    high_confidence_count: accumulator?.highConfidenceCount ?? 0,
+    is_last_half_flip: isLastPlayer,
+    last_half_flip_time: accumulator?.lastTime ?? null,
+    last_half_flip_frame: accumulator?.lastFrame ?? null,
+    time_since_last_half_flip: timeSinceLast(accumulator, frame),
+    frames_since_last_half_flip: framesSinceLast(accumulator, frame),
+    last_quality: accumulator?.lastQuality ?? null,
+    best_quality: accumulator?.bestQuality ?? 0,
+    cumulative_quality: accumulator?.cumulativeQuality ?? 0,
+  };
+  if (halfFlipLabeledCounts) {
+    result.labeled_event_counts = halfFlipLabeledCounts;
   }
+  return result;
 }
 
-function applyWavedashStats(
-  stats: WavedashStats,
+function buildWavedashStats(
   accumulator: QualityMechanicAccumulator | undefined,
   frame: StatsFrame,
   isLastPlayer: boolean,
-): void {
-  stats.count = accumulator?.count ?? 0;
-  stats.high_confidence_count = accumulator?.highConfidenceCount ?? 0;
-  stats.is_last_wavedash = isLastPlayer;
-  stats.last_wavedash_time = accumulator?.lastTime ?? null;
-  stats.last_wavedash_frame = accumulator?.lastFrame ?? null;
-  stats.time_since_last_wavedash = timeSinceLast(accumulator, frame);
-  stats.frames_since_last_wavedash = framesSinceLast(accumulator, frame);
-  stats.last_quality = accumulator?.lastQuality ?? null;
-  stats.best_quality = accumulator?.bestQuality ?? 0;
-  stats.cumulative_quality = accumulator?.cumulativeQuality ?? 0;
-  if (accumulator?.labeledCounts.entries.length) {
-    stats.labeled_event_counts = cloneLabeledCounts(accumulator.labeledCounts);
-  } else {
-    delete stats.labeled_event_counts;
+): WavedashStats {
+  const wavedashLabeledCounts = getLabeledCountsSnapshot(accumulator);
+  const result: WavedashStats = {
+    count: accumulator?.count ?? 0,
+    high_confidence_count: accumulator?.highConfidenceCount ?? 0,
+    is_last_wavedash: isLastPlayer,
+    last_wavedash_time: accumulator?.lastTime ?? null,
+    last_wavedash_frame: accumulator?.lastFrame ?? null,
+    time_since_last_wavedash: timeSinceLast(accumulator, frame),
+    frames_since_last_wavedash: framesSinceLast(accumulator, frame),
+    last_quality: accumulator?.lastQuality ?? null,
+    best_quality: accumulator?.bestQuality ?? 0,
+    cumulative_quality: accumulator?.cumulativeQuality ?? 0,
+  };
+  if (wavedashLabeledCounts) {
+    result.labeled_event_counts = wavedashLabeledCounts;
   }
+  return result;
 }
 
-function copySpeedFlipStats(stats: SpeedFlipStats): SpeedFlipStats {
-  const copy = { ...stats };
-  if (stats.labeled_event_counts) {
-    copy.labeled_event_counts = cloneLabeledCounts(stats.labeled_event_counts);
-  } else {
-    delete copy.labeled_event_counts;
-  }
-  return copy;
-}
-
-function copyHalfFlipStats(stats: HalfFlipStats): HalfFlipStats {
-  const copy = { ...stats };
-  if (stats.labeled_event_counts) {
-    copy.labeled_event_counts = cloneLabeledCounts(stats.labeled_event_counts);
-  } else {
-    delete copy.labeled_event_counts;
-  }
-  return copy;
-}
-
-function copyWavedashStats(stats: WavedashStats): WavedashStats {
-  const copy = { ...stats };
-  if (stats.labeled_event_counts) {
-    copy.labeled_event_counts = cloneLabeledCounts(stats.labeled_event_counts);
-  } else {
-    delete copy.labeled_event_counts;
-  }
-  return copy;
-}
-
-function restoreFrozenSpeedFlipStats(
-  stats: SpeedFlipStats,
-  frozen: SpeedFlipStats | undefined,
-): void {
-  if (frozen) {
-    Object.assign(stats, frozen);
-    return;
-  }
-  applySpeedFlipStats(stats, undefined, { frame_number: 0, time: 0 } as StatsFrame, false);
-}
-
-function restoreFrozenHalfFlipStats(stats: HalfFlipStats, frozen: HalfFlipStats | undefined): void {
-  if (frozen) {
-    Object.assign(stats, frozen);
-    return;
-  }
-  applyHalfFlipStats(stats, undefined, { frame_number: 0, time: 0 } as StatsFrame, false);
-}
-
-function restoreFrozenWavedashStats(stats: WavedashStats, frozen: WavedashStats | undefined): void {
-  if (frozen) {
-    Object.assign(stats, frozen);
-    return;
-  }
-  applyWavedashStats(stats, undefined, { frame_number: 0, time: 0 } as StatsFrame, false);
-}
+const ZERO_FRAME = { frame_number: 0, time: 0 } as StatsFrame;
+const EMPTY_SPEED_FLIP_STATS: SpeedFlipStats = buildSpeedFlipStats(undefined, ZERO_FRAME, false);
+const EMPTY_HALF_FLIP_STATS: HalfFlipStats = buildHalfFlipStats(undefined, ZERO_FRAME, false);
+const EMPTY_WAVEDASH_STATS: WavedashStats = buildWavedashStats(undefined, ZERO_FRAME, false);
 
 function frameAdvancesSpeedFlipStats(frame: StatsFrame): boolean {
   return frame.is_live_play || frame.ball_has_been_hit === false;
@@ -551,6 +523,7 @@ export function createMechanicEventDerivedStatsAccumulator(timeline: Materialize
 
   return {
     applyFrame(frame: StatsFrame): void {
+      const framePlayers = frame.players;
       if (frameAdvancesSpeedFlipStats(frame)) {
         while (
           speedFlipIndex < speedFlipEvents.length &&
@@ -558,27 +531,43 @@ export function createMechanicEventDerivedStatsAccumulator(timeline: Materialize
         ) {
           const event = speedFlipEvents[speedFlipIndex] as SpeedFlipEvent;
           const playerKey = remoteIdKey(event.player);
-          const accumulator = speedFlipPlayers.get(playerKey) ?? createSpeedFlipAccumulator();
-          speedFlipPlayers.set(playerKey, accumulator);
+          let accumulator = speedFlipPlayers.get(playerKey);
+          if (!accumulator) {
+            accumulator = createSpeedFlipAccumulator();
+            speedFlipPlayers.set(playerKey, accumulator);
+          }
           applySpeedFlipEvent(accumulator, event);
           lastSpeedFlipPlayer = playerKey;
           speedFlipIndex += 1;
         }
 
-        for (const player of frame.players) {
-          const playerKey = remoteIdKey(player.player_id);
-          applySpeedFlipStats(
-            player.speed_flip,
-            speedFlipPlayers.get(playerKey),
-            frame,
-            playerKey === lastSpeedFlipPlayer,
-          );
-          speedFlipFrameStats.set(playerKey, copySpeedFlipStats(player.speed_flip));
+        if (speedFlipPlayers.size === 0) {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            framePlayers[index]!.speed_flip = EMPTY_SPEED_FLIP_STATS;
+          }
+        } else {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            const player = framePlayers[index]!;
+            const playerKey = remoteIdKey(player.player_id);
+            const acc = speedFlipPlayers.get(playerKey);
+            if (acc) {
+              const snapshot = buildSpeedFlipStats(acc, frame, playerKey === lastSpeedFlipPlayer);
+              player.speed_flip = snapshot;
+              speedFlipFrameStats.set(playerKey, snapshot);
+            } else {
+              player.speed_flip = EMPTY_SPEED_FLIP_STATS;
+            }
+          }
+        }
+      } else if (speedFlipFrameStats.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.speed_flip = EMPTY_SPEED_FLIP_STATS;
         }
       } else {
-        for (const player of frame.players) {
-          const playerKey = remoteIdKey(player.player_id);
-          restoreFrozenSpeedFlipStats(player.speed_flip, speedFlipFrameStats.get(playerKey));
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          const player = framePlayers[index]!;
+          player.speed_flip =
+            speedFlipFrameStats.get(remoteIdKey(player.player_id)) ?? EMPTY_SPEED_FLIP_STATS;
         }
       }
 
@@ -589,8 +578,11 @@ export function createMechanicEventDerivedStatsAccumulator(timeline: Materialize
         ) {
           const event = halfFlipEvents[halfFlipIndex] as HalfFlipEvent;
           const playerKey = remoteIdKey(event.player);
-          const accumulator = halfFlipPlayers.get(playerKey) ?? createQualityMechanicAccumulator();
-          halfFlipPlayers.set(playerKey, accumulator);
+          let accumulator = halfFlipPlayers.get(playerKey);
+          if (!accumulator) {
+            accumulator = createQualityMechanicAccumulator();
+            halfFlipPlayers.set(playerKey, accumulator);
+          }
           applyQualityMechanicEvent(
             accumulator,
             event,
@@ -602,20 +594,35 @@ export function createMechanicEventDerivedStatsAccumulator(timeline: Materialize
           halfFlipIndex += 1;
         }
 
-        for (const player of frame.players) {
-          const playerKey = remoteIdKey(player.player_id);
-          applyHalfFlipStats(
-            player.half_flip,
-            halfFlipPlayers.get(playerKey),
-            frame,
-            playerKey === lastHalfFlipPlayer,
-          );
-          halfFlipFrameStats.set(playerKey, copyHalfFlipStats(player.half_flip));
+        if (halfFlipPlayers.size === 0) {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            framePlayers[index]!.half_flip = EMPTY_HALF_FLIP_STATS;
+          }
+        } else {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            const player = framePlayers[index]!;
+            const playerKey = remoteIdKey(player.player_id);
+            const acc = halfFlipPlayers.get(playerKey);
+            if (acc) {
+              const snapshot = buildHalfFlipStats(acc, frame, playerKey === lastHalfFlipPlayer);
+              player.half_flip = snapshot;
+              halfFlipFrameStats.set(playerKey, snapshot);
+            } else {
+              player.half_flip = EMPTY_HALF_FLIP_STATS;
+            }
+          }
         }
       } else {
-        for (const player of frame.players) {
-          const playerKey = remoteIdKey(player.player_id);
-          restoreFrozenHalfFlipStats(player.half_flip, halfFlipFrameStats.get(playerKey));
+        if (halfFlipFrameStats.size === 0) {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            framePlayers[index]!.half_flip = EMPTY_HALF_FLIP_STATS;
+          }
+        } else {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            const player = framePlayers[index]!;
+            player.half_flip =
+              halfFlipFrameStats.get(remoteIdKey(player.player_id)) ?? EMPTY_HALF_FLIP_STATS;
+          }
         }
         lastHalfFlipPlayer = null;
       }
@@ -627,8 +634,11 @@ export function createMechanicEventDerivedStatsAccumulator(timeline: Materialize
         ) {
           const event = wavedashEvents[wavedashIndex] as WavedashEvent;
           const playerKey = remoteIdKey(event.player);
-          const accumulator = wavedashPlayers.get(playerKey) ?? createQualityMechanicAccumulator();
-          wavedashPlayers.set(playerKey, accumulator);
+          let accumulator = wavedashPlayers.get(playerKey);
+          if (!accumulator) {
+            accumulator = createQualityMechanicAccumulator();
+            wavedashPlayers.set(playerKey, accumulator);
+          }
           applyQualityMechanicEvent(
             accumulator,
             event,
@@ -640,20 +650,35 @@ export function createMechanicEventDerivedStatsAccumulator(timeline: Materialize
           wavedashIndex += 1;
         }
 
-        for (const player of frame.players) {
-          const playerKey = remoteIdKey(player.player_id);
-          applyWavedashStats(
-            player.wavedash,
-            wavedashPlayers.get(playerKey),
-            frame,
-            playerKey === lastWavedashPlayer,
-          );
-          wavedashFrameStats.set(playerKey, copyWavedashStats(player.wavedash));
+        if (wavedashPlayers.size === 0) {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            framePlayers[index]!.wavedash = EMPTY_WAVEDASH_STATS;
+          }
+        } else {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            const player = framePlayers[index]!;
+            const playerKey = remoteIdKey(player.player_id);
+            const acc = wavedashPlayers.get(playerKey);
+            if (acc) {
+              const snapshot = buildWavedashStats(acc, frame, playerKey === lastWavedashPlayer);
+              player.wavedash = snapshot;
+              wavedashFrameStats.set(playerKey, snapshot);
+            } else {
+              player.wavedash = EMPTY_WAVEDASH_STATS;
+            }
+          }
         }
       } else {
-        for (const player of frame.players) {
-          const playerKey = remoteIdKey(player.player_id);
-          restoreFrozenWavedashStats(player.wavedash, wavedashFrameStats.get(playerKey));
+        if (wavedashFrameStats.size === 0) {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            framePlayers[index]!.wavedash = EMPTY_WAVEDASH_STATS;
+          }
+        } else {
+          for (let index = 0; index < framePlayers.length; index += 1) {
+            const player = framePlayers[index]!;
+            player.wavedash =
+              wavedashFrameStats.get(remoteIdKey(player.player_id)) ?? EMPTY_WAVEDASH_STATS;
+          }
         }
         lastWavedashPlayer = null;
       }

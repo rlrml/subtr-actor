@@ -223,13 +223,35 @@ export function isPlayerSamplePresent(
   return Boolean(sample?.position) && sample?.isPresent !== false;
 }
 
+const demoEventsCache = new WeakMap<
+  ReplayTimelineEvent[],
+  { length: number; demos: ReplayTimelineEvent[] }
+>();
+
+function getDemoEvents(timelineEvents: ReplayTimelineEvent[]): ReplayTimelineEvent[] {
+  const cached = demoEventsCache.get(timelineEvents);
+  if (cached && cached.length === timelineEvents.length) {
+    return cached.demos;
+  }
+  const demos: ReplayTimelineEvent[] = [];
+  for (let index = 0; index < timelineEvents.length; index += 1) {
+    const event = timelineEvents[index]!;
+    if (event.kind === "demo") {
+      demos.push(event);
+    }
+  }
+  demoEventsCache.set(timelineEvents, { length: timelineEvents.length, demos });
+  return demos;
+}
+
 export function getActiveDemoEvent(
   timelineEvents: ReplayTimelineEvent[],
   victimPlayerId: string,
   currentTime: number,
 ): ReplayTimelineEvent | null {
-  for (let index = timelineEvents.length - 1; index >= 0; index -= 1) {
-    const event = timelineEvents[index]!;
+  const demos = getDemoEvents(timelineEvents);
+  for (let index = demos.length - 1; index >= 0; index -= 1) {
+    const event = demos[index]!;
     const age = currentTime - event.time;
     if (age < 0) {
       continue;
@@ -237,7 +259,7 @@ export function getActiveDemoEvent(
     if (age > DEMO_INDICATOR_DURATION_SECONDS) {
       break;
     }
-    if (event.kind === "demo" && event.secondaryPlayerId === victimPlayerId) {
+    if (event.secondaryPlayerId === victimPlayerId) {
       return event;
     }
   }

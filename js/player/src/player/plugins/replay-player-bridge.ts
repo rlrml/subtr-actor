@@ -37,7 +37,6 @@ import type {
   ReplayPlayerRenderContext,
   ReplayPlayerRenderTrackContext,
 } from "../../types";
-import type { ReplayScene } from "../../scene";
 import type {
   PlayerPlugin,
   PlayerPluginContext,
@@ -82,7 +81,8 @@ function toPlayerStateContext(
 function toRenderTrack(
   player: ReplayModel["players"][number],
   replay: ReplayModel,
-  sceneState: ReplayScene,
+  playerMeshes: Map<string, THREE.Object3D>,
+  playerBoostTrails: Map<string, THREE.Group>,
   frameWindow: { frameIndex: number; nextFrameIndex: number; alpha: number },
   currentTime: number,
 ): ReplayPlayerRenderTrackContext {
@@ -90,8 +90,8 @@ function toRenderTrack(
   const nextFrame = player.frames[frameWindow.nextFrameIndex] ?? frame;
   const track: ReplayPlayerRenderTrackContext = {
     track: player,
-    mesh: sceneState.playerMeshes.get(player.id) ?? null,
-    boostTrail: sceneState.playerBoostTrails.get(player.id) ?? null,
+    mesh: playerMeshes.get(player.id) ?? null,
+    boostTrail: playerBoostTrails.get(player.id) ?? null,
     frame,
     nextFrame,
     interpolatedPosition: null,
@@ -153,6 +153,19 @@ function toPlayerRenderContext(
         ),
       )
     : null;
+  const playerMeshes = sceneState.playerMeshes;
+  const playerBoostTrails = sceneState.playerBoostTrails;
+  const players = new Array<ReplayPlayerRenderTrackContext>(replay.players.length);
+  for (let index = 0; index < replay.players.length; index += 1) {
+    players[index] = toRenderTrack(
+      replay.players[index]!,
+      replay,
+      playerMeshes,
+      playerBoostTrails,
+      frameWindow,
+      context.currentTime,
+    );
+  }
   return {
     ...stateContext,
     frameIndex: frameWindow.frameIndex,
@@ -164,9 +177,7 @@ function toPlayerRenderContext(
     ballFrame,
     nextBallFrame,
     ballPosition,
-    players: replay.players.map((player) =>
-      toRenderTrack(player, replay, sceneState, frameWindow, context.currentTime),
-    ),
+    players,
   };
 }
 

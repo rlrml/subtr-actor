@@ -2,17 +2,7 @@ import type { DodgeResetEvent } from "./generated/DodgeResetEvent.ts";
 import type { DodgeResetStats } from "./generated/DodgeResetStats.ts";
 import type { StatsFrame, MaterializedStatsTimeline } from "./statsTimeline.ts";
 import { statsEventPayloads } from "./statsTimeline.ts";
-
-function remoteIdKey(playerId: unknown): string {
-  if (!playerId || typeof playerId !== "object") {
-    return String(playerId);
-  }
-  const [kind, value] = Object.entries(playerId as Record<string, unknown>)[0] ?? [
-    "Unknown",
-    "unknown",
-  ];
-  return `${kind}:${typeof value === "string" ? value : JSON.stringify(value)}`;
-}
+import { remoteIdKey } from "./derivationUtils.ts";
 
 function defaultDodgeResetStats(): DodgeResetStats {
   return {
@@ -47,9 +37,7 @@ function applyDodgeResetEvent(stats: DodgeResetStats, event: DodgeResetEvent): v
   }
 }
 
-function assignDodgeResetStats(target: DodgeResetStats, source: DodgeResetStats | undefined): void {
-  Object.assign(target, source ?? defaultDodgeResetStats());
-}
+const EMPTY_DODGE_RESET_STATS: DodgeResetStats = defaultDodgeResetStats();
 
 export function applyDodgeResetEventDerivedStats(
   timeline: MaterializedStatsTimeline,
@@ -70,20 +58,34 @@ export function createDodgeResetEventDerivedStatsAccumulator(timeline: Materiali
 
   let eventIndex = 0;
   const players = new Map<string, DodgeResetStats>();
+  const playerSnapshots = new Map<string, DodgeResetStats>();
 
   return {
     applyFrame(frame: StatsFrame): void {
       while (eventIndex < events.length && events[eventIndex]!.frame <= frame.frame_number) {
         const event = events[eventIndex] as DodgeResetEvent;
         const playerKey = remoteIdKey(event.player);
-        const stats = players.get(playerKey) ?? defaultDodgeResetStats();
-        players.set(playerKey, stats);
+        let stats = players.get(playerKey);
+        if (!stats) {
+          stats = defaultDodgeResetStats();
+          players.set(playerKey, stats);
+        }
         applyDodgeResetEvent(stats, event);
+        playerSnapshots.set(playerKey, { ...stats });
         eventIndex += 1;
       }
 
-      for (const player of frame.players) {
-        assignDodgeResetStats(player.dodge_reset, players.get(remoteIdKey(player.player_id)));
+      const framePlayers = frame.players;
+      if (playerSnapshots.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.dodge_reset = EMPTY_DODGE_RESET_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        player.dodge_reset =
+          playerSnapshots.get(remoteIdKey(player.player_id)) ?? EMPTY_DODGE_RESET_STATS;
       }
     },
   };

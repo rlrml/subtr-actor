@@ -233,20 +233,15 @@ function applyPlayerEvent(
   }
 }
 
-function assignKickoffTeamStats(target: KickoffTeamStats, source: KickoffTeamStats): void {
-  Object.assign(target, source);
-}
+const EMPTY_KICKOFF_TEAM_STATS: KickoffTeamStats = defaultKickoffTeamStats();
+const EMPTY_KICKOFF_PLAYER_STATS: KickoffPlayerStats = defaultKickoffPlayerStats();
 
-function assignKickoffPlayerStats(
-  target: KickoffPlayerStats,
-  source: KickoffPlayerStatsWithLabels | undefined,
-): void {
-  Object.assign(target, source ?? defaultKickoffPlayerStats());
-  if (source?.labeled_event_counts) {
-    target.labeled_event_counts = cloneLabeledCounts(source.labeled_event_counts);
-  } else {
-    delete target.labeled_event_counts;
+function snapshotKickoffPlayerStats(source: KickoffPlayerStatsWithLabels): KickoffPlayerStats {
+  const copy: KickoffPlayerStatsWithLabels = { ...source };
+  if (source.labeled_event_counts) {
+    copy.labeled_event_counts = cloneLabeledCounts(source.labeled_event_counts);
   }
+  return copy;
 }
 
 export function applyKickoffEventDerivedStats(
@@ -269,10 +264,14 @@ export function createKickoffEventDerivedStatsAccumulator(timeline: Materialized
   let eventIndex = 0;
   const teamZero = defaultKickoffTeamStats();
   const teamOne = defaultKickoffTeamStats();
+  let teamZeroSnapshot: KickoffTeamStats = EMPTY_KICKOFF_TEAM_STATS;
+  let teamOneSnapshot: KickoffTeamStats = EMPTY_KICKOFF_TEAM_STATS;
   const players = new Map<string, KickoffPlayerStatsWithLabels>();
+  const playerSnapshots = new Map<string, KickoffPlayerStats>();
 
   return {
     applyFrame(frame: StatsFrame): void {
+      let changed = false;
       while (eventIndex < events.length && events[eventIndex]!.end_frame <= frame.frame_number) {
         const event = events[eventIndex] as KickoffEvent;
         applyTeamEvent(teamZero, true, event);
@@ -282,24 +281,47 @@ export function createKickoffEventDerivedStatsAccumulator(timeline: Materialized
 
         if (event.team_zero_taker) {
           applyPlayerEvent(players, event, event.team_zero_taker);
+          const key = remoteIdKey(event.team_zero_taker.player);
+          playerSnapshots.set(key, snapshotKickoffPlayerStats(players.get(key)!));
         }
         if (event.team_one_taker) {
           applyPlayerEvent(players, event, event.team_one_taker);
+          const key = remoteIdKey(event.team_one_taker.player);
+          playerSnapshots.set(key, snapshotKickoffPlayerStats(players.get(key)!));
         }
         for (const player of event.team_zero_non_takers) {
           applyPlayerEvent(players, event, player);
+          const key = remoteIdKey(player.player);
+          playerSnapshots.set(key, snapshotKickoffPlayerStats(players.get(key)!));
         }
         for (const player of event.team_one_non_takers) {
           applyPlayerEvent(players, event, player);
+          const key = remoteIdKey(player.player);
+          playerSnapshots.set(key, snapshotKickoffPlayerStats(players.get(key)!));
         }
 
+        changed = true;
         eventIndex += 1;
       }
 
-      assignKickoffTeamStats(frame.team_zero.kickoff, teamZero);
-      assignKickoffTeamStats(frame.team_one.kickoff, teamOne);
-      for (const player of frame.players) {
-        assignKickoffPlayerStats(player.kickoff, players.get(remoteIdKey(player.player_id)));
+      if (changed) {
+        teamZeroSnapshot = { ...teamZero };
+        teamOneSnapshot = { ...teamOne };
+      }
+
+      frame.team_zero.kickoff = teamZeroSnapshot;
+      frame.team_one.kickoff = teamOneSnapshot;
+      const framePlayers = frame.players;
+      if (playerSnapshots.size === 0) {
+        for (let index = 0; index < framePlayers.length; index += 1) {
+          framePlayers[index]!.kickoff = EMPTY_KICKOFF_PLAYER_STATS;
+        }
+        return;
+      }
+      for (let index = 0; index < framePlayers.length; index += 1) {
+        const player = framePlayers[index]!;
+        player.kickoff =
+          playerSnapshots.get(remoteIdKey(player.player_id)) ?? EMPTY_KICKOFF_PLAYER_STATS;
       }
     },
   };
