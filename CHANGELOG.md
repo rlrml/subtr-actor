@@ -4,6 +4,34 @@ This is a rough changelog derived from git tags and commit history. It focuses o
 notable user-visible or maintenance-relevant changes rather than every formatting,
 README, or refactor-only commit.
 
+## v3.1.2 - 2026-12-09
+
+### Performance
+
+Frontend JS replay player (`@rlrml/player` and `@rlrml/stat-evaluation-player`)
+load and playback performance optimizations with unchanged functionality and stat
+output ([#415](https://github.com/rlrml/subtr-actor/pull/415)). On a ~14k-frame
+replay in headless Chrome, total load time drops from ~8.6 s to ~4.1 s (~2.1x
+faster, ~4.5x faster in JS):
+
+- Speed up stats timeline derivation (`deriving-stats` ~5x faster): index
+  `statsEventPayloads` once via `WeakMap`, hydrate frame scaffolds from
+  deep-frozen shallow empty templates, and replace per-frame `Object.assign` /
+  `delete` mutations across all event and track derivations with dirty-tracked
+  immutable snapshots and reusable scratch pools.
+- Transfer raw WASM replay buffers directly from workers to avoid redundant
+  parse/normalize/`JSON.stringify` round-trips, and eliminate per-frame
+  temporary vector allocations in quaternion basis math and velocity-based
+  position correction during normalization.
+- Add temporal-coherence index cursors to `SubtrActorPlayer` for O(1)
+  sequential lookups, defer optional `"lerp-corrected"` and `"lerp-filtered"`
+  deep-cloned timelines until selected, and share boost-pad geometries,
+  pickup-ring textures, and per-frame Three.js scratch vectors/buffers.
+- Eliminate per-frame forced layout reflows and redundant DOM writes in
+  `ballchasing-overlay`, `timeline-overlay`, `scoreboardWindow`, and
+  stat-evaluation overlays, and switch auto-possession span lookup to binary
+  search.
+
 ## v3.1.1 - 2026-12-09
 
 ### Performance
