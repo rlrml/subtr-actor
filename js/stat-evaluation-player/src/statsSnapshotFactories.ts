@@ -295,11 +295,24 @@ export function createEmptyTeamStatsSnapshot(): TeamStatsSnapshot {
   };
 }
 
+// The shallow empty snapshots share their nested module objects across every
+// frame, so freeze them: a derivation that writes into a module in place
+// instead of replacing it throws rather than corrupting all frames.
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) {
+      deepFreeze(child);
+    }
+  }
+  return value;
+}
+
 let shallowEmptyTeamTemplate: TeamStatsSnapshot | null = null;
 
 export function createShallowEmptyTeamStatsSnapshot(): TeamStatsSnapshot {
   if (!shallowEmptyTeamTemplate) {
-    shallowEmptyTeamTemplate = createEmptyTeamStatsSnapshot();
+    shallowEmptyTeamTemplate = deepFreeze(createEmptyTeamStatsSnapshot());
   }
   return { ...shallowEmptyTeamTemplate };
 }
@@ -735,7 +748,7 @@ export function createShallowEmptyPlayerStatsSnapshot(
   isTeam0 = true,
 ): PlayerStatsSnapshot {
   if (!shallowEmptyPlayerTemplate) {
-    shallowEmptyPlayerTemplate = createEmptyPlayerStatsSnapshot();
+    shallowEmptyPlayerTemplate = deepFreeze(createEmptyPlayerStatsSnapshot());
   }
   return {
     ...shallowEmptyPlayerTemplate,
