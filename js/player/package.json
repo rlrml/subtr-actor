@@ -23,6 +23,10 @@
       "types": "./dist/boost-units.d.ts",
       "import": "./dist/boost-units.js"
     },
+    "./seasons": {
+      "types": "./dist/seasons.d.ts",
+      "import": "./dist/seasons.js"
+    },
     "./public/*": "./public/*",
     "./generated/*": {
       "types": "./dist/generated/*.d.ts"

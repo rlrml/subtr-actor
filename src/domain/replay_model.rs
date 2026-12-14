@@ -912,7 +912,7 @@ pub struct ReplaySeason {
 }
 
 impl ReplaySeason {
-    const fn new(era: SeasonEra, number: u8) -> Self {
+    pub const fn new(era: SeasonEra, number: u8) -> Self {
         Self { era, number }
     }
 
@@ -959,7 +959,7 @@ pub struct SeasonStart {
 }
 
 impl SeasonStart {
-    const fn new(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> Self {
+    pub const fn new(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> Self {
         Self {
             year,
             month,
@@ -1000,16 +1000,16 @@ impl SeasonStart {
 /// for callers that want it (display, reporting).
 ///
 /// Time precision by source:
-/// - Free-to-play S3 and S18–S23: exact go-live time from the official
+/// - Free-to-play S3 and S18–S24: exact go-live time from the official
 ///   Rocket League "Season N Live" patch notes (which the season megathreads on
 ///   r/RocketLeague cite). These announce a time like "9 AM PT / 4 PM UTC".
-/// - All other seasons: the date is the launch date, but the time is the
-///   *approximate* standard ~9 AM Pacific launch converted to UTC (16:00 in
-///   PDT, 17:00 in PST). Treat the hour for these as rough.
+/// - All other seasons (including S25 at launch): the date is the launch date,
+///   and the time is the standard ~9 AM Pacific launch converted to UTC (16:00
+///   in PDT, 17:00 in PST). Treat the hour for older seasons as rough.
 ///
 /// TODO(season-dates): the legacy (pre-free-to-play) start dates are still
 /// best-effort and have not been cross-checked against patch notes.
-const SEASON_BOUNDARIES: &[(SeasonStart, ReplaySeason)] = &[
+pub const SEASON_BOUNDARIES: &[(SeasonStart, ReplaySeason)] = &[
     // Pre-free-to-play numbered competitive seasons. Times approximate (~9 AM PT).
     (
         SeasonStart::new(2016, 2, 10, 17, 0),
@@ -1152,7 +1152,20 @@ const SEASON_BOUNDARIES: &[(SeasonStart, ReplaySeason)] = &[
         SeasonStart::new(2026, 6, 10, 16, 0),
         ReplaySeason::new(SeasonEra::FreeToPlay, 23),
     ), // verified: 9 AM PDT
+    (
+        SeasonStart::new(2026, 9, 23, 16, 0),
+        ReplaySeason::new(SeasonEra::FreeToPlay, 24),
+    ), // verified: 9 AM PDT (v2.76)
+    (
+        SeasonStart::new(2026, 12, 14, 17, 0),
+        ReplaySeason::new(SeasonEra::FreeToPlay, 25),
+    ), // 9 AM PST
 ];
+
+/// Returns the most recent competitive season present in [`SEASON_BOUNDARIES`].
+pub const fn latest_season() -> ReplaySeason {
+    SEASON_BOUNDARIES[SEASON_BOUNDARIES.len() - 1].1
+}
 
 /// Resolves the competitive season from replay headers via the recorded match
 /// date. Returns `None` when no usable date is present or the replay predates the
@@ -1174,7 +1187,7 @@ pub fn season_from_headers(headers: &[(String, HeaderProp)]) -> Option<ReplaySea
 }
 
 /// Returns the most recent season whose start is on or before `dt` (UTC).
-fn season_for_datetime(dt: (i32, u32, u32, u32, u32)) -> Option<ReplaySeason> {
+pub fn season_for_datetime(dt: (i32, u32, u32, u32, u32)) -> Option<ReplaySeason> {
     SEASON_BOUNDARIES
         .iter()
         .rev()
@@ -1183,7 +1196,7 @@ fn season_for_datetime(dt: (i32, u32, u32, u32, u32)) -> Option<ReplaySeason> {
 }
 
 /// Returns the most recent season that began on or before `date`.
-fn season_for_date(date: (i32, u32, u32)) -> Option<ReplaySeason> {
+pub fn season_for_date(date: (i32, u32, u32)) -> Option<ReplaySeason> {
     SEASON_BOUNDARIES
         .iter()
         .rev()

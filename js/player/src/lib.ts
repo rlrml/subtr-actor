@@ -64,6 +64,15 @@ export {
 export type { BallchasingOverlayPluginOptions } from "./ballchasing-overlay";
 export { BOOST_RAW_MAX, boostAmountToPercent, boostPercentToAmount } from "./boost-units";
 export {
+  FREE_TO_PLAY_SEASON_COUNT,
+  LATEST_SEASON,
+  LATEST_SEASON_CODE,
+  LEGACY_SEASON_COUNT,
+  SEASON_BOUNDARIES,
+  seasonCode,
+} from "./seasons";
+export type { SeasonBoundary } from "./seasons";
+export {
   STANDARD_SOCCAR_ARENA,
   arenaFloorOutline,
   arenaWallOutline,

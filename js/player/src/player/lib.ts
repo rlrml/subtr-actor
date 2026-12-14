@@ -109,6 +109,15 @@ export type { ScoredTextOverlayOptions } from "./plugins/scored-text.js";
 //   player.addPlugin(fromReplayPlayerPlugin(createTimelineOverlayPlugin()))
 export { fromReplayPlayerPlugin } from "./plugins/replay-player-bridge.js";
 export { BOOST_RAW_MAX, boostAmountToPercent, boostPercentToAmount } from "../boost-units";
+export {
+  FREE_TO_PLAY_SEASON_COUNT,
+  LATEST_SEASON,
+  LATEST_SEASON_CODE,
+  LEGACY_SEASON_COUNT,
+  SEASON_BOUNDARIES,
+  seasonCode,
+} from "../seasons";
+export type { SeasonBoundary } from "../seasons";
 export { createBoostPadOverlayPlugin } from "../boost-pad-overlay";
 export { createBoostPickupAnimationPlugin } from "../boost-pickup-animation";
 export { createCanvasRecorderPlugin } from "../canvas-recorder";

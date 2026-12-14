@@ -30,11 +30,13 @@ export default defineConfig({
     outDir: distDir,
     emptyOutDir: true,
     lib: {
-      // `boost-units` is a dependency-free entry so consumers can rescale boost
-      // for display without pulling in the full player (three.js / wasm).
+      // `boost-units` and `seasons` are dependency-free entries so consumers
+      // can rescale boost or read season metadata without pulling in the full
+      // player (three.js / wasm).
       entry: {
         index: path.resolve(srcDir, "lib.ts"),
         "boost-units": path.resolve(srcDir, "boost-units.ts"),
+        seasons: path.resolve(srcDir, "seasons.ts"),
       },
       formats: ["es"],
     },

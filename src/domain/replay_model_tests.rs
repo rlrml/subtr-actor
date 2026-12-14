@@ -341,6 +341,24 @@ fn season_for_datetime_resolves_boundary_day_by_time() {
         season_for_datetime((2026, 6, 10, 16, 0)),
         Some(ReplaySeason::new(SeasonEra::FreeToPlay, 23))
     );
+    // Season 24 started 2026-09-23 16:00 UTC.
+    assert_eq!(
+        season_for_datetime((2026, 9, 23, 15, 59)),
+        Some(ReplaySeason::new(SeasonEra::FreeToPlay, 23))
+    );
+    assert_eq!(
+        season_for_datetime((2026, 9, 23, 16, 0)),
+        Some(ReplaySeason::new(SeasonEra::FreeToPlay, 24))
+    );
+    // Season 25 started 2026-12-14 17:00 UTC.
+    assert_eq!(
+        season_for_datetime((2026, 12, 14, 16, 59)),
+        Some(ReplaySeason::new(SeasonEra::FreeToPlay, 24))
+    );
+    assert_eq!(
+        season_for_datetime((2026, 12, 14, 17, 0)),
+        Some(ReplaySeason::new(SeasonEra::FreeToPlay, 25))
+    );
 }
 
 #[test]
@@ -374,6 +392,14 @@ fn season_for_date_returns_most_recent_started_season() {
         Some(ReplaySeason::new(SeasonEra::FreeToPlay, 23))
     );
     assert_eq!(
+        season_for_date((2026, 9, 23)),
+        Some(ReplaySeason::new(SeasonEra::FreeToPlay, 24))
+    );
+    assert_eq!(
+        season_for_date((2026, 12, 14)),
+        Some(ReplaySeason::new(SeasonEra::FreeToPlay, 25))
+    );
+    assert_eq!(
         season_for_date((2024, 12, 4)),
         Some(ReplaySeason::new(SeasonEra::FreeToPlay, 17))
     );
@@ -396,6 +422,22 @@ fn season_start_returns_utc_go_live_instant() {
 
     // A season with no boundary entry has no start.
     assert_eq!(ReplaySeason::new(SeasonEra::FreeToPlay, 99).start(), None);
+}
+
+#[test]
+fn season_boundaries_are_strictly_ascending_and_latest_matches_tail() {
+    for window in SEASON_BOUNDARIES.windows(2) {
+        assert!(
+            window[0].0.as_datetime_tuple() < window[1].0.as_datetime_tuple(),
+            "season boundaries must be strictly ascending: {:?} >= {:?}",
+            window[0],
+            window[1],
+        );
+    }
+    assert_eq!(
+        latest_season(),
+        ReplaySeason::new(SeasonEra::FreeToPlay, 25)
+    );
 }
 
 #[test]
