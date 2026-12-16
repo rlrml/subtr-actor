@@ -4,6 +4,23 @@ This is a rough changelog derived from git tags and commit history. It focuses o
 notable user-visible or maintenance-relevant changes rather than every formatting,
 README, or refactor-only commit.
 
+## v3.2.0 - 2026-12-16
+
+### Performance
+
+- Prune stats analysis graph evaluation to the calculators required by selected
+  `module_names` (`StatsCollector::with_builtin_module_names` / `only_modules`
+  and Python `module_names=[...]`). Add `ProjectedStatsModules` and
+  `StatsProjectionNode::with_projected_modules` so `StatsProjectionNode` only
+  declares and evaluates dependencies for the requested projections while
+  preserving cross-module dependencies (`possession` → `ball_half` /
+  `ball_third`, `whiff` → `beaten_to_ball`, `boost` → `player_frame_state`, and
+  `ball_carry` → `air_dribble`). On 7.5k–8.3k-frame 3v3 replays, filtered
+  queries are ~3.7x–5.9x faster (e.g. `boost` + `movement` drops from ~0.30–0.35 s
+  to ~0.076–0.089 s) with identical output.
+- Add an optional `--modules` flag to `stats_bench` in `subtr-actor-tools` for
+  timing filtered module subsets.
+
 ## v3.1.3 - 2026-12-15
 
 ### Bug Fixes
