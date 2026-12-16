@@ -206,3 +206,66 @@ fn missing_victim_state_is_retried_when_the_state_arrives() {
     assert_eq!(processor.demolishes.len(), 1);
     assert!(processor.failed_demolishes.is_empty());
 }
+
+#[test]
+fn stale_active_demolish_after_victim_respawn_is_not_reemitted() {
+    let replay = replay();
+    let mut processor = ReplayProcessor::new(&replay).unwrap();
+    processor.process_long_enough_to_get_actor_ids().unwrap();
+    processor.demolishes.clear();
+
+    let attacker = processor.team_one[0].clone();
+    let victim = processor.team_zero[0].clone();
+    let attacker_car = processor.get_car_actor_id(&attacker).unwrap();
+    let victim_car = processor.get_car_actor_id(&victim).unwrap();
+    let demo_attr = demo(&processor);
+    let DemolishAttribute::Extended(extended) = demo_attr else {
+        unreachable!()
+    };
+    let obj_id = *processor
+        .get_object_id_for_key(DEMOLISH_EXTENDED_KEY)
+        .unwrap();
+
+    // Persist the demolish attribute on the attacker's car actor, as Rocket League does.
+    processor
+        .actor_state
+        .actor_states
+        .get_mut(&attacker_car)
+        .unwrap()
+        .attributes
+        .insert(
+            obj_id,
+            (
+                boxcars::Attribute::DemolishExtended(Box::new(extended)),
+                400,
+            ),
+        );
+    processor.demolish_format = Some(DemolishFormat::Extended);
+
+    processor.update_demolishes(&frame(), 400).unwrap();
+    assert_eq!(processor.demolishes.len(), 1);
+
+    // Victim respawns in a new car actor with its own actor state.
+    let new_victim_car = boxcars::ActorId(victim_car.0 + 1000);
+    let victim_actor = processor.player_to_actor_id[&victim];
+    let victim_state = processor
+        .actor_state
+        .actor_states
+        .get(&victim_car)
+        .cloned()
+        .unwrap();
+    processor
+        .actor_state
+        .actor_states
+        .insert(new_victim_car, victim_state);
+    processor.player_to_car.insert(victim_actor, new_victim_car);
+    processor.car_to_player.insert(new_victim_car, victim_actor);
+
+    // After MAX_DEMOLISH_KNOWN_FRAMES_PASSED, the stale attribute on attacker_car
+    // must not re-emit a duplicate demolition for the already-respawned victim.
+    processor
+        .update_demolishes(&frame(), 400 + MAX_DEMOLISH_KNOWN_FRAMES_PASSED)
+        .unwrap();
+    assert_eq!(processor.demolishes.len(), 1);
+    assert!(processor.current_frame_demolish_events().is_empty());
+}

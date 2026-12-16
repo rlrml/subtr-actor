@@ -9,7 +9,6 @@ const DEMO_RESPAWN_WINDOW_SECONDS: f32 = 3.2;
 enum BoostIncreaseReason {
     KickoffRespawn,
     DemoRespawn,
-    Respawn,
     BigPad,
     SmallPad,
     AmbiguousPad,
@@ -54,7 +53,6 @@ impl TryFrom<BoostIncreaseReason> for BoostPickupPadType {
             BoostIncreaseReason::AmbiguousPad => Ok(Self::Ambiguous),
             BoostIncreaseReason::KickoffRespawn
             | BoostIncreaseReason::DemoRespawn
-            | BoostIncreaseReason::Respawn
             | BoostIncreaseReason::Unknown => Err(()),
         }
     }
@@ -261,6 +259,7 @@ struct MeterlessRespawn {
 struct PendingDemoRespawn {
     demo_time: f32,
     pre_demo_boost_amount: Option<f32>,
+    saw_missing_car: bool,
 }
 
 /// Builder for one player's [`AccumulationTrack`]: accumulates change-points, skipping samples
@@ -969,12 +968,31 @@ impl BoostCalculator {
         }
     }
 
+    fn is_demo_respawn_ready(
+        pending: &PendingDemoRespawn,
+        player: &PlayerSample,
+        frame: &FrameInfo,
+        events: &FrameEventsState,
+        track_boost_levels: bool,
+    ) -> bool {
+        if !track_boost_levels || player.rigid_body.is_none() {
+            return false;
+        }
+        let still_actively_demoed = events
+            .active_demos
+            .iter()
+            .any(|demo| demo.victim == player.player_id);
+        (pending.saw_missing_car && !still_actively_demoed)
+            || frame.time - pending.demo_time >= DEMO_RESPAWN_WINDOW_SECONDS
+    }
+
     /// A client cannot read other cars' boost meters, but they still respawn.
     /// A kickoff respawn waits for the phase to end in case a reading grants it.
     fn note_meterless_respawn(
         &mut self,
         frame: &FrameInfo,
         player: &PlayerSample,
+        events: &FrameEventsState,
         kickoff_phase_active: bool,
         track_boost_levels: bool,
     ) {
@@ -993,7 +1011,7 @@ impl BoostCalculator {
                 .pending_demo_respawns
                 .get(&player.player_id)
                 .is_some_and(|pending| {
-                    frame.time - pending.demo_time >= DEMO_RESPAWN_WINDOW_SECONDS
+                    Self::is_demo_respawn_ready(pending, player, frame, events, track_boost_levels)
                 })
         {
             self.pending_demo_respawns.remove(&player.player_id);
@@ -1122,14 +1140,11 @@ impl BoostCalculator {
         }
 
         let is_respawn_value = (boost - BOOST_KICKOFF_START_AMOUNT).abs() <= TOLERANCE;
-        if demo_respawn_supported && is_respawn_value {
+        if demo_respawn_supported && boost <= BOOST_KICKOFF_START_AMOUNT + TOLERANCE {
             return vec![BoostIncreaseReason::DemoRespawn];
         }
         if kickoff_phase_active && is_respawn_value {
             return vec![BoostIncreaseReason::KickoffRespawn];
-        }
-        if is_respawn_value {
-            return vec![BoostIncreaseReason::Respawn];
         }
 
         let small_pad_floor = SMALL_PAD_AMOUNT_RAW - 3.0;
@@ -1428,14 +1443,37 @@ impl BoostCalculator {
         } else if !kickoff_phase_active && self.kickoff_phase_active_last_frame {
             self.flush_meterless_kickoff_respawns();
         }
-        for demo in &events.demo_events {
-            let pre_demo_boost_amount = self.previous_boost_amounts.get(&demo.victim).copied();
-            self.pending_demo_respawns
-                .entry(demo.victim.clone())
-                .or_insert(PendingDemoRespawn {
-                    demo_time: demo.time,
-                    pre_demo_boost_amount,
-                });
+        let reset_pending_demo_respawns = !events.goal_events.is_empty()
+            || kickoff_phase_started
+            || matches!(
+                live_play_state.gameplay_phase,
+                GameplayPhase::PostGoal | GameplayPhase::KickoffCountdown
+            );
+        if reset_pending_demo_respawns {
+            self.pending_demo_respawns.clear();
+        }
+        if live_play && events.goal_events.is_empty() {
+            for demo in &events.demo_events {
+                let pre_demo_boost_amount = self.previous_boost_amounts.get(&demo.victim).copied();
+                let saw_missing_car = players
+                    .player(&demo.victim)
+                    .is_none_or(|player| player.rigid_body.is_none());
+                self.pending_demo_respawns
+                    .entry(demo.victim.clone())
+                    .or_insert(PendingDemoRespawn {
+                        demo_time: demo.time,
+                        pre_demo_boost_amount,
+                        saw_missing_car,
+                    });
+            }
+        }
+        for (victim, pending) in &mut self.pending_demo_respawns {
+            if players
+                .player(victim)
+                .is_none_or(|player| player.rigid_body.is_none())
+            {
+                pending.saw_missing_car = true;
+            }
         }
 
         let has_boost_pads = !self.pad_layout().is_empty();
@@ -1462,6 +1500,7 @@ impl BoostCalculator {
                 self.note_meterless_respawn(
                     frame,
                     player,
+                    events,
                     kickoff_phase_active,
                     track_boost_levels,
                 );
@@ -1479,8 +1518,7 @@ impl BoostCalculator {
             };
             let pending_demo_respawn = self.pending_demo_respawns.get(&player.player_id);
             let demo_respawn_ready = pending_demo_respawn.is_some_and(|pending| {
-                player.rigid_body.is_some()
-                    && frame.time - pending.demo_time >= DEMO_RESPAWN_WINDOW_SECONDS
+                Self::is_demo_respawn_ready(pending, player, frame, events, track_boost_levels)
             });
             let demo_respawn_pending = pending_demo_respawn.is_some() && !demo_respawn_ready;
             let demo_respawn_supported = demo_respawn_ready;
@@ -1494,9 +1532,8 @@ impl BoostCalculator {
                 continue;
             }
 
-            let mut boost_increase_reasons = Vec::new();
             if let Some(previous_sample_boost_amount) = previous_sample_boost_amount {
-                boost_increase_reasons = Self::classify_boost_increase_reasons(
+                let boost_increase_reasons = Self::classify_boost_increase_reasons(
                     previous_sample_boost_amount,
                     boost_amount,
                     kickoff_phase_active,
@@ -1526,10 +1563,6 @@ impl BoostCalculator {
                     }
                 }
             }
-            // A reported pickup can land at the same amount as a respawn grant.
-            let generic_respawn_supported = track_boost_levels
-                && !pickup_counts_by_player.contains_key(&player.player_id)
-                && boost_increase_reasons.contains(&BoostIncreaseReason::Respawn);
             if track_boost_levels {
                 let previous = if boost_levels_resumed_this_sample {
                     boost_amount
@@ -1558,7 +1591,7 @@ impl BoostCalculator {
             let kickoff_respawn_due = kickoff_phase_active
                 && !self.kickoff_respawn_awarded.contains(&player.player_id)
                 && track_boost_levels;
-            let demo_respawn = demo_respawn_supported || generic_respawn_supported;
+            let demo_respawn = demo_respawn_supported;
             if demo_respawn {
                 if let Some(pending) = self.pending_demo_respawns.get(&player.player_id) {
                     // A demo removes the victim's pre-demo boost; the respawn
