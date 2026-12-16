@@ -510,10 +510,138 @@ pub struct StatsProjectionMaterialization {
     pub materialize: bool,
 }
 
-/// Folds every mechanic/state calculator's events into per-frame cumulative stat accumulators.
+/// Bitset of builtin stat projections maintained by [`StatsProjectionNode`].
+///
+/// By default (`ProjectedStatsModules::ALL_DEFAULT`), every standard projection
+/// except `EXPECTED_GOALS` is enabled. Callers that only inspect a subset of
+/// modules (such as [`crate::StatsCollector::with_builtin_module_names`]) can
+/// construct a smaller set so [`StatsProjectionNode::dependencies`] only pulls
+/// in the calculators required by those modules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProjectedStatsModules(u64);
+
+impl ProjectedStatsModules {
+    pub const EMPTY: Self = Self(0);
+    pub const CORE: Self = Self(1 << 0);
+    pub const BACKBOARD: Self = Self(1 << 1);
+    pub const CEILING_SHOT: Self = Self(1 << 2);
+    pub const WALL_AERIAL: Self = Self(1 << 3);
+    pub const WALL_AERIAL_SHOT: Self = Self(1 << 4);
+    pub const DOUBLE_TAP: Self = Self(1 << 5);
+    pub const ONE_TIMER: Self = Self(1 << 6);
+    pub const PASS: Self = Self(1 << 7);
+    pub const FIFTY_FIFTY: Self = Self(1 << 8);
+    pub const KICKOFF: Self = Self(1 << 9);
+    pub const POSSESSION: Self = Self(1 << 10);
+    pub const BALL_HALF: Self = Self(1 << 11);
+    pub const BALL_THIRD: Self = Self(1 << 12);
+    pub const TERRITORIAL_PRESSURE: Self = Self(1 << 13);
+    pub const ROTATION: Self = Self(1 << 14);
+    pub const RUSH: Self = Self(1 << 15);
+    pub const TOUCH: Self = Self(1 << 16);
+    pub const WHIFF: Self = Self(1 << 17);
+    pub const WAVEDASH: Self = Self(1 << 18);
+    pub const SPEED_FLIP: Self = Self(1 << 19);
+    pub const HALF_FLIP: Self = Self(1 << 20);
+    pub const FLICK: Self = Self(1 << 21);
+    pub const DODGE_RESET: Self = Self(1 << 22);
+    pub const FLIP_RESET: Self = Self(1 << 23);
+    pub const BALL_CARRY: Self = Self(1 << 24);
+    pub const AIR_DRIBBLE: Self = Self(1 << 25);
+    pub const BOOST: Self = Self(1 << 26);
+    pub const BUMP: Self = Self(1 << 27);
+    pub const HALF_VOLLEY: Self = Self(1 << 28);
+    pub const PINCH: Self = Self(1 << 29);
+    pub const MOVEMENT: Self = Self(1 << 30);
+    pub const POSITIONING: Self = Self(1 << 31);
+    pub const POWERSLIDE: Self = Self(1 << 32);
+    pub const DEMO: Self = Self(1 << 33);
+    pub const CENTER: Self = Self(1 << 34);
+    pub const CONTROLLED_PLAY: Self = Self(1 << 35);
+    pub const EXPECTED_GOALS: Self = Self(1 << 36);
+
+    pub const ALL_DEFAULT: Self = Self((1 << 36) - 1);
+    pub const ALL: Self = Self((1 << 37) - 1);
+
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    pub const fn contains(self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
+    }
+
+    pub const fn intersects(self, other: Self) -> bool {
+        (self.0 & other.0) != 0
+    }
+
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub fn insert(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+
+    /// Maps a builtin stats module name to the projection bit(s) it requires.
+    ///
+    /// Modules whose outputs are read directly from their own calculator node
+    /// without touching [`StatsProjectionState`] (such as `*_goal`, `dodge`,
+    /// `player_possession`, and `beaten_to_ball`) map to [`Self::EMPTY`].
+    pub const fn from_module_name(module_name: &str) -> Self {
+        match module_name.as_bytes() {
+            b"core" => Self::CORE,
+            b"backboard" => Self::BACKBOARD,
+            b"ceiling_shot" => Self::CEILING_SHOT,
+            b"wall_aerial" => Self::WALL_AERIAL,
+            b"wall_aerial_shot" => Self::WALL_AERIAL_SHOT,
+            b"center" => Self::CENTER,
+            b"double_tap" => Self::DOUBLE_TAP,
+            b"one_timer" => Self::ONE_TIMER,
+            b"half_volley" => Self::HALF_VOLLEY,
+            b"pinch" => Self::PINCH,
+            b"pass" => Self::PASS,
+            b"fifty_fifty" => Self::FIFTY_FIFTY,
+            b"kickoff" => Self::KICKOFF,
+            b"possession" => Self::POSSESSION,
+            b"ball_half" => Self::BALL_HALF,
+            b"ball_third" => Self::BALL_THIRD,
+            b"territorial_pressure" => Self::TERRITORIAL_PRESSURE,
+            b"rotation" => Self::ROTATION,
+            b"rush" => Self::RUSH,
+            b"touch" => Self::TOUCH,
+            b"whiff" => Self::WHIFF,
+            b"wavedash" => Self::WAVEDASH,
+            b"speed_flip" => Self::SPEED_FLIP,
+            b"half_flip" => Self::HALF_FLIP,
+            b"flick" => Self::FLICK,
+            b"dodge_reset" => Self::DODGE_RESET,
+            b"flip_reset" => Self::FLIP_RESET,
+            b"ball_carry" => Self::BALL_CARRY,
+            b"controlled_play" => Self::CONTROLLED_PLAY,
+            b"air_dribble" => Self::AIR_DRIBBLE,
+            b"expected_goals" => Self::EXPECTED_GOALS,
+            b"boost" => Self::BOOST,
+            b"bump" => Self::BUMP,
+            b"movement" => Self::MOVEMENT,
+            b"positioning" => Self::POSITIONING,
+            b"powerslide" => Self::POWERSLIDE,
+            b"demo" => Self::DEMO,
+            _ => Self::EMPTY,
+        }
+    }
+}
+
+impl Default for ProjectedStatsModules {
+    fn default() -> Self {
+        Self::ALL_DEFAULT
+    }
+}
+
+/// Folds selected mechanic/state calculators' events into per-frame cumulative stat accumulators.
 #[derive(Debug, Clone, Default)]
 pub struct StatsProjectionNode {
-    include_expected_goals: bool,
+    projected_modules: ProjectedStatsModules,
     final_only: bool,
     state: StatsProjectionState,
     cursors: StatsProjectionCursors,
@@ -590,8 +718,20 @@ impl StatsProjectionNode {
         Self::default()
     }
 
+    pub fn with_projected_modules(projected_modules: ProjectedStatsModules) -> Self {
+        Self {
+            projected_modules,
+            ..Self::default()
+        }
+    }
+
+    pub fn projected_modules(&self) -> ProjectedStatsModules {
+        self.projected_modules
+    }
+
     pub fn with_expected_goals(mut self) -> Self {
-        self.include_expected_goals = true;
+        self.projected_modules
+            .insert(ProjectedStatsModules::EXPECTED_GOALS);
         self
     }
 
@@ -649,64 +789,134 @@ impl StatsProjectionNode {
         live_play: bool,
         counts_toward_player_motion: bool,
     ) {
-        self.state.backboard.begin_sample(frame);
-        self.state.center.begin_sample(frame);
-        self.state.double_tap.begin_sample(frame);
-        self.state.half_volley.begin_sample(frame);
-        self.state.pinch.begin_sample(frame);
-        self.state.one_timer.begin_sample(frame);
-        self.state.pass.begin_sample(frame);
-        self.state.wall_aerial.begin_sample(frame);
-        self.state.wall_aerial_shot.begin_sample(frame);
-
-        if !live_play {
-            self.state.center.clear_current_last();
-            self.state.one_timer.clear_current_last();
-            self.state.pass.clear_current_last();
-            self.state.half_volley.reset_current_last_event_marker();
-            self.state.pinch.reset_current_last_event_marker();
-            self.state.wall_aerial.reset_current_last_event_marker();
-            self.state
-                .wall_aerial_shot
-                .reset_current_last_event_marker();
+        let modules = self.projected_modules;
+        if modules.contains(ProjectedStatsModules::BACKBOARD) {
+            self.state.backboard.begin_sample(frame);
+        }
+        if modules.contains(ProjectedStatsModules::CENTER) {
+            self.state.center.begin_sample(frame);
+            if !live_play {
+                self.state.center.clear_current_last();
+            }
+        }
+        if modules.contains(ProjectedStatsModules::DOUBLE_TAP) {
+            self.state.double_tap.begin_sample(frame);
+        }
+        if modules.contains(ProjectedStatsModules::HALF_VOLLEY) {
+            self.state.half_volley.begin_sample(frame);
+            if !live_play {
+                self.state.half_volley.reset_current_last_event_marker();
+            }
+        }
+        if modules.contains(ProjectedStatsModules::PINCH) {
+            self.state.pinch.begin_sample(frame);
+            if !live_play {
+                self.state.pinch.reset_current_last_event_marker();
+            }
+        }
+        if modules.contains(ProjectedStatsModules::ONE_TIMER) {
+            self.state.one_timer.begin_sample(frame);
+            if !live_play {
+                self.state.one_timer.clear_current_last();
+            }
+        }
+        if modules.contains(ProjectedStatsModules::PASS) {
+            self.state.pass.begin_sample(frame);
+            if !live_play {
+                self.state.pass.clear_current_last();
+            }
+        }
+        if modules.contains(ProjectedStatsModules::WALL_AERIAL) {
+            self.state.wall_aerial.begin_sample(frame);
+            if !live_play {
+                self.state.wall_aerial.reset_current_last_event_marker();
+            }
+        }
+        if modules.contains(ProjectedStatsModules::WALL_AERIAL_SHOT) {
+            self.state.wall_aerial_shot.begin_sample(frame);
+            if !live_play {
+                self.state
+                    .wall_aerial_shot
+                    .reset_current_last_event_marker();
+            }
         }
 
         if live_play && self.previous_live_play == Some(false) {
-            self.state.ceiling_shot.reset_current_last_event_marker();
-            self.state.flick.reset_current_last_event_marker();
-            self.state.wavedash.reset_current_last_event_marker();
-            self.state.whiff.reset_current_last_event_marker();
+            if modules.contains(ProjectedStatsModules::CEILING_SHOT) {
+                self.state.ceiling_shot.reset_current_last_event_marker();
+            }
+            if modules.contains(ProjectedStatsModules::FLICK) {
+                self.state.flick.reset_current_last_event_marker();
+            }
+            if modules.contains(ProjectedStatsModules::WAVEDASH) {
+                self.state.wavedash.reset_current_last_event_marker();
+            }
+            if modules.contains(ProjectedStatsModules::WHIFF) {
+                self.state.whiff.reset_current_last_event_marker();
+            }
         }
 
-        if counts_toward_player_motion && self.previous_player_motion == Some(false) {
+        if counts_toward_player_motion
+            && self.previous_player_motion == Some(false)
+            && modules.contains(ProjectedStatsModules::HALF_FLIP)
+        {
             self.state.half_flip.reset_current_last_event_marker();
         }
 
         if live_play {
-            self.state.ceiling_shot.begin_sample(frame);
-            self.state.flick.begin_sample(frame);
-            self.state.wavedash.begin_sample(frame);
-            self.state.whiff.begin_sample(frame);
+            if modules.contains(ProjectedStatsModules::CEILING_SHOT) {
+                self.state.ceiling_shot.begin_sample(frame);
+            }
+            if modules.contains(ProjectedStatsModules::FLICK) {
+                self.state.flick.begin_sample(frame);
+            }
+            if modules.contains(ProjectedStatsModules::WAVEDASH) {
+                self.state.wavedash.begin_sample(frame);
+            }
+            if modules.contains(ProjectedStatsModules::WHIFF) {
+                self.state.whiff.begin_sample(frame);
+            }
         }
 
-        if counts_toward_player_motion {
+        if counts_toward_player_motion && modules.contains(ProjectedStatsModules::HALF_FLIP) {
             self.state.half_flip.begin_sample(frame);
         }
     }
 
     fn finish_sample(&mut self) {
-        self.state.center.finish_sample();
-        self.state.double_tap.finish_sample();
-        self.state.one_timer.finish_sample();
-        self.state.pass.finish_sample();
-        self.state.half_volley.restore_current_last_event_marker();
-        self.state.pinch.restore_current_last_event_marker();
-        self.state.touch.restore_current_last_touch_marker();
-        self.state.wall_aerial.restore_current_last_event_marker();
-        self.state
-            .wall_aerial_shot
-            .restore_current_last_event_marker();
-        self.state.whiff.restore_current_last_event_marker();
+        let modules = self.projected_modules;
+        if modules.contains(ProjectedStatsModules::CENTER) {
+            self.state.center.finish_sample();
+        }
+        if modules.contains(ProjectedStatsModules::DOUBLE_TAP) {
+            self.state.double_tap.finish_sample();
+        }
+        if modules.contains(ProjectedStatsModules::ONE_TIMER) {
+            self.state.one_timer.finish_sample();
+        }
+        if modules.contains(ProjectedStatsModules::PASS) {
+            self.state.pass.finish_sample();
+        }
+        if modules.contains(ProjectedStatsModules::HALF_VOLLEY) {
+            self.state.half_volley.restore_current_last_event_marker();
+        }
+        if modules.contains(ProjectedStatsModules::PINCH) {
+            self.state.pinch.restore_current_last_event_marker();
+        }
+        if modules.contains(ProjectedStatsModules::TOUCH) {
+            self.state.touch.restore_current_last_touch_marker();
+        }
+        if modules.contains(ProjectedStatsModules::WALL_AERIAL) {
+            self.state.wall_aerial.restore_current_last_event_marker();
+        }
+        if modules.contains(ProjectedStatsModules::WALL_AERIAL_SHOT) {
+            self.state
+                .wall_aerial_shot
+                .restore_current_last_event_marker();
+        }
+        if modules.contains(ProjectedStatsModules::WHIFF) {
+            self.state.whiff.restore_current_last_event_marker();
+        }
     }
 
     fn events_since<'a, E>(cursor: &mut usize, events: &'a [E]) -> &'a [E] {
@@ -761,86 +971,111 @@ impl StatsProjectionNode {
         ctx: &AnalysisStateContext<'_>,
         finishing: bool,
     ) -> SubtrActorResult<()> {
+        let modules = self.projected_modules;
+        let live_play_state = ctx.get::<LivePlayState>()?;
+        let live_play = live_play_state.is_live_play;
+        let counts_toward_player_motion = live_play_state.counts_toward_player_motion();
+        if modules.is_empty() {
+            self.previous_live_play = Some(live_play);
+            self.previous_player_motion = Some(counts_toward_player_motion);
+            return Ok(());
+        }
+
         let requested = ctx
             .maybe_get::<StatsProjectionMaterialization>()
             .is_none_or(|request| request.materialize);
         let materialize = finishing || (!self.final_only && requested);
         let frame = ctx.get::<FrameInfo>()?;
-        let players = ctx.get::<PlayerFrameState>()?;
-        let live_play_state = ctx.get::<LivePlayState>()?;
-        let live_play = live_play_state.is_live_play;
-        let counts_toward_player_motion = live_play_state.counts_toward_player_motion();
         let gameplay = ctx.get::<GameplayState>()?;
-        let speed_flip = ctx.get::<SpeedFlipCalculator>()?;
-        let speed_flip_stats_advance = live_play || gameplay.ball_has_been_hit == Some(false);
-        let should_sample_powerslide =
-            self.last_powerslide_sample_frame != Some(frame.frame_number);
         self.begin_sample(frame, live_play, counts_toward_player_motion);
 
-        let match_stats = ctx.get::<MatchStatsCalculator>()?;
-        for event in Self::events_since(
-            &mut self.cursors.core_player,
-            match_stats.core_player_events(),
-        ) {
-            self.state.core.apply_scoreboard_event(event);
-        }
-        for event in Self::events_since(
-            &mut self.cursors.core_player_goal_context,
-            match_stats.core_player_goal_context_events(),
-        ) {
-            self.state.core.apply_goal_context_event(event);
-        }
-
-        let backboard = ctx.get::<BackboardCalculator>()?;
-        self.state.backboard.apply_events(
-            frame,
-            Self::events_since(&mut self.cursors.backboard, backboard.events()),
-        );
-
-        let ceiling_shot = ctx.get::<CeilingShotCalculator>()?;
-        if live_play {
-            for event in Self::events_since(&mut self.cursors.ceiling_shot, ceiling_shot.events()) {
-                self.state.ceiling_shot.apply_event(event, frame);
-            }
-        }
-        let wall_aerial = ctx.get::<WallAerialCalculator>()?;
-        if live_play {
-            for event in Self::events_since(&mut self.cursors.wall_aerial, wall_aerial.events()) {
-                self.state.wall_aerial.apply_event(event, frame);
-            }
-        }
-        let wall_aerial_shot = ctx.get::<WallAerialShotCalculator>()?;
-        if live_play {
+        if modules.contains(ProjectedStatsModules::CORE) {
+            let match_stats = ctx.get::<MatchStatsCalculator>()?;
             for event in Self::events_since(
-                &mut self.cursors.wall_aerial_shot,
-                wall_aerial_shot.events(),
+                &mut self.cursors.core_player,
+                match_stats.core_player_events(),
             ) {
-                self.state.wall_aerial_shot.apply_event(event, frame);
+                self.state.core.apply_scoreboard_event(event);
+            }
+            for event in Self::events_since(
+                &mut self.cursors.core_player_goal_context,
+                match_stats.core_player_goal_context_events(),
+            ) {
+                self.state.core.apply_goal_context_event(event);
             }
         }
-        let double_tap = ctx.get::<DoubleTapCalculator>()?;
-        for event in Self::events_since(&mut self.cursors.double_tap, double_tap.events()) {
-            self.state.double_tap.apply_event(frame, event);
+
+        if modules.contains(ProjectedStatsModules::BACKBOARD) {
+            let backboard = ctx.get::<BackboardCalculator>()?;
+            self.state.backboard.apply_events(
+                frame,
+                Self::events_since(&mut self.cursors.backboard, backboard.events()),
+            );
         }
-        let one_timer = ctx.get::<OneTimerCalculator>()?;
-        if live_play {
-            for event in Self::events_since(&mut self.cursors.one_timer, one_timer.events()) {
-                self.state.one_timer.apply_event(frame, event);
+
+        if modules.contains(ProjectedStatsModules::CEILING_SHOT) {
+            let ceiling_shot = ctx.get::<CeilingShotCalculator>()?;
+            if live_play {
+                for event in
+                    Self::events_since(&mut self.cursors.ceiling_shot, ceiling_shot.events())
+                {
+                    self.state.ceiling_shot.apply_event(event, frame);
+                }
             }
         }
-        let pass = ctx.get::<PassCalculator>()?;
-        if live_play {
-            for event in Self::events_since(&mut self.cursors.pass, pass.events()) {
-                self.state.pass.apply_event(frame, event);
+        if modules.contains(ProjectedStatsModules::WALL_AERIAL) {
+            let wall_aerial = ctx.get::<WallAerialCalculator>()?;
+            if live_play {
+                for event in Self::events_since(&mut self.cursors.wall_aerial, wall_aerial.events())
+                {
+                    self.state.wall_aerial.apply_event(event, frame);
+                }
             }
         }
-        let fifty_fifty = ctx.get::<FiftyFiftyCalculator>()?;
-        for event in Self::events_since(&mut self.cursors.fifty_fifty, fifty_fifty.events()) {
-            self.state.fifty_fifty.apply_event(event);
+        if modules.contains(ProjectedStatsModules::WALL_AERIAL_SHOT) {
+            let wall_aerial_shot = ctx.get::<WallAerialShotCalculator>()?;
+            if live_play {
+                for event in Self::events_since(
+                    &mut self.cursors.wall_aerial_shot,
+                    wall_aerial_shot.events(),
+                ) {
+                    self.state.wall_aerial_shot.apply_event(event, frame);
+                }
+            }
         }
-        let kickoff = ctx.get::<KickoffCalculator>()?;
-        for event in Self::events_since(&mut self.cursors.kickoff, kickoff.events()) {
-            self.state.kickoff.apply_event(event);
+        if modules.contains(ProjectedStatsModules::DOUBLE_TAP) {
+            let double_tap = ctx.get::<DoubleTapCalculator>()?;
+            for event in Self::events_since(&mut self.cursors.double_tap, double_tap.events()) {
+                self.state.double_tap.apply_event(frame, event);
+            }
+        }
+        if modules.contains(ProjectedStatsModules::ONE_TIMER) {
+            let one_timer = ctx.get::<OneTimerCalculator>()?;
+            if live_play {
+                for event in Self::events_since(&mut self.cursors.one_timer, one_timer.events()) {
+                    self.state.one_timer.apply_event(frame, event);
+                }
+            }
+        }
+        if modules.contains(ProjectedStatsModules::PASS) {
+            let pass = ctx.get::<PassCalculator>()?;
+            if live_play {
+                for event in Self::events_since(&mut self.cursors.pass, pass.events()) {
+                    self.state.pass.apply_event(frame, event);
+                }
+            }
+        }
+        if modules.contains(ProjectedStatsModules::FIFTY_FIFTY) {
+            let fifty_fifty = ctx.get::<FiftyFiftyCalculator>()?;
+            for event in Self::events_since(&mut self.cursors.fifty_fifty, fifty_fifty.events()) {
+                self.state.fifty_fifty.apply_event(event);
+            }
+        }
+        if modules.contains(ProjectedStatsModules::KICKOFF) {
+            let kickoff = ctx.get::<KickoffCalculator>()?;
+            for event in Self::events_since(&mut self.cursors.kickoff, kickoff.events()) {
+                self.state.kickoff.apply_event(event);
+            }
         }
         // Possession's zone cross-tab is a per-frame join: possession events
         // carry only who-has-the-ball, and the ball's third/half come from the
@@ -853,199 +1088,275 @@ impl StatsProjectionNode {
         // once they re-touch, and goes neutral otherwise. So buffer each live
         // frame's zone sample and only fold it into the stats when the resolver
         // finalizes the segment that covers it.
-        let possession = ctx.get::<PossessionCalculator>()?;
-        let ball_third = ctx.get::<BallThirdCalculator>()?;
-        let ball_half_calculator = ctx.get::<BallHalfCalculator>()?;
-        if live_play && self.last_possession_sample_frame != Some(frame.frame_number) {
-            let field_third = ball_third
-                .current_event()
-                .filter(|event| event.active)
-                .map(|event| event.field_third.clone());
-            let field_half = ball_half_calculator
-                .current_event()
-                .filter(|event| event.active)
-                .map(|event| event.field_half.clone());
-            self.possession_frame_buffer.push(PossessionFrameSample {
-                frame: frame.frame_number,
-                dt: frame.dt,
-                field_third,
-                field_half,
-            });
-        }
-        self.last_possession_sample_frame = Some(frame.frame_number);
-        for segment in possession.new_resolved() {
-            self.drain_possession_buffer_through(segment.end_frame, segment.label.as_label_value());
-        }
-        let territorial_pressure = ctx.get::<TerritorialPressureCalculator>()?;
-        if live_play && self.last_territorial_pressure_sample_frame != Some(frame.frame_number) {
-            self.territorial_pressure_tracked_time += frame.dt;
-        }
-        self.last_territorial_pressure_sample_frame = Some(frame.frame_number);
-        if materialize {
-            let ball_half = ctx.get::<BallHalfCalculator>()?;
-            self.state.ball_half = self
-                .ball_half_projection
-                .project(ball_half.events(), ball_half.pending_event());
+        if modules.contains(ProjectedStatsModules::POSSESSION) {
+            let possession = ctx.get::<PossessionCalculator>()?;
             let ball_third = ctx.get::<BallThirdCalculator>()?;
-            self.state.ball_third = self
-                .ball_third_projection
-                .project(ball_third.events(), ball_third.pending_event());
-            let active_territorial_pressure_event = territorial_pressure.active_projected_event();
-            self.state.territorial_pressure = self.territorial_pressure_projection.project(
-                territorial_pressure.events(),
-                active_territorial_pressure_event.as_ref(),
-                self.territorial_pressure_tracked_time,
-            );
-            let rotation = ctx.get::<RotationCalculator>()?;
-            self.rotation_projection
-                .project_into(rotation, &mut self.state.rotation);
-        }
-        let rush = ctx.get::<RushCalculator>()?;
-        for event in Self::events_since(&mut self.cursors.rush, rush.events()) {
-            self.state.rush.apply_event(event);
-        }
-        let touch = ctx.get::<TouchCalculator>()?;
-        if self.touch_projection.has_pending_work(touch.events().len()) {
-            let mutable_touch_indices = touch.mutable_event_indices();
-            self.touch_projection
-                .fold(touch.events(), &mutable_touch_indices, frame, live_play);
-        } else {
-            self.touch_projection.record_live_frame(frame, live_play);
-        }
-        if materialize {
-            self.touch_projection.snapshot_into(
-                touch.events(),
-                frame,
-                live_play,
-                &mut self.state.touch,
-            );
-        }
-        let whiff = ctx.get::<WhiffCalculator>()?;
-        if live_play {
-            for event in Self::events_since(&mut self.cursors.whiff, whiff.events()) {
-                self.state.whiff.apply_event(event, frame);
+            let ball_half_calculator = ctx.get::<BallHalfCalculator>()?;
+            if live_play && self.last_possession_sample_frame != Some(frame.frame_number) {
+                let field_third = ball_third
+                    .current_event()
+                    .filter(|event| event.active)
+                    .map(|event| event.field_third.clone());
+                let field_half = ball_half_calculator
+                    .current_event()
+                    .filter(|event| event.active)
+                    .map(|event| event.field_half.clone());
+                self.possession_frame_buffer.push(PossessionFrameSample {
+                    frame: frame.frame_number,
+                    dt: frame.dt,
+                    field_third,
+                    field_half,
+                });
+            }
+            self.last_possession_sample_frame = Some(frame.frame_number);
+            for segment in possession.new_resolved() {
+                self.drain_possession_buffer_through(
+                    segment.end_frame,
+                    segment.label.as_label_value(),
+                );
             }
         }
-        let beaten_to_ball = ctx.get::<BeatenToBallCalculator>()?;
-        if live_play {
-            for event in
-                Self::events_since(&mut self.cursors.beaten_to_ball, beaten_to_ball.events())
+        if modules.contains(ProjectedStatsModules::TERRITORIAL_PRESSURE) {
+            let territorial_pressure = ctx.get::<TerritorialPressureCalculator>()?;
+            if live_play && self.last_territorial_pressure_sample_frame != Some(frame.frame_number)
             {
-                self.state.whiff.apply_beaten_to_ball_event(event);
+                self.territorial_pressure_tracked_time += frame.dt;
             }
-        }
-        let wavedash = ctx.get::<WavedashCalculator>()?;
-        if live_play {
-            for event in Self::events_since(&mut self.cursors.wavedash, wavedash.events()) {
-                self.state.wavedash.apply_event(event);
-            }
-        }
-        if speed_flip_stats_advance {
-            self.state.speed_flip.begin_sample(frame);
-            for event in Self::events_since(&mut self.cursors.speed_flip, speed_flip.events()) {
-                self.state.speed_flip.apply_event(event);
-            }
-        }
-        let half_flip = ctx.get::<HalfFlipCalculator>()?;
-        if counts_toward_player_motion {
-            for event in Self::events_since(&mut self.cursors.half_flip, half_flip.events()) {
-                self.state.half_flip.apply_event(event);
-            }
-        }
-        let flick = ctx.get::<FlickCalculator>()?;
-        if live_play {
-            for event in Self::events_since(&mut self.cursors.flick, flick.events()) {
-                self.state.flick.apply_event(event, frame);
-            }
-        }
-        let dodge_reset = ctx.get::<DodgeResetCalculator>()?;
-        for event in Self::events_since(&mut self.cursors.dodge_reset, dodge_reset.events()) {
-            self.state.dodge_reset.apply_event(event);
-        }
-        for event in Self::events_since(
-            &mut self.cursors.flip_reset,
-            dodge_reset.confirmed_flip_reset_events(),
-        ) {
-            self.state.flip_reset.apply_event(event);
-        }
-        for event in Self::events_since(
-            &mut self.cursors.dodge_reset_flip_reset_outcome,
-            dodge_reset.flip_reset_outcome_events(),
-        ) {
-            self.state.dodge_reset.apply_flip_reset_outcome_event(event);
-        }
-        let ball_carry = ctx.get::<BallCarryCalculator>()?;
-        for event in Self::events_since(&mut self.cursors.ball_carry, ball_carry.carry_events()) {
-            self.state.ball_carry.apply_event(event);
-        }
-        let air_dribble = ctx.get::<AirDribbleCalculator>()?;
-        for event in Self::events_since(&mut self.cursors.air_dribble, air_dribble.events()) {
-            self.state.ball_carry.apply_event(event);
-        }
-        let boost = ctx.get::<BoostCalculator>()?;
-        // The boost calculator now accumulates BoostStats directly as it processes frames, so we
-        // mirror its accumulator instead of replaying projected ledger/state events.
-        let boost_stats = boost.boost_stats();
-        if materialize {
-            self.state.boost.copy_from(boost_stats);
-        }
-        if live_play {
-            self.check_boost_current_amount_consistency(frame, players, boost_stats);
-        }
-        let bump = ctx.get::<BumpCalculator>()?;
-        for event in Self::events_since(&mut self.cursors.bump, bump.events()) {
-            self.state.bump.apply_event(event);
-        }
-        let half_volley = ctx.get::<HalfVolleyCalculator>()?;
-        if live_play {
-            for event in Self::events_since(&mut self.cursors.half_volley, half_volley.events()) {
-                self.state.half_volley.apply_event(event, frame);
-            }
-        }
-        let pinch = ctx.get::<PinchCalculator>()?;
-        if live_play {
-            for event in Self::events_since(&mut self.cursors.pinch, pinch.events()) {
-                self.state.pinch.apply_event(event, frame);
+            self.last_territorial_pressure_sample_frame = Some(frame.frame_number);
+            if materialize {
+                let active_territorial_pressure_event =
+                    territorial_pressure.active_projected_event();
+                self.state.territorial_pressure = self.territorial_pressure_projection.project(
+                    territorial_pressure.events(),
+                    active_territorial_pressure_event.as_ref(),
+                    self.territorial_pressure_tracked_time,
+                );
             }
         }
         if materialize {
-            let movement = ctx.get::<MovementCalculator>()?;
-            let pending_movement = movement.pending_events_sorted_refs();
-            self.movement_projection.project_into(
-                movement.events(),
-                pending_movement,
-                &mut self.state.movement,
-            );
-            let positioning = ctx.get::<PositioningCalculator>()?;
-            self.positioning_projection
-                .project_into(positioning, &mut self.state.positioning);
+            if modules.contains(ProjectedStatsModules::BALL_HALF) {
+                let ball_half = ctx.get::<BallHalfCalculator>()?;
+                self.state.ball_half = self
+                    .ball_half_projection
+                    .project(ball_half.events(), ball_half.pending_event());
+            }
+            if modules.contains(ProjectedStatsModules::BALL_THIRD) {
+                let ball_third = ctx.get::<BallThirdCalculator>()?;
+                self.state.ball_third = self
+                    .ball_third_projection
+                    .project(ball_third.events(), ball_third.pending_event());
+            }
+            if modules.contains(ProjectedStatsModules::ROTATION) {
+                let rotation = ctx.get::<RotationCalculator>()?;
+                self.rotation_projection
+                    .project_into(rotation, &mut self.state.rotation);
+            }
         }
-        let powerslide = ctx.get::<PowerslideCalculator>()?;
-        let powerslide_events =
-            Self::events_since(&mut self.cursors.powerslide, powerslide.events());
-        if should_sample_powerslide {
-            self.powerslide.apply_frame(
-                &mut self.state.powerslide,
-                frame,
-                powerslide_events,
-                counts_toward_player_motion,
-            );
-            self.last_powerslide_sample_frame = Some(frame.frame_number);
+        if modules.contains(ProjectedStatsModules::RUSH) {
+            let rush = ctx.get::<RushCalculator>()?;
+            for event in Self::events_since(&mut self.cursors.rush, rush.events()) {
+                self.state.rush.apply_event(event);
+            }
         }
-        let demo = ctx.get::<DemoCalculator>()?;
-        for event in Self::events_since(&mut self.cursors.demo_timeline, demo.events()) {
-            self.state.demo.apply_demolition_event(event);
+        if modules.contains(ProjectedStatsModules::TOUCH) {
+            let touch = ctx.get::<TouchCalculator>()?;
+            if self.touch_projection.has_pending_work(touch.events().len()) {
+                let mutable_touch_indices = touch.mutable_event_indices();
+                self.touch_projection.fold(
+                    touch.events(),
+                    &mutable_touch_indices,
+                    frame,
+                    live_play,
+                );
+            } else {
+                self.touch_projection.record_live_frame(frame, live_play);
+            }
+            if materialize {
+                self.touch_projection.snapshot_into(
+                    touch.events(),
+                    frame,
+                    live_play,
+                    &mut self.state.touch,
+                );
+            }
         }
-        let center = ctx.get::<CenterCalculator>()?;
-        for event in Self::events_since(&mut self.cursors.center, center.events()) {
-            self.state.center.apply_event(frame, event);
+        if modules.contains(ProjectedStatsModules::WHIFF) {
+            let whiff = ctx.get::<WhiffCalculator>()?;
+            if live_play {
+                for event in Self::events_since(&mut self.cursors.whiff, whiff.events()) {
+                    self.state.whiff.apply_event(event, frame);
+                }
+            }
+            let beaten_to_ball = ctx.get::<BeatenToBallCalculator>()?;
+            if live_play {
+                for event in
+                    Self::events_since(&mut self.cursors.beaten_to_ball, beaten_to_ball.events())
+                {
+                    self.state.whiff.apply_beaten_to_ball_event(event);
+                }
+            }
         }
-        let controlled_play = ctx.get::<ControlledPlayCalculator>()?;
-        for event in Self::events_since(&mut self.cursors.controlled_play, controlled_play.events())
+        if modules.contains(ProjectedStatsModules::WAVEDASH) {
+            let wavedash = ctx.get::<WavedashCalculator>()?;
+            if live_play {
+                for event in Self::events_since(&mut self.cursors.wavedash, wavedash.events()) {
+                    self.state.wavedash.apply_event(event);
+                }
+            }
+        }
+        if modules.contains(ProjectedStatsModules::SPEED_FLIP) {
+            let speed_flip = ctx.get::<SpeedFlipCalculator>()?;
+            let speed_flip_stats_advance = live_play || gameplay.ball_has_been_hit == Some(false);
+            if speed_flip_stats_advance {
+                self.state.speed_flip.begin_sample(frame);
+                for event in Self::events_since(&mut self.cursors.speed_flip, speed_flip.events()) {
+                    self.state.speed_flip.apply_event(event);
+                }
+            }
+        }
+        if modules.contains(ProjectedStatsModules::HALF_FLIP) {
+            let half_flip = ctx.get::<HalfFlipCalculator>()?;
+            if counts_toward_player_motion {
+                for event in Self::events_since(&mut self.cursors.half_flip, half_flip.events()) {
+                    self.state.half_flip.apply_event(event);
+                }
+            }
+        }
+        if modules.contains(ProjectedStatsModules::FLICK) {
+            let flick = ctx.get::<FlickCalculator>()?;
+            if live_play {
+                for event in Self::events_since(&mut self.cursors.flick, flick.events()) {
+                    self.state.flick.apply_event(event, frame);
+                }
+            }
+        }
+        if modules
+            .intersects(ProjectedStatsModules::DODGE_RESET.union(ProjectedStatsModules::FLIP_RESET))
         {
-            self.state.controlled_play.apply_event(event);
+            let dodge_reset = ctx.get::<DodgeResetCalculator>()?;
+            if modules.contains(ProjectedStatsModules::DODGE_RESET) {
+                for event in Self::events_since(&mut self.cursors.dodge_reset, dodge_reset.events())
+                {
+                    self.state.dodge_reset.apply_event(event);
+                }
+                for event in Self::events_since(
+                    &mut self.cursors.dodge_reset_flip_reset_outcome,
+                    dodge_reset.flip_reset_outcome_events(),
+                ) {
+                    self.state.dodge_reset.apply_flip_reset_outcome_event(event);
+                }
+            }
+            if modules.contains(ProjectedStatsModules::FLIP_RESET) {
+                for event in Self::events_since(
+                    &mut self.cursors.flip_reset,
+                    dodge_reset.confirmed_flip_reset_events(),
+                ) {
+                    self.state.flip_reset.apply_event(event);
+                }
+            }
         }
-        if self.include_expected_goals {
+        if modules.contains(ProjectedStatsModules::BALL_CARRY) {
+            let ball_carry = ctx.get::<BallCarryCalculator>()?;
+            for event in Self::events_since(&mut self.cursors.ball_carry, ball_carry.carry_events())
+            {
+                self.state.ball_carry.apply_event(event);
+            }
+        }
+        if modules.contains(ProjectedStatsModules::AIR_DRIBBLE) {
+            let air_dribble = ctx.get::<AirDribbleCalculator>()?;
+            for event in Self::events_since(&mut self.cursors.air_dribble, air_dribble.events()) {
+                self.state.ball_carry.apply_event(event);
+            }
+        }
+        if modules.contains(ProjectedStatsModules::BOOST) {
+            let boost = ctx.get::<BoostCalculator>()?;
+            // The boost calculator now accumulates BoostStats directly as it processes frames, so we
+            // mirror its accumulator instead of replaying projected ledger/state events.
+            let boost_stats = boost.boost_stats();
+            if materialize {
+                self.state.boost.copy_from(boost_stats);
+            }
+            if live_play {
+                let players = ctx.get::<PlayerFrameState>()?;
+                self.check_boost_current_amount_consistency(frame, players, boost_stats);
+            }
+        }
+        if modules.contains(ProjectedStatsModules::BUMP) {
+            let bump = ctx.get::<BumpCalculator>()?;
+            for event in Self::events_since(&mut self.cursors.bump, bump.events()) {
+                self.state.bump.apply_event(event);
+            }
+        }
+        if modules.contains(ProjectedStatsModules::HALF_VOLLEY) {
+            let half_volley = ctx.get::<HalfVolleyCalculator>()?;
+            if live_play {
+                for event in Self::events_since(&mut self.cursors.half_volley, half_volley.events())
+                {
+                    self.state.half_volley.apply_event(event, frame);
+                }
+            }
+        }
+        if modules.contains(ProjectedStatsModules::PINCH) {
+            let pinch = ctx.get::<PinchCalculator>()?;
+            if live_play {
+                for event in Self::events_since(&mut self.cursors.pinch, pinch.events()) {
+                    self.state.pinch.apply_event(event, frame);
+                }
+            }
+        }
+        if materialize {
+            if modules.contains(ProjectedStatsModules::MOVEMENT) {
+                let movement = ctx.get::<MovementCalculator>()?;
+                let pending_movement = movement.pending_events_sorted_refs();
+                self.movement_projection.project_into(
+                    movement.events(),
+                    pending_movement,
+                    &mut self.state.movement,
+                );
+            }
+            if modules.contains(ProjectedStatsModules::POSITIONING) {
+                let positioning = ctx.get::<PositioningCalculator>()?;
+                self.positioning_projection
+                    .project_into(positioning, &mut self.state.positioning);
+            }
+        }
+        if modules.contains(ProjectedStatsModules::POWERSLIDE) {
+            let powerslide = ctx.get::<PowerslideCalculator>()?;
+            let powerslide_events =
+                Self::events_since(&mut self.cursors.powerslide, powerslide.events());
+            let should_sample_powerslide =
+                self.last_powerslide_sample_frame != Some(frame.frame_number);
+            if should_sample_powerslide {
+                self.powerslide.apply_frame(
+                    &mut self.state.powerslide,
+                    frame,
+                    powerslide_events,
+                    counts_toward_player_motion,
+                );
+                self.last_powerslide_sample_frame = Some(frame.frame_number);
+            }
+        }
+        if modules.contains(ProjectedStatsModules::DEMO) {
+            let demo = ctx.get::<DemoCalculator>()?;
+            for event in Self::events_since(&mut self.cursors.demo_timeline, demo.events()) {
+                self.state.demo.apply_demolition_event(event);
+            }
+        }
+        if modules.contains(ProjectedStatsModules::CENTER) {
+            let center = ctx.get::<CenterCalculator>()?;
+            for event in Self::events_since(&mut self.cursors.center, center.events()) {
+                self.state.center.apply_event(frame, event);
+            }
+        }
+        if modules.contains(ProjectedStatsModules::CONTROLLED_PLAY) {
+            let controlled_play = ctx.get::<ControlledPlayCalculator>()?;
+            for event in
+                Self::events_since(&mut self.cursors.controlled_play, controlled_play.events())
+            {
+                self.state.controlled_play.apply_event(event);
+            }
+        }
+        if modules.contains(ProjectedStatsModules::EXPECTED_GOALS) {
             let expected_goals = ctx.get::<ExpectedGoalsCalculator>()?;
             for event in Self::events_since(
                 &mut self.cursors.expected_goals_touch,
@@ -1083,49 +1394,128 @@ impl AnalysisNode for StatsProjectionNode {
     }
 
     fn dependencies(&self) -> NodeDependencies {
+        let modules = self.projected_modules;
         let mut dependencies = vec![
             frame_info_dependency(),
             gameplay_state_dependency(),
             live_play_dependency(),
-            player_frame_state_dependency(),
-            match_stats_dependency(),
-            backboard_dependency(),
-            ceiling_shot_dependency(),
-            wall_aerial_dependency(),
-            wall_aerial_shot_dependency(),
-            double_tap_dependency(),
-            one_timer_dependency(),
-            pass_dependency(),
-            fifty_fifty_dependency(),
-            kickoff_dependency(),
-            possession_dependency(),
-            ball_half_dependency(),
-            ball_third_dependency(),
-            territorial_pressure_dependency(),
-            rotation_dependency(),
-            rush_dependency(),
-            touch_dependency(),
-            whiff_dependency(),
-            beaten_to_ball_dependency(),
-            wavedash_dependency(),
-            speed_flip_dependency(),
-            half_flip_dependency(),
-            flick_dependency(),
-            dodge_reset_dependency(),
-            ball_carry_dependency(),
-            air_dribble_dependency(),
-            boost_dependency(),
-            bump_dependency(),
-            half_volley_dependency(),
-            pinch_dependency(),
-            movement_dependency(),
-            positioning_dependency(),
-            powerslide_dependency(),
-            demo_dependency(),
-            center_dependency(),
-            controlled_play_dependency(),
         ];
-        if self.include_expected_goals {
+        if modules.contains(ProjectedStatsModules::BOOST) {
+            dependencies.push(player_frame_state_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::CORE) {
+            dependencies.push(match_stats_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::BACKBOARD) {
+            dependencies.push(backboard_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::CEILING_SHOT) {
+            dependencies.push(ceiling_shot_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::WALL_AERIAL) {
+            dependencies.push(wall_aerial_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::WALL_AERIAL_SHOT) {
+            dependencies.push(wall_aerial_shot_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::DOUBLE_TAP) {
+            dependencies.push(double_tap_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::ONE_TIMER) {
+            dependencies.push(one_timer_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::PASS) {
+            dependencies.push(pass_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::FIFTY_FIFTY) {
+            dependencies.push(fifty_fifty_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::KICKOFF) {
+            dependencies.push(kickoff_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::POSSESSION) {
+            dependencies.push(possession_dependency());
+        }
+        if modules
+            .intersects(ProjectedStatsModules::BALL_HALF.union(ProjectedStatsModules::POSSESSION))
+        {
+            dependencies.push(ball_half_dependency());
+        }
+        if modules
+            .intersects(ProjectedStatsModules::BALL_THIRD.union(ProjectedStatsModules::POSSESSION))
+        {
+            dependencies.push(ball_third_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::TERRITORIAL_PRESSURE) {
+            dependencies.push(territorial_pressure_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::ROTATION) {
+            dependencies.push(rotation_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::RUSH) {
+            dependencies.push(rush_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::TOUCH) {
+            dependencies.push(touch_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::WHIFF) {
+            dependencies.push(whiff_dependency());
+            dependencies.push(beaten_to_ball_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::WAVEDASH) {
+            dependencies.push(wavedash_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::SPEED_FLIP) {
+            dependencies.push(speed_flip_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::HALF_FLIP) {
+            dependencies.push(half_flip_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::FLICK) {
+            dependencies.push(flick_dependency());
+        }
+        if modules
+            .intersects(ProjectedStatsModules::DODGE_RESET.union(ProjectedStatsModules::FLIP_RESET))
+        {
+            dependencies.push(dodge_reset_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::BALL_CARRY) {
+            dependencies.push(ball_carry_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::AIR_DRIBBLE) {
+            dependencies.push(air_dribble_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::BOOST) {
+            dependencies.push(boost_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::BUMP) {
+            dependencies.push(bump_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::HALF_VOLLEY) {
+            dependencies.push(half_volley_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::PINCH) {
+            dependencies.push(pinch_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::MOVEMENT) {
+            dependencies.push(movement_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::POSITIONING) {
+            dependencies.push(positioning_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::POWERSLIDE) {
+            dependencies.push(powerslide_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::DEMO) {
+            dependencies.push(demo_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::CENTER) {
+            dependencies.push(center_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::CONTROLLED_PLAY) {
+            dependencies.push(controlled_play_dependency());
+        }
+        if modules.contains(ProjectedStatsModules::EXPECTED_GOALS) {
             dependencies.push(expected_goals_dependency());
         }
         dependencies
@@ -1137,8 +1527,18 @@ impl AnalysisNode for StatsProjectionNode {
 
     fn finish(&mut self, ctx: &AnalysisStateContext<'_>) -> SubtrActorResult<()> {
         self.project_frame(ctx, true)?;
-        self.flush_possession_buffer_as_neutral();
-        self.warn_for_unresolved_boost_current_amount_drift();
+        if self
+            .projected_modules
+            .contains(ProjectedStatsModules::POSSESSION)
+        {
+            self.flush_possession_buffer_as_neutral();
+        }
+        if self
+            .projected_modules
+            .contains(ProjectedStatsModules::BOOST)
+        {
+            self.warn_for_unresolved_boost_current_amount_drift();
+        }
         Ok(())
     }
 

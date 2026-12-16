@@ -357,3 +357,96 @@ fn stats_sample_collector_composes_with_process_all() {
     assert!(modules.contains_key("boost"));
     assert!(modules.contains_key("movement"));
 }
+
+#[test]
+fn pruned_module_subsets_match_full_collection_for_final_and_snapshot_output() {
+    let replay = common::parse_replay(SMALL_STATS_FIXTURE);
+    let clip = clip_replay_around_times(&replay, 10.0, 20.0, 30, 120)
+        .expect("clip should build")
+        .to_replay();
+    let resolution = StatsFrameResolution::TimeStep { seconds: 1.0 };
+
+    let full_stats = serde_json::to_value(
+        StatsCollector::new()
+            .get_stats(&clip)
+            .expect("full stats should succeed"),
+    )
+    .expect("full stats should serialize");
+    let full_modules = full_stats["modules"]
+        .as_object()
+        .expect("full modules should be an object");
+
+    let full_snapshots = StatsCollector::new()
+        .with_frame_resolution(resolution)
+        .get_snapshot_data(&clip)
+        .expect("full snapshot should succeed");
+
+    let subsets: &[&[&str]] = &[
+        &["boost", "movement"],
+        &["possession"],
+        &["whiff"],
+        &["ball_carry"],
+        &["air_dribble"],
+        &["flip_reset"],
+        &["dodge_reset"],
+        &["core"],
+        &["touch"],
+        &["positioning", "rotation"],
+        &["bump", "demo"],
+        &["territorial_pressure"],
+        &["powerslide"],
+        &["speed_flip", "half_flip", "wavedash"],
+        &["dodge"],
+        &["aerial_goal"],
+    ];
+
+    for subset in subsets {
+        let pruned_stats = serde_json::to_value(
+            StatsCollector::only_modules(*subset)
+                .get_stats(&clip)
+                .unwrap_or_else(|err| panic!("pruned get_stats({subset:?}) failed: {err:?}")),
+        )
+        .expect("pruned stats should serialize");
+        let pruned_modules = pruned_stats["modules"]
+            .as_object()
+            .expect("pruned modules should be an object");
+        assert_eq!(pruned_modules.len(), subset.len());
+        for &module_name in *subset {
+            assert_eq!(
+                canonicalize_json(pruned_modules[module_name].clone()),
+                canonicalize_json(full_modules[module_name].clone()),
+                "pruned get_stats mismatch for module '{module_name}' in subset {subset:?}"
+            );
+        }
+
+        let pruned_snapshots = StatsCollector::only_modules(*subset)
+            .with_frame_resolution(resolution)
+            .get_snapshot_data(&clip)
+            .unwrap_or_else(|err| panic!("pruned get_snapshot_data({subset:?}) failed: {err:?}"));
+        assert_eq!(
+            pruned_snapshots.frames.len(),
+            full_snapshots.frames.len(),
+            "frame count mismatch for subset {subset:?}"
+        );
+        for (frame_idx, (pruned_frame, full_frame)) in pruned_snapshots
+            .frames
+            .iter()
+            .zip(full_snapshots.frames.iter())
+            .enumerate()
+        {
+            assert_eq!(pruned_frame.frame_number, full_frame.frame_number);
+            for (module_name, pruned_value) in &pruned_frame.modules {
+                let full_value = full_frame.modules.get(module_name).unwrap_or_else(|| {
+                    panic!(
+                        "full snapshot missing module '{module_name}' present in subset {subset:?}"
+                    )
+                });
+                assert_eq!(
+                    canonicalize_json(pruned_value.clone()),
+                    canonicalize_json(full_value.clone()),
+                    "snapshot mismatch for module '{module_name}' at frame {frame_idx} in subset {subset:?}"
+                );
+            }
+        }
+    }
+}

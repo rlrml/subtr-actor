@@ -890,3 +890,59 @@ fn boost_consistency_check_avoids_false_warnings_when_materialization_is_skipped
         "expected no false-positive boost drift warnings when projection state is unmaterialized"
     );
 }
+
+#[test]
+fn projected_stats_modules_prunes_dependencies_without_duplicates() {
+    let empty_node = StatsProjectionNode::with_projected_modules(ProjectedStatsModules::EMPTY);
+    let empty_deps = AnalysisNode::dependencies(&empty_node);
+    let empty_names: Vec<_> = empty_deps.iter().map(|dep| dep.state_type_name()).collect();
+    assert_eq!(empty_names.len(), 3);
+
+    let boost_movement = StatsProjectionNode::with_projected_modules(
+        ProjectedStatsModules::BOOST.union(ProjectedStatsModules::MOVEMENT),
+    );
+    let mut graph = AnalysisGraph::new()
+        .with_input_state_type::<FrameInput>()
+        .with_node(boost_movement);
+    graph.resolve().expect("boost + movement graph resolves");
+    let nodes: HashSet<&str> = graph.node_names().collect();
+    assert!(nodes.contains("boost"));
+    assert!(nodes.contains("movement"));
+    assert!(!nodes.contains("touch"));
+    assert!(!nodes.contains("bump"));
+    assert!(!nodes.contains("positioning"));
+    assert!(!nodes.contains("rotation"));
+    assert!(!nodes.contains("possession"));
+
+    // Shared dependencies (`ball_half`/`ball_third` for possession and
+    // `dodge_reset` for dodge_reset + flip_reset) must not be duplicated.
+    let shared = StatsProjectionNode::with_projected_modules(
+        ProjectedStatsModules::POSSESSION
+            .union(ProjectedStatsModules::BALL_HALF)
+            .union(ProjectedStatsModules::BALL_THIRD)
+            .union(ProjectedStatsModules::DODGE_RESET)
+            .union(ProjectedStatsModules::FLIP_RESET),
+    );
+    let dep_ids: Vec<_> = AnalysisNode::dependencies(&shared)
+        .into_iter()
+        .map(|dep| dep.state_type_id())
+        .collect();
+    let unique_dep_ids: HashSet<_> = dep_ids.iter().copied().collect();
+    assert_eq!(
+        dep_ids.len(),
+        unique_dep_ids.len(),
+        "dependencies must not contain duplicates"
+    );
+
+    let default_node = StatsProjectionNode::new();
+    let default_dep_ids: HashSet<_> = AnalysisNode::dependencies(&default_node)
+        .into_iter()
+        .map(|dep| dep.state_type_id())
+        .collect();
+    let with_xg_node = StatsProjectionNode::new().with_expected_goals();
+    let with_xg_dep_ids: HashSet<_> = AnalysisNode::dependencies(&with_xg_node)
+        .into_iter()
+        .map(|dep| dep.state_type_id())
+        .collect();
+    assert_eq!(with_xg_dep_ids.len(), default_dep_ids.len() + 1);
+}

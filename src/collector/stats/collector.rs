@@ -8,8 +8,8 @@ use crate::collector::frame_resolution::{
     FinalStatsFrameAction, StatsFramePersistenceController, StatsFrameResolution,
 };
 use crate::stats::analysis_graph::{
-    AnalysisGraph, AnalysisStateRef, StatsProjectionMaterialization, StatsProjectionNode,
-    graph_with_builtin_analysis_nodes,
+    AnalysisGraph, AnalysisStateRef, ProjectedStatsModules, StatsProjectionMaterialization,
+    StatsProjectionNode, graph_with_builtin_analysis_nodes,
 };
 use crate::stats::calculators::ReplayFrameInputBuilder;
 use crate::stats::timeline::build_deferred_frame_legacy_timeline_graph;
@@ -90,20 +90,32 @@ impl BuiltinModuleSelection {
         self.graph_with_projection_mode(false)
     }
 
+    fn projected_modules(&self) -> ProjectedStatsModules {
+        let mut modules = ProjectedStatsModules::EMPTY;
+        for &module_name in &self.module_names {
+            modules.insert(ProjectedStatsModules::from_module_name(module_name));
+            if module_name == "ball_carry" {
+                // `frame_modules_json` also emits `air_dribble` alongside
+                // `ball_carry` from `projection.ball_carry`.
+                modules.insert(ProjectedStatsModules::AIR_DRIBBLE);
+            }
+        }
+        modules
+    }
+
     /// `final_only` skips per-frame projection snapshots; only valid when
     /// module states are read after the replay finishes.
     fn graph_with_projection_mode(&self, final_only: bool) -> SubtrActorResult<AnalysisGraph> {
-        let include_expected_goals = self.module_names.contains(&"expected_goals");
-        let mut projection = if include_expected_goals {
-            StatsProjectionNode::new().with_expected_goals()
-        } else {
-            StatsProjectionNode::new()
-        };
+        if self.module_names == default_stats_module_names() {
+            let mut projection = StatsProjectionNode::new();
+            if final_only {
+                projection = projection.with_final_only_materialization();
+            }
+            return Ok(build_deferred_frame_legacy_timeline_graph(projection));
+        }
+        let mut projection = StatsProjectionNode::with_projected_modules(self.projected_modules());
         if final_only {
             projection = projection.with_final_only_materialization();
-        }
-        if self.module_names == default_stats_module_names() {
-            return Ok(build_deferred_frame_legacy_timeline_graph(projection));
         }
         let node_names: Vec<&str> = self
             .module_names

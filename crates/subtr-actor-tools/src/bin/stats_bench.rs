@@ -68,6 +68,12 @@ struct Args {
     #[arg(long)]
     step_seconds: Option<f32>,
 
+    /// Optional comma-separated subset of builtin stats modules to evaluate
+    /// (`final`, `snapshots`, and `samples` modes). Evaluates all default
+    /// modules when omitted.
+    #[arg(long, value_delimiter = ',')]
+    modules: Option<Vec<String>>,
+
     /// Directory to write each replay's output to, as JSON.
     #[arg(long)]
     dump_dir: Option<PathBuf>,
@@ -97,6 +103,14 @@ fn frame_resolution(step_seconds: Option<f32>) -> StatsFrameResolution {
     }
 }
 
+fn build_collector(modules: Option<&[String]>) -> Result<StatsCollector> {
+    match modules {
+        Some(module_names) => StatsCollector::with_builtin_module_names(module_names)
+            .map_err(|e| anyhow::anyhow!("{e:?}")),
+        None => Ok(StatsCollector::new()),
+    }
+}
+
 /// Runs one timed collection pass. Returns the collection duration (excluding
 /// JSON serialization) and, when `serialize` is set for modes whose primary
 /// output is directly serializable, the serialized JSON bytes.
@@ -104,6 +118,7 @@ fn run_mode(
     mode: Mode,
     replay: &boxcars::Replay,
     resolution: StatsFrameResolution,
+    modules: Option<&[String]>,
     serialize: bool,
 ) -> Result<(Duration, Option<Vec<u8>>)> {
     let start = Instant::now();
@@ -120,21 +135,21 @@ fn run_mode(
         }};
     }
     match mode {
-        Mode::Final => timed!(StatsCollector::new().get_stats(replay)),
+        Mode::Final => timed!(build_collector(modules)?.get_stats(replay)),
         Mode::Timeline => timed!(
             StatsTimelineEventCollector::new()
                 .with_frame_resolution(resolution)
                 .get_replay_stats_timeline_scaffold(replay)
         ),
         Mode::Snapshots => timed!(
-            StatsCollector::new()
+            build_collector(modules)?
                 .with_frame_resolution(resolution)
                 .get_snapshot_data(replay)
         ),
         Mode::Samples => {
             // A light typed read per sample, like a consumer copying totals.
             let mut per_sample_boost_used = Vec::new();
-            let data = StatsCollector::new()
+            let data = build_collector(modules)?
                 .with_frame_resolution(resolution)
                 .get_sampled_data(replay, |sample| {
                     let mut sum = 0.0_f64;
@@ -160,9 +175,10 @@ fn run_mode(
 fn dump_samples_parity(
     replay: &boxcars::Replay,
     resolution: StatsFrameResolution,
+    modules: Option<&[String]>,
 ) -> Result<(Vec<u8>, Vec<u8>)> {
     let mut frames = Vec::new();
-    let data = StatsCollector::new()
+    let data = build_collector(modules)?
         .with_frame_resolution(resolution)
         .get_sampled_data(replay, |sample| {
             let frame = sample.snapshot_frame()?;
@@ -223,7 +239,13 @@ fn main() -> Result<()> {
             for run in 0..repeat {
                 let serialize =
                     args.dump_dir.is_some() && run + 1 == repeat && mode != Mode::Samples;
-                let (elapsed, run_output) = run_mode(mode, &replay, resolution, serialize)?;
+                let (elapsed, run_output) = run_mode(
+                    mode,
+                    &replay,
+                    resolution,
+                    args.modules.as_deref(),
+                    serialize,
+                )?;
                 best = best.min(elapsed);
                 if run_output.is_some() {
                     output = run_output;
@@ -246,7 +268,8 @@ fn main() -> Result<()> {
             );
             if let Some(dir) = &args.dump_dir {
                 if mode == Mode::Samples {
-                    let (captured, summary) = dump_samples_parity(&replay, resolution)?;
+                    let (captured, summary) =
+                        dump_samples_parity(&replay, resolution, args.modules.as_deref())?;
                     std::fs::write(dir.join(format!("{stem}.{}.json", mode.label())), &captured)?;
                     let name = format!("{stem}.{}-summary.json", mode.label());
                     std::fs::write(dir.join(name), &summary)?;

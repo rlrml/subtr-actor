@@ -190,7 +190,8 @@ pub use settings::SettingsNode;
 pub use speed_flip::SpeedFlipNode;
 #[allow(unused_imports)]
 pub use stats_projection::{
-    StatsProjectionMaterialization, StatsProjectionNode, StatsProjectionState,
+    ProjectedStatsModules, StatsProjectionMaterialization, StatsProjectionNode,
+    StatsProjectionState,
 };
 #[allow(unused_imports)]
 pub use stats_timeline_events::{
