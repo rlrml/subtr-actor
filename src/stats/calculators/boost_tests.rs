@@ -1589,3 +1589,549 @@ fn dropshot_arena_does_not_attribute_pickups_to_standard_pads() {
     assert_eq!(stats.amount_collected, 0.0);
     assert!(stats.tracked_time > 0.0);
 }
+
+fn demo_info(attacker: PlayerId, victim: PlayerId, frame: usize, time: f32) -> DemolishInfo {
+    DemolishInfo {
+        time,
+        seconds_remaining: 250,
+        frame,
+        attacker,
+        victim,
+        attacker_velocity: boxcars::Vector3f {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        victim_velocity: boxcars::Vector3f {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        attacker_location: None,
+        victim_location: boxcars::Vector3f {
+            x: 0.0,
+            y: 0.0,
+            z: 17.0,
+        },
+    }
+}
+
+fn missing_car(mut player: PlayerSample) -> PlayerSample {
+    player.rigid_body = None;
+    player
+}
+
+#[test]
+fn demo_before_goal_does_not_double_count_kickoff_respawn() {
+    let mut calculator = BoostCalculator::new();
+    let victim = PlayerId::Steam(201);
+    let attacker = PlayerId::Steam(202);
+    let pos = glam::Vec3::new(0.0, -2000.0, 17.0);
+    let active_gameplay = GameplayState {
+        ball_has_been_hit: Some(true),
+        ..GameplayState::default()
+    };
+    let post_goal_gameplay = GameplayState {
+        game_state: Some(GAME_STATE_GOAL_SCORED_REPLAY),
+        ball_has_been_hit: Some(true),
+        ..GameplayState::default()
+    };
+    let kickoff_spawn_gameplay = GameplayState {
+        game_state: Some(GAME_STATE_KICKOFF_COUNTDOWN),
+        ball_has_been_hit: Some(true),
+        kickoff_countdown_time: Some(0),
+        ..GameplayState::default()
+    };
+    let kickoff_live_gameplay = GameplayState {
+        ball_has_been_hit: Some(false),
+        kickoff_countdown_time: Some(0),
+        ..GameplayState::default()
+    };
+
+    // Frame 1: active play (grants initial respawn).
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 1,
+                time: 10.0,
+                dt: 1.0 / 30.0,
+                seconds_remaining: Some(290),
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(victim.clone(), 120.0, 120.0, pos)],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Frame 2: demolished during live play.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 2,
+                time: 10.1,
+                dt: 1.0 / 30.0,
+                seconds_remaining: Some(290),
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![missing_car(test_player(victim.clone(), 120.0, 120.0, pos))],
+            },
+            &FrameEventsState {
+                active_demos: vec![DemoEventSample {
+                    attacker: attacker.clone(),
+                    victim: victim.clone(),
+                }],
+                demo_events: vec![demo_info(attacker, victim.clone(), 2, 10.1)],
+                ..FrameEventsState::default()
+            },
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Frame 3: goal scored 1.2s later, before the 3s demo respawn arrives.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 40,
+                time: 11.3,
+                dt: 1.0 / 30.0,
+                seconds_remaining: Some(289),
+            },
+            &post_goal_gameplay,
+            &PlayerFrameState {
+                players: vec![missing_car(test_player(victim.clone(), 120.0, 120.0, pos))],
+            },
+            &FrameEventsState {
+                goal_events: vec![GoalEvent {
+                    time: 11.3,
+                    frame: 40,
+                    scoring_team_is_team_0: false,
+                    player: None,
+                    player_position: None,
+                    team_zero_score: Some(0),
+                    team_one_score: Some(1),
+                }],
+                ..FrameEventsState::default()
+            },
+            &PlayerVerticalState::default(),
+            &LivePlayState::new(GameplayPhase::PostGoal),
+        )
+        .unwrap();
+
+    // Frame 4: car is recreated for the next kickoff while still not in live play.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 100,
+                time: 23.0,
+                dt: 1.0 / 30.0,
+                seconds_remaining: Some(289),
+            },
+            &kickoff_spawn_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    victim.clone(),
+                    BOOST_KICKOFF_START_AMOUNT,
+                    BOOST_KICKOFF_START_AMOUNT,
+                    pos,
+                )],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::new(GameplayPhase::PostGoal),
+        )
+        .unwrap();
+
+    // Frame 5: kickoff countdown finishes and live play resumes.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 120,
+                time: 27.0,
+                dt: 1.0 / 30.0,
+                seconds_remaining: Some(289),
+            },
+            &kickoff_live_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    victim.clone(),
+                    BOOST_KICKOFF_START_AMOUNT,
+                    BOOST_KICKOFF_START_AMOUNT,
+                    pos,
+                )],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::new(GameplayPhase::KickoffWaitingForTouch),
+        )
+        .unwrap();
+
+    let respawns: Vec<_> = calculator
+        .respawn_events()
+        .iter()
+        .filter(|event| event.player_id == victim)
+        .collect();
+    assert_eq!(
+        respawns.len(),
+        2,
+        "expected initial + single kickoff respawn, got {respawns:?}"
+    );
+    assert!(
+        respawns
+            .iter()
+            .all(|event| event.kind == RespawnKind::Kickoff),
+        "goal before respawn should cancel pending demo respawn: {respawns:?}"
+    );
+    let stats = calculator.player_boost_stats_for(&victim);
+    assert!(
+        (stats.amount_respawned - 2.0 * BOOST_KICKOFF_START_AMOUNT).abs() < 1e-4,
+        "expected {}, got {}",
+        2.0 * BOOST_KICKOFF_START_AMOUNT,
+        stats.amount_respawned
+    );
+}
+
+#[test]
+fn post_goal_demo_does_not_award_extra_demo_respawn_at_next_kickoff() {
+    let mut calculator = BoostCalculator::new();
+    let victim = PlayerId::Steam(203);
+    let attacker = PlayerId::Steam(204);
+    let pos = glam::Vec3::new(0.0, -2000.0, 17.0);
+    let active_gameplay = GameplayState {
+        ball_has_been_hit: Some(true),
+        ..GameplayState::default()
+    };
+    let post_goal_gameplay = GameplayState {
+        game_state: Some(GAME_STATE_GOAL_SCORED_REPLAY),
+        ball_has_been_hit: Some(true),
+        ..GameplayState::default()
+    };
+    let kickoff_spawn_gameplay = GameplayState {
+        game_state: Some(GAME_STATE_KICKOFF_COUNTDOWN),
+        ball_has_been_hit: Some(true),
+        kickoff_countdown_time: Some(0),
+        ..GameplayState::default()
+    };
+    let kickoff_live_gameplay = GameplayState {
+        ball_has_been_hit: Some(false),
+        kickoff_countdown_time: Some(0),
+        ..GameplayState::default()
+    };
+
+    // Initial active play sample.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 1,
+                time: 10.0,
+                dt: 1.0 / 30.0,
+                seconds_remaining: Some(290),
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(victim.clone(), 200.0, 200.0, pos)],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Goal is scored.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 10,
+                time: 10.3,
+                dt: 1.0 / 30.0,
+                seconds_remaining: Some(290),
+            },
+            &post_goal_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(victim.clone(), 200.0, 200.0, pos)],
+            },
+            &FrameEventsState {
+                goal_events: vec![GoalEvent {
+                    time: 10.3,
+                    frame: 10,
+                    scoring_team_is_team_0: true,
+                    player: None,
+                    player_position: None,
+                    team_zero_score: Some(1),
+                    team_one_score: Some(0),
+                }],
+                ..FrameEventsState::default()
+            },
+            &PlayerVerticalState::default(),
+            &LivePlayState::new(GameplayPhase::PostGoal),
+        )
+        .unwrap();
+
+    // Post-goal demolition during celebration.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 40,
+                time: 11.7,
+                dt: 1.0 / 30.0,
+                seconds_remaining: Some(290),
+            },
+            &post_goal_gameplay,
+            &PlayerFrameState {
+                players: vec![missing_car(test_player(victim.clone(), 200.0, 200.0, pos))],
+            },
+            &FrameEventsState {
+                active_demos: vec![DemoEventSample {
+                    attacker: attacker.clone(),
+                    victim: victim.clone(),
+                }],
+                demo_events: vec![demo_info(attacker, victim.clone(), 40, 11.7)],
+                ..FrameEventsState::default()
+            },
+            &PlayerVerticalState::default(),
+            &LivePlayState::new(GameplayPhase::PostGoal),
+        )
+        .unwrap();
+
+    // Car recreated for kickoff before countdown finishes.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 100,
+                time: 22.0,
+                dt: 1.0 / 30.0,
+                seconds_remaining: Some(290),
+            },
+            &kickoff_spawn_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    victim.clone(),
+                    BOOST_KICKOFF_START_AMOUNT,
+                    BOOST_KICKOFF_START_AMOUNT,
+                    pos,
+                )],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::new(GameplayPhase::PostGoal),
+        )
+        .unwrap();
+
+    // Kickoff goes live.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 120,
+                time: 26.0,
+                dt: 1.0 / 30.0,
+                seconds_remaining: Some(290),
+            },
+            &kickoff_live_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    victim.clone(),
+                    BOOST_KICKOFF_START_AMOUNT,
+                    BOOST_KICKOFF_START_AMOUNT,
+                    pos,
+                )],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::new(GameplayPhase::KickoffWaitingForTouch),
+        )
+        .unwrap();
+
+    let respawns: Vec<_> = calculator
+        .respawn_events()
+        .iter()
+        .filter(|event| event.player_id == victim)
+        .collect();
+    assert_eq!(
+        respawns.len(),
+        2,
+        "expected initial + single kickoff respawn, got {respawns:?}"
+    );
+    assert!(
+        respawns
+            .iter()
+            .all(|event| event.kind == RespawnKind::Kickoff),
+        "post-goal demo should not award a demo respawn: {respawns:?}"
+    );
+}
+
+#[test]
+fn demo_respawn_lands_when_car_returns_at_three_seconds_even_with_high_pre_demo_boost() {
+    let mut calculator = BoostCalculator::new();
+    let victim = PlayerId::Steam(205);
+    let attacker = PlayerId::Steam(206);
+    let pos = glam::Vec3::new(0.0, -2000.0, 17.0);
+    let active_gameplay = GameplayState {
+        ball_has_been_hit: Some(true),
+        ..GameplayState::default()
+    };
+
+    // Active play with pre-demo boost above 85 so respawn cannot be inferred from a boost increase.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 1,
+                time: 10.0,
+                dt: 1.0 / 30.0,
+                seconds_remaining: Some(290),
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(victim.clone(), 160.0, 160.0, pos)],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Demolished at t = 10.10: car disappears and active_demos marks victim demolished.
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 4,
+                time: 10.10,
+                dt: 1.0 / 30.0,
+                seconds_remaining: Some(290),
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![missing_car(test_player(victim.clone(), 160.0, 160.0, pos))],
+            },
+            &FrameEventsState {
+                active_demos: vec![DemoEventSample {
+                    attacker: attacker.clone(),
+                    victim: victim.clone(),
+                }],
+                demo_events: vec![demo_info(attacker.clone(), victim.clone(), 4, 10.10)],
+                ..FrameEventsState::default()
+            },
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Still demolished at t = 13.05 (2.95s elapsed).
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 92,
+                time: 13.05,
+                dt: 1.0 / 30.0,
+                seconds_remaining: Some(287),
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![missing_car(test_player(victim.clone(), 0.0, 160.0, pos))],
+            },
+            &FrameEventsState {
+                active_demos: vec![DemoEventSample {
+                    attacker,
+                    victim: victim.clone(),
+                }],
+                ..FrameEventsState::default()
+            },
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    // Car respawns at t = 13.10 (3.00s after demo, before the 3.2s fallback window).
+    calculator
+        .update_parts(
+            &FrameInfo {
+                frame_number: 94,
+                time: 13.10,
+                dt: 1.0 / 30.0,
+                seconds_remaining: Some(287),
+            },
+            &active_gameplay,
+            &PlayerFrameState {
+                players: vec![test_player(
+                    victim.clone(),
+                    BOOST_KICKOFF_START_AMOUNT,
+                    BOOST_KICKOFF_START_AMOUNT,
+                    pos,
+                )],
+            },
+            &FrameEventsState::default(),
+            &PlayerVerticalState::default(),
+            &LivePlayState::active_play(),
+        )
+        .unwrap();
+
+    let demo_respawns: Vec<_> = calculator
+        .respawn_events()
+        .iter()
+        .filter(|event| event.player_id == victim && event.kind == RespawnKind::Demo)
+        .collect();
+    assert_eq!(
+        demo_respawns.len(),
+        1,
+        "expected demo respawn on the exact frame the car returned, got {:?}",
+        calculator.respawn_events()
+    );
+    assert_eq!(demo_respawns[0].frame, 94);
+    assert!((demo_respawns[0].time - 13.10).abs() < 1e-5);
+    let stats = calculator.player_boost_stats_for(&victim);
+    assert!((stats.amount_respawned - 2.0 * BOOST_KICKOFF_START_AMOUNT).abs() < 1e-4);
+}
+
+#[test]
+fn boost_drain_overshoot_snapback_to_kickoff_amount_is_not_a_demo_respawn() {
+    let mut calculator = BoostCalculator::new();
+    let player_id = PlayerId::Steam(207);
+    let pos = glam::Vec3::new(0.0, -1000.0, 17.0);
+    let active_gameplay = GameplayState {
+        ball_has_been_hit: Some(true),
+        ..GameplayState::default()
+    };
+
+    for (frame, time, boost, last_boost) in [
+        (1, 1.0, 120.0, 120.0),
+        (2, 1.05, 82.5, 120.0),
+        (
+            3,
+            1.10,
+            BOOST_KICKOFF_START_AMOUNT,
+            BOOST_KICKOFF_START_AMOUNT,
+        ),
+    ] {
+        calculator
+            .update_parts(
+                &FrameInfo {
+                    frame_number: frame,
+                    time,
+                    dt: 0.05,
+                    seconds_remaining: Some(299),
+                },
+                &active_gameplay,
+                &PlayerFrameState {
+                    players: vec![test_player(player_id.clone(), boost, last_boost, pos)],
+                },
+                &FrameEventsState::default(),
+                &PlayerVerticalState::default(),
+                &LivePlayState::active_play(),
+            )
+            .unwrap();
+    }
+
+    let demo_respawns: Vec<_> = calculator
+        .respawn_events()
+        .iter()
+        .filter(|event| event.kind == RespawnKind::Demo)
+        .collect();
+    assert!(
+        demo_respawns.is_empty(),
+        "boost interpolation snap-back to 85 should not fabricate a demo respawn: {demo_respawns:?}"
+    );
+}

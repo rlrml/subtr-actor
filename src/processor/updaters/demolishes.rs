@@ -14,7 +14,10 @@ impl<'a> ReplayProcessor<'a> {
             self.demolish_format = self.detect_demolish_format();
         }
 
-        let new_demolishes: Vec<_> = self.get_active_demos()?.collect();
+        let new_demolishes: Vec<_> = self
+            .get_active_demos()?
+            .filter(|demo| !self.demolish_victim_respawned(demo))
+            .collect();
 
         for demolish in new_demolishes {
             self.try_push_demolish(&demolish, frame, frame_index);
