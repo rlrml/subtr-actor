@@ -4,6 +4,34 @@ This is a rough changelog derived from git tags and commit history. It focuses o
 notable user-visible or maintenance-relevant changes rather than every formatting,
 README, or refactor-only commit.
 
+## v3.1.3 - 2026-12-15
+
+### Bug Fixes
+
+- Fix boost demolition respawn lifecycle, timing, and false-positive detection
+  ([#404](https://github.com/rlrml/subtr-actor/issues/404),
+  [#416](https://github.com/rlrml/subtr-actor/pull/416)):
+  - Clear pending demo respawns on goals, post-goal phases, and kickoff resets,
+    ignore post-goal demolitions, and gate demo respawn grants on live play so
+    goals between a demolition and respawn no longer double-count alongside the
+    next kickoff respawn.
+  - Award demo respawns on the exact frame a missing car returns and is no
+    longer actively demolished instead of waiting out the 3.2 s fallback window
+    (~0.2 s late).
+  - Remove the unguarded `BoostIncreaseReason::Respawn` fallback that
+    misclassified boost-drain overshoot snap-backs to 84–85 as demo respawns.
+  - Skip already-respawned victims when scanning persistent demolish attributes
+    in `ReplayProcessor::update_demolishes` so stale attacker attributes do not
+    re-emit duplicate demolitions after `MAX_DEMOLISH_KNOWN_FRAMES_PASSED`
+    frames.
+
+### Features
+
+- Add Rocket League Season 24 and Season 25 boundaries, expose
+  `SEASON_BOUNDARIES` / `latest_season()` / `season_for_datetime()` /
+  `season_for_date()` from the Rust crate, and export the season catalog from
+  `@rlrml/player`.
+
 ## v3.1.2 - 2026-12-09
 
 ### Performance
