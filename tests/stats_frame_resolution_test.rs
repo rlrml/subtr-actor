@@ -139,7 +139,7 @@ fn captured_events_survive_snapshot_conversions_and_include_dependencies() {
         .get_snapshot_data(&clip)
         .expect("snapshot should build");
     assert_eq!(snapshot.modules.len(), 1);
-    for stream in ["possession", "touch"] {
+    for stream in ["possession", "ball_half", "ball_third"] {
         assert!(
             snapshot
                 .events
@@ -198,7 +198,7 @@ fn capture_before_finish_projects_interim_events() {
     let clip = clip_replay_around_times(&replay, 79.0, 88.0, 90, 300)
         .expect("clip should build")
         .to_replay();
-    let mut collector = InterimStatsCollector(StatsCollector::only_modules(["possession"]));
+    let mut collector = InterimStatsCollector(StatsCollector::only_modules(["touch"]));
     subtr_actor::ReplayProcessor::new(&clip)
         .unwrap()
         .process(&mut collector)
